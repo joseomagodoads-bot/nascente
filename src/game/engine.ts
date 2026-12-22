@@ -146,6 +146,7 @@ const BUFFER = 0.3;
 const CAM_PITCH = 0.27;
 /** Radianos por pixel: atravessar um celular em pé vira cerca de 125°. */
 const LOOK_TURN = 0.0056;
+const MOUSE_TURN = 0.0024;
 const LOCK_RANGE = 18;
 const SPRINT = 1.42;
 const SPRINT_COST = 17;
@@ -159,6 +160,10 @@ export class NascenteEngine {
   camNudge = 0;
   /** Botão de rolar segurado: depois da rolagem, dispara. */
   holdRun = false;
+  /** Botão esquerdo do mouse segurado. */
+  holdMain = false;
+  /** Chamado quando o mouse é preso ou solto. `asked` é falso se foi o jogador, com Esc ou trocando de janela. */
+  onMouse: ((held: boolean, asked: boolean) => void) | null = null;
   readonly prefs: Prefs = loadPrefs();
   paused = false;
 
@@ -202,6 +207,13 @@ export class NascenteEngine {
   private hidden = 0;
   private swipe = 0;
   private downAt = 0;
+  private mouseHeld = false;
+  private mouseSince = -1e6;
+  /** O navegador não prende o mouse (página embutida): a câmera segue o cursor solto. */
+  private mouseFree = false;
+  private mouseClick = false;
+  private mouseEdge = 0;
+  private mouseAsked = false;
   private sprinting = false;
   private winded = false;
   private runT = 0;
@@ -278,6 +290,11 @@ export class NascenteEngine {
   private readonly onPointerDown: (e: PointerEvent) => void;
   private readonly onPointerMove: (e: PointerEvent) => void;
   private readonly onPointerUp: (e: PointerEvent) => void;
+  private readonly onMouseDown: (e: MouseEvent) => void;
+  private readonly onMouseUp: (e: MouseEvent) => void;
+  private readonly onMouseLock: () => void;
+  private readonly onMouseDeny: () => void;
+  private readonly onMouseOut: () => void;
   private readonly onWheel: (e: WheelEvent) => void;
   private readonly onContext: (e: Event) => void;
   private readonly onResize: () => void;
@@ -510,12 +527,19 @@ export class NascenteEngine {
     this.onBlur = () => {
       this.keys.clear();
       this.holdRun = false;
+      this.holdMain = false;
+      this.mouseEdge = 0;
       this.stick.x = this.stick.y = 0;
     };
     this.onPointerDown = (e) => {
-      if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
-      e.preventDefault();
       this.audio.unlock();
+      if (e.pointerType === "mouse") {
+        // Com o mouse preso, quem responde é `onMouseDown`.
+        if (this.mouseHeld) return;
+        this.grabMouse(true);
+        if (this.mouseFree) return;
+        if (e.button !== 0 && e.button !== 2) return;
+      } else e.preventDefault();
       this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.fingers.size >= 2) {
         this.dragging = false;
@@ -537,6 +561,19 @@ export class NascenteEngine {
       }
     };
     this.onPointerMove = (e) => {
+      if (this.mouseHeld && e.pointerType === "mouse") {
+        // Ao prender o mouse, alguns navegadores soltam um salto enorme.
+        if (performance.now() - this.mouseSince < 120) return;
+        const cap = (v: number) => Math.max(-160, Math.min(160, v));
+        this.lookBy(cap(e.movementX), cap(e.movementY), MOUSE_TURN, 110);
+        return;
+      }
+      if (this.mouseFree && e.pointerType === "mouse") {
+        const at = e.offsetX / (this.canvas.clientWidth || 1);
+        this.mouseEdge = at < 0.05 ? -1 : at > 0.95 ? 1 : 0;
+        this.lookBy(e.movementX, e.movementY, MOUSE_TURN, 110);
+        return;
+      }
       if (!this.fingers.has(e.pointerId)) return;
       if (e.cancelable) e.preventDefault();
       this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -554,25 +591,9 @@ export class NascenteEngine {
       const dy = e.clientY - this.dragY;
       this.dragY = e.clientY;
       this.dragMoved += Math.abs(dx) + Math.abs(dy);
-      if (this.lock >= 0) {
-        // Com alvo travado, deslizar de lado troca de alvo.
-        this.swipe += dx;
-        if (Math.abs(this.swipe) > 44) {
-          const next = this.pickLock(LOCK_RANGE, this.swipe > 0 ? 1 : -1);
-          if (next) {
-            this.lock = next.id;
-            this.audio.lock();
-          }
-          this.swipe = 0;
-        }
-        return;
-      }
       // Os primeiros pixels podem ser só o tremor de um toque.
-      if (this.dragMoved < 5) return;
-      const turn = LOOK_TURN * this.prefs.look;
-      this.owedYaw -= dx * turn;
-      this.owedPitch += dy * turn * 0.68 * (this.prefs.invertY ? -1 : 1);
-      this.camFree = 1.6;
+      if (this.lock < 0 && this.dragMoved < 5) return;
+      this.lookBy(dx, dy, LOOK_TURN, 44);
     };
     this.onPointerUp = (e) => {
       const wasLook = e.pointerId === this.lookId;
@@ -581,8 +602,9 @@ export class NascenteEngine {
       if (wasLook) {
         this.dragging = false;
         this.lookId = -1;
-        const tap = e.type !== "pointercancel" && moved < 12 && performance.now() - this.downAt < 260 && (e.pointerType !== "mouse" || e.button === 0);
-        if (tap) {
+        const tap = e.type !== "pointercancel" && moved < 12 && performance.now() - this.downAt < 260 && (e.pointerType !== "mouse" || e.button === 0 || e.button === 2);
+        if (tap && e.pointerType === "mouse") this.mouseAct(e.button);
+        else if (tap) {
           if (this.build) this.req.place = true;
           else this.req.attack = true;
         }
@@ -598,8 +620,46 @@ export class NascenteEngine {
         this.dragMoved = 99;
       }
     };
+    this.onMouseUp = (e) => {
+      if (e.button === 0) this.holdMain = false;
+    };
+    this.onMouseDown = (e) => {
+      if (e.button === 0) this.holdMain = true;
+      if (!this.mouseHeld && !this.mouseFree) return;
+      e.preventDefault();
+      this.mouseAct(e.button);
+    };
+    this.onMouseLock = () => {
+      const held = document.pointerLockElement === this.canvas;
+      if (held === this.mouseHeld) return;
+      this.mouseHeld = held;
+      this.mouseSince = performance.now();
+      this.mouseFree = false;
+      this.mouseEdge = 0;
+      this.dragging = false;
+      this.lookId = -1;
+      this.fingers.clear();
+      this.swipe = 0;
+      const asked = this.mouseAsked;
+      this.mouseAsked = false;
+      this.onMouse?.(held, asked);
+    };
+    this.onMouseDeny = () => {
+      // Logo depois do Esc a recusa é passageira; num clique avulso, é a página que não deixa.
+      if (this.mouseFree || !this.mouseClick || performance.now() - this.mouseSince < 2000) return;
+      this.mouseFree = true;
+      this.dragging = false;
+      this.lookId = -1;
+      this.fingers.clear();
+      this.onMouse?.(true, true);
+    };
+    this.onMouseOut = () => {
+      this.mouseEdge = 0;
+    };
     this.onWheel = (e) => {
-      this.camDist = Math.min(8, Math.max(3.4, this.camDist + Math.sign(e.deltaY) * 0.22));
+      const turn = Math.sign(e.deltaY);
+      if (this.build) this.block = (this.block + turn + BLOCKS.length) % BLOCKS.length;
+      else this.camDist = Math.min(8, Math.max(3.4, this.camDist + turn * 0.22));
     };
     this.onContext = (e) => e.preventDefault();
     this.onResize = () => this.resize();
@@ -610,6 +670,11 @@ export class NascenteEngine {
     this.canvas.addEventListener("pointermove", this.onPointerMove, { passive: false });
     window.addEventListener("pointerup", this.onPointerUp);
     window.addEventListener("pointercancel", this.onPointerUp);
+    this.canvas.addEventListener("mousedown", this.onMouseDown);
+    window.addEventListener("mouseup", this.onMouseUp);
+    document.addEventListener("pointerlockchange", this.onMouseLock);
+    document.addEventListener("pointerlockerror", this.onMouseDeny);
+    this.canvas.addEventListener("pointerleave", this.onMouseOut);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: true });
     this.canvas.addEventListener("contextmenu", this.onContext);
     this.ro = new ResizeObserver(this.onResize);
@@ -647,6 +712,59 @@ export class NascenteEngine {
     };
     this.pushHud(true);
     this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  /** Prende o mouse para olhar em volta. Se um clique for recusado, a câmera segue o cursor solto. */
+  grabMouse(click = false) {
+    if (this.mouseHeld || !this.canvas.requestPointerLock) return;
+    this.mouseClick = click;
+    try {
+      const asked = this.canvas.requestPointerLock() as unknown;
+      if (asked instanceof Promise) asked.catch(() => undefined);
+    } catch {
+      /* sem suporte */
+    }
+  }
+
+  releaseMouse() {
+    if (!this.mouseHeld) return;
+    this.mouseAsked = true;
+    document.exitPointerLock();
+  }
+
+  /** Solta manche, corrida e teclas: ao abrir painel ou trocar de aparelho. */
+  letGo() {
+    this.onBlur();
+  }
+
+  private mouseAct(button: number) {
+    if (button === 1) this.req.lock = true;
+    else if (button === 0) {
+      if (this.build) this.req.brk = true;
+      else this.req.attack = true;
+    } else if (button === 2) {
+      if (this.build) this.req.place = true;
+      else this.req.lock = true;
+    }
+  }
+
+  /** Gira a câmera; com alvo travado, um deslize maior que `flick` troca de alvo. */
+  private lookBy(dx: number, dy: number, rate: number, flick: number) {
+    if (this.lock >= 0) {
+      this.swipe += dx;
+      if (Math.abs(this.swipe) < flick) return;
+      const next = this.pickLock(LOCK_RANGE, this.swipe > 0 ? 1 : -1);
+      if (next) {
+        this.lock = next.id;
+        this.audio.lock();
+      }
+      this.swipe = 0;
+      return;
+    }
+    const turn = rate * this.prefs.look;
+    this.owedYaw -= dx * turn;
+    this.owedPitch += dy * turn * (rate === MOUSE_TURN ? 0.85 : 0.68) * (this.prefs.invertY ? -1 : 1);
+    this.camFree = 1.6;
   }
 
   unlock() {
@@ -716,6 +834,13 @@ export class NascenteEngine {
     this.canvas.removeEventListener("pointermove", this.onPointerMove);
     window.removeEventListener("pointerup", this.onPointerUp);
     window.removeEventListener("pointercancel", this.onPointerUp);
+    this.canvas.removeEventListener("mousedown", this.onMouseDown);
+    window.removeEventListener("mouseup", this.onMouseUp);
+    document.removeEventListener("pointerlockchange", this.onMouseLock);
+    document.removeEventListener("pointerlockerror", this.onMouseDeny);
+    this.canvas.removeEventListener("pointerleave", this.onMouseOut);
+    this.onMouse = null;
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     this.canvas.removeEventListener("wheel", this.onWheel);
     this.canvas.removeEventListener("contextmenu", this.onContext);
     this.ro.disconnect();
@@ -878,9 +1003,11 @@ export class NascenteEngine {
       this.camFree = 0.35;
     }
     if (this.edge("KeyF")) this.req.attack = true;
-    if (this.edge("Digit1")) this.req.skill = 0;
-    if (this.edge("Digit2")) this.req.skill = 1;
-    if (this.edge("Digit3")) this.req.skill = 2;
+    for (let i = 0; i < 9; i++) {
+      if (!this.edge(`Digit${i + 1}`)) continue;
+      if (this.build) this.selectBlock(i);
+      else if (i < this.save.soul.skills.length) this.req.skill = i;
+    }
     if (this.edge("Space")) this.req.jump = true;
     if (this.edge("ShiftLeft") || this.edge("ShiftRight")) this.req.dodge = true;
     if (this.edge("KeyB")) this.req.build = true;
@@ -889,6 +1016,10 @@ export class NascenteEngine {
     if (this.edge("KeyR")) this.req.lock = true;
     if (this.req.lock) this.toggleLock();
     this.keepLock(dt);
+    // Movimento lento do mouse não acumula até virar troca de alvo.
+    if (this.mouseHeld || this.mouseFree) this.swipe *= Math.exp(-dt * 5);
+    // Cursor solto encostado na borda continua girando.
+    if (this.mouseEdge !== 0 && this.lock < 0) this.owedYaw -= this.mouseEdge * 2.4 * this.prefs.look * dt;
 
     if (this.req.build) {
       this.build = !this.build;
