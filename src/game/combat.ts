@@ -1,7 +1,8 @@
 import * as THREE from "three";
+import { Arts, FORMS, type Hit, type Src } from "@/game/arts";
 import { makeAlly, type AllyBody } from "@/game/allies";
 import type { AudioBus } from "@/game/audio";
-import { classById, domsOf, type Act, type AllyId, type ClassDef, type Dom, type Shape, type StatusId } from "@/game/classes";
+import { classById, domsOf, type Act, type AllyId, type Art, type Basic, type ClassDef, type Dom, type Shape, type StatusId } from "@/game/classes";
 import { defOf } from "@/game/bestiary";
 import { SKILL_MUL, skillRankIndex, type Soul } from "@/game/content";
 import type { Mob } from "@/game/horde";
@@ -45,7 +46,10 @@ export type Host = {
   floatAt: (x: number, y: number, z: number, text: string, color: string) => void;
   shake: (k: number) => void;
   freezeFrame: (s: number) => void;
+  /** Passa por cada tiro de monstro no ar. */
+  eachShot: (see: (s: FoeShot) => void) => void;
 };
+export type FoeShot = { x: number; y: number; z: number; vx: number; vy: number; vz: number; homing: number; life: number; dmg: number; team: "wild" | "ally" };
 
 /** A prata queima estes. */
 const UNHOLY = /zumbi|esqueleto|fantasma|mumia|draugr|diabrete|mineiro/;
@@ -57,12 +61,13 @@ type Dot = { t: number; dps: number; n: number };
 export type MobFx = { dots: Partial<Record<"burn" | "poison" | "bleed" | "curse", Dot>>; chill: number; chillT: number; frozen: number; fear: number; tick: number };
 
 type Buff = { label: string; t: number; dmg: number; speed: number; dr: number; heal: number; grow: number };
-type Src = { power: number; dom: boolean; ult: boolean; hue: number; fx: number; fz: number; ax: number; az: number; aimed: boolean; echo?: boolean };
-type Run = { dom: Dom; next: number; src: Src };
+type Run = { acts: Act[]; next: number; src: Src };
+/** Dom em etapas: qual vem a seguir e até quando dá para pedir. */
+type Chain = { i: number; stage: number; t: number; src: Src };
 type Bolt = {
   x: number; y: number; z: number; vx: number; vy: number; vz: number; g: number;
   life: number; dmg: number; r: number; hits: Set<number>; pierce: boolean; home: boolean; back: boolean;
-  act: Act; src: Src; shot: Shot; basic: boolean;
+  act: Act; src: Src; shot: Shot; basic: boolean; jumps: number;
 };
 type Zone = { x: number; y: number; z: number; r: number; t: number; tick: number; act: Act; src: Src; art: ReturnType<Vfx["field"]>; acid: boolean };
 type Later = { t: number; run: () => void };
@@ -74,9 +79,16 @@ type Ally = {
 const REACH = 1.35;
 const HUES: Partial<Record<StatusId, number>> = { burn: 0xff8a3a, poison: 0x9ad04a, bleed: 0xd03a4a, curse: 0xb060e0, chill: 0x9ae4ff };
 
+/** Áreas que `arts.ts` solta longe do corpo. */
+const FAR = new Set(["wall", "vortex", "bubble", "meteor", "clash", "mark"]);
+/** O círculo de magia no chão tem a letra de cada escola. */
+const SEALS: Partial<Record<ClassDef["id"], Art>> = { cronomante: "clock", bardo: "echo", druida: "petal", sacerdote: "petal", bruxo: "eye", necromante: "eye", hemomante: "eye", pistoleiro: "clock", xama: "echo" };
+
 export class Combat {
   res = 0;
   resMax = 100;
+  /** Fôlego: guerreiro tem de sobra, mago quase nada. */
+  stamMax = 100;
   shield = 0;
   pips = 0;
   cls!: ClassDef;
@@ -108,8 +120,26 @@ export class Combat {
   private dashAct: { act: Act; src: Src; hits: Set<number>; ghost: number } | null = null;
   private dome: ReturnType<Vfx["dome"]> | null = null;
   private broke = 0;
+  private stages: Chain | null = null;
+  /** Golpe mágico sem mana: sai fraco, mas sai. */
+  private faint = false;
+  readonly arts: Arts;
 
   constructor(private readonly h: Host) {
+    this.arts = new Arts({
+      h,
+      inside: (x, z, r, dot, fx, fz) => this.inside(x, z, r, dot, fx, fz),
+      strike: (m, src, mul, o, kx, kz) => this.strike(m, src, mul, o, kx, kz),
+      status: (m, st, t, power) => this.status(m, st, t, power),
+      play: (list, src, from) => {
+        for (const a of list) this.doAct(a, src, from);
+      },
+      after: (t, run) => this.after(t, run),
+      nearest: (x, z, r, skip) => this.nearest(x, z, r, skip),
+      mend: (n, show) => this.mend(n, show),
+      petal: (x, z) => this.petal(x, z),
+      haste: (k) => h.p.skillCd.forEach((c, i) => i !== this.lastDom && (h.p.skillCd[i] = c * (1 - k))),
+    });
     this.adopt();
   }
 
@@ -120,14 +150,17 @@ export class Combat {
     this.cls = classById(s.cls);
     this.race = raceById(s.race);
     this.doms = domsOf(s.cls, s.dom);
-    this.resMax = Math.round(100 * this.race.mana);
-    this.res = (this.cls.res.start / 100) * this.resMax;
+    this.resMax = Math.round(this.cls.res.pool * this.race.mana);
+    this.res = this.resMax;
+    this.stamMax = Math.round(this.cls.stam * this.race.stam);
     this.pips = this.cls.id === "pistoleiro" ? 6 : 0;
     this.wolfWait = 0.5;
     this.spared = -99;
   }
 
   clear() {
+    this.arts.clear();
+    this.stages = null;
     this.run = null;
     this.buffs = [];
     for (const b of this.bolts) this.h.vfx.endShot(b.shot, false);
@@ -162,10 +195,27 @@ export class Combat {
     return this.buffs.reduce((k, b) => Math.max(k, b.grow), 1);
   }
   get buffName() {
+    const c = this.arts.charm;
+    if (c) return `${c.a.label} ×${c.n}`;
     return this.buffs.length ? this.buffs[this.buffs.length - 1].label : "";
   }
   get casting() {
     return this.run !== null;
+  }
+  /** Golpes de agora: os da classe, ou os do corpo emprestado. */
+  get basic(): Basic {
+    return this.arts.form ? FORMS[this.arts.form.id] : this.cls.basic;
+  }
+  /** Fôlego que volta por segundo. */
+  get wind() {
+    return this.cls.wind * this.race.stam;
+  }
+  /** O dom tem outra etapa esperando o toque. */
+  again(i: number) {
+    return this.stages?.i === i && !this.run;
+  }
+  private manaOf(b: Basic) {
+    return b.mana ?? 0;
   }
   private get haste() {
     let k = this.race.id === "goblin" ? 1.12 : 1;
@@ -200,7 +250,7 @@ export class Combat {
     const blood = this.cls.res.blood;
     const value = blood ? this.h.p.hp / this.h.p.maxHp : this.res / this.resMax;
     return {
-      res: { name: this.cls.res.name, color: this.cls.res.color, value: Math.max(0, Math.min(1, value)), amount: Math.floor(blood ? this.h.p.hp : this.res) },
+      res: { name: this.cls.res.name, color: this.cls.res.color, value: Math.max(0, Math.min(1, value)), amount: Math.floor(blood ? this.h.p.hp : this.res), max: blood ? this.h.p.maxHp : this.resMax },
       shield: Math.min(1, this.shield / this.h.p.maxHp),
       mech: { name: this.cls.mech.name, now: this.mechNow(), max: this.cls.mech.max },
     };
@@ -217,8 +267,11 @@ export class Combat {
 
   /** Próximo golpe da sequência, ou null enquanto recarrega. */
   swing(combo: number, inTime: boolean) {
-    const b = this.cls.basic;
+    const b = this.basic;
     if (this.cls.id === "pistoleiro" && this.pips <= 0) return null;
+    const mana = this.manaOf(b);
+    this.faint = mana > this.res;
+    if (mana) this.res = Math.max(0, this.res - mana);
     if (this.cls.id === "bardo") {
       // `inTime`: apertou de novo logo que o golpe terminou.
       this.pips = inTime ? Math.min(5, this.pips + 1) : 0;
@@ -232,10 +285,10 @@ export class Combat {
   /** O golpe básico passa: corta em volta ou solta o tiro. */
   land(i: number, aim: { fx: number; fz: number; dist: number; x: number; z: number } | null = null) {
     const { p, vfx } = this.h;
-    const b = this.cls.basic;
+    const b = this.basic;
     const fx = -Math.sin(p.yaw);
     const fz = -Math.cos(p.yaw);
-    let mul = b.mul[i % b.mul.length];
+    let mul = b.mul[i % b.mul.length] * (this.faint ? 0.55 : 1);
     const aimed = aim !== null && aim.dist < 20 && aim.fx * fx + aim.fz * fz > 0.2;
     const src: Src = { power: this.basePower(), dom: false, ult: false, hue: this.cls.hue, fx: aimed ? aim.fx : fx, fz: aimed ? aim.fz : fz, ax: aim?.x ?? 0, az: aim?.z ?? 0, aimed };
     if (this.enchanted > 0) {
@@ -267,7 +320,7 @@ export class Combat {
 
   private shootBasic(src: Src, mul: number, i: number) {
     const { p } = this.h;
-    const b = this.cls.basic;
+    const b = this.basic;
     const shot = b.shot!;
     const act: Act = { at: 0, k: "bolt", m: mul, shape: shot.shape, v: shot.speed, n: shot.n ?? 1, s: shot.s ?? 0.14, st: shot.st, boom: shot.boom };
     if (this.cls.id === "eletromante") {
@@ -299,6 +352,8 @@ export class Combat {
   begin(i: number, aim: { fx: number; fz: number; dist: number; x: number; z: number }): boolean {
     const { p, vfx } = this.h;
     const dom = this.doms[i];
+    if (this.again(i)) return this.follow(dom, aim);
+    this.stages = null;
     const cost = this.costOf(i);
     if (!this.canPay(i)) {
       if (this.t - this.broke > 1.2) {
@@ -344,13 +399,15 @@ export class Combat {
     const src: Src = { power, dom: true, ult, hue: this.cls.hue, fx: aim.fx, fz: aim.fz, ax: aim.x, az: aim.z, aimed };
     this.h.playClip(dom.clip, dom.dur);
     this.h.audio.cast(ult);
-    this.run = { dom, next: 0, src };
-    if (this.cls.school === "magic" || ult) vfx.sigil(p.x, p.y, p.z, ult ? 2.3 : 1.25, this.cls.hue, dom.dur * (ult ? 0.95 : 0.8));
+    this.run = { acts: dom.acts, next: 0, src };
+    // O fio e a lança ficam mais tempo no chão que o embalo de um corte.
+    if (dom.next) this.stages = { i, stage: 0, t: dom.dur + (dom.acts.some((a) => a.k === "anchor" || a.plant) ? 4 : 1.6), src };
+    if (this.cls.school === "magic" || ult) vfx.sigil(p.x, p.y, p.z, ult ? 2.3 : 1.25, this.cls.hue, dom.dur * (ult ? 0.95 : 0.8), SEALS[id]);
     if (ult) {
       vfx.flash(p.x, p.y, p.z, this.cls.hue, 1.3);
       p.invuln = Math.max(p.invuln, 0.25);
     }
-    const hits = dom.acts.filter((a) => a.m);
+    const hits = dom.acts.filter((a) => a.m && a.k !== "orbit" && a.k !== "ray" && a.k !== "leech");
     const lastHit = hits[hits.length - 1];
     if (twice) for (const a of hits) this.after(a.at * dom.dur + 0.16, () => this.doAct({ ...a, d: a.k === "dash" ? undefined : a.d, k: a.k === "dash" ? "cut" : a.k, r: a.r ?? 3 }, src));
     if (id === "cronomante" && lastHit && lastHit.k !== "freeze") {
@@ -358,6 +415,19 @@ export class Combat {
       const z = p.z;
       this.after(lastHit.at * dom.dur + 1, () => this.doAct(lastHit, { ...src, power: power * 0.5, echo: true }, { x, z }));
     }
+    return true;
+  }
+
+  /** A etapa seguinte sai de graça, mirada de novo. */
+  private follow(dom: Dom, aim: { fx: number; fz: number; dist: number; x: number; z: number }) {
+    const c = this.stages!;
+    const step = dom.next![c.stage++];
+    const src: Src = { ...c.src, fx: aim.fx, fz: aim.fz, ax: aim.x, az: aim.z, aimed: aim.dist < 12 };
+    this.h.playClip(step.clip, step.dur);
+    this.h.audio.cast(false);
+    this.run = { acts: step.acts, next: 0, src };
+    c.t = step.dur + 1.6;
+    if (c.stage >= dom.next!.length) this.stages = null;
     return true;
   }
 
@@ -375,23 +445,24 @@ export class Combat {
     if (p.dead) return;
     const ox = from?.x ?? p.x;
     const oz = from?.z ?? p.z;
+    const oy = from ? this.h.floor(ox, oz, p.y + 0.6) : p.y;
     const fx = src.fx;
     const fz = src.fz;
     const m = a.m ?? 0;
     // Áreas lançadas longe caem no alvo; as coladas no corpo ficam à frente dele.
     const d = a.d ?? 0;
-    const area = a.k === "zone" || a.k === "rain" || a.k === "pillar" || a.k === "nova" || a.k === "spikes" || a.k === "pull";
+    const area = a.k === "zone" || a.k === "rain" || a.k === "pillar" || a.k === "nova" || a.k === "spikes" || a.k === "pull" || FAR.has(a.k);
     let cx = ox;
     let cz = oz;
     if (area && d) {
       const gap = Math.hypot(src.ax - ox, src.az - oz);
-      const go = src.aimed && d >= 3.9 && (a.r ?? 0) >= 3.9 ? Math.min(gap, d + 5) : d;
+      const go = src.aimed && d >= 3.9 && (a.r ?? 0) >= 2.6 ? Math.min(gap, d + 5) : d;
       cx = ox + fx * go;
       cz = oz + fz * go;
     }
     const cy = this.h.floor(cx, cz, p.y);
     const hue = a.hue ?? src.hue;
-    if (a.k !== "zone") vfx.act(a, { x: ox, y: p.y, z: oz, yaw: Math.atan2(-fx, -fz), hue: src.hue, hero: this.h.hero(), ax: area ? cx : undefined, az: area ? cz : undefined, floor: (x, z) => this.h.floor(x, z, p.y), flip: this.flip });
+    if (a.k !== "zone") vfx.act(a, { x: ox, y: oy, z: oz, yaw: Math.atan2(-fx, -fz), hue: src.hue, hero: this.h.hero(), ax: area ? cx : undefined, az: area ? cz : undefined, floor: (x, z) => this.h.floor(x, z, p.y), flip: this.flip });
     if (src.ult && m > 1) this.h.shake(0.34);
     switch (a.k) {
       case "cut": {
@@ -421,7 +492,7 @@ export class Combat {
         break;
       }
       case "bolt":
-        this.shoot(a, src, false);
+        this.shoot(a, src, false, from);
         break;
       case "beam": {
         const len = a.r ?? 8;
@@ -527,7 +598,12 @@ export class Combat {
         }
         break;
       case "summon":
-        for (let i = 0; i < (a.n ?? 1); i++) this.call(a.ally ?? "lobo", a.t ?? 14, src.power, i, a.n ?? 1);
+        for (let i = 0; i < (a.n ?? 1); i++) {
+          // Um corpo por vez: montar três no mesmo quadro trava.
+          const rise = () => this.call(a.ally ?? "lobo", a.t ?? 14, src.power, i, a.n ?? 1);
+          if (i) this.after(i * 0.12, rise);
+          else rise();
+        }
         break;
       case "chain":
         this.chain(a, src, false);
@@ -562,9 +638,11 @@ export class Combat {
         }
         break;
       case "reload":
-        this.pips = this.cls.mech.max;
+        if (this.cls.id === "pistoleiro") this.pips = 6;
         this.reload = 0;
         break;
+      default:
+        this.arts.start(a, src, ox, oy, oz, cx, cy, cz);
     }
   }
 
@@ -572,15 +650,18 @@ export class Combat {
     const hue = a.hue ?? HUES[a.st as StatusId] ?? src.hue;
     const t = a.t ?? 4;
     const acid = a.label === "acido";
+    if (a.art) this.h.vfx.glyph(a.art, x, y, z, a.r ?? 3, hue, t);
     this.zones.push({ x, y, z, r: a.r ?? 3, t, tick: 0.12, act: a, src, art: this.h.vfx.field(x, y, z, a.r ?? 3, hue, t, a.st === "poison" || acid), acid });
   }
 
   private bloom() {
+    const { p } = this.h;
+    this.petal(p.x + Math.sin(p.yaw) * 1.2, p.z + Math.cos(p.yaw) * 1.2);
+  }
+  private petal(x: number, z: number) {
     const { p, vfx } = this.h;
-    const x = p.x + Math.sin(p.yaw) * 1.2;
-    const z = p.z + Math.cos(p.yaw) * 1.2;
     const y = this.h.floor(x, z, p.y);
-    if (this.flowers.length >= 5) {
+    if (this.flowers.length >= 8) {
       const old = this.flowers.shift()!;
       vfx.stop(old.art);
     }
@@ -602,7 +683,7 @@ export class Combat {
   }
 
   /** Um acerto do herói. Junta raça, classe, estados e devolve o dano feito. */
-  private strike(m: Mob, src: Src, mul: number, o: { basic?: boolean; first?: boolean; ranged?: boolean; st?: StatusId; t?: number; knock?: number; heal?: number; k?: string; label?: string }, kx = src.fx, kz = src.fz): number {
+  private strike(m: Mob, src: Src, mul: number, o: Hit, kx = src.fx, kz = src.fz): number {
     const { p } = this.h;
     if (!m.alive) return 0;
     const id = this.cls.id;
@@ -620,7 +701,7 @@ export class Combat {
       crit = true;
     }
     if (id === "berserker") k *= 1 + (1 - low) * 0.8;
-    else if (id === "lanceiro" && (!p.grounded || (gap > this.cls.basic.range * 0.62 && !o.ranged))) k *= 1.5;
+    else if (id === "lanceiro" && (!p.grounded || (gap > this.basic.range * 0.62 && !o.ranged))) k *= 1.5;
     else if (id === "duelista" && this.riposte > 0) {
       k *= 3;
       crit = true;
@@ -637,6 +718,7 @@ export class Combat {
       crit = true;
     }
     if (fx.dots.curse) k *= 1.12;
+    if (this.arts.aloft(m)) k *= 1.2;
     // O metal da arma forjada só fala no golpe comum.
     const perk = o.basic ? this.h.arm()?.perk : undefined;
     if (perk === "luz" && unholy(m.kind)) k *= 1.35;
@@ -652,6 +734,9 @@ export class Combat {
     if (id === "monge") this.gainPip(o.basic ? 1 : 0, 2.2);
     const knock = (o.knock ?? 0) * (1 - poise * 0.85);
     const dealt = this.h.hurtMob(m, src.power * k, kx, kz);
+    this.arts.felt(m, dealt);
+    if (o.up && m.alive) this.arts.toss(m, o.up, src);
+    if (o.basic && o.first) this.arts.struck(m);
     if (crit) this.h.floatAt(m.x, m.y + m.alt + m.crown * m.scale + 0.35, m.z, "crítico", "#ffd06a");
     if (knock && m.alive) {
       const l = Math.hypot(kx, kz) || 1;
@@ -693,6 +778,11 @@ export class Combat {
     const firm = 1 - (m.poise ?? 0) * 0.72;
     const dot = (id: "burn" | "poison" | "bleed" | "curse", k: number, time: number, most: number) => {
       const old = fx.dots[id];
+      // Golpe contínuo não empilha a cada batida, só a cada 0,4 s.
+      if (old && old.t <= time && time - old.t < 0.4) {
+        old.dps = Math.max(old.dps, power * k);
+        return old;
+      }
       fx.dots[id] = { t: time, dps: Math.max(old?.dps ?? 0, power * k), n: Math.min(most, (old?.n ?? 0) + 1) };
       return fx.dots[id]!;
     };
@@ -782,20 +872,20 @@ export class Combat {
 
   // ---- projéteis
 
-  private shoot(a: Act, src: Src, basic: boolean) {
+  private shoot(a: Act, src: Src, basic: boolean, at?: { x: number; z: number }) {
     const { p, vfx } = this.h;
     const n = a.n ?? 1;
     const shape: Shape = a.shape ?? "orb";
     const v = a.v ?? 16;
     const from = this.h.hero().muzzle(new THREE.Vector3());
     // Sai de perto do corpo: a ponta da arma pode estar dentro de uma parede.
-    const ox = p.x + Math.max(-0.7, Math.min(0.7, from.x - p.x));
-    const oz = p.z + Math.max(-0.7, Math.min(0.7, from.z - p.z));
-    const oy = Math.max(p.y + 0.7, Math.min(p.y + 2, from.y));
+    const ox = at?.x ?? p.x + Math.max(-0.7, Math.min(0.7, from.x - p.x));
+    const oz = at?.z ?? p.z + Math.max(-0.7, Math.min(0.7, from.z - p.z));
+    const oy = at ? this.h.floor(at.x, at.z, p.y + 0.6) + 0.9 : Math.max(p.y + 0.7, Math.min(p.y + 2, from.y));
     const gap = src.aimed ? Math.hypot(src.ax - ox, src.az - oz) : 9;
     const prey = src.aimed ? this.h.mobs.find((m) => m.alive && Math.hypot(m.x - src.ax, m.z - src.az) < 0.8) : undefined;
     const ty = prey ? prey.y + prey.alt + prey.crown * prey.scale * 0.5 : p.y + 1;
-    if (basic) vfx.spark(from.x, from.y, from.z, src.hue, 0.7, 0.14);
+    if (basic && !at) vfx.spark(from.x, from.y, from.z, src.hue, 0.7, 0.14);
     for (let i = 0; i < n; i++) {
       if (this.bolts.length > 44) return;
       const w = Math.atan2(src.fx, src.fz) + (i - (n - 1) / 2) * (a.s ?? 0.16);
@@ -812,8 +902,8 @@ export class Combat {
       this.bolts.push({
         x: ox, y: oy, z: oz, vx: dx * v, vz: dz * v,
         vy: lob ? (ty - 0.4 - oy) / time + (g * time) / 2 : ((ty - oy) / Math.max(1.5, gap)) * v,
-        g, life: a.t && shape === "axe" ? a.t * 2 : basic ? this.cls.basic.range / v + 0.25 : 1.15, dmg: a.m ?? 1,
-        r: (a.r ?? 0.42) + (shape === "crescent" ? 0.35 : 0), hits: new Set(), pierce: !!a.pierce, home: !!a.home, back: shape === "axe",
+        g, life: a.t && (a.back || shape === "axe") ? a.t * 2 : basic ? this.basic.range / v + 0.25 : 1.15, dmg: a.m ?? 1,
+        r: (a.r ?? 0.42) + (shape === "crescent" ? 0.35 : 0), hits: new Set(), pierce: !!a.pierce, home: !!a.home, back: !!a.back || shape === "axe", jumps: a.jump ?? 0,
         act: a, src, shot: vfx.shot(shape, a.hue ?? src.hue, a.boom && a.boom > 2 ? 1.35 : 1), basic,
       });
     }
@@ -862,13 +952,47 @@ export class Combat {
           this.h.audio.hit();
           if (first) this.h.freezeFrame(0.02);
         }
+        if (b.act.fuse) this.fuse(b, m);
+        if (b.jumps > 0 && this.bounce(b)) break;
         if (!b.pierce) end = true;
       }
       if (!end) continue;
       if (b.act.boom) this.explode(b);
+      if (b.act.plant) this.arts.plant(b.x, this.h.floor(b.x, b.z, p.y + 0.8), b.z, b.src.hue, b.shot.shape);
+      if (b.act.then && !(b.act.fuse && b.hits.size)) for (const a of b.act.then) this.doAct(a, { ...b.src, fx: b.vx / v, fz: b.vz / v, aimed: false }, b);
       vfx.endShot(b.shot, !b.back);
       this.bolts.splice(i, 1);
     }
+  }
+
+  /** Pula para o próximo que ainda não apanhou. */
+  private bounce(b: Bolt) {
+    const m = this.nearest(b.x, b.z, 8, b.hits);
+    if (!m) return false;
+    b.jumps--;
+    if (b.act.boom) this.explode(b);
+    const v = Math.hypot(b.vx, b.vz) || 1;
+    const dx = m.x - b.x;
+    const dz = m.z - b.z;
+    const l = Math.hypot(dx, dz) || 1;
+    b.vx = (dx / l) * v;
+    b.vz = (dz / l) * v;
+    b.vy = ((m.y + 0.9 - b.y) / l) * v;
+    b.life = 1;
+    this.h.vfx.spark(b.x, b.y, b.z, b.src.hue, 1.4, 0.18);
+    return true;
+  }
+
+  /** Fica cravado no alvo, pisca cada vez mais rápido e estoura. */
+  private fuse(b: Bolt, m: Mob) {
+    const { vfx } = this.h;
+    const t = b.act.fuse!;
+    const hue = b.act.hue ?? b.src.hue;
+    for (let i = 0; i < 6; i++) this.after(t * (1 - (1 - i / 6) ** 1.6), () => vfx.spark(m.x, m.y + m.alt + m.crown * m.scale * 0.6, m.z, hue, 1 + i * 0.2, 0.14));
+    this.after(t, () => {
+      for (const a of b.act.then ?? []) this.doAct(a, { ...b.src, aimed: false }, { x: m.x, z: m.z });
+      this.h.shake(0.2);
+    });
   }
 
   private explode(b: Bolt) {
@@ -1011,6 +1135,7 @@ export class Combat {
 
   killed(m: Mob) {
     const { p, vfx } = this.h;
+    this.arts.fell(m);
     this.gainRes(this.cls.res.kill);
     const fx = m.fx;
     if (this.race.id === "licano") this.hunt = 4;
@@ -1076,6 +1201,12 @@ export class Combat {
     }
     if (!d.act.m) return;
     for (const m of this.inside(p.x, p.z, REACH, -1, 0, 1)) {
+      if (d.act.carry && d.hits.has(m.id) && !m.boss) {
+        // Vai no escudo até o fim da corrida.
+        const k = 1 - m.poise * 0.8;
+        this.h.pushMob(m, p.dashX * p.dashV * dt * k, p.dashZ * p.dashV * dt * k);
+        m.stun = Math.max(m.stun, 0.2);
+      }
       if (d.hits.has(m.id)) continue;
       d.hits.add(m.id);
       this.strike(m, d.src, d.act.m, d.act);
@@ -1265,10 +1396,10 @@ export class Combat {
     }
 
     if (this.run) {
-      const { dom, src } = this.run;
+      const { acts, src } = this.run;
       const u = p.poseT > 0 ? p.poseT : 1;
-      while (this.run && this.run.next < dom.acts.length && dom.acts[this.run.next].at <= u) this.doAct(dom.acts[this.run.next++], src);
-      if (this.run && (this.run.next >= dom.acts.length || p.dead)) this.run = null;
+      while (this.run && this.run.next < acts.length && acts[this.run.next].at <= u) this.doAct(acts[this.run.next++], src);
+      if (this.run && (this.run.next >= acts.length || p.dead)) this.run = null;
     }
     for (let i = 0; i < this.later.length; i++) this.later[i].t -= dt;
     const due = this.later.filter((l) => l.t <= 0);
@@ -1277,6 +1408,8 @@ export class Combat {
       for (const l of due) l.run();
     }
 
+    if (this.stages && (this.stages.t -= dt) <= 0) this.stages = null;
+    this.arts.step(dt);
     this.stepBolts(dt);
     this.stepZones(dt);
     this.stepAllies(dt);

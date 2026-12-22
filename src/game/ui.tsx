@@ -32,6 +32,34 @@ import {
   Target,
   Wind,
   Zap,
+  Anchor,
+  Bird,
+  Bomb,
+  Bone,
+  BrickWall,
+  CircleDashed,
+  Coins,
+  Combine,
+  Dices,
+  Dna,
+  Drama,
+  Droplets,
+  FastForward,
+  Fence,
+  Flower2,
+  Grab,
+  Hand,
+  Link2,
+  Orbit,
+  RefreshCw,
+  Rocket,
+  Shell,
+  ShieldAlert,
+  Slash,
+  Tornado,
+  Volume2,
+  WandSparkles,
+  Waves,
   type LucideIcon,
   Sword,
   Swords,
@@ -167,7 +195,7 @@ function Gate({
       </div>
 
       <ul className="mt-2 flex flex-col gap-3">
-        <Fact icon={<Trees className="size-5" />} title="20 raças, 30 classes" text="Cada uma com corpo, arma, golpes, recurso e mecânica próprios." />
+        <Fact icon={<Trees className="size-5" />} title="20 raças, 30 classes" text="Cada uma com corpo, arma, golpes, fôlego, mana e mecânica próprios." />
         <Fact icon={<Swords className="size-5" />} title="Classes até SSS+" text="69 monstros que evoluem, um boss em cada bioma e três que ninguém anuncia." />
         <Fact icon={<Pickaxe className="size-5" />} title="Minerar e forjar" text="Onze minérios, ferramentas e armas feitas na bigorna." />
         <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text={desk ? "Só no seu terreno. A tecla B troca a espada pelo martelo." : "Só no seu terreno. O resto do mundo ninguém destrói."} />
@@ -201,6 +229,7 @@ function World({ save }: { save: Save }) {
   const [birth, setBirth] = useState(false);
   const [full, setFull] = useState(false);
   const [held, setHeld] = useState(false);
+  const [look] = useState(() => lookFrom((dx, dy) => engineRef.current?.dragLook(dx, dy)));
   const device = useDevice();
   const desk = device === "desk";
   const deskRef = useRef(desk);
@@ -332,17 +361,13 @@ function World({ save }: { save: Save }) {
             />
             {hud && hud.shield > 0 && <div className="absolute inset-y-0 left-0 border-r-2 border-fg bg-fg/45" style={{ width: `${hud.shield * 100}%` }} />}
           </div>
-          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-line" role="meter" aria-label={hud?.res.name ?? "Recurso"} aria-valuenow={hud?.res.amount ?? 0}>
-            <div className="h-full transition-[width] duration-100" style={{ width: `${(hud?.res.value ?? 0) * 100}%`, background: hud?.res.color }} />
-          </div>
-          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-line">
+          <Pool name={hud?.res.name ?? "Mana"} now={hud?.res.amount ?? 0} max={hud?.res.max ?? 100} color={hud?.res.color ?? "var(--color-line)"} />
+          <Pool name="Fôlego" now={Math.floor((hud?.stamina ?? 1) * (hud?.stamMax ?? 100))} max={hud?.stamMax ?? 100} color="var(--color-stamina)" />
+          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-line" role="meter" aria-label="Experiência" aria-valuenow={hud?.xp ?? 0}>
             <div
               className="h-full bg-accent"
               style={{ width: hud ? `${Math.max(0, Math.min(100, (hud.xp / hud.xpNeed) * 100))}%` : "0%" }}
             />
-          </div>
-          <div className="mt-1.5 h-1.5 w-4/5 overflow-hidden rounded-full bg-line" role="meter" aria-label="Fôlego" aria-valuenow={Math.round((hud?.stamina ?? 1) * 100)}>
-            <div className="h-full bg-stamina transition-[width] duration-100" style={{ width: `${(hud?.stamina ?? 1) * 100}%` }} />
           </div>
           <p className="mt-2 truncate font-display text-lg leading-none text-fg">
             {hud?.biome ?? "…"}
@@ -354,14 +379,14 @@ function World({ save }: { save: Save }) {
               {hud.mech.name}
               <span className="flex gap-1" aria-label={`${hud.mech.now} de ${hud.mech.max}`}>
                 {Array.from({ length: hud.mech.max }, (_, i) => (
-                  <span key={i} className="size-2 rotate-45 border" style={{ borderColor: hud.res.color, background: i < hud.mech.now ? hud.res.color : "transparent" }} />
+                  <span key={i} className="size-2 rotate-45 border" style={{ borderColor: hud.hue, background: i < hud.mech.now ? hud.hue : "transparent" }} />
                 ))}
               </span>
             </p>
           )}
           {hud?.buff && <p className="mt-1 text-xs text-accent">{hud.buff}</p>}
         </div>
-        <div className="pointer-events-auto flex flex-col items-end gap-2 [@media(max-height:440px)]:flex-row-reverse [@media(max-height:440px)]:items-start">
+        <div className="flex flex-col items-end gap-2 [&_button]:pointer-events-auto [@media(max-height:440px)]:flex-row-reverse [@media(max-height:440px)]:items-start">
           <button type="button" aria-label="Abrir o mapa" onClick={() => openPanel("map")}>
             <canvas ref={mapRef} width={168} height={168} className="h-16 w-16 rounded-lg border border-line sm:h-28 sm:w-28" />
           </button>
@@ -389,7 +414,7 @@ function World({ save }: { save: Save }) {
               </button>
             </div>
           ) : (
-          <div className="pointer-events-auto flex gap-2">
+          <div className="flex gap-2">
             <button
               type="button"
               aria-label="Mochila"
@@ -490,7 +515,7 @@ function World({ save }: { save: Save }) {
 
       {!desk && (
       <div className="safe-b pointer-events-none absolute inset-x-0 bottom-0 z-20">
-        <div className="relative h-44">
+        <div className="relative h-44" {...look}>
           <Stick
             onChange={(x, y) => {
               const engine = engineRef.current;
@@ -579,7 +604,7 @@ function World({ save }: { save: Save }) {
           </Pad>
           {SLOTS.map((slot, i) => (
             <Pad key={i} {...slot}>
-              <SkillButton slot={i} dom={doms[i]} skill={hud?.skills[i]} color={hud?.res.color} onPress={() => engineRef.current?.requestSkill(i)} />
+              <SkillButton slot={i} dom={doms[i]} skill={hud?.skills[i]} color={hud?.hue} onPress={() => engineRef.current?.requestSkill(i)} />
             </Pad>
           ))}
         </div>
@@ -678,14 +703,37 @@ function Pad({ x, y, size, children }: { x: number; y: number; size: number; chi
   );
 }
 
+/** Barra que cresce com o total: cavaleiro tem fôlego comprido, mago tem mana comprida. */
+function Pool({ name, now, max, color }: { name: string; now: number; max: number; color: string }) {
+  return (
+    <div className="mt-1.5 flex items-center gap-1.5">
+      <div
+        className="h-2 overflow-hidden rounded-full bg-line"
+        style={{ width: `${Math.min(84, 22 + (max / 250) * 62)}%` }}
+        role="meter"
+        aria-label={name}
+        aria-valuenow={now}
+        aria-valuemin={0}
+        aria-valuemax={max}
+      >
+        <div className="h-full transition-[width] duration-100" style={{ width: `${Math.min(100, (now / max) * 100)}%`, background: color }} />
+      </div>
+      <span className="text-[0.6875rem] leading-none text-fg tabular-nums">{now}</span>
+    </div>
+  );
+}
+
 const ICONS: Partial<Record<ActKind, LucideIcon>> = {
   cut: Sword, nova: Sun, bolt: Send, beam: Minus, dash: ChevronsRight, blink: Wind, leap: ArrowUp, rain: CloudHail, zone: Target,
   buff: Flame, heal: Heart, shield: Shield, pull: Magnet, summon: Ghost, execute: Skull, chain: Zap, rewind: RotateCcw, freeze: Snowflake,
   vanish: EyeOff, pillar: ArrowDown, spikes: Mountain, command: PawPrint, reload: RotateCw,
+  guard: ShieldAlert, wave: Waves, orbit: Orbit, trap: Bomb, mark: Crosshair, tether: Link2, wall: BrickWall, vortex: Tornado, breath: Volume2, ray: Slash,
+  flurry: Swords, grab: Grab, lure: Drama, charm: WandSparkles, form: Dna, whirl: RefreshCw, spiral: Shell, shove: Hand, clash: Combine, bubble: CircleDashed,
+  cage: Fence, corpse: Bone, meteor: Rocket, familiar: Bird, leech: Droplets, dice: Dices, zip: Anchor, anchor: Anchor, haste: FastForward, toss: Coins, bloom: Flower2,
 };
 /** O ícone vem do efeito que mais define o dom. */
 function iconOf(dom: Dom): LucideIcon {
-  const order: ActKind[] = ["freeze", "rewind", "summon", "command", "rain", "chain", "execute", "pillar", "shield", "pull", "leap", "dash", "blink", "vanish", "beam", "bolt", "spikes", "zone", "heal", "nova", "cut", "buff"];
+  const order: ActKind[] = ["form", "dice", "guard", "tether", "corpse", "cage", "meteor", "familiar", "wall", "vortex", "bubble", "lure", "whirl", "flurry", "grab", "mark", "orbit", "trap", "breath", "ray", "leech", "spiral", "clash", "wave", "zip", "charm", "shove", "bloom", "toss", "haste", "freeze", "rewind", "summon", "command", "rain", "chain", "execute", "pillar", "shield", "pull", "leap", "dash", "blink", "vanish", "beam", "bolt", "spikes", "zone", "heal", "nova", "cut", "buff"];
   const k = order.find((o) => dom.acts.some((a) => a.k === o)) ?? "cut";
   return ICONS[k] ?? Sparkles;
 }
@@ -720,6 +768,34 @@ function press(run: () => void) {
       if (e.detail === 0) run();
     },
     onContextMenu: (e: MouseEvent) => e.preventDefault(),
+  };
+}
+
+/**
+ * Arrasto que começa em cima de um botão, ou ao lado do polegar que já segura o
+ * manche: o botão continua valendo e o dedo também gira a câmera.
+ */
+function lookFrom(turn: (dx: number, dy: number) => void) {
+  const fingers = new Map<number, { x: number; y: number; moved: number }>();
+  const drop = (e: PointerEvent) => void fingers.delete(e.pointerId);
+  return {
+    onPointerDownCapture: (e: PointerEvent) => {
+      const stick = (e.target as Element).closest("[data-stick]");
+      if (e.pointerType === "mouse" || (stick && !stick.hasAttribute("data-held"))) return;
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0 });
+    },
+    onPointerMoveCapture: (e: PointerEvent) => {
+      const f = fingers.get(e.pointerId);
+      if (!f) return;
+      const dx = e.clientX - f.x;
+      const dy = e.clientY - f.y;
+      f.x = e.clientX;
+      f.y = e.clientY;
+      f.moved += Math.abs(dx) + Math.abs(dy);
+      if (f.moved > 9) turn(dx, dy);
+    },
+    onPointerUpCapture: drop,
+    onPointerCancelCapture: drop,
   };
 }
 
@@ -763,6 +839,7 @@ function SkillButton({
   const ult = slot === 3;
   const ready = !skill || skill.cd <= 0.05;
   const paid = skill?.paid ?? true;
+  const again = skill?.again ?? false;
   const pct = skill && skill.maxCd > 0 ? Math.min(1, skill.cd / skill.maxCd) : 0;
   const Icon = iconOf(dom);
   return (
@@ -771,8 +848,8 @@ function SkillButton({
       disabled={!skill}
       aria-label={skill ? `${skill.name}, rank ${skill.rank}, custa ${skill.cost}` : "Dom"}
       {...press(onPress)}
-      className={`relative flex size-full touch-none items-center justify-center rounded-full border-2 bg-bg/85 active:scale-95 ${ready && paid ? "text-fg" : "text-muted"}`}
-      style={{ borderColor: ready && paid ? (ult ? "var(--color-accent)" : color) : "var(--color-line)" }}
+      className={`relative flex size-full touch-none items-center justify-center rounded-full border-2 bg-bg/85 active:scale-95 ${ready && paid ? "text-fg" : "text-muted"} ${again ? "ring-4 ring-accent/60" : ""}`}
+      style={{ borderColor: again ? "var(--color-accent)" : ready && paid ? (ult ? "var(--color-accent)" : color) : "var(--color-line)" }}
     >
       <Icon className={`pointer-events-none ${ult ? "size-7" : "size-6"} ${ready && !paid ? "opacity-50" : ""}`} />
       {!ready && (
@@ -783,6 +860,9 @@ function SkillButton({
           />
           <span className="pointer-events-none absolute font-display text-lg leading-none text-fg">{Math.ceil(skill?.cd ?? 0)}</span>
         </>
+      )}
+      {skill && ready && (
+        <span className={`pointer-events-none absolute -bottom-1 whitespace-nowrap rounded-full bg-bg px-1.5 text-[0.6875rem] leading-tight tabular-nums ${paid ? "text-fg" : "text-danger"}`}>{again ? "de novo" : skill.cost}</span>
       )}
       {ult && <Sparkles className="pointer-events-none absolute top-0.5 right-0.5 size-3 text-accent" />}
     </button>
@@ -799,6 +879,7 @@ function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void;
   const base = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [shift, setShift] = useState({ x: 0, y: 0 });
+  const [held, setHeld] = useState(false);
   const cur = useRef({ x: 0, y: 0 });
   const center = useRef({ x: 0, y: 0 });
   const press = useRef({ id: -1, at: 0 });
@@ -822,6 +903,7 @@ function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void;
 
   function rest() {
     press.current.id = -1;
+    setHeld(false);
     cur.current = { x: 0, y: 0 };
     setKnob({ x: 0, y: 0 });
     setShift({ x: 0, y: 0 });
@@ -843,6 +925,7 @@ function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void;
     if (press.current.id !== -1 || !base.current) return;
     const now = performance.now();
     press.current = { id: e.pointerId, at: now };
+    setHeld(true);
     const r = base.current.getBoundingClientRect();
     const home = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     const off = { x: e.clientX - home.x, y: e.clientY - home.y };
@@ -877,7 +960,8 @@ function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void;
   return (
     <div
       data-stick
-      className="pointer-events-auto absolute bottom-0 left-0 h-64 w-[44%] max-w-72 touch-none"
+      data-held={held || undefined}
+      className="pointer-events-auto absolute bottom-0 left-0 size-48 touch-none"
       onPointerDown={begin}
       onPointerMove={(e) => {
         if (e.pointerId === press.current.id) move(e.clientX, e.clientY);
@@ -1022,8 +1106,8 @@ function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose
         </ul>
         <p className="mt-3 text-sm leading-snug text-muted">
           {desk
-            ? "WASD anda e o mouse olha em volta. Shift rola, gasta fôlego e te deixa intocável por um instante; segurar corre. O botão direito trava a câmera na cria à frente."
-            : "O manche anda pra qualquer lado. O corpo vira junto. Arrastar o chão gira a câmera. Rolar gasta fôlego e te deixa intocável por um instante. Segurar o botão de rolar corre. A mira trava a câmera na cria à frente; deslizar o dedo troca de alvo."}
+            ? "WASD anda e o mouse olha em volta. Bater com arma gasta fôlego; dons e golpes de mago gastam mana. Shift rola, gasta fôlego e te deixa intocável por um instante; segurar corre. O botão direito trava a câmera na cria à frente."
+            : "O manche anda pra qualquer lado. O corpo vira junto. Arrastar qualquer ponto da tela gira a câmera, até o céu. Bater com arma gasta fôlego; dons e golpes de mago gastam mana. Rolar gasta fôlego e te deixa intocável por um instante. Segurar o botão de rolar corre. A mira trava a câmera na cria à frente; deslizar o dedo troca de alvo."}
         </p>
       </div>
       <button

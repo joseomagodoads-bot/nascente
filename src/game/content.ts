@@ -209,10 +209,12 @@ export type HudSkill = {
   ult: boolean;
   cd: number;
   maxCd: number;
-  /** Custo no recurso da classe, já com os descontos do momento. */
+  /** Custo em mana, já com os descontos do momento. */
   cost: number;
   /** Tem recurso para usar agora. */
   paid: boolean;
+  /** Outra etapa do mesmo dom espera o toque. */
+  again: boolean;
 };
 
 export type HudTarget = {
@@ -229,8 +231,11 @@ export type HudTarget = {
 export type HudSnap = {
   hp: number;
   maxHp: number;
-  /** 0 a 1. */
+  /** 0 a 1, e quanto cabe. */
   stamina: number;
+  stamMax: number;
+  /** Cor da classe. */
+  hue: string;
   /** Câmera travada em `target`. */
   locked: boolean;
   level: number;
@@ -240,8 +245,8 @@ export type HudSnap = {
   biomeId: BiomeId;
   race: string;
   cls: string;
-  /** Mana, fúria, foco... `value` de 0 a 1. */
-  res: { name: string; color: string; value: number; amount: number };
+  /** Mana, ou sangue no hemomante. `value` de 0 a 1. */
+  res: { name: string; color: string; value: number; amount: number; max: number };
   /** Escudo como fração da vida máxima. */
   shield: number;
   /** Cargas da mecânica da classe. `max` 0 não mostra nada. */

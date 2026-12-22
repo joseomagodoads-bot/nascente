@@ -103,7 +103,8 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
                 <Stat name="Força" v={race.force} />
                 <Stat name="Magia" v={race.magic} />
                 <Stat name="Passo" v={race.spd} />
-                <Stat name="Recurso" v={race.mana} />
+                <Stat name="Mana" v={race.mana} />
+                <Stat name="Fôlego" v={race.stam} />
                 <Stat name="Recarga" v={2 - race.cdr} />
               </dl>
             </>
@@ -168,6 +169,7 @@ function Stat({ name, v }: { name: string; v: number }) {
 /** Mecânica e dons da classe. Tocar num deles mostra no palco. */
 function Kit({ soul, onPlay }: { soul: Soul; onPlay: (i: number) => void }) {
   const cls = classById(soul.cls);
+  const race = raceById(soul.race);
   const doms = domsOf(soul.cls, soul.dom);
   const [open, setOpen] = useState(-1);
   const at = open >= 0 ? doms[open] : null;
@@ -212,6 +214,9 @@ function Kit({ soul, onPlay }: { soul: Soul; onPlay: (i: number) => void }) {
             {cls.role}. {cls.blurb}
             <br />
             <b className="text-fg">{cls.mech.name}.</b> {cls.mech.text}
+            <br />
+            Fôlego {Math.round(cls.stam * race.stam)}
+            {cls.res.blood ? ", paga os dons com a própria vida" : `, mana ${Math.round(cls.res.pool * race.mana)}`}. O golpe comum gasta {cls.basic.mana ? "mana" : cls.basic.stam[0] ? "fôlego" : "nada"}.
           </>
         )}
       </p>

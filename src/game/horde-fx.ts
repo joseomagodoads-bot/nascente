@@ -114,8 +114,12 @@ export class HordeFx {
     this.spikes.customDepthMaterial = CROWD_SHADOW;
     for (let i = 0; i < SPIKES; i++) this.spikes.setColorAt(i, this.c.set(0xffffff));
 
-    const tube = new THREE.CylinderGeometry(0.5, 0.5, 1, 14, 1, true).translate(0, 0.5, 0);
-    this.pillars = this.mesh(tube, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), PILLARS, 5);
+    const tube = new THREE.CylinderGeometry(0.5, 0.5, 1, 14, 4, true).translate(0, 0.5, 0);
+    // A luz morre antes da borda de cima: preto somado não aparece.
+    const fade = new Float32Array(tube.attributes.position.count * 3);
+    for (let i = 0; i < fade.length; i++) fade[i] = Math.pow(1 - tube.attributes.position.getY(Math.floor(i / 3)), 2.6) * 1.8;
+    tube.setAttribute("color", new THREE.BufferAttribute(fade, 3));
+    this.pillars = this.mesh(tube, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), PILLARS, 5);
     for (let i = 0; i < PILLARS; i++) this.pillars.setColorAt(i, this.c.set(0));
 
     const orb = new THREE.IcosahedronGeometry(0.5, 1);

@@ -1,3 +1,5 @@
+import { ARTS } from "./clips-arts.ts";
+
 /**
  * Biblioteca de animações do herói.
  *
@@ -1211,7 +1213,7 @@ export const CLIPS = {
 } satisfies Record<string, Clip>;
 
 export type ClipId = keyof typeof CLIPS;
-const ALL: Record<string, Clip> = CLIPS;
+const ALL: Record<string, Clip> = { ...CLIPS, ...ARTS };
 /** Versão canhota: metade dos golpes de uma mão alterna o lado de vez em quando. */
 export const LEFT: Record<string, Clip> = { jab: mirror(CLIPS.cross), cross: mirror(CLIPS.jab), roundhouse: mirror(CLIPS.roundhouse) };
 
@@ -1256,4 +1258,4 @@ export function sampleClip(id: string, t: number, base: Pose, out: Pose, left = 
 }
 
 /** Quantas animações existem, contando as versões canhotas. */
-export const CLIP_COUNT = Object.keys(CLIPS).length + Object.keys(LEFT).length;
+export const CLIP_COUNT = Object.keys(ALL).length + Object.keys(LEFT).length;

@@ -53,7 +53,7 @@ export type RaceDef = {
   id: RaceId;
   name: string;
   blurb: string;
-  /** Vida, dano físico, dano mágico, passo, recarga (menor é melhor), recurso e fôlego. */
+  /** Vida, dano físico, dano mágico, passo, recarga (menor é melhor), mana e fôlego. */
   hp: number;
   force: number;
   magic: number;
@@ -222,7 +222,7 @@ export const RACES: RaceDef[] = [
     name: "Tritão",
     blurb: "Trouxe a maré no pulmão.",
     hp: 1.04, force: 1, magic: 1.1, spd: 1, cdr: 0.96, mana: 1.2, stam: 1,
-    trait: { name: "Maré cheia", text: "O recurso da classe volta 35% mais rápido." },
+    trait: { name: "Maré cheia", text: "A mana volta 35% mais rápido." },
     body: body({ height: 1.02, bulk: 1.02, mane: "fin", beard: false, ears: "fin", tail: "fin", pat: PAT.scales, skins: [0x3f8a9a, 0x5aa88a, 0x4a6ab0, 0x9a7ac0, 0xc87a6a], eyes: [0xf0e070, 0xa0fff0, 0xffffff], gaze: 0.6, hairs: [0x2a5a7a, 0xe07a5a, 0x5ad0c0], vein: 0x70ffe8 }),
   },
   {
@@ -238,7 +238,7 @@ export const RACES: RaceDef[] = [
     name: "Silvano",
     blurb: "Raiz por dentro, paciência por fora.",
     hp: 1.15, force: 0.98, magic: 1.1, spd: 0.94, cdr: 0.96, mana: 1.1, stam: 1,
-    trait: { name: "Criar raiz", text: "Parado, recupera vida e recurso bem mais rápido." },
+    trait: { name: "Criar raiz", text: "Parado, recupera vida e mana bem mais rápido." },
     body: body({ height: 1.09, bulk: 1, mane: "leaf", beard: true, ears: "none", horns: "antler", pat: PAT.bark, skins: [0x7a5a3c, 0x5a4a34, 0x9a8a6a, 0x4a5a3a], eyes: [0xa0f060, 0xf0d060], gaze: 0.8, hairs: [0x4a8a3a, 0xc07a2a, 0xe0a0b8, 0x8ab04a], vein: 0x9af05a }),
   },
   {

@@ -129,7 +129,7 @@ function SkillBar({ hud }: { hud: HudSnap }) {
         return (
           <li
             key={`${i}-${s.name}`}
-            className={`relative flex h-16 w-24 flex-col justify-end overflow-hidden rounded-lg border bg-bg/85 px-2 pb-1.5 ${s.ult ? "border-accent" : "border-line"}`}
+            className={`relative flex h-16 w-24 flex-col justify-end overflow-hidden rounded-lg border bg-bg/85 px-2 pb-1.5 ${s.ult || s.again ? "border-accent" : "border-line"}`}
           >
             <span
               className="absolute inset-x-0 bottom-0 bg-fg/15"
@@ -141,8 +141,8 @@ function SkillBar({ hud }: { hud: HudSnap }) {
             <span className="absolute top-1.5 right-2 font-display text-sm text-accent">
               {ready ? s.rank : Math.ceil(s.cd)}
             </span>
-            <span className="relative text-[0.6875rem] leading-tight" style={{ color: s.paid ? hud.res.color : "var(--color-danger)" }}>
-              {s.cost}
+            <span className="relative text-[0.6875rem] leading-tight" style={{ color: s.again ? "var(--color-accent)" : s.paid ? hud.res.color : "var(--color-danger)" }}>
+              {s.again ? "de novo" : s.cost}
             </span>
             <span className={`relative truncate text-xs ${free ? "text-fg" : "text-muted"}`}>
               {s.name}

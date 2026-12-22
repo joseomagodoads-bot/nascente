@@ -64,6 +64,8 @@ export type Mob = {
   oy: number;
   oz: number;
   lift: number;
+  /** Altura a que um golpe do herói o jogou. */
+  air?: number;
   face: number;
   phase: number;
   speed: number;
@@ -217,6 +219,8 @@ export type Stage = {
     x: number; y: number; z: number; yaw: number; hp: number; maxHp: number; dead: boolean; level: number;
     grounded: boolean; rollT: number; striking: boolean; poseT: number; stamina: number;
   };
+  /** Isca do herói perto dali, se houver. */
+  bait: (x: number, z: number) => { x: number; y: number; z: number } | null;
   /** Barulho que o herói faz: 0 parado, 0.5 andando, 1 correndo, 1.6 lutando. */
   noise(): number;
   /** `soft`: veneno e queimadura, sem empurrão nem instante intocável. */
@@ -400,7 +404,7 @@ export class Horde {
     m.x = m.ox = m.homeX = m.wx = m.lastX = x;
     m.y = m.oy = y;
     m.z = m.oz = m.homeZ = m.wz = m.lastZ = z;
-    m.lift = m.speed = m.age = m.hurt = m.stun = m.slow = m.after = m.dying = m.wait = m.under = m.sink = m.ghost = m.soarT = m.dashT = 0;
+    m.air = m.lift = m.speed = m.age = m.hurt = m.stun = m.slow = m.after = m.dying = m.wait = m.under = m.sink = m.ghost = m.soarT = m.dashT = 0;
     m.wardT = m.rageT = m.strain = m.daze = m.asleep = m.shift = m.flash = m.hopT = m.stuck = m.blind = m.react = m.combo = m.lastSince = 0;
     m.alt = m.oalt = def.fly ?? 0;
     m.pullT = m.gazeT = m.bank = 0;
@@ -737,7 +741,8 @@ export class Horde {
     m.oy = m.y + m.lift;
     m.oz = m.z;
     m.oalt = m.alt;
-    m.lift *= Math.exp(-dt * 11);
+    // No ar, quem manda na altura é o golpe que jogou para cima.
+    m.lift = m.air ? m.air : m.lift * Math.exp(-dt * 11);
     m.flash = Math.max(0, m.flash - dt * 1.4);
     if (!m.alive) {
       m.dying -= dt;
@@ -948,7 +953,10 @@ export class Horde {
     if (m.team === "ally") return best ? { x: best.x, y: best.y, z: best.z, mob: best } : null;
     const dp = p.dead ? 1e9 : Math.hypot(p.x - m.x, p.z - m.z);
     if (best && bd + 1.5 < dp) return { x: best.x, y: best.y, z: best.z, mob: best };
-    return p.dead ? null : { x: p.x, y: p.y, z: p.z, mob: null };
+    if (p.dead) return null;
+    // Isca no chão: ele vai no boneco. Boss não cai nessa.
+    const bait = m.boss ? null : this.on.bait(m.x, m.z);
+    return bait ? { x: bait.x, y: bait.y, z: bait.z, mob: null } : { x: p.x, y: p.y, z: p.z, mob: null };
   }
 
   /** Dentro do alcance percebe na hora, de qualquer lado; à frente, enxerga mais longe. Correr e bater denunciam. */
@@ -1932,6 +1940,10 @@ export class Horde {
       const u = 0.12 + Math.random() * 0.85;
       this.fx.bursts.emit(m.x - Math.sin(a) * z.r * u, y + (z.y + 0.5 - y) * u, m.z - Math.cos(a) * z.r * u, { n: 1, color: Math.random() < 0.3 ? 0xfff0b0 : hex, size: (0.3 + u * 0.6) * (m.boss ? 1.5 : 1), speed: 0.7, up: 0.7, life: 0.42, spread: 0.2 });
     }
+  }
+
+  eachShot(see: (s: Shot) => void) {
+    for (const s of this.shots) if (s.alive) see(s);
   }
 
   private stepShots(dt: number) {

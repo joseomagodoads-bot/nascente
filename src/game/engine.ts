@@ -81,7 +81,6 @@ const DT = 1 / 60;
 const MOB_SIGHT = 88;
 /** Nascer à vista, em campo aberto, só daqui para lá. */
 const MOB_OPEN = 80;
-const STAMINA = 100;
 const RUN_SPEED = 5.7;
 const HERO_R = 0.3;
 const MOB_POOL = 22;
@@ -90,6 +89,10 @@ const CAMP_R = 13;
 /** Por quanto tempo um botão apertado cedo demais ainda vale. */
 const BUFFER = 0.3;
 const CAM_PITCH = 0.27;
+/** Até onde a câmera desce, e até onde o olhar sobe (quase a pino) e baixa. */
+const ORBIT_LOW = -0.12;
+const LOOK_UP = -1.45;
+const LOOK_DOWN = 1.3;
 /** Radianos por pixel: atravessar um celular em pé vira cerca de 125°. */
 const LOOK_TURN = 0.0056;
 const MOUSE_TURN = 0.0024;
@@ -145,6 +148,8 @@ export class NascenteEngine {
   private camSide = 0;
   private camLift = 0;
   private camSlope = 0;
+  /** Quanto o dedo levantou o olhar com o alvo travado. */
+  private lockTilt = 0;
   private camFar = 5.1;
   private baseFov = 48;
   /** Giro pedido pelo dedo que a câmera ainda não fez. */
@@ -161,7 +166,6 @@ export class NascenteEngine {
   private readonly lockMark: THREE.Mesh;
   private hidden = 0;
   private swipe = 0;
-  private downAt = 0;
   private mouseHeld = false;
   private mouseSince = -1e6;
   /** O navegador não prende o mouse (página embutida): a câmera segue o cursor solto. */
@@ -224,12 +228,9 @@ export class NascenteEngine {
   private camYaw = 0;
   private camFree = 0;
   private camDist = 5.1;
-  private dragX = 0;
-  private dragY = 0;
   private dragging = false;
-  private dragMoved = 0;
-  private lookId = -1;
-  private readonly fingers = new Map<number, { x: number; y: number }>();
+  /** Dedos na tela: onde estão, quanto andaram, quando mexeram e quando desceram. */
+  private readonly fingers = new Map<number, { x: number; y: number; moved: number; at: number; down: number }>();
   private pinch = 0;
   private camTuned = false;
   private readonly pings: HTMLDivElement[] = [];
@@ -307,7 +308,7 @@ export class NascenteEngine {
     face: 0,
     phase: 0,
     air: 0,
-    stamina: STAMINA,
+    stamina: 100,
     stamWait: 0,
     pushX: 0,
     pushZ: 0,
@@ -378,6 +379,7 @@ export class NascenteEngine {
       save,
       audio: this.audio,
       hero: this.player,
+      bait: (x, z) => this.combat?.arts.bait(x, z) ?? null,
       noise: () => (this.player.poseT > 0 || this.player.rollT > 0 || this.sprinting ? 1.6 : Math.min(1, this.planar / RUN_SPEED)),
       hurtHero: (amount, by, soft) => this.hurtPlayer(amount, by, soft),
       hurtMob: (m, dmg, kx, kz) => this.hurtMob(m, dmg, kx, kz),
@@ -491,6 +493,7 @@ export class NascenteEngine {
       floatAt: (x, y, z, text, color) => this.floatAt(x, y, z, text, color),
       shake: (k) => (this.shake = Math.max(this.shake, k)),
       freezeFrame: (t) => (this.hitStop = Math.max(this.hitStop, t)),
+      eachShot: (see) => this.horde.eachShot(see),
     });
     this.combat.sceneAdd = (o) => this.scene.add(o);
 
@@ -584,20 +587,10 @@ export class NascenteEngine {
         if (this.mouseFree) return;
         if (e.button !== 0 && e.button !== 2) return;
       } else e.preventDefault();
-      this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (this.fingers.size >= 2) {
-        this.dragging = false;
-        this.lookId = -1;
-        this.pinch = this.fingerSpan();
-      } else {
-        this.dragging = true;
-        this.dragMoved = 0;
-        this.swipe = 0;
-        this.downAt = performance.now();
-        this.dragX = e.clientX;
-        this.dragY = e.clientY;
-        this.lookId = e.pointerId;
-      }
+      this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0, at: 0, down: performance.now() });
+      this.pinch = this.fingerSpan();
+      if (this.fingers.size === 1) this.swipe = 0;
+      this.dragging = true;
       try {
         this.canvas.setPointerCapture?.(e.pointerId);
       } catch {
@@ -618,51 +611,37 @@ export class NascenteEngine {
         this.lookBy(e.movementX, e.movementY, MOUSE_TURN, 110);
         return;
       }
-      if (!this.fingers.has(e.pointerId)) return;
+      const f = this.fingers.get(e.pointerId);
+      if (!f) return;
       if (e.cancelable) e.preventDefault();
-      this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (this.fingers.size >= 2) {
-        const span = this.fingerSpan();
-        if (this.pinch > 0) {
-          this.camDist = Math.min(8, Math.max(3.4, this.camDist - (span - this.pinch) * 0.018));
-        }
-        this.pinch = span;
-        return;
-      }
-      if (!this.dragging || e.pointerId !== this.lookId) return;
-      const dx = e.clientX - this.dragX;
-      this.dragX = e.clientX;
-      const dy = e.clientY - this.dragY;
-      this.dragY = e.clientY;
-      this.dragMoved += Math.abs(dx) + Math.abs(dy);
+      const dx = e.clientX - f.x;
+      const dy = e.clientY - f.y;
+      const now = performance.now();
+      f.x = e.clientX;
+      f.y = e.clientY;
+      f.moved += Math.abs(dx) + Math.abs(dy);
+      f.at = now;
+      // Pinça só quando os dois dedos se mexem: um polegar parado na tela não atrapalha o outro.
+      const span = this.fingerSpan();
+      const both = this.fingers.size === 2 && [...this.fingers.values()].every((o) => now - o.at < 90 && o.moved > 6);
+      if (both) this.camDist = Math.min(8, Math.max(3.4, this.camDist - (span - this.pinch) * 0.018));
+      this.pinch = span;
       // Os primeiros pixels podem ser só o tremor de um toque.
-      if (this.lock < 0 && this.dragMoved < 5) return;
+      if (this.lock < 0 && f.moved < 5) return;
       this.lookBy(dx, dy, LOOK_TURN, 44);
     };
     this.onPointerUp = (e) => {
-      const wasLook = e.pointerId === this.lookId;
-      const moved = this.dragMoved;
+      const f = this.fingers.get(e.pointerId);
+      if (!f) return;
       this.fingers.delete(e.pointerId);
-      if (wasLook) {
-        this.dragging = false;
-        this.lookId = -1;
-        const tap = e.type !== "pointercancel" && moved < 12 && performance.now() - this.downAt < 260 && (e.pointerType !== "mouse" || e.button === 0 || e.button === 2);
-        if (tap && e.pointerType === "mouse") this.mouseAct(e.button);
-        else if (tap) {
-          if (this.build) this.req.place = true;
-          else this.req.attack = true;
-        }
-      }
-      if (this.fingers.size < 2) this.pinch = 0;
-      const rest = [...this.fingers.entries()][0];
-      if (this.fingers.size === 1 && this.lookId < 0 && rest) {
-        // Depois da pinça, o dedo que ficou volta a girar a câmera sem valer como toque.
-        this.dragging = true;
-        this.lookId = rest[0];
-        this.dragX = rest[1].x;
-        this.dragY = rest[1].y;
-        this.dragMoved = 99;
-      }
+      this.dragging = this.fingers.size > 0;
+      this.pinch = this.fingerSpan();
+      const tap = e.type !== "pointercancel" && f.moved < 12 && performance.now() - f.down < 260;
+      if (!tap) return;
+      if (e.pointerType === "mouse") {
+        if (e.button === 0 || e.button === 2) this.mouseAct(e.button);
+      } else if (this.build) this.req.place = true;
+      else this.req.attack = true;
     };
     this.onMouseUp = (e) => {
       if (e.button === 0) this.holdMain = false;
@@ -681,7 +660,6 @@ export class NascenteEngine {
       this.mouseFree = false;
       this.mouseEdge = 0;
       this.dragging = false;
-      this.lookId = -1;
       this.fingers.clear();
       this.swipe = 0;
       const asked = this.mouseAsked;
@@ -693,7 +671,6 @@ export class NascenteEngine {
       if (this.mouseFree || !this.mouseClick || performance.now() - this.mouseSince < 2000) return;
       this.mouseFree = true;
       this.dragging = false;
-      this.lookId = -1;
       this.fingers.clear();
       this.onMouse?.(true, true);
     };
@@ -794,7 +771,11 @@ export class NascenteEngine {
 
   /** Gira a câmera; com alvo travado, um deslize maior que `flick` troca de alvo. */
   private lookBy(dx: number, dy: number, rate: number, flick: number) {
+    const tilt = dy * rate * this.prefs.look * (rate === MOUSE_TURN ? 0.85 : 0.68) * (this.prefs.invertY ? -1 : 1);
     if (this.lock >= 0) {
+      // Travado, o dedo ainda levanta e baixa o olhar; de lado, troca de alvo.
+      this.lockTilt = Math.min(0.7, Math.max(-1.1, this.lockTilt + tilt));
+      this.camFree = 1.6;
       this.swipe += dx;
       if (Math.abs(this.swipe) < flick) return;
       const next = this.pickLock(LOCK_RANGE, this.swipe > 0 ? 1 : -1);
@@ -805,10 +786,14 @@ export class NascenteEngine {
       this.swipe = 0;
       return;
     }
-    const turn = rate * this.prefs.look;
-    this.owedYaw -= dx * turn;
-    this.owedPitch += dy * turn * (rate === MOUSE_TURN ? 0.85 : 0.68) * (this.prefs.invertY ? -1 : 1);
+    this.owedYaw -= dx * rate * this.prefs.look;
+    this.owedPitch += tilt;
     this.camFree = 1.6;
+  }
+
+  /** O dedo que começou num botão ou ao lado do manche também gira a câmera. */
+  dragLook(dx: number, dy: number) {
+    this.lookBy(dx, dy, LOOK_TURN, 44);
   }
 
   unlock() {
@@ -1066,7 +1051,7 @@ export class NascenteEngine {
     p.lunge = 0;
     p.dashT = p.leapT = 0;
     p.pushX = p.pushZ = 0;
-    p.stamina = STAMINA;
+    p.stamina = this.combat.stamMax;
     p.grounded = true;
     this.velX = this.velZ = 0;
     this.wish = null;
@@ -1141,7 +1126,8 @@ export class NascenteEngine {
     p.hurt = Math.max(0, p.hurt - dt);
     p.lift *= Math.exp(-dt * 13);
     p.stamWait = Math.max(0, p.stamWait - dt);
-    if (p.stamWait <= 0) p.stamina = Math.min(STAMINA, p.stamina + dt * 42);
+    // Lutando volta um fio; parado volta tudo. Zerado, só depois da pausa.
+    if (p.stamWait <= 0 || p.stamina > 0) p.stamina = Math.min(this.combat.stamMax, p.stamina + dt * this.combat.wind * (p.stamWait > 0 ? 0.3 : 1));
     p.rollCd = Math.max(0, p.rollCd - dt);
     p.comboT = Math.max(0, p.comboT - dt);
     if (p.poseT > 0) {
@@ -1529,7 +1515,7 @@ export class NascenteEngine {
   private spend(cost: number) {
     const p = this.player;
     p.stamina = Math.max(0, p.stamina - cost);
-    p.stamWait = p.stamina <= 0 ? 0.9 : 0.45;
+    p.stamWait = p.stamina <= 0 ? 0.6 : 0.45;
   }
 
   private playClip(id: string, dur: number) {
@@ -1597,7 +1583,8 @@ export class NascenteEngine {
   /** Quanto o herói ainda anda no meio de um golpe: quem atira ou toca anda mais. */
   private get moving() {
     const c = this.combat.cls;
-    return c.id === "bardo" ? 0.8 : c.basic.shot ? 0.42 : 0.12;
+    if (this.combat.arts.glide) return this.combat.arts.glide;
+    return c.id === "bardo" ? 0.8 : this.combat.basic.shot ? 0.42 : 0.12;
   }
 
   private get gliding() {
@@ -1658,7 +1645,9 @@ export class NascenteEngine {
   private basicAttack(): boolean {
     const p = this.player;
     if (this.works.target && !this.build && this.lock < 0) return this.startWork();
-    if (p.attackCd > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || p.stamina <= 0 || this.combat.casting) return false;
+    if (p.attackCd > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || this.combat.casting || this.combat.arts.busy) return false;
+    // Sem fôlego não se levanta a espada; magia não pede fôlego.
+    if (p.stamina <= 0 && this.combat.basic.stam[0] > 0) return false;
     if (p.poseT > 0 && p.poseT < CANCEL_AT) return false;
     p.combo = p.comboT > 0 ? p.combo + 1 : 0;
     const blow = this.combat.swing(p.combo, p.comboT > 0);
@@ -1669,14 +1658,14 @@ export class NascenteEngine {
       const to = this.toWorld(stick.x, stick.y);
       p.yaw = Math.atan2(-to.x, -to.z);
     }
-    const basic = this.combat.cls.basic;
+    const basic = this.combat.basic;
     const see = basic.shot ? basic.range : Math.max(3.6, basic.range + 1.2);
     const aim = this.facePrey(see);
     if (aim.dist < see) p.yaw = Math.atan2(-aim.fx, -aim.fz);
     this.playClip(blow.clip, blow.dur);
     p.left = blow.left;
     this.swingAt = blow.i;
-    this.spend(blow.stam);
+    if (blow.stam) this.spend(blow.stam);
     this.audio.swing(blow.heavy);
     this.toil = null;
     p.striking = true;
@@ -1690,12 +1679,12 @@ export class NascenteEngine {
     const p = this.player;
     p.striking = false;
     const c = this.combat;
-    c.land(this.swingAt, c.cls.basic.shot ? this.facePrey(c.cls.basic.range + 1) : null);
+    c.land(this.swingAt, c.basic.shot ? this.facePrey(c.basic.range + 1) : null);
   }
 
   private cast(index: number): boolean {
     const p = this.player;
-    if (!this.combat.doms[index] || p.skillCd[index] > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || p.leapT > 0) return false;
+    if (!this.combat.doms[index] || (p.skillCd[index] > 0 && !this.combat.again(index)) || this.combat.arts.busy || p.dead || p.rollT > 0 || p.dashT > 0 || p.leapT > 0) return false;
     if (this.combat.casting || (p.striking && p.poseT > 0.2)) return false;
     p.striking = false;
     p.lunge = 0;
@@ -1787,6 +1776,7 @@ export class NascenteEngine {
       if (!soft) this.combat.dodged();
       return;
     }
+    if (!soft && this.combat.arts.parried(killer)) return;
     if (p.invuln > 0 && !soft) return;
     const dealt = this.combat.absorb(amount, soft ? null : killer);
     if (!soft) p.invuln = 0.38;
@@ -2058,7 +2048,7 @@ export class NascenteEngine {
     }
     this.reach.visible = targetMob !== null && !this.build && p.rollT <= 0;
     if (this.reach.visible) {
-      const basic = this.combat.cls.basic;
+      const basic = this.combat.basic;
       this.reach.visible = !basic.shot;
       this.reach.scale.setScalar(basic.range / 2.45);
       this.reach.position.set(x, y + 0.04, z);
@@ -2153,7 +2143,7 @@ export class NascenteEngine {
     const working = p.poseT > 0 && !rolling && (p.clip === "minerar" || p.clip === "cortar");
     if (!working) this.holdTool(null);
     g.updateMatrixWorld(true);
-    const cuts = this.combat.run ? this.combat.run.dom.acts.some((a) => a.k === "cut" || a.k === "execute") : !this.combat.cls.basic.shot;
+    const cuts = this.combat.run ? this.combat.run.acts.some((a) => a.k === "cut" || a.k === "execute") : !this.combat.basic.shot;
     this.paintTrail(!working && p.poseT > 0.26 && p.poseT < 0.62 && cuts, dt);
   }
 
@@ -2187,7 +2177,7 @@ export class NascenteEngine {
     this.camSlope += (this.slopeAhead(x, y, z) - this.camSlope) * ease(2.2);
 
     // Costas na parede: em vez de colar na nuca, a câmera sobe e olha de cima.
-    const pitch = (lift: number) => Math.min(1.25, Math.max(-0.2, this.camPitch + this.camSlope + lift));
+    const pitch = (lift: number) => Math.min(1.35, Math.max(-0.2, Math.max(ORBIT_LOW, this.camPitch) + this.camSlope + lift));
     const roomAt = (a: number, off = 0) =>
       this.camRoom(Math.sin(this.camYaw + off) * Math.cos(a), Math.sin(a), Math.cos(this.camYaw + off) * Math.cos(a), this.camFar);
     let lift = p.dead ? 0.2 : 0;
@@ -2236,6 +2226,8 @@ export class NascenteEngine {
       this.camera.updateProjectionMatrix();
     }
     this.camera.lookAt(this.look);
+    // Abaixo do chão a câmera não passa: dali para cima quem gira é o olhar, até o céu.
+    if (this.camPitch < ORBIT_LOW) this.camera.rotateX(ORBIT_LOW - this.camPitch);
     this.camera.updateMatrixWorld(true);
     this.hero.group.visible = this.camReal > 1;
     this.heroView.value.set(x, y + 1, z).applyMatrix4(this.camera.matrixWorldInverse);
@@ -2261,8 +2253,9 @@ export class NascenteEngine {
       const firm = Math.min(1, Math.max(0, (gap - 0.7) / 1.5));
       this.camYaw += wrapAngle(Math.atan2(-dx, -dz) - this.camYaw) * ease(7) * firm;
       const rise = Math.atan2(foe.y + foe.alt * 0.7 + foe.crown * foe.scale * 0.5 - (p.y + 1.2), Math.max(1.5, gap));
-      const want = Math.min(0.7, Math.max(foe.alt > 3 ? -0.14 : 0.02, 0.34 - rise * 0.6));
-      this.camPitch += (want - this.camPitch) * ease(3.5);
+      if (this.camFree <= 0) this.lockTilt *= 1 - ease(2);
+      const want = Math.min(0.7, Math.max(foe.alt > 3 ? -0.14 : 0.02, 0.34 - rise * 0.6)) + this.lockTilt;
+      this.camPitch += (want - this.camPitch) * ease(this.lockTilt ? 9 : 3.5);
       return;
     }
     if (this.recenter) {
@@ -2271,11 +2264,14 @@ export class NascenteEngine {
       this.camPitch += (CAM_PITCH - this.camPitch) * ease(10);
       if (Math.abs(off) < 0.02 || Math.abs(this.owedYaw) > 0.02) this.recenter = false;
     }
+    this.lockTilt = 0;
+    // Olhando para o alto, sair correndo ou lutar traz o herói de volta à tela.
+    if (this.prefs.follow && this.camPitch < ORBIT_LOW && this.camFree <= 0 && !this.dragging && (this.planar > 2 || p.poseT > 0)) this.camPitch += (0.05 - this.camPitch) * ease(2.4);
     // O toque chega aos trancos; a câmera consome o que deve em poucos quadros.
     const k = ease(30);
     this.camYaw += this.owedYaw * k;
     this.owedYaw *= 1 - k;
-    this.camPitch = Math.min(0.95, Math.max(-0.12, this.camPitch + this.owedPitch * k));
+    this.camPitch = Math.min(LOOK_DOWN, Math.max(LOOK_UP, this.camPitch + this.owedPitch * k));
     this.owedPitch *= 1 - k;
   }
 
@@ -2654,15 +2650,18 @@ export class NascenteEngine {
       name: def.name,
       rank: this.save.soul.ranks[i],
       ult: i === 3,
-      cd: p.skillCd[i],
+      cd: this.combat.again(i) ? 0 : p.skillCd[i],
+      again: this.combat.again(i),
       maxCd: this.combat.cdOf(i),
       cost: this.combat.costOf(i),
-      paid: this.combat.canPay(i),
+      paid: this.combat.again(i) || this.combat.canPay(i),
     }));
     this.onHud({
       hp: Math.max(0, p.hp),
       maxHp: p.maxHp,
-      stamina: p.stamina / STAMINA,
+      stamina: p.stamina / this.combat.stamMax,
+      stamMax: this.combat.stamMax,
+      hue: `#${this.combat.cls.hue.toString(16).padStart(6, "0")}`,
       locked: this.lock >= 0,
       level: p.level,
       xp: p.xp,

@@ -128,7 +128,7 @@ export class Stage {
   }
 
   private start(dom: Dom) {
-    this.queue = [];
+    this.queue = (dom.next ?? []).map((n) => ({ ...dom, ...n, next: undefined }));
     this.show = { dom, t: 0, next: 0 };
     this.face(false);
     this.yaw = Math.max(-0.7, Math.min(1, Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw))));
