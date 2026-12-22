@@ -28,6 +28,19 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
       ctx.fillStyle = "#2c6076";
       ctx.fillRect(0, 0, SIZE, SIZE);
       ctx.drawImage(v.image, 0, 0, SIZE, SIZE);
+      // Bocas de caverna: arco escuro com contorno claro.
+      for (const c of v.caves) {
+        ctx.beginPath();
+        ctx.arc(c.x * k, c.z * k, 6.5, Math.PI, 0);
+        ctx.lineTo(c.x * k + 6.5, c.z * k + 6);
+        ctx.lineTo(c.x * k - 6.5, c.z * k + 6);
+        ctx.closePath();
+        ctx.fillStyle = "#120d0a";
+        ctx.strokeStyle = "#ffe6b8";
+        ctx.lineWidth = 2.5;
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.font = "600 27px sans-serif";
       ctx.textAlign = "center";
       ctx.lineJoin = "round";
@@ -81,6 +94,7 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
               <X className="size-5" />
             </button>
           </div>
+          <p className="text-xs text-muted">Os arcos escuros são bocas de caverna. A mais perto fica a poucos passos da fogueira.</p>
           {STOPS.map((s) => (
             <button
               key={s.name}

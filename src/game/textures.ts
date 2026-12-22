@@ -311,6 +311,23 @@ export function makeBlockTextures(aniso: number): BlockTextures {
     return { c: mix([0.5, 0.36, 0.12], [0.91, 0.75, 0.36], s), h: s };
   };
 
+  paint[TEX.ore] = (i) => {
+    // Pepitas grandes e lisas presas na rocha, com um anel escuro em volta.
+    const p = stonePx(i, [0.3, 0.31, 0.34], [0.58, 0.58, 0.6]);
+    const e = big.id[i] > 0.46 ? big.edge[i] : 0;
+    const nug = step01(0.16, 0.22, e);
+    if (nug > 0.5) return { c: mul([1, 1, 1], 0.7 + small.id[i] * 0.45), h: 0.7 + e * 0.6, tint: 1, gloss: 1, glow: 0.2 };
+    return { ...p, c: mul(p.c, 1 - step01(0.06, 0.16, e) * 0.6) };
+  };
+  paint[TEX.cap] = (i) => {
+    const dot = step01(0.2, 0.36, small.id[i] > 0.62 ? small.edge[i] : 0);
+    return { c: mul([1, 1, 1], 0.5 + soft[i] * 0.25 + dot * 0.4), h: 0.4 + dot * 0.5, tint: 1, glow: 0.22 + dot * 0.6 };
+  };
+  paint[TEX.moss] = (i) => {
+    const p = grassPx(i);
+    return { ...p, c: mul(p.c, 0.7 + soft[i] * 0.4) };
+  };
+
   const a = new Uint8Array(N * N * 4 * TEX_COUNT);
   const r = new Uint8Array(N * N * 4 * TEX_COUNT);
   const height = new Float32Array(N * N);

@@ -1,5 +1,5 @@
 import { BIOMES, type BiomeId } from "@/game/content";
-import { DEFS, M, PLACED, type Rgb } from "@/game/blocks";
+import { DEFS, M, ORES, ORE_BLOCK, PLACED, type Rgb, type VeinOre } from "@/game/blocks";
 import { clamp, fbm, h32, hash01, ridge, rng, smooth, step01 } from "@/game/noise";
 import { Blueprint, CARVE, CITY_WALL, DEMON_YARD, HOLY_YARD, MINIS, SITES, type Site } from "@/game/structures";
 
@@ -15,7 +15,7 @@ export const SPAWN_X = 512.5;
 export const SPAWN_Z = 600.5;
 export const SPAWN_Y = BASE + 24;
 /** Muda quando o mapa muda: saves de outro mapa perdem as obras, não a alma. */
-export const WORLD_VERSION = 2;
+export const WORLD_VERSION = 3;
 
 const B = { floresta: 0, pantano: 1, deserto: 2, gelo: 3, trevas: 4, sagrado: 5, vulcao: 6 } as const;
 const EDGE = 9;
@@ -52,6 +52,20 @@ const ROAD_BOX = ROADS.map((r) => ({
   z0: Math.min(...r.map((p) => p[1])) - 22,
   z1: Math.max(...r.map((p) => p[1])) + 22,
 }));
+
+/** Acima desta altura é malha de superfície; abaixo, de caverna. */
+export const CAVE_TOP = 50;
+/** Piso médio e teto máximo de cada camada, da rasa à funda. */
+const LAYERS = [{ floor: 40, cap: 49 }, { floor: 25, cap: 34 }, { floor: 8, cap: 19 }];
+const LINK = 96;
+const LINK_OFF = [[26, 26], [74, 40], [40, 76]];
+const WELL_R = 6.4;
+const TURN = 10;
+
+/** Poço com rampa em espiral que liga a superfície ou uma camada à de baixo. */
+type Link = { x: number; z: number; top: number; bot: number };
+export type Vein = { id: number; ore: VeinOre; x: number; y: number; z: number };
+export type SecretLair = { kind: "dragao" | "demonio" | "gelo"; x: number; z: number; r: number };
 
 export type Lair = { biome: BiomeId; x: number; z: number; r: number };
 
@@ -99,6 +113,19 @@ export class World {
     { biome: "sagrado", x: SHRINE.x + HOLY_YARD.dx, z: SHRINE.z + HOLY_YARD.dz, r: 11 },
     { biome: "vulcao", x: 318, z: 214, r: 11 },
   ];
+  /** Covis escondidos: cratera do vulcão, abismo das Trevas e cratera da serra. */
+  readonly secretLairs: SecretLair[] = [
+    { kind: "dragao", x: VOLCANO.x, z: VOLCANO.z, r: 14 },
+    { kind: "demonio", x: 100, z: 470, r: 14 },
+    { kind: "gelo", x: 812, z: 112, r: 14 },
+  ];
+  /** Células invisíveis que barram o passo, mas não a câmera. */
+  readonly blockers = new Set<number>();
+  /** Blocos fixos postos por outros sistemas: cellKey → material. */
+  readonly fixed = new Map<number, number>();
+  /** Árvores cortadas, pelo id de `treeOf`. */
+  readonly felled = new Set<number>();
+  private readonly links = new Map<number, Link | null>();
   private readonly lairY: number[];
   private readonly chunks: (Chunk | undefined)[] = new Array(CHUNKS * CHUNKS);
   private live: number[] = [];
@@ -174,7 +201,7 @@ export class World {
       const d = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
       const cone = Math.max(0, 1 - d / VOLCANO.r) ** 1.5 * 56;
       const y = 21 + ridge(x * 0.024, z * 0.024, s + 45) * 9 + cone;
-      h += w[6] * (d < 20 ? Math.min(y, 56 + step01(11, 20, d) * 14) : y);
+      h += w[6] * (d < 26 ? Math.min(y, 56 + step01(17, 26, d) * 14) : y);
     }
     // Rios que cortam o mapa.
     if (w[2] < 0.6 && w[6] < 0.5) {
@@ -202,6 +229,16 @@ export class World {
     this.pRoad = this.roadAt(x, z);
     if (this.pRoad < 16) h = this.roadY + 0.5 + (h - this.roadY - 0.5) * step01(3, 16, this.pRoad);
     for (let i = 0; i < this.lairs.length; i++) if (i !== 4 && i !== 5) flat(this.lairs[i].x, this.lairs[i].z, 14, 28, this.lairY[i]);
+    for (let i = 1; i < 3; i++) {
+      // Cratera com borda alta: por fora só se vê um morro.
+      const l = this.secretLairs[i];
+      const d = Math.hypot(x + 0.5 - l.x, z + 0.5 - l.z);
+      if (d >= 56) continue;
+      const rim = BASE + 41;
+      h += (rim - h) * (1 - step01(33, 56, d));
+      if (d < 33) h = WATER + 4.5 + (rim - WATER - 4.5) * clamp((d - 16) / 17, 0, 1);
+    }
+    for (const l of this.linksNear(0, x, z)) flat(l.x + 0.5, l.z + 0.5, 11, 24, l.top);
     flat(SPAWN_X, SPAWN_Z, 13, 34, SPAWN_Y);
     for (const site of SITES) flat(site.x, site.z, site.flat, site.flat + 34, site.y + 1);
     const city = Math.hypot(x - CITY.x, z - CITY.z);
@@ -285,7 +322,7 @@ export class World {
     } else {
       const d = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
       const vein = Math.abs(fbm(x * 0.035, z * 0.035, s + 47) - 0.5);
-      out[0] = d < 12.5 || (vein < 0.011 && this.pRoad > 5) ? M.LAVA : steep || patch > 0.6 ? M.BASALT : M.ASH;
+      out[0] = (d > 14.6 && d < 17) || (d >= 17 &&  vein < 0.011 && this.pRoad > 5) ? M.LAVA : steep || patch > 0.6 ? M.BASALT : M.ASH;
       out[1] = M.BASALT;
       out[2] = M.BASALT;
     }
@@ -356,7 +393,9 @@ export class World {
         far(VOLCANO.x, VOLCANO.z, 40) &&
         this.roadAt(x, z) > kind.r + 9 &&
         SITES.every((t) => far(t.x, t.z, t.flat + 22)) &&
-        this.lairs.every((l) => far(l.x, l.z, 32));
+        this.lairs.every((l) => far(l.x, l.z, 32)) &&
+        this.secretLairs.every((l) => far(l.x, l.z, 58)) &&
+        this.linksNear(0, x, z, 26 + kind.r).length === 0;
       if (ok) {
         const seed = h32(gx, gz, s + 504) >>> 1;
         spot = { x, z, y: Math.max(y, WATER + 1), r: kind.r, name: kind.name, plan: () => this.plan(`m${key}`, () => kind.make()(rng(seed))) };
@@ -418,6 +457,8 @@ export class World {
     for (const t of SITES) if (Math.hypot(x - t.x, z - t.z) < t.flat + (t.id === "cidade" ? 6 : 2)) return null;
     if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < 14) return null;
     for (const l of this.lairs) if (Math.hypot(x - l.x, z - l.z) < l.r + 5) return null;
+    for (const l of this.secretLairs) if (Math.hypot(x - l.x, z - l.z) < l.r + 4) return null;
+    if (this.felled.has(x + z * WORLD) || this.linksNear(0, x, z, 13).length) return null;
     this.probe(x, z);
     const h = this.pH;
     const b = this.pB;
@@ -566,6 +607,347 @@ export class World {
     }
   }
 
+  /** Árvore a que pertence esta célula de tronco. */
+  treeOf(x: number, y: number, z: number): { id: number; x: number; z: number; cells: number[] } | null {
+    const m = this.cell(x, y, z);
+    if (!m || DEFS[m].kind !== "tree") return null;
+    for (let dz = -7; dz <= 7; dz++) for (let dx = -7; dx <= 7; dx++) {
+      const t = this.treeAt(x + dx, z + dz);
+      if (!t) continue;
+      const cells = new Set<number>();
+      this.growTree(t, (px, py, pz) => cells.add(cellKey(px, py, pz)));
+      if (cells.has(cellKey(x, y, z))) return { id: t.x + t.z * WORLD, x: t.x, z: t.z, cells: [...cells] };
+    }
+    return null;
+  }
+
+  /** Corta (`down`) ou faz renascer uma árvore. */
+  fell(id: number, down: boolean) {
+    if (down) this.felled.add(id);
+    else this.felled.delete(id);
+    const x = id % WORLD;
+    const z = Math.floor(id / WORLD);
+    for (let cz = (z - 7) >> 4; cz <= (z + 7) >> 4; cz++) for (let cx = (x - 7) >> 4; cx <= (x + 7) >> 4; cx++) {
+      if (cx < 0 || cz < 0 || cx >= CHUNKS || cz >= CHUNKS) continue;
+      const i = cx + cz * CHUNKS;
+      if (!this.chunks[i]) continue;
+      this.chunks[i] = undefined;
+      this.live = this.live.filter((k) => k !== i);
+    }
+  }
+
+  // ---------------------------------------------------------------- cavernas
+
+  /** Poço da camada `k` na casa (gx, gz) da grade. k = 0 abre na superfície. */
+  private linkIn(k: number, gx: number, gz: number): Link | null {
+    const key = k + (gx + gz * 32) * 4;
+    const seen = this.links.get(key);
+    if (seen !== undefined) return seen;
+    const s = this.seed + 700 + k * 11;
+    let x = gx * LINK + LINK_OFF[k][0] + Math.floor(hash01(gx, gz, s) * 18 - 9);
+    let z = gz * LINK + LINK_OFF[k][1] + Math.floor(hash01(gx, gz, s + 1) * 18 - 9);
+    // Uma boca sempre perto da fogueira, para quem está começando.
+    const first = k === 0 && gx === 5 && gz === 6;
+    if (first) {
+      const m = (this.home ??= this.firstMouth());
+      x = m.x;
+      z = m.z;
+    }
+    let link: Link | null = null;
+    if (Math.min(x, z, WORLD - x, WORLD - z) > 84 && (first || hash01(gx, gz, s + 2) < (k ? 0.85 : 0.66))) {
+      const bot = this.rawFloor(k, x, z);
+      if (k) link = { x, z, top: this.rawFloor(k - 1, x, z), bot };
+      else {
+        const y = this.mouthHeight(x, z);
+        const near = Math.hypot(x - SPAWN_X, z - SPAWN_Z) < 110;
+        const ok = first || (y > 0 && !near);
+        if (ok) link = { x, z, top: Math.max(y, WATER + 4), bot };
+      }
+    }
+    this.links.set(key, link);
+    return link;
+  }
+
+  private home: { x: number; z: number } | null = null;
+
+  /** Altura do chão se couber uma boca de caverna em (x, z); 0 se não couber. */
+  private mouthHeight(x: number, z: number): number {
+    const far = (cx: number, cz: number, d: number) => Math.hypot(x - cx, z - cz) > d;
+    if (this.roadAt(x, z) < 20 || !far(VOLCANO.x, VOLCANO.z, 60) || !far(SPAWN_X, SPAWN_Z, 38)) return 0;
+    if (!SITES.every((t) => far(t.x, t.z, t.flat + 30)) || !this.lairs.every((l) => far(l.x, l.z, 44))) return 0;
+    if (!this.secretLairs.every((l) => far(l.x, l.z, 74))) return 0;
+    this.climate(x, z);
+    const y = Math.floor(this.shape(x, z));
+    if (y <= WATER + 1 || y > BASE + 48) return 0;
+    for (let i = 0; i < 8; i++) {
+      const px = x + Math.round(Math.cos((i * Math.PI) / 4) * 13);
+      const pz = z + Math.round(Math.sin((i * Math.PI) / 4) * 13);
+      this.climate(px, pz);
+      if (this.shape(px, pz) <= WATER + 1) return 0;
+    }
+    return y;
+  }
+
+  /** O lugar seco mais perto da fogueira onde cabe uma boca. */
+  private firstMouth(): { x: number; z: number } {
+    for (let d = 42; d < 130; d += 6) for (let i = 0; i < 20; i++) {
+      const a = 0.9 + i * 0.314;
+      const x = Math.round(SPAWN_X + Math.cos(a) * d);
+      const z = Math.round(SPAWN_Z + Math.sin(a) * d);
+      if (this.mouthHeight(x, z) && !this.linksNear(1, x, z, 18).length) return { x, z };
+    }
+    return { x: 556, z: 634 };
+  }
+
+  /** Poços da camada `k` a até `reach` blocos. */
+  private linksNear(k: number, x: number, z: number, reach = 24): Link[] {
+    const out: Link[] = [];
+    const b = this.pB;
+    const w = this.pW.slice();
+    for (let gz = Math.floor((z - reach - LINK) / LINK); gz <= Math.floor((z + reach) / LINK); gz++) {
+      for (let gx = Math.floor((x - reach - LINK) / LINK); gx <= Math.floor((x + reach) / LINK); gx++) {
+        if (gx < 0 || gz < 0 || gx > 10 || gz > 10 || (k === 0 && gx === 5 && gz === 6)) continue;
+        const l = this.linkIn(k, gx, gz);
+        if (l && Math.abs(l.x - x) <= reach && Math.abs(l.z - z) <= reach) out.push(l);
+      }
+    }
+    // A boca da fogueira pode cair fora da sua casa da grade.
+    const own = k === 0 ? this.linkIn(0, 5, 6) : null;
+    if (own && Math.abs(own.x - x) <= reach && Math.abs(own.z - z) <= reach) out.push(own);
+    this.pB = b;
+    this.pW.set(w);
+    return out;
+  }
+
+  /** Bocas de caverna a até `reach` blocos. */
+  mouths(x: number, z: number, reach: number): { x: number; z: number }[] {
+    return this.linksNear(0, x, z, reach);
+  }
+
+  /** Todas as bocas de caverna do mapa. */
+  entrances(): { x: number; z: number }[] {
+    const out: Link[] = [];
+    for (let gz = 0; gz <= 10; gz++) for (let gx = 0; gx <= 10; gx++) {
+      const l = this.linkIn(0, gx, gz);
+      if (l) out.push(l);
+    }
+    return out;
+  }
+
+  private rawFloor(k: number, x: number, z: number): number {
+    return LAYERS[k].floor + Math.floor(smooth(x * 0.045, z * 0.045, this.seed + 720 + k) * 5.99) - 3;
+  }
+
+  private cFloor = 0;
+  private cTop = 0;
+  /** A camada `k` está aberta em (x, z)? Deixa piso e teto em cFloor e cTop. */
+  private caveCol(k: number, x: number, z: number, ends: { x: number; z: number; y: number }[]): boolean {
+    const edge = Math.min(x, z, WORLD - x, WORLD - z);
+    if (edge < 66) return false;
+    const s = this.seed + 740 + k * 20;
+    let y = this.rawFloor(k, x, z);
+    let wide = 0;
+    for (const e of ends) {
+      const d = Math.hypot(x - e.x, z - e.z);
+      if (d > 30) continue;
+      wide = Math.max(wide, 1 - d / 30);
+      if (d < 20) y = Math.round(e.y + (y - e.y) * step01(9, 20, d));
+    }
+    const w = 0.03 + wide * 0.1;
+    const a = w - Math.abs(fbm(x * 0.02, z * 0.02, s) - 0.5);
+    const b = w - Math.abs(fbm(x * 0.024, z * 0.024, s + 5) - 0.5);
+    const hall = (smooth(x * 0.024, z * 0.024, s + 9) - 0.7) * 0.42;
+    const open = Math.max(a, b, hall, (wide - 0.62) * 0.3);
+    if (open <= 0) return false;
+    const rough = smooth(x * 0.17, z * 0.17, s + 12) * 2.4;
+    this.cFloor = y;
+    this.cTop = Math.min(LAYERS[k].cap, y + 3 + Math.floor(Math.min(6.5, open * 170) + rough * Math.min(1, open * 40)));
+    return true;
+  }
+
+  /** Pontas de poço que tocam a camada `k` perto de um lugar. */
+  private endsNear(k: number, x: number, z: number, reach: number) {
+    const ends = this.linksNear(k, x, z, reach).map((l) => ({ x: l.x, z: l.z, y: l.bot }));
+    if (k < 2) for (const l of this.linksNear(k + 1, x, z, reach)) ends.push({ x: l.x, z: l.z, y: l.top });
+    return ends;
+  }
+
+  /** 0 na superfície; 1 a 3 da caverna rasa à mais funda. */
+  caveAt(x: number, y: number, z: number): 0 | 1 | 2 | 3 {
+    if (y >= CAVE_TOP || y >= this.groundColumn(Math.floor(x), Math.floor(z)) - 4) return 0;
+    return y >= LAYERS[1].cap + 1 ? 1 : y >= LAYERS[2].cap + 1 ? 2 : 3;
+  }
+
+  /** Piso de caverna sorteado entre `min` e `max` blocos, na mesma camada de `y`. */
+  caveSpot(x: number, y: number, z: number, min: number, max: number): { x: number; y: number; z: number } | null {
+    const k = this.caveAt(x, y, z) - 1;
+    if (k < 0) return null;
+    for (let i = 0; i < 24; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = min + Math.random() * (max - min);
+      const px = Math.floor(x + Math.cos(a) * d) + 0.5;
+      const pz = Math.floor(z + Math.sin(a) * d) + 0.5;
+      if (Math.min(px, pz, WORLD - px, WORLD - pz) < 68) continue;
+      const f = this.caveFloor(k, px, pz);
+      if (f !== null) return { x: px, y: f, z: pz };
+    }
+    return null;
+  }
+
+  private caveFloor(k: number, x: number, z: number): number | null {
+    const ix = Math.floor(x);
+    const iz = Math.floor(z);
+    if (!this.caveCol(k, ix, iz, this.endsNear(k, ix, iz, 30))) return null;
+    const y = this.cFloor;
+    if (!this.solid(ix, y - 1, iz) || this.solid(ix, y, iz) || this.solid(ix, y + 1, iz)) return null;
+    return y;
+  }
+
+  private readonly veinCells = new Map<number, Vein | null>();
+  private veinIn(k: number, gx: number, gz: number): Vein | null {
+    const size = k < 0 ? 24 : 11;
+    const key = (k + 1) * 65536 + gx + gz * 128;
+    const seen = this.veinCells.get(key);
+    if (seen !== undefined) return seen;
+    const s = this.seed + 860 + k * 9;
+    const roll = hash01(gx, gz, s);
+    let vein: Vein | null = null;
+    const x = gx * size + 1 + Math.floor(hash01(gx, gz, s + 1) * (size - 2));
+    const z = gz * size + 1 + Math.floor(hash01(gx, gz, s + 2) * (size - 2));
+    if (k < 0) vein = roll < 0.34 ? this.surfaceVein(x, z, hash01(gx, gz, s + 3)) : null;
+    else if (roll < 0.62) {
+      const ends = this.endsNear(k, x, z, 32);
+      const open = ends.every((e) => Math.hypot(e.x - x, e.z - z) > 10) && this.caveCol(k, x, z, ends);
+      if (open && this.cTop - this.cFloor >= 3) {
+        const y = this.cFloor;
+        vein = { id: x + z * WORLD + (k + 1) * WORLD * WORLD, ore: this.pickOre(k, x, z, hash01(gx, gz, s + 3)), x, y, z };
+      }
+    }
+    this.veinCells.set(key, vein);
+    return vein;
+  }
+
+  private surfaceVein(x: number, z: number, luck: number): Vein | null {
+    if (Math.min(x, z, WORLD - x, WORLD - z) < 60 || this.guard(x, z) || this.treeAt(x, z)) return null;
+    this.probe(x, z);
+    if (this.pH <= WATER + 1 || this.pRoad < 7) return null;
+    return { id: x + z * WORLD, ore: luck < 0.45 ? "carvao" : luck < 0.75 ? "cobre" : "ferro", x, y: this.pH, z };
+  }
+
+  private pickOre(k: number, x: number, z: number, luck: number): VeinOre {
+    const own: (VeinOre | null)[] = [null, null, null, "gelaria", "umbrita", "solarita", "draconita"];
+    const rows: [VeinOre, number][][] = [
+      [["carvao", 34], ["cobre", 28], ["ferro", 28], ["prata", 10]],
+      [["ferro", 32], ["prata", 24], ["ouro", 20], ["mitril", 8]],
+      [["ouro", 28], ["mitril", 30], ["adamante", 20]],
+    ];
+    const row = [...rows[k]];
+    this.climate(x, z);
+    const local = own[this.pB];
+    if (local && k) row.push([local, k === 1 ? 22 : 30]);
+    let t = luck * row.reduce((n, o) => n + o[1], 0);
+    for (const [ore, weight] of row) if ((t -= weight) <= 0) return ore;
+    return row[0][0];
+  }
+
+  /** Veios fixos perto da fogueira: carvão, cobre e ferro para começar. */
+  private readonly firstVeins: Vein[] = [[530, 616, 0], [494, 622, 1], [536, 640, 2]].map(([x, z, o]) => ({ id: x + z * WORLD, ore: ORES[o], x, y: 0, z }));
+
+  /** Veios a até `r` blocos, em todas as camadas. A célula é o ar onde a rocha se apoia. */
+  veinsNear(x: number, z: number, r: number): Vein[] {
+    const out: Vein[] = [];
+    for (const v of this.firstVeins) {
+      if (!v.y) v.y = this.heightAt(v.x, v.z);
+      if (Math.hypot(v.x - x, v.z - z) <= r) out.push(v);
+    }
+    for (let k = -1; k < 3; k++) {
+      const size = k < 0 ? 24 : 11;
+      const last = Math.floor((WORLD - 1) / size);
+      for (let gz = Math.max(0, Math.floor((z - r) / size)); gz <= Math.min(last, (z + r) / size); gz++) {
+        for (let gx = Math.max(0, Math.floor((x - r) / size)); gx <= Math.min(last, (x + r) / size); gx++) {
+          const v = this.veinIn(k, gx, gz);
+          if (v && Math.hypot(v.x - x, v.z - z) <= r) out.push(v);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Abre as três camadas, os poços e os veios num pedaço recém-criado. */
+  private hollow(vox: Uint8Array, col: Uint8Array, x0: number, z0: number) {
+    const mx = x0 + 8;
+    const mz = z0 + 8;
+    for (let k = 0; k < 3; k++) {
+      const ends = this.endsNear(k, mx, mz, 40);
+      for (let z = 0; z < CHUNK; z++) for (let x = 0; x < CHUNK; x++) {
+        const wx = x0 + x;
+        const wz = z0 + z;
+        if (!this.caveCol(k, wx, wz, ends)) continue;
+        const i = x + z * CHUNK;
+        const low = this.cFloor;
+        const top = Math.min(this.cTop, col[i] - 6);
+        if (top - low < 3) continue;
+        for (let y = low; y < top; y++) vox[i + y * 256] = 0;
+        const n = smooth(wx * 0.09, wz * 0.09, this.seed + 830 + k);
+        const luck = hash01(wx, wz, this.seed + 833 + k);
+        const room = ends.some((e) => Math.hypot(e.x - wx, e.z - wz) < 9);
+        if (k === 2 && n > 0.7) vox[i + (low - 1) * 256] = M.LAVA;
+        else if (k === 0 && n > 0.55) vox[i + (low - 1) * 256] = M.MOSS;
+        else if (k === 1 && n > 0.68) vox[i + (low - 1) * 256] = M.PATH;
+        if (room) continue;
+        if (luck < 0.0075) {
+          // Cogumelo de luz: um pé curto e o chapéu aceso.
+          const cap = k === 0 ? M.GLOW : k === 1 ? M.GLOOMCAP : M.CRYSTAL;
+          vox[i + low * 256] = k === 2 ? cap : M.BONE;
+          vox[i + (low + 1) * 256] = cap;
+        } else if (luck > 0.985 && top - low > 4) {
+          const len = 1 + Math.floor(hash01(wx, wz, 44) * (top - low - 3));
+          for (let y = top - len; y < top; y++) vox[i + y * 256] = k === 0 ? M.STONE : k === 1 ? M.DEEP : M.CORE;
+        } else if (luck > 0.978) {
+          for (let y = low; y < low + 1 + (wx & 1); y++) vox[i + y * 256] = k === 0 ? M.STONE : k === 1 ? M.DEEP : M.CORE;
+        }
+      }
+    }
+    for (let k = 0; k < 3; k++) for (const l of this.linksNear(k, mx, mz, 20)) {
+      for (let z = 0; z < CHUNK; z++) for (let x = 0; x < CHUNK; x++) {
+        const dx = x0 + x - l.x;
+        const dz = z0 + z - l.z;
+        const d = Math.hypot(dx, dz);
+        const i = x + z * CHUNK;
+        if (d <= WELL_R) {
+          const a = (Math.atan2(dz, dx) / (Math.PI * 2) + 1) % 1;
+          for (let y = l.bot; y < l.top; y++) {
+            const turn = (((y - l.bot - Math.floor(a * TURN)) % TURN) + TURN) % TURN;
+            const post = d < 1.6;
+            vox[i + y * 256] = post ? ((y - l.bot) % 5 === 3 ? (k ? M.GLOOMCAP : M.LAMP) : M.COBBLE) : turn >= 6 ? (turn === 9 ? M.COBBLE : k ? M.DEEP : M.STONE) : 0;
+          }
+          if (d < 1.6) for (let y = l.top; y < l.top + 3; y++) vox[i + y * 256] = y === l.top + 2 ? (k ? M.GLOOMCAP : M.LAMP) : M.COBBLE;
+        } else if (k === 0 && d > 8.2 && d < 9.3) {
+          // Pedras em pé marcam a boca de longe.
+          const slot = Math.floor(((Math.atan2(dz, dx) + Math.PI) / (Math.PI * 2)) * 16);
+          if (slot % 4 === 1) for (let y = l.top; y < l.top + 5; y++) vox[i + y * 256] = y === l.top + 4 ? M.LAMP : M.COBBLE;
+        } else if (k === 0 && d <= 8.2) vox[i + (l.top - 1) * 256] = M.COBBLE;
+      }
+    }
+    for (const v of this.veinsNear(mx, mz, 15)) {
+      const ore = ORE_BLOCK[v.ore];
+      const deep = v.y < CAVE_TOP;
+      const vx = v.x - x0;
+      const vz = v.z - z0;
+      // A célula do veio e a de cima ficam sempre livres.
+      if (deep && vx >= 0 && vz >= 0 && vx < CHUNK && vz < CHUNK) for (let y = v.y; y < v.y + 2; y++) vox[vx + vz * CHUNK + y * 256] = 0;
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) for (let dy = -2; dy <= 5; dy++) {
+        const x = v.x + dx - x0;
+        const z = v.z + dz - z0;
+        const y = v.y + dy;
+        if (x < 0 || z < 0 || x >= CHUNK || z >= CHUNK || dx * dx + dz * dz + dy * dy > (deep ? 14 : 3)) continue;
+        const i = x + z * CHUNK + y * 256;
+        const m = vox[i];
+        if (m && DEFS[m].kind === "ground" && m !== M.LAVA && hash01(v.x + dx * 7, v.z + dz * 5 + dy, 71) < (deep ? 0.42 : 0.6)) vox[i] = ore;
+      }
+    }
+  }
+
   // ----------------------------------------------------------------- pedaços
 
   chunk(cx: number, cz: number): Chunk | null {
@@ -629,9 +1011,13 @@ export class World {
       }
       col[i] = h;
       const deep = h - 4 + (h32(x0 + x, z0 + z, 3) & 1);
-      for (let y = frozen ? WATER - 1 : 0; y < h; y++) vox[i + y * 256] = y === h - 1 ? mat[0] : y >= deep ? mat[1] : mat[2];
-      if (frozen) for (let y = 0; y < hs[p]; y++) vox[i + y * 256] = M.STONE;
+      for (let y = frozen ? WATER - 1 : 0; y < h; y++) {
+        vox[i + y * 256] = y === h - 1 ? mat[0] : y >= deep ? mat[1] : y < 21 + (h32(x0 + x, y, z0 + z) & 1) ? M.CORE : y < 36 + (h32(x0 + x, y, z0 + z) & 1) ? M.DEEP : mat[2];
+      }
+      if (frozen) for (let y = 0; y < hs[p]; y++) vox[i + y * 256] = y < 21 ? M.CORE : y < 36 ? M.DEEP : M.STONE;
     }
+
+    this.hollow(vox, col, x0, z0);
 
     for (let z = z0 - 7; z < z0 + CHUNK + 7; z++) for (let x = x0 - 7; x < x0 + CHUNK + 7; x++) {
       const t = this.treeAt(x, z);
@@ -677,6 +1063,10 @@ export class World {
       const z = (Math.floor(k / WORLD) % WORLD) - z0;
       return x >= 0 && z >= 0 && x < CHUNK && z < CHUNK ? x + z * CHUNK + Math.floor(k / (WORLD * WORLD)) * 256 : -1;
     };
+    for (const [k, m] of this.fixed) {
+      const i = mine(k);
+      if (i >= 0) vox[i] = m;
+    }
     for (const k of this.carved) {
       const i = mine(k);
       if (i >= 0) vox[i] = 0;
@@ -706,21 +1096,22 @@ export class World {
       let y = Math.min(c.col[i], high);
       while (y > 1 && !c.vox[i + (y - 1) * 256]) y--;
       low = Math.min(low, y);
-      for (let q = 2; q < y - 1; q++) if (!c.vox[i + q * 256]) {
+      for (let q = CAVE_TOP; q < y - 1; q++) if (!c.vox[i + q * 256]) {
         low = Math.min(low, q);
         break;
       }
     }
-    c.low = Math.max(1, low - 1);
+    c.low = Math.max(CAVE_TOP, low - 1);
     c.lights = [];
-    for (let i = c.low * 256; i < high * 256; i++) {
+    for (let i = 3 * 256; i < high * 256; i++) {
+      if (!c.vox[i]) continue;
       const l = DEFS[c.vox[i]].light;
       if (!l) continue;
       const x = c.cx * CHUNK + (i & 15);
       const z = c.cz * CHUNK + ((i >> 4) & 15);
       const y = i >> 8;
       // Lago de lava e parede de janela não precisam de uma luz por bloco.
-      if (c.vox[i] !== M.LAMP && h32(x, z, y) % (c.vox[i] === M.LAVA || c.vox[i] === M.WINDOW ? 5 : 3)) continue;
+      if (c.vox[i] !== M.LAMP && h32(x, z, y) % (c.vox[i] === M.LAVA || c.vox[i] === M.WINDOW ? 5 : c.vox[i] === M.GLOW || c.vox[i] === M.GLOOMCAP ? 1 : 3)) continue;
       if (i + 256 < c.vox.length && c.vox[i] === M.LAVA && c.vox[i + 256]) continue;
       c.lights.push(x + 0.5, y + 0.5, z + 0.5, l[0], l[1], l[2]);
     }
@@ -763,7 +1154,7 @@ export class World {
   }
 
   solid(x: number, y: number, z: number): boolean {
-    return y < 0 || this.cell(x, y, z) !== 0;
+    return y < 0 || this.cell(x, y, z) !== 0 || (this.blockers.size > 0 && this.blockers.has(cellKey(x, y, z)));
   }
 
   /** Chão e construção. A câmera atravessa árvore, mas não parede. */
@@ -814,12 +1205,24 @@ export class World {
 
   /** Quanto do corpo está na água neste ponto, 0 a 1. */
   wet(x: number, y: number, z: number): number {
-    return y >= WATER || this.groundColumn(Math.floor(x), Math.floor(z)) >= WATER ? 0 : clamp(WATER - y, 0, 1);
+    const bed = this.groundColumn(Math.floor(x), Math.floor(z));
+    // Mais baixo que o fundo do lago é caverna, e ali é seco.
+    return y >= WATER || bed >= WATER || y < bed - 1 ? 0 : clamp(WATER - y, 0, 1);
   }
 
-  /** Dentro das três grandes construções ninguém cava nem ergue. */
+  /** Nome do lugar protegido em (x, z), onde ninguém cava nem ergue. null = livre. */
+  guard(x: number, z: number): string | null {
+    const site = this.placeAt(x, z);
+    if (site) return site.name;
+    if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < 14) return "Fogueira";
+    for (const l of [...this.lairs, ...this.secretLairs]) if (Math.hypot(x - l.x, z - l.z) < l.r + 3) return "Covil";
+    if (this.linksNear(0, x, z, 11).length) return "Boca de caverna";
+    for (const m of this.minisIn(x, z, x, z)) return m.name;
+    return null;
+  }
+
   guarded(x: number, z: number): boolean {
-    return this.placeAt(x, z) !== null;
+    return this.guard(x, z) !== null;
   }
 
   private write(x: number, y: number, z: number, m: number) {

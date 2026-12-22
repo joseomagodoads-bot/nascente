@@ -3,7 +3,7 @@ import type { SkyUniforms } from "@/game/atmosphere";
 import { makeBlockTextures, makeNoiseTexture, makeSprites, type BlockTextures } from "@/game/textures";
 import { TILE, meshChunk, meshFar, meshSites, type Mesh } from "@/game/mesher";
 import { SITES } from "@/game/structures";
-import { CHUNK, CHUNKS, WATER, WORLD, type World } from "@/game/world";
+import { CAVE_TOP, CHUNK, CHUNKS, WATER, WORLD, type World } from "@/game/world";
 
 const TILES = WORLD / TILE;
 /** Lado do retrato do mapa: um ponto a cada 4 blocos. */
@@ -72,6 +72,11 @@ export class Terrain {
   private readonly water: THREE.Mesh;
   private readonly beam: THREE.Mesh;
   private readonly near = new Map<number, THREE.Mesh[]>();
+  /** Malhas do subsolo, feitas só quando o herói desce ou chega perto de uma boca. */
+  private readonly caves = new Map<number, THREE.Mesh[]>();
+  private wantCave: number[] = [];
+  private under = false;
+  private readonly sites = new THREE.Group();
   private readonly tiles = new Map<number, THREE.Mesh | null>();
   private readonly dirty = new Set<number>();
   private readonly loaded: THREE.DataTexture;
@@ -94,6 +99,9 @@ export class Terrain {
     this.loaded = new THREE.DataTexture(new Uint8Array(CHUNKS * CHUNKS), CHUNKS, CHUNKS, THREE.RedFormat);
     this.loaded.needsUpdate = true;
     this.depth = new THREE.DataTexture(new Uint8Array(SURVEY * SURVEY).fill(255), SURVEY, SURVEY, THREE.RedFormat);
+    // Poço de caverna é seco desde o primeiro quadro, antes de o mapa ficar pronto.
+    const dry = this.depth.image.data as Uint8Array;
+    for (const m of world.entrances()) for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) dry[(m.x >> 2) + dx + ((m.z >> 2) + dz) * SURVEY] = 0;
     this.depth.magFilter = this.depth.minFilter = THREE.LinearFilter;
     this.depth.needsUpdate = true;
     this.map = document.createElement("canvas");
@@ -128,8 +136,9 @@ export class Terrain {
 
     scene.add(this.group, this.water, this.beam);
     meshSites(world).forEach((m) => {
-      if (m) this.group.add(this.mesh(m, this.far, false));
+      if (m) this.sites.add(this.mesh(m, this.far, false));
     });
+    this.group.add(this.sites);
   }
 
   private mesh(m: Mesh, mat: THREE.Material, casts: boolean) {
@@ -160,17 +169,68 @@ export class Terrain {
   }
 
   /** Prepara o que cerca o jogador antes do primeiro quadro. */
-  warm(x: number, z: number) {
+  warm(x: number, z: number, y = 99) {
+    this.planCaves(x, y, z);
+    for (const id of this.wantCave.splice(0)) this.buildCave(id);
     this.plan(x, z);
     for (const id of this.want.filter((i) => span(i, x, z) < 30)) this.build(id);
     this.want = this.want.filter((i) => !this.near.has(i));
     this.budget(x, z, 60);
   }
 
-  update(x: number, z: number, camera: THREE.Vector3) {
+  update(x: number, z: number, camera: THREE.Vector3, y = 99) {
     this.plan(x, z);
+    this.planCaves(x, y, z);
     this.budget(x, z, 5);
     this.water.position.set(Math.round(camera.x / 50) * 50, WATER - 0.14, Math.round(camera.z / 50) * 50);
+  }
+
+  private planCaves(x: number, y: number, z: number) {
+    const cx = Math.floor(x / CHUNK);
+    const cz = Math.floor(z / CHUNK);
+    const deep = y < CAVE_TOP + 9 && this.world.groundColumn(Math.floor(x), Math.floor(z)) > y + 3;
+    const reach = deep ? 4 : 2;
+    this.wantCave = [];
+    const mouths = deep ? [] : this.world.mouths(x, z, 50);
+    if (deep || mouths.length) {
+      for (let dz = -reach; dz <= reach; dz++) for (let dx = -reach; dx <= reach; dx++) {
+        const a = deep ? cx + dx : Math.floor(mouths[0].x / CHUNK) + Math.sign(dx) * (Math.abs(dx) > 1 ? 1 : 0);
+        const b = deep ? cz + dz : Math.floor(mouths[0].z / CHUNK) + Math.sign(dz) * (Math.abs(dz) > 1 ? 1 : 0);
+        const id = a + b * CHUNKS;
+        if (a >= 0 && b >= 0 && a < CHUNKS && b < CHUNKS && !this.caves.has(id) && !this.wantCave.includes(id)) this.wantCave.push(id);
+      }
+      this.wantCave.sort((a, b) => span(a, x, z) - span(b, x, z));
+    }
+    for (const id of this.caves.keys()) if (span(id, x, z) > 6.5 * CHUNK) this.dropCave(id);
+    // Lá no fundo não se vê o céu: poupa o aparelho de desenhar a superfície.
+    const under = this.world.caveAt(x, y, z) > 0 && y < CAVE_TOP - 6 && mouthless(this.world.mouths(x, z, 24));
+    if (under === this.under) return;
+    this.under = under;
+    for (const o of this.group.children) if (o.userData.cave !== true) o.visible = !under;
+    this.water.visible = this.beam.visible = !under;
+  }
+
+  private buildCave(id: number) {
+    const c = this.world.chunk(id % CHUNKS, Math.floor(id / CHUNKS));
+    if (!c) return;
+    this.dropCave(id);
+    const data = meshChunk(this.world, c, true);
+    const parts: THREE.Mesh[] = [];
+    if (data.solid) parts.push(this.mesh(data.solid, this.solid, true));
+    if (data.tree) parts.push(this.mesh(data.tree, this.solid, true));
+    for (const p of parts) {
+      p.userData.cave = true;
+      this.group.add(p);
+    }
+    this.caves.set(id, parts);
+  }
+
+  private dropCave(id: number) {
+    for (const p of this.caves.get(id) ?? []) {
+      this.group.remove(p);
+      p.geometry.dispose();
+    }
+    this.caves.delete(id);
   }
 
   /** Aparelho lento enxerga menos detalhe, mas o horizonte continua lá. */
@@ -220,9 +280,16 @@ export class Terrain {
   /** Trabalha até `ms` por quadro: obra do jogador, depois perto, depois horizonte. */
   private budget(x: number, z: number, ms: number) {
     const end = performance.now() + ms;
-    for (const id of this.dirty) this.build(id);
+    for (const id of this.dirty) {
+      this.build(id);
+      if (this.caves.has(id)) this.buildCave(id);
+    }
     this.dirty.clear();
     do {
+      if (this.wantCave.length) {
+        this.buildCave(this.wantCave.shift()!);
+        continue;
+      }
       const close = this.want.length && (this.wantFar.length === 0 || span(this.want[0], x, z) < 44 || this.tiles.size > 24);
       if (close) this.build(this.want.shift()!);
       else if (this.wantFar.length) this.buildFar(this.wantFar.shift()!);
@@ -241,7 +308,10 @@ export class Terrain {
     if (data.tree) parts.push(this.mesh(data.tree, this.tree, true));
     if (data.leaves) parts.push(this.mesh(data.leaves, this.leaves, false));
     if (data.grass) parts.push(this.mesh(data.grass, this.grass, false));
-    for (const p of parts) this.group.add(p);
+    for (const p of parts) {
+      p.visible = !this.under;
+      this.group.add(p);
+    }
     this.near.set(id, parts);
     this.mark(id, 255);
   }
@@ -267,7 +337,10 @@ export class Terrain {
   private buildFar(id: number) {
     const m = meshFar(this.world, id % TILES, Math.floor(id / TILES));
     const mesh = m ? this.mesh(m, this.far, false) : null;
-    if (mesh) this.group.add(mesh);
+    if (mesh) {
+      mesh.visible = !this.under;
+      this.group.add(mesh);
+    }
     this.tiles.set(id, mesh);
   }
 
@@ -299,7 +372,7 @@ export class Terrain {
   }
 
   dispose() {
-    for (const o of [...this.group.children]) (o as THREE.Mesh).geometry.dispose();
+    for (const o of [...this.group.children, ...this.sites.children]) (o as THREE.Mesh).geometry?.dispose();
     this.scene.remove(this.group, this.water, this.beam);
     for (const m of [this.solid, this.tree, this.leaves, this.grass, this.far, this.waterMat, this.beam.material as THREE.Material]) m.dispose();
     this.water.geometry.dispose();
@@ -307,6 +380,10 @@ export class Terrain {
     this.tex.dispose();
     for (const t of [this.sprites, this.noise, this.loaded, this.depth]) t.dispose();
   }
+}
+
+function mouthless(list: unknown[]) {
+  return list.length === 0;
 }
 
 function span(id: number, x: number, z: number) {
@@ -353,7 +430,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          float macro = texture2D(uNoise, (vWp.xz + vWp.y * 0.7) * 0.013).g;
          vec3 tone = vTint.rgb * vTint.rgb;
          // Na lateral do capim só a franja leva a cor do bioma; a terra fica como é.
-         if (vLayer == 1.0 || vLayer == 45.0) tone = mix(vec3(1.0), tone, tex.a);
+         if (vLayer == 1.0 || vLayer == 45.0 || vLayer == 46.0 || vLayer == 48.0) tone = mix(vec3(1.0), tone, tex.a);
          diffuseColor.rgb = tex.rgb * tone * (0.78 + macro * 0.44);`,
       )
       .replace(
@@ -366,7 +443,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
       )
       .replace(
         "#include <emissivemap_fragment>",
-        `totalEmissiveRadiance += tex.rgb * tex.rgb * rel.a * 2.6 + diffuseColor.rgb * vLamp * uLamp;`,
+        `totalEmissiveRadiance += tex.rgb * tex.rgb * rel.a * 2.6 * (vLayer == 46.0 || vLayer == 48.0 ? tone : vec3(1.0)) + diffuseColor.rgb * vLamp * uLamp;`,
       )
       .replace(
         "#include <aomap_fragment>",
@@ -449,6 +526,8 @@ function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture) {
         vec2 p = vWp.xz;
         float d = (texture2D(uDepth, p / ${WORLD}.0).r * 255.0 - 40.0) / 28.0;
         if (p.x < 0.0 || p.y < 0.0 || p.x > ${WORLD}.0 || p.y > ${WORLD}.0) d = 7.0;
+        // Terra firme: nada de lençol d'água atravessando poço ou buraco.
+        if (d < -1.3) discard;
         vec2 a = p * 0.034 + uTime * vec2(0.013, 0.009);
         vec2 b = p * 0.071 - uTime * vec2(0.011, 0.016);
         float e = 0.012;

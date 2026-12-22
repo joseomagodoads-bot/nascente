@@ -64,6 +64,13 @@ export type SkyUniforms = {
   uNoise: { value: THREE.Texture | null };
 };
 
+/** Ar das cavernas, da camada rasa à funda. */
+const CAVE_AIR = [
+  { fog: 0x1d2c30, light: 0xb8d6d0, ground: 0x74866f, near: 6, far: 74 },
+  { fog: 0x221b38, light: 0xb4acec, ground: 0x6d6296, near: 5, far: 64 },
+  { fog: 0x3a160e, light: 0xeab49a, ground: 0xb8603a, near: 5, far: 70 },
+];
+
 /** Um dia inteiro dura 24 minutos. A noite passa três vezes mais rápido. */
 const DAY = 24 * 60;
 const DAWN = 9.2;
@@ -116,6 +123,12 @@ export class Atmosphere {
   private moteSize = 0.06;
   private moteAlpha = 0.8;
   private started = false;
+  /** 0 a céu aberto, 1 dentro da caverna. */
+  under = 0;
+  private readonly caveFog = new THREE.Color(CAVE_AIR[0].fog);
+  private caveFar = 70;
+  private openNear = 36;
+  private openFar = 400;
   private mapSize = 2048;
 
   constructor(private readonly scene: THREE.Scene, moteCount: number) {
@@ -200,7 +213,7 @@ export class Atmosphere {
   }
 
   /** Mistura para o ar do bioma. `snap` pula a transição (nascer, renascer). */
-  update(dt: number, t: number, id: BiomeId, camera: THREE.Vector3, x: number, y: number, z: number, snap = false) {
+  update(dt: number, t: number, id: BiomeId, camera: THREE.Vector3, x: number, y: number, z: number, snap = false, depth = 0) {
     const air = AIR[id];
     const k = snap || !this.started ? 1 : 1 - Math.exp(-dt * 0.8);
     this.started = true;
@@ -211,8 +224,8 @@ export class Atmosphere {
     mix(this.skyLight, air.hemiSky);
     mix(this.groundLight, air.hemiGround);
     mix(this.moteColor, air.mote);
-    this.fog.near += (air.near - this.fog.near) * k;
-    this.fog.far += (air.far - this.fog.far) * k;
+    this.openNear += (air.near - this.openNear) * k;
+    this.openFar += (air.far - this.openFar) * k;
     this.power += (air.sunPower - this.power) * k;
     this.fill += (air.hemiPower - this.fill) * k;
     this.moteSize += (air.moteSize - this.moteSize) * k;
@@ -246,6 +259,27 @@ export class Atmosphere {
     this.hemi.color.copy(this.skyLight).lerp(this.tmp.set(0x4a6aa6), (1 - day) * 0.7);
     this.hemi.groundColor.copy(this.groundLight);
     this.hemi.intensity = this.fill * (0.42 + day * 0.58);
+
+    const fast = snap ? 1 : 1 - Math.exp(-dt * 1.8);
+    this.under += ((depth ? 1 : 0) - this.under) * fast;
+    const dark = this.under;
+    const cave = CAVE_AIR[Math.max(0, depth - 1)];
+    if (depth) {
+      this.caveFog.lerp(this.tmp.set(cave.fog), fast);
+      this.caveFar += (cave.far - this.caveFar) * fast;
+    }
+    this.fog.near = this.openNear + (cave.near - this.openNear) * dark;
+    this.fog.far = this.openFar + (this.caveFar - this.openFar) * dark;
+    if (dark > 0.002) {
+      this.fog.color.lerp(this.caveFog, dark);
+      sky.uHigh.value.lerp(this.caveFog, dark);
+      sky.uSunGlow.value.multiplyScalar(1 - dark);
+      this.sun.intensity *= 1 - dark;
+      this.hemi.color.lerp(this.tmp.set(cave.light), dark);
+      this.hemi.groundColor.lerp(this.tmp.set(cave.ground), dark);
+      this.hemi.intensity += (2.9 - this.hemi.intensity) * dark;
+      sky.uLamp.value += (2.6 - sky.uLamp.value) * dark;
+    }
 
     this.dome.position.copy(camera);
     // Alinha a sombra à grade do próprio mapa, senão ela treme quando o herói anda.

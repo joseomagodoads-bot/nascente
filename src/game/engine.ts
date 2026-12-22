@@ -459,7 +459,8 @@ export class NascenteEngine {
     this.flame.add(core);
     this.fireLight = new THREE.PointLight(0xff9a4a, 9, 9, 1.8);
     this.fireLight.position.y = 1.1;
-    camp.add(this.flame, this.fireLight);
+    camp.add(this.flame);
+    this.scene.add(this.fireLight);
     const wood = new THREE.MeshLambertMaterial({ color: 0x5a3822 });
     const stone = new THREE.MeshLambertMaterial({ color: 0x6d6a66, flatShading: true });
     for (let i = 0; i < 4; i++) {
@@ -1671,7 +1672,7 @@ export class NascenteEngine {
     p.dead = false;
     p.hp = p.maxHp;
     this.putPlayer(SPAWN_X, SPAWN_Z);
-    this.terrain.warm(p.x, p.z);
+    this.terrain.warm(p.x, p.z, p.y);
     p.buffT = 0;
     p.buff = "";
     p.dmgMul = p.speedMul = 1;
@@ -1788,7 +1789,7 @@ export class NascenteEngine {
           m.wander = 2 + Math.random() * 3;
         }
         const away = Math.hypot(m.x - p.x, m.z - p.z);
-        if (m.team === "wild" && away > 60 && (away > MOB_SIGHT + 8 || !this.exposed(m.x, m.y, m.z))) {
+        if (m.team === "wild" && (away > 60 || Math.abs(m.y - p.y) > 15) && (away > MOB_SIGHT + 8 || !this.exposed(m.x, m.y, m.z))) {
           this.relocate(m);
           continue;
         }
@@ -2017,6 +2018,16 @@ export class NascenteEngine {
    */
   private findSpot(first = false): { x: number; y: number; z: number } | null {
     const p = this.player;
+    if (this.world.caveAt(p.x, p.y + 0.5, p.z)) {
+      const hide = Math.min(MOB_SIGHT, this.air.fog.far * 0.6);
+      for (let i = 0; i < 12; i++) {
+        const spot = this.world.caveSpot(p.x, p.y + 0.5, p.z, 16, 48);
+        if (!spot || this.mobs.some((m) => m.alive && Math.abs(m.y - spot.y) < 6 && Math.hypot(m.x - spot.x, m.z - spot.z) < 5)) continue;
+        if (!first && Math.hypot(spot.x - p.x, spot.z - p.z) < hide + 2 && this.exposed(spot.x, spot.y, spot.z)) continue;
+        return spot;
+      }
+      return null;
+    }
     for (let i = 0; i < 24; i++) {
       const a = Math.random() * Math.PI * 2;
       const d = first ? 18 + Math.random() * 34 : 28 + Math.random() * 24;
@@ -2196,14 +2207,21 @@ export class NascenteEngine {
 
     this.poseBody(dt, x, y, z);
     this.placeCamera(dt, x, y, z);
-    this.air.update(dt, this.t, biome.id, this.camera.position, x, y, z, this.camSnap);
-    this.terrain.update(x, z, this.camera.position);
+    this.air.update(dt, this.t, biome.id, this.camera.position, x, y, z, this.camSnap, this.world.caveAt(p.x, p.y + 0.5, p.z));
+    this.terrain.update(x, z, this.camera.position, p.y);
     this.camSnap = false;
     this.bursts.update(dt);
 
     this.flame.scale.set(1 + Math.sin(this.t * 11) * 0.08, 0.9 + Math.sin(this.t * 14) * 0.16, 1 + Math.cos(this.t * 9) * 0.08);
     this.flame.rotation.y = this.t * 2;
-    this.fireLight.intensity = 8 + Math.sin(this.t * 13) * 1.2 + Math.sin(this.t * 7.3) * 1.2;
+const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
+    // Embaixo da terra a mesma luz vira a tocha do herói.
+    const below = this.air.under > 0.35;
+    if (below) this.fireLight.position.set(x, y + 2.3, z);
+    else this.fireLight.position.set(SPAWN_X + 1.4, SPAWN_Y + 1.1, SPAWN_Z + 0.2);
+    this.fireLight.distance = below ? 24 : 9;
+    this.fireLight.decay = below ? 1.3 : 1.8;
+    this.fireLight.intensity = below ? (this.air.under - 0.35) * 34 * (1 + flick * 0.5) : 8 * (1 + flick);
     this.fireT -= dt;
     if (this.fireT <= 0 && Math.hypot(x - SPAWN_X, z - SPAWN_Z) < 30) {
       this.fireT = 0.16;
@@ -2744,9 +2762,11 @@ export class NascenteEngine {
     ctx.restore();
   }
 
+  private mouthList: { x: number; z: number }[] | null = null;
+
   /** O que o mapa grande precisa para se desenhar. */
   mapView() {
-    return { image: this.terrain.map, x: this.player.x, z: this.player.z, yaw: this.player.yaw };
+    return { image: this.terrain.map, caves: (this.mouthList ??= this.world.entrances()), x: this.player.x, z: this.player.z, yaw: this.player.yaw };
   }
 
   /** Leva o herói até um lugar do mapa. */
@@ -2801,7 +2821,7 @@ export class NascenteEngine {
       level: p.level,
       xp: p.xp,
       xpNeed: xpNeed(p.level),
-      biome: this.world.placeAt(p.x, p.z)?.name ?? biome.name,
+      biome: CAVE_NAME[this.world.caveAt(p.x, p.y + 0.5, p.z)] ?? this.world.placeAt(p.x, p.z)?.name ?? biome.name,
       biomeId,
       race: raceById(this.save.soul.race).name,
       skills,
@@ -2840,6 +2860,9 @@ export class NascenteEngine {
     writeSave(this.save);
   }
 }
+
+/** Nome da camada no topo da tela. A posição 0 é a superfície. */
+const CAVE_NAME = [undefined, "Grutas", "Galerias de Prata", "Coração da Terra"];
 
 /** Lado do minimapa, em blocos. */
 const MAP_SPAN = 240;

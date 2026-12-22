@@ -2,7 +2,7 @@ import { DEFS, M, TEX, type Rgb } from "@/game/blocks";
 import { clamp, fbm, hash01, smooth, step01 } from "@/game/noise";
 import { CARVE, SITES, type Blueprint } from "@/game/structures";
 import { SPRITE } from "@/game/textures";
-import { CHUNK, MAX_Y, SPAWN_X, SPAWN_Z, WATER, WORLD, type Chunk, type World } from "@/game/world";
+import { CAVE_TOP, CHUNK, MAX_Y, SPAWN_X, SPAWN_Z, WATER, WORLD, type Chunk, type World } from "@/game/world";
 
 /** Malha pronta para virar BufferGeometry. */
 export type Mesh = {
@@ -116,7 +116,8 @@ const pad = new Uint8Array(PP * MAX_Y);
 const sky = new Int16Array(PP);
 const WHITE: Rgb = [1, 1, 1];
 
-export function meshChunk(world: World, c: Chunk): ChunkMeshes {
+/** Malha do pedaço: a superfície, ou só o que fica abaixo de CAVE_TOP. */
+export function meshChunk(world: World, c: Chunk, cave = false): ChunkMeshes {
   const x0 = c.cx * CHUNK;
   const z0 = c.cz * CHUNK;
   let high = c.high;
@@ -127,7 +128,8 @@ export function meshChunk(world: World, c: Chunk): ChunkMeshes {
     around.push(n);
     if (n && (dx === 0 || dz === 0)) low = Math.min(low, Math.max(n.low, 1));
   }
-  high = Math.min(MAX_Y - 1, high + 1);
+  high = cave ? CAVE_TOP : Math.min(MAX_Y - 1, high + 1);
+  if (cave) low = 3;
   // Cópia com um bloco de margem: vizinho de face vira soma de índice.
   pad.fill(0, 0, (high + 1) * PP);
   for (let z = 0; z < P; z++) for (let x = 0; x < P; x++) {
@@ -135,17 +137,18 @@ export function meshChunk(world: World, c: Chunk): ChunkMeshes {
     const from = ((x + 15) & 15) + ((z + 15) & 15) * CHUNK;
     let top = 0;
     for (let y = Math.max(0, low - 1); y <= high; y++) {
-      const m = n ? n.vox[from + y * 256] : y < 10 ? M.SAND : 0;
+      const m = n ? n.vox[from + y * 256] : y < 52 ? M.SAND : 0;
       pad[x + z * P + y * PP] = m;
       if (m && DEFS[m].kind !== "leaf") top = y + 1;
     }
-    sky[x + z * P] = top;
+    sky[x + z * P] = cave ? 999 : top;
   }
 
   const lights: number[] = [];
   for (const n of around) {
     if (!n) continue;
     for (let i = 0; i < n.lights.length && lights.length < 46 * 6; i += 6) {
+      if (n.lights[i + 1] < CAVE_TOP - 4 !== cave && Math.abs(n.lights[i + 1] - CAVE_TOP) > 9) continue;
       const lx = n.lights[i];
       const lz = n.lights[i + 2];
       if (lx > x0 - 8 && lx < x0 + 24 && lz > z0 - 8 && lz < z0 + 24) for (let k = 0; k < 6; k++) lights.push(n.lights[i + k]);
@@ -184,6 +187,7 @@ export function meshChunk(world: World, c: Chunk): ChunkMeshes {
 
   /** Luz do céu numa célula coberta: cai com a distância até a saída. */
   const daylight = (px: number, y: number, pz: number) => {
+    if (cave) return 0.86;
     if (y >= sky[px + pz * P]) return 1;
     let best = 7;
     for (let k = 0; k < 4; k++) {
@@ -260,7 +264,7 @@ export function meshChunk(world: World, c: Chunk): ChunkMeshes {
       }
     }
   }
-  for (let z = 0; z < CHUNK; z++) for (let x = 0; x < CHUNK; x++) {
+  for (let z = 0; z < CHUNK && !cave; z++) for (let x = 0; x < CHUNK; x++) {
     const h = c.col[x + z * CHUNK];
     const p = x + 1 + (z + 1) * P;
     if (h <= low || h >= high || pad[p + h * PP] || !pad[p + (h - 1) * PP]) continue;
