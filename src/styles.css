@@ -7,6 +7,7 @@
   --color-accent: #d06a32;
   --color-line: #3a332a;
   --color-danger: #c44b3c;
+  --color-stamina: #7fa65a;
   --font-sans: "Outfit", system-ui, sans-serif;
   --font-display: "Fraunces", Georgia, serif;
   --radius-lg: 1rem;
@@ -45,6 +46,10 @@
   pointer-events: none;
   text-shadow: 0 1px 2px rgba(20, 18, 14, 0.8);
   white-space: nowrap;
+}
+
+.hud-scrim {
+  background: linear-gradient(rgba(20, 18, 14, 0.62), transparent);
 }
 
 .vignette {

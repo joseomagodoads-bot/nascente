@@ -682,6 +682,8 @@ export type HudTarget = {
 export type HudSnap = {
   hp: number;
   maxHp: number;
+  /** 0 a 1. */
+  stamina: number;
   level: number;
   xp: number;
   xpNeed: number;

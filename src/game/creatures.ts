@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { MonsterKind } from "@/game/content";
-import type { BodyPose } from "@/game/motion";
+import { rollTuck, type BodyPose } from "@/game/motion";
 
 export type HeroJoints = {
   thighL: THREE.Group;
@@ -22,11 +22,13 @@ export type HeroJoints = {
   swordTip: THREE.Object3D;
   fingersL: THREE.Group;
   fingersR: THREE.Group;
+  cape: THREE.Group[];
 };
 
 export type Rig = {
   legs: THREE.Object3D[];
   arm?: THREE.Object3D;
+  arm2?: THREE.Object3D;
   squash?: THREE.Object3D;
   hero?: HeroJoints;
 };
@@ -117,231 +119,365 @@ function makeHand(parent: THREE.Object3D, skin: THREE.Material, side: number) {
   return { hand, fingers };
 }
 
+function shade(color: number, m: number): number {
+  const c = new THREE.Color(color).multiplyScalar(m);
+  return c.getHex();
+}
+
+const beltGeo = new THREE.CylinderGeometry(0.135, 0.14, 0.05, 20);
+const skirtGeo = new THREE.CylinderGeometry(0.135, 0.2, 0.26, 16, 1, true);
+const hoodGeo = new THREE.SphereGeometry(0.5, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62);
+const collarGeo = new THREE.TorusGeometry(0.095, 0.036, 8, 18);
+const cuffGeo = new THREE.CylinderGeometry(0.066, 0.058, 0.18, 12);
+const capeGeo = new THREE.BoxGeometry(1, 1, 1);
+
+/** O herói olha para +z. Direita dele é -x, onde vai a espada. */
 export function makeHero(cloth: number, skin: number, metal: number): { group: THREE.Group; rig: Rig } {
   const group = new THREE.Group();
   const clothM = mat(cloth);
+  const darkCloth = mat(shade(cloth, 0.45));
+  darkCloth.side = THREE.DoubleSide;
+  const capeM = mat(shade(cloth, 0.7));
+  const pantsM = mat(0x3a332b);
   const skinM = mat(skin);
   const metalM = mat(metal);
-  const boot = mat(0x2a241e);
-  const hair = mat(0x241c16);
-  const dark = mat(0x1a1614);
+  const leather = mat(0x4a3322);
+  const boot = mat(0x2a211a);
+  const dark = mat(0x120f0d);
 
   const hips = new THREE.Group();
   hips.position.y = 0.82;
   group.add(hips);
 
-  const thighL = hang(hips, thighGeo, clothM, 0.208);
-  thighL.position.set(-0.1, 0, 0);
-  const shinL = hang(thighL, shinGeo, clothM, 0.185);
-  shinL.position.y = -0.416;
-  const ankleL = new THREE.Group();
-  ankleL.position.y = -0.37;
-  shinL.add(ankleL);
-  const footL = new THREE.Mesh(boxGeo, boot);
-  footL.scale.set(0.1, 0.06, 0.2);
-  footL.position.set(0, -0.02, 0.04);
-  ankleL.add(footL);
-
-  const thighR = hang(hips, thighGeo, clothM, 0.208);
-  thighR.position.set(0.1, 0, 0);
-  const shinR = hang(thighR, shinGeo, clothM, 0.185);
-  shinR.position.y = -0.416;
-  const ankleR = new THREE.Group();
-  ankleR.position.y = -0.37;
-  shinR.add(ankleR);
-  const footR = footL.clone();
-  ankleR.add(footR);
+  const leg = (x: number) => {
+    const thigh = hang(hips, thighGeo, pantsM, 0.208);
+    thigh.position.set(x, 0, 0);
+    const shin = hang(thigh, shinGeo, pantsM, 0.185);
+    shin.position.y = -0.416;
+    const cuff = new THREE.Mesh(cuffGeo, boot);
+    cuff.position.y = -0.27;
+    cuff.scale.set(1.15, 1.25, 1.2);
+    shin.add(cuff);
+    const ankle = new THREE.Group();
+    ankle.position.y = -0.37;
+    shin.add(ankle);
+    const foot = new THREE.Mesh(sphereGeo, boot);
+    foot.scale.set(0.12, 0.1, 0.27);
+    foot.position.set(0, -0.01, 0.055);
+    ankle.add(foot);
+    return { thigh, shin, ankle };
+  };
+  const L = leg(0.09);
+  const R = leg(-0.09);
 
   const waist = new THREE.Group();
   hips.add(waist);
+  const skirt = new THREE.Mesh(skirtGeo, darkCloth);
+  skirt.position.y = -0.06;
+  skirt.scale.z = 0.86;
+  waist.add(skirt);
   const spine = new THREE.Group();
   waist.add(spine);
   const chest = new THREE.Mesh(torsoGeo, clothM);
+  chest.scale.z = 0.8;
   spine.add(chest);
-  const belt = new THREE.Mesh(boxGeo, metalM);
-  belt.scale.set(0.26, 0.04, 0.16);
-  belt.position.y = 0.16;
+  const belt = new THREE.Mesh(beltGeo, leather);
+  belt.position.y = 0.07;
+  belt.scale.z = 0.86;
   spine.add(belt);
+  const strap = new THREE.Mesh(boxGeo, leather);
+  strap.scale.set(0.05, 0.46, 0.262);
+  strap.position.y = 0.28;
+  strap.rotation.z = 0.55;
+  spine.add(strap);
 
-  const shoulderL = hang(spine, armGeo, clothM, 0.138);
-  shoulderL.position.set(-0.17, 0.38, 0);
-  const elbowL = hang(shoulderL, foreGeo, skinM, 0.118);
-  elbowL.position.y = -0.276;
-  const left = makeHand(elbowL, skinM, -1);
-  left.hand.position.y = -0.236;
+  const arm = (side: number) => {
+    const shoulder = hang(spine, armGeo, clothM, 0.138);
+    shoulder.position.set(side * 0.185, 0.4, 0);
+    const pad = new THREE.Mesh(sphereGeo, metalM);
+    pad.scale.set(0.17, 0.13, 0.18);
+    pad.position.set(side * 0.012, 0.015, 0);
+    shoulder.add(pad);
+    const elbow = hang(shoulder, foreGeo, skinM, 0.118);
+    elbow.position.y = -0.276;
+    const brace = new THREE.Mesh(cuffGeo, leather);
+    brace.scale.set(0.86, 0.8, 0.86);
+    brace.position.y = -0.14;
+    elbow.add(brace);
+    const wrist = new THREE.Group();
+    wrist.position.y = -0.236;
+    elbow.add(wrist);
+    return { shoulder, elbow, wrist, ...makeHand(wrist, skinM, side) };
+  };
+  const armL = arm(1);
+  const armR = arm(-1);
 
-  const shoulderR = hang(spine, armGeo, clothM, 0.138);
-  shoulderR.position.set(0.17, 0.38, 0);
-  const elbowR = hang(shoulderR, foreGeo, skinM, 0.118);
-  elbowR.position.y = -0.276;
-  const wristR = new THREE.Group();
-  wristR.position.y = -0.236;
-  elbowR.add(wristR);
-  const right = makeHand(wristR, skinM, 1);
   const sword = new THREE.Group();
-  sword.rotation.x = 0.35;
+  sword.position.set(0, -0.04, 0.02);
+  sword.rotation.x = 1.7;
   const blade = new THREE.Mesh(boxGeo, metalM);
-  blade.scale.set(0.045, 0.72, 0.016);
-  blade.position.y = 0.4;
-  const guard = new THREE.Mesh(boxGeo, metalM);
-  guard.scale.set(0.14, 0.028, 0.04);
-  guard.position.y = 0.05;
+  blade.scale.set(0.02, 0.8, 0.06);
+  blade.position.y = 0.48;
+  const point = new THREE.Mesh(coneGeo, metalM);
+  point.scale.set(0.022, 0.1, 0.062);
+  point.position.y = 0.93;
+  const guard = new THREE.Mesh(boxGeo, leather);
+  guard.scale.set(0.045, 0.035, 0.2);
+  guard.position.y = 0.07;
+  const grip = new THREE.Mesh(boxGeo, leather);
+  grip.scale.set(0.03, 0.2, 0.03);
+  grip.position.y = -0.03;
   const swordTip = new THREE.Object3D();
-  swordTip.position.y = 0.76;
-  sword.add(blade, guard, swordTip);
-  right.hand.add(sword);
+  swordTip.position.y = 0.96;
+  sword.add(blade, point, guard, grip, swordTip);
+  armR.hand.add(sword);
 
   const head = new THREE.Group();
   head.position.y = 0.62;
   spine.add(head);
   const skull = new THREE.Mesh(headGeo, skinM);
-  skull.scale.set(0.22, 0.26, 0.22);
-  const hairCap = new THREE.Mesh(sphereGeo, hair);
-  hairCap.scale.set(0.24, 0.16, 0.24);
-  hairCap.position.y = 0.07;
+  skull.scale.set(0.2, 0.25, 0.21);
+  const hood = new THREE.Mesh(hoodGeo, darkCloth);
+  hood.scale.set(0.27, 0.32, 0.29);
+  hood.position.set(0, 0.012, -0.018);
+  hood.rotation.x = -0.42;
   const eyeL = new THREE.Mesh(sphereGeo, dark);
-  eyeL.scale.set(0.03, 0.035, 0.025);
-  eyeL.position.set(-0.055, 0.02, 0.09);
+  eyeL.scale.set(0.028, 0.034, 0.024);
+  eyeL.position.set(-0.045, 0.005, 0.097);
   const eyeR = eyeL.clone();
-  eyeR.position.x = 0.055;
-  head.add(skull, hairCap, eyeL, eyeR);
+  eyeR.position.x = 0.045;
+  head.add(skull, hood, eyeL, eyeR);
+  const collar = new THREE.Mesh(collarGeo, darkCloth);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 0.475;
+  collar.scale.set(1.15, 1, 1.4);
+  spine.add(collar);
+
+  // Capa em três gomos, cada um pendurado no anterior.
+  const cape: THREE.Group[] = [];
+  let hook: THREE.Object3D = spine;
+  for (let i = 0; i < 3; i++) {
+    const joint = new THREE.Group();
+    joint.position.set(0, i === 0 ? 0.45 : -0.24, i === 0 ? -0.125 : 0);
+    const cloth3 = new THREE.Mesh(capeGeo, capeM);
+    cloth3.scale.set(0.3 + i * 0.05, 0.25, 0.014);
+    cloth3.position.y = -0.12;
+    joint.add(cloth3);
+    hook.add(joint);
+    hook = joint;
+    cape.push(joint);
+  }
+
+  group.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+  });
 
   const hero: HeroJoints = {
-    thighL,
-    thighR,
-    shinL,
-    shinR,
+    thighL: L.thigh,
+    thighR: R.thigh,
+    shinL: L.shin,
+    shinR: R.shin,
     spine,
     waist,
-    shoulderL,
-    shoulderR,
-    elbowL,
-    elbowR,
-    wristR,
-    ankleL,
-    ankleR,
+    shoulderL: armL.shoulder,
+    shoulderR: armR.shoulder,
+    elbowL: armL.elbow,
+    elbowR: armR.elbow,
+    wristR: armR.wrist,
+    ankleL: L.ankle,
+    ankleR: R.ankle,
     head,
     hips,
     sword,
     swordTip,
-    fingersL: left.fingers,
-    fingersR: right.fingers,
+    fingersL: armL.fingers,
+    fingersR: armR.fingers,
+    cape,
   };
-  return { group, rig: { legs: [thighL, thighR], arm: shoulderR, hero } };
+  return { group, rig: { legs: [L.thigh, R.thigh], arm: armR.shoulder, hero } };
 }
 
-export function poseHero(
-  rig: Rig,
-  opts: {
-    t: number;
-    dt: number;
-    planar: number;
-    rolling: boolean;
-    rollU: number;
-    rollKind: "f" | "b" | "l" | "r";
-    posed: BodyPose | null;
-  },
-) {
+const THIGH = 0.416;
+const SHIN = 0.37;
+const SOLE = 0.06;
+
+export type HeroMotion = {
+  t: number;
+  dt: number;
+  /** Fase do passo em radianos. Avança pela distância andada, não pelo relógio. */
+  phase: number;
+  speed: number;
+  grounded: boolean;
+  vy: number;
+  hurt: boolean;
+  roll: "none" | "roll" | "back";
+  rollU: number;
+  posed: BodyPose | null;
+};
+
+export function poseHero(rig: Rig, m: HeroMotion) {
   const h = rig.hero;
   if (!h) return;
-  const k = 1 - Math.exp(-Math.max(0.001, opts.dt) * (opts.rolling || opts.posed ? 16 : 8));
-  const go = (obj: THREE.Object3D, x: number, y: number, z: number) => {
+  const rate = m.roll !== "none" ? 34 : m.posed ? 30 : 20;
+  const k = 1 - Math.exp(-Math.max(0.001, m.dt) * rate);
+  const go = (obj: THREE.Object3D, x: number, y = 0, z = 0) => {
     const e = obj.rotation;
-    e.x += Math.atan2(Math.sin(x - e.x), Math.cos(x - e.x)) * k;
-    e.y += Math.atan2(Math.sin(y - e.y), Math.cos(y - e.y)) * k;
-    e.z += Math.atan2(Math.sin(z - e.z), Math.cos(z - e.z)) * k;
+    e.x += (x - e.x) * k;
+    e.y += (y - e.y) * k;
+    e.z += (z - e.z) * k;
   };
-  let thighL = 0;
-  let thighR = 0;
-  let shinL = 0;
-  let shinR = 0;
-  let waistX = 0;
-  let spineX = 0.04;
-  let spineY = 0;
+  const breathe = Math.sin(m.t * 1.9);
+  const run = Math.min(1, m.speed / 5.6);
+  const walk = Math.min(1, m.speed / 1.4);
+
+  // Parado, em guarda.
+  let legL = 0.16;
+  let legR = -0.1;
+  let kneeL = 0.2;
+  let kneeR = 0.16;
+  let hipY = 0;
+  let spineX = 0.07 + breathe * 0.012;
+  let spineY = -0.14;
   let spineZ = 0;
-  let sx = 0.2;
+  let sx = 0.28 + breathe * 0.02;
   let sy = 0;
-  let sz = -0.16;
-  let elbow = 0.35;
-  let lx = 0.15;
-  let lz = 0.16;
-  let wrist = -0.3;
-  let ankle = 0;
-  let headX = -0.04;
-  let grip = -0.7;
-  if (opts.rolling) {
-    if (opts.rollKind === "b") {
-      thighL = 0.3;
-      thighR = 0.3;
-      shinL = 0.4;
-      shinR = 0.4;
-      spineX = -0.25;
-      sx = -0.3;
-      sz = -0.4;
-      elbow = 0.7;
-    } else {
-      thighL = 0.9;
-      thighR = 0.9;
-      shinL = 1.1;
-      shinR = 1.1;
-      spineX = 0.45;
-      sx = 0.4;
-      sz = -0.55;
-      lx = 0.4;
-      lz = 0.5;
-      elbow = 0.9;
-      headX = 0.3;
-      grip = -1;
-    }
-  } else if (opts.posed) {
-    const p = opts.posed;
-    thighL = p.thighL;
-    thighR = p.thighR;
-    shinL = Math.max(0, p.thighL) * 0.9;
-    shinR = Math.max(0, p.thighR) * 0.9;
-    waistX = p.spineX * 0.35;
+  let sz = -0.2;
+  let elR = 0.55;
+  let lx = 0.12 + breathe * 0.02;
+  let lz = 0.2;
+  let elL = 0.4;
+  let blade = 1.75;
+  let head = -0.02;
+  let hop = 0;
+
+  if (m.roll === "roll") {
+    const c = rollTuck(m.rollU);
+    legL = 0.5 + c * 1.6;
+    legR = 0.1 + c * 1.9;
+    kneeL = 0.5 + c * 1.8;
+    kneeR = 0.5 + c * 1.7;
+    spineX = 0.3 + c * 0.85;
+    spineY = 0;
+    head = 0.1 + c * 0.6;
+    sx = 0.4 + c * 0.9;
+    sz = -0.3;
+    lx = 0.4 + c * 0.9;
+    lz = 0.2;
+    elR = 0.6 + c * 0.7;
+    elL = 0.6 + c * 1;
+    blade = 1.4;
+  } else if (m.roll === "back") {
+    const c = Math.sin(Math.min(1, m.rollU * 1.1) * Math.PI);
+    legL = 0.25 + c * 0.55;
+    legR = -0.1 + c * 0.3;
+    kneeL = 0.3 + c * 0.7;
+    kneeR = 0.3 + c * 0.6;
+    spineX = 0.18 + c * 0.2;
+    sx = 0.5;
+    sz = -0.5 - c * 0.3;
+    lx = 0.5;
+    lz = 0.5 + c * 0.4;
+  } else if (m.posed) {
+    const p = m.posed;
+    legL = p.thighL;
+    legR = p.thighR;
+    kneeL = 0.12 + Math.max(0, p.thighL) * 0.95 + Math.max(0, -p.thighL) * 0.25;
+    kneeR = 0.12 + Math.max(0, p.thighR) * 0.95 + Math.max(0, -p.thighR) * 0.25;
     spineX = p.spineX;
-    spineY = Math.max(-0.5, Math.min(0.5, p.spineY));
+    spineY = p.spineY;
     spineZ = p.spineZ;
     sx = p.sx;
     sy = p.sy;
-    sz = Math.max(-0.85, Math.min(0.85, p.sz));
-    elbow = p.elbow;
+    sz = p.sz;
+    elR = p.elbow;
     lx = p.lx;
-    lz = Math.max(-0.5, Math.min(0.6, p.lz));
-    wrist = -0.2 + p.sz * 0.3;
-    headX = -p.spineX * 0.3;
-    grip = -0.85;
-  } else {
-    const step = Math.sin(opts.t * Math.min(10, 6 + opts.planar * 0.35));
-    const amp = Math.min(0.7, opts.planar * 0.1);
-    const s = step * amp;
-    thighL = s;
-    thighR = -s;
-    shinL = Math.max(0, -s) * 1.1;
-    shinR = Math.max(0, s) * 1.1;
-    ankle = -s * 0.4;
-    spineY = s * 0.12;
-    sx = 0.25 - s * 0.35;
-    lx = 0.2 + s * 0.4;
-    elbow = 0.4;
+    lz = p.lz;
+    elL = 0.45;
+    blade = p.sword;
+    head = -p.spineX * 0.5;
+  } else if (!m.grounded) {
+    const fall = m.vy < 0 ? 1 : 0;
+    legL = 0.75 - fall * 0.3;
+    legR = -0.15 + fall * 0.2;
+    kneeL = 0.9 - fall * 0.45;
+    kneeR = 0.7 - fall * 0.35;
+    spineX = 0.18;
+    sx = 0.5;
+    sz = -0.7;
+    lx = 0.6;
+    lz = 0.8;
+    elR = elL = 0.7;
+  } else if (m.speed > 0.15) {
+    const s = Math.sin(m.phase);
+    const c = Math.cos(m.phase);
+    const reach = (0.42 + run * 0.4) * walk;
+    const tuck = (0.55 + run * 0.95) * walk;
+    legL = s * reach + run * 0.16;
+    legR = -s * reach + run * 0.16;
+    kneeL = 0.14 + run * 0.12 + Math.max(0, c) * tuck;
+    kneeR = 0.14 + run * 0.12 + Math.max(0, -c) * tuck;
+    hipY = -s * 0.14 * walk;
+    spineX = 0.06 + run * 0.22;
+    spineY = s * (0.1 + run * 0.16);
+    sx = 0.15 + s * (0.28 + run * 0.3);
+    sz = -0.22 - run * 0.08;
+    lx = 0.08 - s * (0.4 + run * 0.45);
+    lz = 0.18;
+    elR = 0.5 + run * 0.6;
+    elL = 0.35 + run * 1;
+    blade = 1.6 + run * 0.4;
+    head = -spineX * 0.7;
+    hop = Math.abs(c) * 0.055 * run;
   }
-  go(h.thighL, thighL, 0, 0);
-  go(h.thighR, thighR, 0, 0);
-  go(h.shinL, shinL, 0, 0);
-  go(h.shinR, shinR, 0, 0);
-  go(h.ankleL, ankle, 0, 0);
-  go(h.ankleR, -ankle, 0, 0);
-  go(h.waist, waistX, spineY * 0.4, 0);
-  go(h.spine, spineX, spineY, spineZ);
-  go(h.shoulderR, sx, sy, sz);
-  go(h.elbowR, elbow, 0, 0);
-  go(h.wristR, wrist, 0, 0);
-  go(h.shoulderL, lx, 0, lz);
-  go(h.elbowL, 0.4, 0, 0);
-  go(h.head, headX, -spineY * 0.2, 0);
-  go(h.fingersR, grip, 0, 0);
-  go(h.fingersL, grip * 0.4, 0, 0);
+  if (m.hurt && m.roll === "none") {
+    spineX -= 0.4;
+    head += 0.25;
+    lx += 0.4;
+    lz += 0.4;
+  }
+
+  go(h.thighL, -legL);
+  go(h.thighR, -legR);
+  go(h.shinL, kneeL);
+  go(h.shinR, kneeR);
+  go(h.ankleL, (legL - kneeL) * 0.7);
+  go(h.ankleR, (legR - kneeR) * 0.7);
+  go(h.waist, spineX * 0.35, spineY * 0.4 - hipY, 0);
+  go(h.spine, spineX * 0.65, spineY * 0.6, spineZ);
+  go(h.shoulderR, -sx, sy, sz);
+  go(h.elbowR, -elR);
+  go(h.wristR, 0);
+  go(h.sword, blade);
+  go(h.shoulderL, -lx, 0, lz);
+  go(h.elbowL, -elL);
+  go(h.head, head, -spineY * 0.75);
+  go(h.fingersR, -1.2);
+  go(h.fingersL, -0.5);
+
+  // O quadril desce o que as pernas encurtam: o pé de apoio fica no chão.
+  const len = (thigh: THREE.Object3D, shin: THREE.Object3D) =>
+    THIGH * Math.cos(thigh.rotation.x) + SHIN * Math.cos(thigh.rotation.x + shin.rotation.x) + SOLE;
+  const planted = m.roll === "roll" ? 0.82 : Math.max(len(h.thighL, h.shinL), len(h.thighR, h.shinR)) + hop;
+  h.hips.position.y += (planted - h.hips.position.y) * (1 - Math.exp(-m.dt * 40));
+  const hipK = 1 - Math.exp(-m.dt * 20);
+  h.hips.rotation.y += ((m.roll === "none" ? hipY : 0) - h.hips.rotation.y) * hipK;
+
+  // Capa: levanta com a corrida e a queda, com onda descendo pelos gomos.
+  const lift = m.roll === "roll" ? 0.25 : 0.1 + run * 0.5 + (m.grounded ? 0 : Math.max(0, -m.vy) * 0.06);
+  const capeK = 1 - Math.exp(-m.dt * 7);
+  h.cape.forEach((joint, i) => {
+    const wave = Math.sin(m.t * (3 + run * 7) - i * 1.1) * (0.03 + run * 0.09);
+    const back = i === 0 ? lift + spineX : lift * 0.22;
+    joint.rotation.x += (back + wave - joint.rotation.x) * capeK;
+  });
+}
+
+function spareArm(parent: THREE.Object3D, m: THREE.Material, x: number, y: number, w: number, len: number) {
+  const arm = new THREE.Group();
+  arm.position.set(x, y, 0);
+  box(arm, m, w, len, w, 0, -len / 2 + 0.05, 0);
+  parent.add(arm);
+  return arm;
 }
 
 export function makeCreature(kind: MonsterKind, color: number, accent: number): { group: THREE.Group; rig: Rig; crown: number } {
@@ -353,40 +489,45 @@ export function makeCreature(kind: MonsterKind, color: number, accent: number): 
   let crown = 1.6;
 
   if (kind === "lobo" || kind === "loboDemon") {
-    box(group, body, 1.05, 0.42, 0.5, 0, 0.62, 0);
-    box(group, body, 0.4, 0.34, 0.42, 0, 0.82, 0.46);
-    box(group, acc, 0.16, 0.12, 0.2, 0, 0.78, 0.68);
-    ball(group, dark, 0.12, -0.1, 0.96, 0.52);
-    ball(group, dark, 0.12, 0.1, 0.96, 0.52);
+    box(group, body, 0.42, 0.44, 0.62, 0, 0.72, 0.18);
+    box(group, body, 0.34, 0.36, 0.62, 0, 0.7, -0.34);
+    box(group, acc, 0.46, 0.3, 0.3, 0, 0.84, 0.34);
+    box(group, body, 0.32, 0.3, 0.34, 0, 0.98, 0.62);
+    box(group, body, 0.17, 0.15, 0.28, 0, 0.92, 0.88);
+    box(group, dark, 0.08, 0.06, 0.05, 0, 0.97, 1.03);
+    const eye = mat(kind === "loboDemon" ? 0xff5a2a : 0xf0c85a);
+    ball(group, eye, 0.06, -0.1, 1.04, 0.79);
+    ball(group, eye, 0.06, 0.1, 1.04, 0.79);
     const tail = new THREE.Group();
-    tail.position.set(0, 0.7, -0.4);
+    tail.position.set(0, 0.8, -0.62);
+    tail.rotation.x = 0.6;
     box(tail, body, 0.12, 0.12, 0.46, 0, 0, -0.2);
     group.add(tail);
     rig.arm = tail;
-    for (const [x, z] of [[-0.28, 0.28], [0.28, 0.28], [-0.28, -0.28], [0.28, -0.28]] as const) {
+    for (const [x, z] of [[-0.15, 0.36], [0.15, 0.36], [0.13, -0.5], [-0.13, -0.5]] as const) {
       const hip = new THREE.Group();
-      hip.position.set(x, 0.48, z);
-      box(hip, body, 0.14, 0.42, 0.14, 0, -0.2, 0);
+      hip.position.set(x, 0.56, z);
+      box(hip, body, 0.13, 0.56, 0.15, 0, -0.27, 0);
       group.add(hip);
       rig.legs.push(hip);
     }
     const earL = new THREE.Mesh(coneGeo, acc);
     earL.scale.set(0.16, 0.28, 0.16);
-    earL.position.set(-0.12, 1.08, 0.42);
+    earL.position.set(-0.11, 1.2, 0.54);
     const earR = earL.clone();
-    earR.position.x = 0.12;
+    earR.position.x = 0.11;
     group.add(earL, earR);
     if (kind === "loboDemon") {
       const h1 = new THREE.Mesh(coneGeo, acc);
       h1.scale.set(0.12, 0.36, 0.12);
-      h1.position.set(-0.1, 1.12, 0.4);
+      h1.position.set(-0.1, 1.3, 0.62);
       h1.rotation.z = 0.4;
       const h2 = h1.clone();
       h2.position.x = 0.1;
       h2.rotation.z = -0.4;
       group.add(h1, h2);
     }
-    crown = 1.25;
+    crown = 1.4;
   } else if (kind === "slime") {
     const blob = ball(group, body, 1.15, 0, 0.55, 0);
     blob.scale.set(1.25, 0.9, 1.25);
@@ -452,6 +593,7 @@ export function makeCreature(kind: MonsterKind, color: number, accent: number): 
     box(arm, acc, 0.1, 0.7, 0.12, 0, -0.55, 0.1);
     group.add(arm);
     rig.arm = arm;
+    rig.arm2 = spareArm(group, body, -0.42, 1.3, 0.16, 0.6);
     crown = 1.9;
   } else if (kind === "esqueleto") {
     const bone = body;
@@ -473,6 +615,7 @@ export function makeCreature(kind: MonsterKind, color: number, accent: number): 
     box(arm, acc, 0.06, 0.55, 0.06, 0.16, -0.15, 0.2);
     group.add(arm);
     rig.arm = arm;
+    rig.arm2 = spareArm(group, bone, -0.28, 1.28, 0.08, 0.55);
     crown = 1.75;
   } else {
     // humanoids: bandido, zumbi, demonio, celestial
@@ -485,13 +628,18 @@ export function makeCreature(kind: MonsterKind, color: number, accent: number): 
     group.add(hipL, hipR);
     rig.legs.push(hipL, hipR);
     box(group, body, 0.5, 0.55, 0.3, 0, 1.02, 0);
-    ball(group, kind === "zumbi" ? body : acc, 0.5, 0, 1.5, 0);
+    box(group, dark, 0.52, 0.09, 0.32, 0, 0.82, 0);
+    ball(group, kind === "zumbi" ? body : acc, 0.4, 0, 1.5, 0);
+    const gaze = mat(kind === "demonio" ? 0xffb03a : kind === "celestial" ? 0xffffff : 0x1a1614);
+    ball(group, gaze, 0.07, -0.08, 1.53, 0.17);
+    ball(group, gaze, 0.07, 0.08, 1.53, 0.17);
     const arm = new THREE.Group();
     arm.position.set(0.36, 1.25, 0);
     box(arm, body, 0.16, 0.5, 0.16, 0, -0.24, 0);
     if (kind !== "zumbi") box(arm, acc, 0.08, 0.58, 0.1, 0, -0.55, 0.06);
     group.add(arm);
     rig.arm = arm;
+    rig.arm2 = spareArm(group, body, -0.36, 1.25, 0.16, 0.52);
     if (kind === "demonio") {
       const h1 = new THREE.Mesh(coneGeo, acc);
       h1.scale.set(0.14, 0.4, 0.14);
@@ -513,12 +661,16 @@ export function makeCreature(kind: MonsterKind, color: number, accent: number): 
       box(group, acc, 0.16, 0.5, 0.4, 0.28, 1.25, -0.12);
       crown = 2.1;
     } else if (kind === "bandido") {
-      box(group, dark, 0.4, 0.16, 0.4, 0, 1.72, 0);
+      ball(group, dark, 0.46, 0, 1.58, -0.04);
+      box(group, dark, 0.34, 0.12, 0.14, 0, 1.42, 0.14);
       crown = 1.9;
     } else {
       crown = 1.8;
     }
   }
 
+  group.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && kind !== "fantasma") o.castShadow = true;
+  });
   return { group, rig, crown };
 }

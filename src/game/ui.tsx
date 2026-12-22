@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import {
   ArrowUp,
   Maximize2,
@@ -210,6 +210,8 @@ function World({ save }: { save: Save }) {
       <div ref={floatRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
       <div className={`pointer-events-none absolute inset-0 ${vignette} ${hud && hud.hurt > 0 ? "hurt-flash" : ""}`} />
 
+      <div className="hud-scrim pointer-events-none absolute inset-x-0 top-0 h-36" />
+
       {fail && (
         <div className="absolute inset-0 flex items-center justify-center px-6">
           <p className="max-w-sm text-center text-sm text-fg">{fail}</p>
@@ -230,11 +232,14 @@ function World({ save }: { save: Save }) {
               style={{ width: hud ? `${Math.max(0, Math.min(100, (hud.xp / hud.xpNeed) * 100))}%` : "0%" }}
             />
           </div>
+          <div className="mt-1.5 h-1.5 w-4/5 overflow-hidden rounded-full bg-line" role="meter" aria-label="Fôlego" aria-valuenow={Math.round((hud?.stamina ?? 1) * 100)}>
+            <div className="h-full bg-stamina transition-[width] duration-100" style={{ width: `${(hud?.stamina ?? 1) * 100}%` }} />
+          </div>
           <p className="mt-2 truncate font-display text-lg leading-none text-fg">
             {hud?.biome ?? "…"}
             <span className="ml-2 font-sans text-xs text-muted">nv {hud?.level ?? 1}</span>
           </p>
-          <p className="truncate text-xs text-muted">{biome?.line ?? "Abrindo o mundo"}</p>
+          <p className="truncate text-xs text-fg/80">{biome?.line ?? "Abrindo o mundo"}</p>
           {hud?.buff && <p className="mt-1 text-xs text-accent">{hud.buff}</p>}
         </div>
         <div className="pointer-events-auto flex flex-col items-end gap-2">
@@ -324,16 +329,16 @@ function World({ save }: { save: Save }) {
               <button
                 type="button"
                 aria-label="Rolar"
-                onClick={() => engineRef.current?.requestDodge()}
-                className="flex size-14 items-center justify-center rounded-full border border-line bg-bg text-fg"
+                {...press(() => engineRef.current?.requestDodge())}
+                className="flex size-14 items-center justify-center touch-none rounded-full border border-line bg-bg/85 text-fg active:scale-95"
               >
                 <RotateCw className="size-6" />
               </button>
               <button
                 type="button"
                 aria-label="Pular"
-                onClick={() => engineRef.current?.requestJump()}
-                className="flex size-12 items-center justify-center rounded-full border border-line bg-bg text-fg"
+                {...press(() => engineRef.current?.requestJump())}
+                className="flex size-12 items-center justify-center touch-none rounded-full border border-line bg-bg/85 text-fg active:scale-95"
               >
                 <ArrowUp className="size-5" />
               </button>
@@ -345,12 +350,12 @@ function World({ save }: { save: Save }) {
             <button
               type="button"
               aria-label={hud?.build ? "Colocar bloco" : "Atacar"}
-              onClick={() => {
+              {...press(() => {
                 engineRef.current?.unlock();
                 if (hud?.build) engineRef.current?.requestPlace();
                 else engineRef.current?.requestAttack();
-              }}
-              className="flex size-16 items-center justify-center rounded-full bg-accent text-bg active:scale-95"
+              })}
+              className="flex size-16 items-center justify-center touch-none rounded-full bg-accent text-bg active:scale-95"
             >
               {hud?.build ? <Hammer className="size-7" /> : <Sword className="size-7" />}
             </button>
@@ -416,6 +421,25 @@ function World({ save }: { save: Save }) {
   );
 }
 
+/**
+ * Botão de luta: responde no toque, não na soltura. Com o polegar esquerdo no
+ * manche o celular não gera `click` para o segundo dedo, então `onClick` falha.
+ * O `click` só vale quando veio do teclado (detail 0).
+ */
+function press(run: () => void) {
+  return {
+    onPointerDown: (e: PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.stopPropagation();
+      run();
+    },
+    onClick: (e: MouseEvent) => {
+      if (e.detail === 0) run();
+    },
+    onContextMenu: (e: MouseEvent) => e.preventDefault(),
+  };
+}
+
 function SkillButton({
   skill,
   slot,
@@ -435,8 +459,8 @@ function SkillButton({
       type="button"
       disabled={!skill}
       aria-label={skill ? `${skill.name} ${skill.rank}` : "Dom"}
-      onClick={() => onPress()}
-      className={`relative flex size-14 flex-col items-center justify-center rounded-full border bg-bg px-1 active:scale-95 ${
+      {...press(onPress)}
+      className={`relative flex size-14 flex-col items-center justify-center touch-none rounded-full border bg-bg/85 px-1 active:scale-95 ${
         ult ? "border-accent" : "border-line"
       } ${ready ? "text-fg" : "text-muted"}`}
     >
@@ -457,8 +481,8 @@ function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void;
   const ref = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const cur = useRef({ x: 0, y: 0 });
-  const last = useRef({ t: 0, x: 0, y: 0 });
-  const lifted = useRef(false);
+  const press = useRef({ id: -1, at: 0 });
+  const tap = useRef({ at: 0, x: 0, y: 0 });
 
   function move(clientX: number, clientY: number) {
     const el = ref.current;
@@ -482,13 +506,10 @@ function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void;
   }
 
   function release() {
-    if (lifted.current) return;
-    lifted.current = true;
     const now = performance.now();
-    const prev = last.current;
-    const dir = cur.current;
-    if (now - prev.t < 320 && Math.hypot(prev.x, prev.y) > 0.35) onRoll(prev.x, prev.y);
-    last.current = { t: now, x: dir.x, y: dir.y };
+    // Só um toque curto conta como o primeiro do toque duplo.
+    tap.current = now - press.current.at < 220 ? { at: now, ...cur.current } : { at: 0, x: 0, y: 0 };
+    press.current.id = -1;
     cur.current = { x: 0, y: 0 };
     setKnob({ x: 0, y: 0 });
     onChange(0, 0);
@@ -497,11 +518,18 @@ function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void;
   return (
     <div
       ref={ref}
-      className="pointer-events-auto absolute bottom-2 left-2 size-28 touch-none rounded-full border border-line bg-bg/80"
+      className="pointer-events-auto absolute bottom-2 left-2 size-32 touch-none rounded-full border border-line bg-bg/60"
       onPointerDown={(e) => {
         e.stopPropagation();
-        lifted.current = false;
+        if (press.current.id !== -1) return;
+        press.current = { id: e.pointerId, at: performance.now() };
         move(e.clientX, e.clientY);
+        if (performance.now() - tap.current.at < 300) {
+          const now = cur.current;
+          const aim = Math.hypot(now.x, now.y) > 0.35 ? now : tap.current;
+          onRoll(aim.x, aim.y);
+          tap.current = { at: 0, x: 0, y: 0 };
+        }
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
@@ -509,25 +537,14 @@ function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void;
         }
       }}
       onPointerMove={(e) => {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) move(e.clientX, e.clientY);
+        if (e.pointerId === press.current.id) move(e.clientX, e.clientY);
       }}
       onPointerUp={(e) => {
-        release();
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+        if (e.pointerId === press.current.id) release();
       }}
-      onPointerCancel={() => release()}
-      onTouchStart={(e) => {
-        e.stopPropagation();
-        lifted.current = false;
-        const t = e.changedTouches[0];
-        if (t) move(t.clientX, t.clientY);
+      onPointerCancel={(e) => {
+        if (e.pointerId === press.current.id) release();
       }}
-      onTouchMove={(e) => {
-        const t = e.changedTouches[0];
-        if (t) move(t.clientX, t.clientY);
-      }}
-      onTouchEnd={() => release()}
-      onTouchCancel={() => release()}
     >
       <span
         className="absolute top-1/2 left-1/2 size-12 rounded-full bg-accent"
@@ -563,7 +580,7 @@ function SoulSheet({ save, onClose }: { save: Save; onClose: () => void }) {
           })}
         </ul>
         <p className="mt-3 text-sm leading-snug text-muted">
-          O manche anda pra qualquer lado. O corpo vira junto. Arrastar o chão gira a câmera.
+          O manche anda pra qualquer lado. O corpo vira junto. Arrastar o chão gira a câmera. Rolar gasta fôlego e te deixa intocável por um instante.
         </p>
       </div>
       <button

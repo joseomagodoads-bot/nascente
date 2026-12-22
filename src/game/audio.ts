@@ -35,6 +35,12 @@ export function createAudio() {
     hit() {
       tone(210, 0.07, "square", 0.035);
     },
+    swing(heavy: boolean) {
+      tone(heavy ? 240 : 330, heavy ? 0.16 : 0.1, "sine", 0.03, heavy ? -160 : -200);
+    },
+    roll() {
+      tone(130, 0.18, "sine", 0.05, -70);
+    },
     hurt() {
       tone(110, 0.14, "sawtooth", 0.04, -60);
     },

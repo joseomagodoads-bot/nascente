@@ -53,36 +53,84 @@ function fbm(x: number, z: number, seed: number): number {
   );
 }
 
+export type Surface = { pos: Float32Array; norm: Float32Array; col: Float32Array };
+
 export type MeshArrays = {
-  pos: Float32Array;
-  norm: Float32Array;
-  col: Float32Array;
-  glowPos: Float32Array | null;
-  glowCol: Float32Array | null;
+  ground: Surface | null;
+  /** Árvores, cactos, colunas: ficam num material próprio que se abre diante da câmera. */
+  feature: Surface | null;
+  /** Capim, flores, ossos. Não colide. `sway` diz quanto cada vértice balança. */
+  deco: (Surface & { sway: Float32Array }) | null;
+  glow: Surface | null;
   water: Float32Array | null;
 };
 
 type Bucket = { pos: number[]; norm: number[]; col: number[] };
+type Vec = [number, number, number];
 
-function pushQuad(
-  b: Bucket,
-  verts: [number, number, number][],
-  n: [number, number, number],
-  rgb: [number, number, number],
-) {
-  const [a, c, d, e] = verts;
-  const tris = [
-    [a, c, d],
-    [a, d, e],
-  ];
-  for (const t of tris) {
-    for (const v of t) {
-      b.pos.push(v[0], v[1], v[2]);
-      b.norm.push(n[0], n[1], n[2]);
-      b.col.push(rgb[0], rgb[1], rgb[2]);
-    }
+const AO = [1, 0.8, 0.64, 0.52];
+
+/** Um pouco abaixo de 2.2: mantém cor viva sem fechar as sombras. */
+const GAMMA = 1.85;
+
+function pushTri(b: Bucket, verts: Vec[], n: Vec, cols: Vec[], order: number[]) {
+  for (const i of order) {
+    b.pos.push(verts[i][0], verts[i][1], verts[i][2]);
+    b.norm.push(n[0], n[1], n[2]);
+    // As cores são escritas em sRGB; a luz é calculada em espaço linear.
+    b.col.push(cols[i][0] ** GAMMA, cols[i][1] ** GAMMA, cols[i][2] ** GAMMA);
   }
 }
+
+function pushQuad(b: Bucket, verts: Vec[], n: Vec, cols: Vec[], flip = false) {
+  pushTri(b, verts, n, cols, flip ? [1, 2, 3, 1, 3, 0] : [0, 1, 2, 0, 2, 3]);
+}
+
+function pack(b: Bucket): Surface | null {
+  if (!b.pos.length) return null;
+  return { pos: new Float32Array(b.pos), norm: new Float32Array(b.norm), col: new Float32Array(b.col) };
+}
+
+const enum F {
+  None,
+  Trunk,
+  Leaf,
+  DarkTrunk,
+  DarkLeaf,
+  Pine,
+  Crystal,
+  Cactus,
+  Marble,
+  Basalt,
+  DeadWood,
+}
+
+const FEATURE_HEX: Record<number, number> = {
+  [F.Trunk]: 0x6a4a2c,
+  [F.Leaf]: 0x4c7a34,
+  [F.DarkTrunk]: 0x2a2030,
+  [F.DarkLeaf]: 0x5a3a58,
+  [F.Pine]: 0x3f6558,
+  [F.Crystal]: 0x9fd0ea,
+  [F.Cactus]: 0x4e7a3a,
+  [F.Marble]: 0xe7e0d0,
+  [F.Basalt]: 0x4a403c,
+  [F.DeadWood]: 0x6a5e4c,
+};
+
+/** Bloco que cada peça de cenário entrega quando é quebrada. */
+const FEATURE_DROP: Record<number, number> = {
+  [F.Trunk]: 1,
+  [F.Leaf]: 1,
+  [F.DarkTrunk]: 1,
+  [F.DarkLeaf]: 1,
+  [F.Pine]: 1,
+  [F.Crystal]: 4,
+  [F.Cactus]: 1,
+  [F.Marble]: 7,
+  [F.Basalt]: 2,
+  [F.DeadWood]: 1,
+};
 
 const FACE_N: [number, number, number][] = [
   [1, 0, 0],
@@ -93,7 +141,7 @@ const FACE_N: [number, number, number][] = [
   [0, 0, -1],
 ];
 
-function faceVerts(x: number, y: number, z: number, face: number): [number, number, number][] {
+function faceVerts(x: number, y: number, z: number, face: number): Vec[] {
   switch (face) {
     case 0:
       return [
@@ -144,25 +192,49 @@ export class World {
   readonly seed: number;
   readonly biome = new Uint8Array(WORLD * WORLD);
   readonly column = new Uint8Array(WORLD * WORLD);
-  readonly origin = new Uint8Array(WORLD * WORLD);
+  private readonly feature = new Uint8Array(WORLD * WORLD * MAX_Y);
   readonly placed = new Map<number, number>();
   readonly carved = new Set<number>();
 
   constructor(seed: number) {
     this.seed = seed;
+    const rough = new Float32Array(WORLD * WORLD);
     for (let z = 0; z < WORLD; z++) {
       for (let x = 0; x < WORLD; x++) {
         const i = x + z * WORLD;
-        const b = this.pickBiome(x, z);
-        this.biome[i] = b;
-        this.column[i] = this.pickHeight(x, z, b);
+        this.biome[i] = this.pickBiome(x, z);
+        rough[i] = this.pickHeight(x, z, this.biome[i]);
+      }
+    }
+    // Suaviza a passagem entre biomas: sem isso a fronteira vira paredão.
+    for (let z = 0; z < WORLD; z++) {
+      for (let x = 0; x < WORLD; x++) {
+        const i = x + z * WORLD;
+        if (this.isRim(x, z)) this.column[i] = 14 + Math.floor(hash01(x >> 1, z >> 1, seed + 31) * 4);
+        else if (this.nearSpawn(x, z, 12)) this.column[i] = 6;
+        else {
+          let sum = 0;
+          let n = 0;
+          for (let dz = -2; dz <= 2; dz++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              if (this.isRim(x + dx, z + dz)) continue;
+              sum += rough[x + dx + (z + dz) * WORLD];
+              n++;
+            }
+          }
+          this.column[i] = Math.max(2, Math.min(MAX_Y - 6, Math.floor(sum / n)));
+        }
       }
     }
     for (let z = 0; z < WORLD; z++) {
       for (let x = 0; x < WORLD; x++) {
-        this.origin[x + z * WORLD] = this.wantsOrigin(x, z) ? 1 : 0;
+        if (this.wantsOrigin(x, z)) this.growFeature(x, z);
       }
     }
+  }
+
+  private isRim(x: number, z: number): boolean {
+    return x < 2 || z < 2 || x >= WORLD - 2 || z >= WORLD - 2;
   }
 
   private nearSpawn(x: number, z: number, r: number): boolean {
@@ -195,25 +267,24 @@ export class World {
   }
 
   private pickHeight(x: number, z: number, b: number): number {
-    if (x < 2 || z < 2 || x >= WORLD - 2 || z >= WORLD - 2) return 16;
-    if (this.nearSpawn(x, z, 12)) return 6;
+    if (this.nearSpawn(x, z, 12)) return 6.5;
     const n = fbm(x * 0.065, z * 0.065, this.seed);
     const n2 = fbm(x * 0.14, z * 0.14, this.seed + 5);
     let h = 6;
-    if (b === 0) h = 5 + Math.floor(n * 3);
-    else if (b === 1) h = 3 + Math.floor(n * 2);
-    else if (b === 2) h = 5 + Math.floor(Math.abs(n2 - 0.5) * 8);
-    else if (b === 3) h = 7 + Math.floor(n * 5);
-    else if (b === 4) h = 4 + Math.floor(Math.abs(n * 2 - 1) * 5);
-    else if (b === 5) h = 8 + Math.floor(n * 3);
+    if (b === 0) h = 5 + n * 3;
+    else if (b === 1) h = 3 + n * 2;
+    else if (b === 2) h = 5 + Math.abs(n2 - 0.5) * 8;
+    else if (b === 3) h = 7 + n * 5;
+    else if (b === 4) h = 4 + Math.abs(n * 2 - 1) * 5;
+    else if (b === 5) h = 8 + n * 3;
     else {
       const dx = x - CENTERS[6].x;
       const dz = z - CENTERS[6].z;
       const dist = Math.sqrt(dx * dx + dz * dz);
       const peak = Math.max(0, 12 - dist * 0.42);
-      h = 5 + Math.floor(peak + n * 2);
+      h = 5 + peak + n * 2;
     }
-    return Math.max(2, Math.min(MAX_Y - 6, h));
+    return h;
   }
 
   private wantsOrigin(x: number, z: number): boolean {
@@ -230,11 +301,11 @@ export class World {
     if (!slopeOk) return false;
     const n = fbm(x * 0.05, z * 0.05, this.seed + 11);
     let density = 0.02;
-    if (b === 0) density = n > 0.57 ? 0.01 : 0.055;
+    if (b === 0) density = n > 0.54 ? 0.007 : 0.034;
     else if (b === 1) density = 0.03;
     else if (b === 2) density = 0.018;
     else if (b === 3) density = 0.028;
-    else if (b === 4) density = 0.05;
+    else if (b === 4) density = 0.03;
     else if (b === 5) density = 0.02;
     else density = 0.016;
     return hash01(x, z, this.seed + 99) < density;
@@ -262,45 +333,71 @@ export class World {
     return this.column[x + z * WORLD];
   }
 
-  private featureTall(b: number): number {
-    if (b === 1 || b === 3) return 2;
-    if (b === 5) return 4;
-    if (b === 6) return 1;
-    return 3;
+  private setFeature(x: number, y: number, z: number, code: F) {
+    if (!this.inBounds(x, y, z) || this.isRim(x, z)) return;
+    const k = cellKey(x, y, z);
+    if (y >= this.column[x + z * WORLD] && this.feature[k] === F.None) this.feature[k] = code;
   }
 
-  private isFeature(x: number, y: number, z: number): boolean {
-    if (!this.inBounds(x, y, z)) return false;
-    const i = x + z * WORLD;
-    if (this.origin[i]) {
-      const h = this.column[i];
-      const tall = this.featureTall(this.biome[i]);
-      if (y >= h && y < h + tall) return true;
+  /** Copa: só ocupa a célula se ainda sobra altura para passar embaixo. */
+  private leaves(x: number, y: number, z: number, r: number, code: F, fill: number) {
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const nx = x + dx;
+        const nz = z + dz;
+        if (!this.inBounds(nx, y, nz)) continue;
+        if (r > 1 && Math.abs(dx) === r && Math.abs(dz) === r) continue;
+        if (y < this.column[nx + nz * WORLD] + 3) continue;
+        if (fill < 1 && hash01(nx, nz + y * 131, this.seed + 53) > fill) continue;
+        this.setFeature(nx, y, nz, code);
+      }
     }
-    const bHere = this.biome[i];
-    if (bHere !== 0 && bHere !== 4) return false;
-    const dirs = [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ];
-    for (const [dx, dz] of dirs) {
-      const ox = x + dx;
-      const oz = z + dz;
-      if (ox < 0 || oz < 0 || ox >= WORLD || oz >= WORLD) continue;
-      const oi = ox + oz * WORLD;
-      if (!this.origin[oi]) continue;
-      const ob = this.biome[oi];
-      if (ob !== 0 && ob !== 4) continue;
-      const top = this.column[oi] + this.featureTall(ob);
-      if (y === top) return true;
+  }
+
+  private growFeature(x: number, z: number) {
+    const b = this.biome[x + z * WORLD];
+    const h = this.column[x + z * WORLD];
+    const roll = hash01(x, z, this.seed + 205);
+    const post = (tall: number, code: F) => {
+      for (let y = h; y < h + tall; y++) this.setFeature(x, y, z, code);
+    };
+    const side = roll < 0.5 ? [roll < 0.25 ? 1 : -1, 0] : [0, roll < 0.75 ? 1 : -1];
+    if (b === 0) {
+      const tall = roll < 0.5 ? 4 : 5;
+      post(tall, F.Trunk);
+      this.leaves(x, h + tall - 1, z, 2, F.Leaf, 0.8);
+      this.leaves(x, h + tall, z, 2, F.Leaf, 0.72);
+      this.leaves(x, h + tall + 1, z, 1, F.Leaf, 0.85);
+    } else if (b === 1) {
+      const tall = 3 + Math.floor(roll * 2);
+      post(tall, F.DeadWood);
+      this.setFeature(x + side[0], h + tall - 1, z + side[1], F.DeadWood);
+      this.setFeature(x - side[0], h + tall, z - side[1], F.DeadWood);
+    } else if (b === 2) {
+      post(2 + Math.floor(roll * 2), F.Cactus);
+      this.setFeature(x + side[0], h + 1, z + side[1], F.Cactus);
+      if (roll > 0.4) this.setFeature(x + side[0], h + 2, z + side[1], F.Cactus);
+    } else if (b === 3) {
+      if (roll < 0.35) {
+        post(1 + Math.floor(roll * 9), F.Crystal);
+        return;
+      }
+      post(4, F.DarkTrunk);
+      this.leaves(x, h + 3, z, 2, F.Pine, 0.86);
+      this.leaves(x, h + 4, z, 1, F.Pine, 1);
+      this.setFeature(x, h + 5, z, F.Pine);
+      this.setFeature(x, h + 6, z, F.Pine);
+    } else if (b === 4) {
+      post(5, F.DarkTrunk);
+      this.setFeature(x + side[0], h + 3, z + side[1], F.DarkTrunk);
+      this.leaves(x, h + 4, z, 2, F.DarkLeaf, 0.4);
+      this.leaves(x, h + 5, z, 1, F.DarkLeaf, 0.6);
+    } else if (b === 5) {
+      post(2 + Math.floor(roll * 4), F.Marble);
+    } else {
+      post(1 + Math.floor(roll * 3), F.Basalt);
+      if (roll > 0.5) this.setFeature(x + side[0], h, z + side[1], F.Basalt);
     }
-    if (this.origin[i] && (bHere === 0 || bHere === 4)) {
-      const top = this.column[i] + this.featureTall(bHere);
-      if (y === top) return true;
-    }
-    return false;
   }
 
   solid(x: number, y: number, z: number): boolean {
@@ -310,7 +407,24 @@ export class World {
     if (this.carved.has(k)) return false;
     if (this.placed.has(k)) return true;
     if (y < this.column[x + z * WORLD]) return true;
-    return this.isFeature(x, y, z);
+    return this.feature[k] !== F.None;
+  }
+
+  /** Só o chão e o que foi construído. A câmera atravessa árvore, mas não parede. */
+  wall(x: number, y: number, z: number): boolean {
+    if (!this.solid(x, y, z)) return false;
+    if (!this.inBounds(x, y, z)) return true;
+    return y < this.column[x + z * WORLD] || this.placed.has(cellKey(x, y, z));
+  }
+
+  /** Altura do chão a céu aberto ou sob a copa, nunca em cima da árvore. null = não cabe ninguém. */
+  standY(x: number, z: number): number | null {
+    const ix = Math.floor(x);
+    const iz = Math.floor(z);
+    if (ix < 2 || iz < 2 || ix >= WORLD - 2 || iz >= WORLD - 2) return null;
+    const y = this.floorY(x, z, this.column[ix + iz * WORLD]);
+    if (this.solid(ix, y, iz) || this.solid(ix, y + 1, iz)) return null;
+    return y;
   }
 
   /** Stand height at or below maxStand. */
@@ -337,11 +451,7 @@ export class World {
     }
     this.carved.add(k);
     if (y >= this.column[x + z * WORLD]) {
-      const b = this.biome[x + z * WORLD];
-      if (b === 3) return 4;
-      if (b === 5) return 7;
-      if (b === 6) return 2;
-      return 1;
+      return FEATURE_DROP[this.feature[k]] ?? 1;
     }
     const b = this.biome[x + z * WORLD];
     const id = BIOMES[b].id;
@@ -379,80 +489,91 @@ export class World {
     return { placed, carved: [...this.carved] };
   }
 
-  private colorAt(x: number, y: number, z: number, face: number): { rgb: [number, number, number]; glow: boolean } {
-    const k = cellKey(x, y, z);
-    const placed = this.placed.get(k);
-    const jitter = 0.9 + hash01(x, y + 3, z) * 0.14;
-    const shade = face === 2 ? 1 : face === 3 ? 0.55 : 0.74;
-    if (placed !== undefined) {
-      const hex = BLOCKS[placed]?.color ?? 0x888888;
-      return { rgb: hexRgb(hex, jitter * shade), glow: false };
+  /** Cor do topo misturada com a dos vizinhos, para um bioma escorrer no outro. */
+  private topRgb(x: number, z: number): Vec {
+    const out: Vec = [0, 0, 0];
+    for (const [dx, dz] of BLEND) {
+      const ix = Math.max(0, Math.min(WORLD - 1, x + dx));
+      const iz = Math.max(0, Math.min(WORLD - 1, z + dz));
+      const c = BIOMES[this.biome[ix + iz * WORLD]].top;
+      for (let i = 0; i < 3; i++) out[i] += c[i] / BLEND.length;
     }
-    const i = x + z * WORLD;
-    const b = this.biome[i];
-    const def = BIOMES[b];
-    const feature = this.isFeature(x, y, z) && y >= this.column[i];
-    if (feature) {
-      const tall = this.featureTall(b);
-      const top = this.column[i] + tall;
-      const canopy = y >= this.column[i] + tall - 0 && (b === 0 || b === 4) && y >= top - 1 && y >= this.column[i] + 2;
-      if ((b === 0 || b === 4) && y >= this.column[i] + tall) {
-        const leaf = b === 0 ? [0.28, 0.46, 0.2] : [0.28, 0.12, 0.16];
-        return { rgb: scaleRgb(leaf as [number, number, number], jitter * shade), glow: false };
+    return out;
+  }
+
+  /** Quantos blocos encostam no canto da face: escurece quinas e pés de parede. */
+  private cornerAo(x: number, y: number, z: number, face: number, v: Vec): number {
+    const n = FACE_N[face];
+    let hits = 0;
+    for (let a = -1; a <= 0; a++) {
+      for (let b = -1; b <= 0; b++) {
+        const cx = n[0] ? x + n[0] : v[0] + a;
+        const cy = n[1] ? y + n[1] : v[1] + (n[0] ? a : b);
+        const cz = n[2] ? z + n[2] : v[2] + b;
+        if (this.solid(cx, cy, cz)) hits++;
       }
-      if (canopy && y === top) {
-        const leaf = b === 0 ? [0.3, 0.48, 0.22] : [0.32, 0.14, 0.18];
-        return { rgb: scaleRgb(leaf as [number, number, number], jitter * shade), glow: false };
-      }
-      if (b === 2) return { rgb: hexRgb(0x4e7a3a, jitter * shade), glow: false };
-      if (b === 3) return { rgb: hexRgb(0xd5e6f0, jitter * (face === 2 ? 1.05 : shade)), glow: false };
-      if (b === 5) return { rgb: hexRgb(0xe7e0d0, jitter * shade), glow: face === 2 && hash01(x, z, this.seed + 70) > 0.72 };
-      if (b === 6) return { rgb: hexRgb(0x4a403c, jitter * shade), glow: false };
-      if (b === 4) return { rgb: hexRgb(0x2a2030, jitter * shade), glow: false };
-      return { rgb: hexRgb(0x6a4a2c, jitter * shade), glow: false };
     }
-    const topFace = face === 2;
-    const base = topFace ? def.top : def.side;
-    let glow = false;
-    let rgb = scaleRgb(base, jitter * (topFace ? 1 : 0.92) * (face === 2 ? 1 : shade / 0.74));
-    if (topFace && b === 6 && hash01(x, z, this.seed + 70) > 0.9 && y === this.column[i] - 1) {
-      rgb = [1, 0.42, 0.16];
-      glow = true;
-    }
-    if (topFace && b === 5 && hash01(x, z, this.seed + 21) > 0.93 && y === this.column[i] - 1) {
-      rgb = [0.98, 0.9, 0.62];
-      glow = true;
-    }
-    return { rgb, glow };
+    return AO[Math.min(3, hits)];
   }
 
   buildChunk(cx: number, cz: number): MeshArrays {
-    const opaque: Bucket = { pos: [], norm: [], col: [] };
+    const ground: Bucket = { pos: [], norm: [], col: [] };
+    const feature: Bucket = { pos: [], norm: [], col: [] };
     const glow: Bucket = { pos: [], norm: [], col: [] };
+    const deco = new Deco();
     const water: number[] = [];
     const x0 = cx * CHUNK;
     const z0 = cz * CHUNK;
     for (let z = z0; z < z0 + CHUNK; z++) {
       for (let x = x0; x < x0 + CHUNK; x++) {
-        const base = this.column[x + z * WORLD];
+        const i = x + z * WORLD;
+        const base = this.column[i];
+        const b = this.biome[i];
+        const top = this.topRgb(x, z);
+        const patch = 0.88 + fbm(x * 0.16, z * 0.16, this.seed + 77) * 0.24;
         for (let y = 0; y < MAX_Y; y++) {
           if (!this.solid(x, y, z)) continue;
+          const k = cellKey(x, y, z);
+          const placed = this.placed.get(k);
+          const code = placed === undefined && y >= base ? this.feature[k] : F.None;
+          const jitter = 0.95 + hash01(x, y + 3, z) * 0.1;
           for (let f = 0; f < 6; f++) {
-            const nx = x + FACE_N[f][0];
-            const ny = y + FACE_N[f][1];
-            const nz = z + FACE_N[f][2];
-            if (this.solid(nx, ny, nz)) continue;
-            const tint = this.colorAt(x, y, z, f);
+            if (this.solid(x + FACE_N[f][0], y + FACE_N[f][1], z + FACE_N[f][2])) continue;
+            let rgb: Vec;
+            let lip: Vec | null = null;
+            let lit = false;
+            if (placed !== undefined) rgb = hexRgb(BLOCKS[placed]?.color ?? 0x888888, jitter);
+            else if (code !== F.None) {
+              rgb = hexRgb(FEATURE_HEX[code], jitter * (code === F.Leaf ? 0.8 + hash01(x, y, z + 9) * 0.35 : 1));
+              if (code === F.Pine && f === 2) rgb = hexRgb(0xe6eef2, jitter);
+              lit = code === F.Marble && f === 2 && hash01(x, z, this.seed + 70) > 0.6;
+            } else if (f === 2) {
+              rgb = scaleRgb(top, jitter * patch);
+              if (y === base - 1 && b === 6 && hash01(x, z, this.seed + 70) > 0.9) {
+                rgb = [1, 0.42, 0.16];
+                lit = true;
+              } else if (y === base - 1 && b === 5 && hash01(x, z, this.seed + 21) > 0.95) {
+                rgb = [0.98, 0.9, 0.62];
+                lit = true;
+              }
+            } else {
+              rgb = scaleRgb(BIOMES[b].side, jitter * (0.82 + (y / MAX_Y) * 0.3));
+              if (y === base - 1) lip = scaleRgb(top, jitter * patch * 0.92);
+            }
             const verts = faceVerts(x, y, z, f);
-            pushQuad(opaque, verts, FACE_N[f], tint.rgb);
-            if (tint.glow && f === 2) {
-              const lifted = verts.map((v) => [v[0], v[1] + 0.02, v[2]] as [number, number, number]);
-              pushQuad(glow, lifted, FACE_N[f], tint.rgb);
+            const ao = verts.map((v) => this.cornerAo(x, y, z, f, v));
+            const cols = verts.map((v, n) => scaleRgb(lip && v[1] > y ? lip : rgb, ao[n]));
+            pushQuad(code === F.None ? ground : feature, verts, FACE_N[f], cols, ao[0] + ao[2] < ao[1] + ao[3]);
+            if (lit) {
+              const lifted = verts.map((v) => [v[0], v[1] + 0.02, v[2]] as Vec);
+              pushQuad(glow, lifted, FACE_N[f], [rgb, rgb, rgb, rgb]);
             }
           }
         }
-        const b = this.biome[x + z * WORLD];
-        if (b === 1 && base <= 4) {
+        if (this.solid(x, base - 1, z) && !this.solid(x, base, z) && !this.isRim(x, z)) {
+          this.decorate(deco, x, base, z, b, scaleRgb(top, patch));
+        }
+        if (b === 1 && base <= 3) {
           const wy = 3.22;
           water.push(
             x, wy, z, x + 1, wy, z, x + 1, wy, z + 1,
@@ -461,14 +582,159 @@ export class World {
         }
       }
     }
+    const packed = pack(deco);
     return {
-      pos: new Float32Array(opaque.pos),
-      norm: new Float32Array(opaque.norm),
-      col: new Float32Array(opaque.col),
-      glowPos: glow.pos.length ? new Float32Array(glow.pos) : null,
-      glowCol: glow.col.length ? new Float32Array(glow.col) : null,
+      ground: pack(ground),
+      feature: pack(feature),
+      deco: packed && { ...packed, sway: new Float32Array(deco.sway) },
+      glow: pack(glow),
       water: water.length ? new Float32Array(water) : null,
     };
+  }
+
+  /** Miudezas de cada bioma. Sempre iguais para a mesma seed. */
+  private decorate(d: Deco, x: number, y: number, z: number, b: number, top: Vec) {
+    const rnd = (n: number) => hash01(x * 7 + n, z * 13 - n, this.seed + 300 + n);
+    const roll = rnd(0);
+    const px = x + 0.2 + rnd(1) * 0.6;
+    const pz = z + 0.2 + rnd(2) * 0.6;
+    const tuft = (count: number, tall: number, tint: Vec) => {
+      for (let i = 0; i < count; i++) {
+        const m = 0.85 + rnd(20 + i) * 0.4;
+        d.blade(x + rnd(30 + i), y, z + rnd(40 + i), tall * (0.6 + rnd(50 + i) * 0.7), rnd(60 + i) * 6.3, scaleRgb(tint, m));
+      }
+    };
+    const nearFire = this.nearSpawn(x, z, 3.2);
+    if (b === 0) {
+      const lush = fbm(x * 0.12, z * 0.12, this.seed + 61);
+      if (!nearFire && lush > 0.36) tuft(lush > 0.55 ? 8 : 5, 0.34, [top[0] * 1.12, top[1] * 1.16, top[2]]);
+      if (roll > 0.955) d.flower(px, y, pz, 0.36, hexRgb([0xe8d25a, 0xd9e2f0, 0xc85a6a][Math.floor(rnd(3) * 3)], 1));
+      else if (roll < 0.02) d.rock(px, y, pz, 0.2 + rnd(4) * 0.2, [0.5, 0.5, 0.46]);
+      else if (roll < 0.032) d.mushroom(px, y, pz, [0.72, 0.26, 0.18]);
+    } else if (b === 1) {
+      if (roll > 0.72) tuft(6, 0.85, [0.4, 0.44, 0.24]);
+      else if (roll < 0.03) d.mushroom(px, y, pz, [0.42, 0.62, 0.5]);
+      else if (roll < 0.05) d.bone(px, y, pz, rnd(5) * 3, [0.66, 0.64, 0.52]);
+    } else if (b === 2) {
+      if (roll > 0.95) tuft(5, 0.4, [0.66, 0.58, 0.3]);
+      else if (roll < 0.03) d.rock(px, y, pz, 0.16 + rnd(4) * 0.26, [0.72, 0.56, 0.36]);
+      else if (roll < 0.045) d.bone(px, y, pz, rnd(5) * 3, [0.92, 0.87, 0.74]);
+    } else if (b === 3) {
+      if (roll > 0.965) d.spike(px, y, pz, 0.14, 0.4 + rnd(4) * 0.5, [0.66, 0.84, 0.95]);
+      else if (roll < 0.05) d.rock(px, y, pz, 0.18 + rnd(4) * 0.3, [0.84, 0.89, 0.93]);
+      else if (roll > 0.92) tuft(3, 0.26, [0.66, 0.72, 0.68]);
+    } else if (b === 4) {
+      if (roll > 0.86) tuft(5, 0.5, [0.3, 0.2, 0.36]);
+      else if (roll < 0.025) d.spike(px, y, pz, 0.13, 0.5 + rnd(4) * 0.6, [0.5, 0.28, 0.66]);
+      else if (roll < 0.05) d.bone(px, y, pz, rnd(5) * 3, [0.56, 0.52, 0.56]);
+    } else if (b === 5) {
+      if (roll > 0.88) tuft(5, 0.3, [0.8, 0.78, 0.5]);
+      else if (roll > 0.85) d.flower(px, y, pz, 0.4, [1, 0.96, 0.84]);
+      else if (roll < 0.03) d.rock(px, y, pz, 0.18 + rnd(4) * 0.2, [0.86, 0.83, 0.74]);
+    } else {
+      if (roll < 0.06) d.rock(px, y, pz, 0.16 + rnd(4) * 0.34, [0.26, 0.21, 0.2]);
+      else if (roll > 0.975) d.spike(px, y, pz, 0.2, 0.5 + rnd(4) * 0.7, [0.22, 0.17, 0.17]);
+    }
+  }
+}
+
+const BLEND = [
+  [0, 0],
+  [2, 0],
+  [-2, 0],
+  [0, 2],
+  [0, -2],
+];
+
+/** Geometria solta de decoração: folhas, pedras, ossos. */
+class Deco implements Bucket {
+  readonly pos: number[] = [];
+  readonly norm: number[] = [];
+  readonly col: number[] = [];
+  readonly sway: number[] = [];
+
+  private tri(a: Vec, b: Vec, c: Vec, n: Vec, cols: Vec[], sway: Vec) {
+    pushTri(this, [a, b, c], n, cols, [0, 1, 2]);
+    this.sway.push(sway[0], sway[1], sway[2]);
+  }
+
+  blade(x: number, y: number, z: number, h: number, a: number, rgb: Vec) {
+    const w = 0.035 + h * 0.05;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const root = scaleRgb(rgb, 0.62);
+    this.tri(
+      [x - c * w, y, z - s * w],
+      [x + c * w, y, z + s * w],
+      [x - s * h * 0.35, y + h, z + c * h * 0.35],
+      [0, 1, 0],
+      [root, root, scaleRgb(rgb, 1.12)],
+      [0, 0, h],
+    );
+  }
+
+  /** Pirâmide de quatro lados. */
+  spike(x: number, y: number, z: number, r: number, h: number, rgb: Vec) {
+    const tip: Vec = [x + r * 0.4, y + h, z - r * 0.3];
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.5;
+      const b = a + Math.PI / 2;
+      const m = a + Math.PI / 4;
+      const base = scaleRgb(rgb, 0.7);
+      this.tri(
+        [x + Math.cos(a) * r, y, z + Math.sin(a) * r],
+        [x + Math.cos(b) * r, y, z + Math.sin(b) * r],
+        tip,
+        [Math.cos(m) * 0.9, 0.42, Math.sin(m) * 0.9],
+        [base, base, rgb],
+        [0, 0, 0],
+      );
+    }
+  }
+
+  rock(x: number, y: number, z: number, r: number, rgb: Vec) {
+    const top: Vec = [x + r * 0.15, y + r * 0.95, z];
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const b = ((i + 1) / 5) * Math.PI * 2;
+      const m = (a + b) / 2;
+      const lo = (t: number): Vec => [x + Math.cos(t) * r, y - 0.02, z + Math.sin(t) * r];
+      const hi = (t: number): Vec => [x + Math.cos(t) * r * 0.72, y + r * 0.7, z + Math.sin(t) * r * 0.72];
+      const n: Vec = [Math.cos(m) * 0.92, 0.38, Math.sin(m) * 0.92];
+      const dim = scaleRgb(rgb, 0.7);
+      this.tri(lo(a), lo(b), hi(b), n, [dim, dim, rgb], [0, 0, 0]);
+      this.tri(lo(a), hi(b), hi(a), n, [dim, rgb, rgb], [0, 0, 0]);
+      this.tri(hi(a), hi(b), top, [0, 1, 0], [rgb, rgb, rgb], [0, 0, 0]);
+    }
+  }
+
+  flower(x: number, y: number, z: number, h: number, rgb: Vec) {
+    this.blade(x, y, z, h, 0.4, [0.3, 0.46, 0.2]);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const r = 0.09;
+      this.tri(
+        [x, y + h * 0.95, z + h * 0.3],
+        [x + Math.cos(a) * r, y + h, z + h * 0.3 + Math.sin(a) * r],
+        [x + Math.cos(a + 1.1) * r, y + h, z + h * 0.3 + Math.sin(a + 1.1) * r],
+        [0, 1, 0],
+        [rgb, rgb, rgb],
+        [h, h, h],
+      );
+    }
+  }
+
+  mushroom(x: number, y: number, z: number, rgb: Vec) {
+    this.spike(x, y, z, 0.05, 0.3, [0.86, 0.8, 0.68]);
+    this.rock(x, y + 0.17, z, 0.14, rgb);
+  }
+
+  /** Costelas saindo do chão. */
+  bone(x: number, y: number, z: number, a: number, rgb: Vec) {
+    for (let i = 0; i < 4; i++) {
+      const t = (i - 1.5) * 0.2;
+      this.spike(x + Math.cos(a) * t, y, z + Math.sin(a) * t, 0.035, 0.4 - Math.abs(t) * 0.4, rgb);
+    }
   }
 }
 

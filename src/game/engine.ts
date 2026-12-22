@@ -24,9 +24,10 @@ import {
 } from "@/game/content";
 import { createAudio, type AudioBus } from "@/game/audio";
 import { writeSave, type Save } from "@/game/save";
-import { CHUNK, CHUNKS, SPAWN_X, SPAWN_Z, World } from "@/game/world";
+import { Atmosphere, Bursts, makeDecoMaterial, makeFeatureMaterial, makeWaterMaterial } from "@/game/atmosphere";
+import { CHUNK, CHUNKS, SPAWN_X, SPAWN_Z, WORLD, World, type Surface } from "@/game/world";
 import { makeCreature, makeHero, poseHero, type Rig } from "@/game/creatures";
-import { SWORD_CLIPS, sampleClip, skillClipId } from "@/game/motion";
+import { BACKSTEP, CANCEL_AT, ROLL, STRIKE_AT, SWORD_CLIPS, rollSpin, rollTravel, rollTuck, sampleClip, skillClipId } from "@/game/motion";
 
 export type ControlsProbe = {
   getYaw: () => number;
@@ -75,6 +76,24 @@ type Mob = {
   crown: number;
   scale: number;
   gem: THREE.Mesh;
+  /** Posição desenhada: a do passo anterior, para interpolar. */
+  ox: number;
+  oy: number;
+  oz: number;
+  /** Degrau ainda não absorvido pelo desenho. */
+  lift: number;
+  face: number;
+  phase: number;
+  speed: number;
+  age: number;
+  /** Tempo que falta para o golpe armado sair. 0 = não está armando. */
+  wind: number;
+  windFull: number;
+  after: number;
+  stun: number;
+  /** Desistiu da caça e está voltando para casa. */
+  back: boolean;
+  lit: boolean;
 };
 
 type Bolt = {
@@ -90,6 +109,7 @@ type Bolt = {
   life: number;
   radius: number;
   knock: number;
+  owner: number;
   mesh: THREE.Mesh;
 };
 
@@ -105,7 +125,18 @@ type Floater = {
 type Cell = { x: number; y: number; z: number };
 
 const DT = 1 / 60;
+const DYING = 0.95;
 const VIEW = 3;
+const STAMINA = 100;
+const RUN_SPEED = 5.7;
+const HERO_R = 0.3;
+const MOB_POOL = 16;
+/** Raio de paz em volta da fogueira. */
+const CAMP_R = 13;
+/** Por quanto tempo um botão apertado cedo demais ainda vale. */
+const BUFFER = 0.3;
+
+type Wish = { kind: "attack" | "skill" | "jump" | "dodge"; until: number; skill: number; aim: { x: number; y: number } | null };
 
 export class NascenteEngine {
   readonly save: Save;
@@ -126,12 +157,32 @@ export class NascenteEngine {
   private readonly timer = new THREE.Timer();
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2(0, 0.08);
-  private readonly desired = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
   private readonly proj = new THREE.Vector3();
   private readonly terrainMat: THREE.MeshLambertMaterial;
   private readonly glowMat: THREE.MeshBasicMaterial;
-  private readonly waterMat: THREE.MeshBasicMaterial;
+  private readonly featureMat: THREE.MeshLambertMaterial;
+  private readonly decoMat: THREE.MeshLambertMaterial;
+  private readonly waterMat: THREE.MeshLambertMaterial;
+  private readonly clock = { value: 0 };
+  private readonly heroView = { value: new THREE.Vector3(0, 0, -5) };
+  private readonly air: Atmosphere;
+  private readonly bursts: Bursts;
+  private readonly fireLight: THREE.PointLight;
+  private wish: Wish | null = null;
+  private camPitch = 0.24;
+  private camReal = 5;
+  private camSnap = true;
+  private readonly focus = new THREE.Vector3();
+  private turn = 0;
+  private hitStop = 0;
+  private lastChunk = "";
+  private slow = 0;
+  private watch = 0;
+  private quality = 0;
+  private dpr = 1;
+  private fireT = 0;
+  private stepSide = 1;
   private readonly chunks = new Map<string, { group: THREE.Group; geos: THREE.BufferGeometry[] }>();
   private readonly dirty = new Set<string>();
   private readonly active = new Set<string>();
@@ -145,9 +196,7 @@ export class NascenteEngine {
   private lastIX = 0;
   private lastIY = 0;
   private lastStickAt = -1;
-  private dodgeX = 0;
-  private dodgeY = 0;
-  private dodgeAim = false;
+  private dodgeAim: { x: number; y: number } | null = null;
   private pivot!: THREE.Group;
   private readonly tip = new THREE.Vector3();
   private readonly trail: number[] = [];
@@ -167,6 +216,7 @@ export class NascenteEngine {
   private camFree = 0;
   private camDist = 5.1;
   private dragX = 0;
+  private dragY = 0;
   private dragging = false;
   private dragMoved = 0;
   private lookId = -1;
@@ -189,8 +239,6 @@ export class NascenteEngine {
   private aimBreak: Cell | null = null;
   private nextId = 1;
   private disposed = false;
-  private fog!: THREE.Fog;
-  private readonly fogTarget = new THREE.Color();
   private readonly dashHit = new Set<number>();
   private dashDmg = 12;
   private readonly onKeyDown: (e: KeyboardEvent) => void;
@@ -231,13 +279,27 @@ export class NascenteEngine {
     dead: false,
     deadT: 0,
     deadText: "",
-    swing: 0,
+    ox: SPAWN_X,
+    oy: 6,
+    oz: SPAWN_Z,
+    lift: 0,
+    face: 0,
+    phase: 0,
+    air: 0,
+    stamina: STAMINA,
+    stamWait: 0,
+    pushX: 0,
+    pushZ: 0,
+    striking: false,
+    lunge: 0,
+    lungeX: 0,
+    lungeZ: 0,
     rollT: 0,
     rollCd: 0,
     rollX: 0,
     rollZ: 0,
-    rollDur: 0.44,
-    rollKind: "f" as "f" | "b" | "l" | "r",
+    rollDur: 0.62,
+    rollBack: false,
     poseT: 0,
     poseDur: 0.36,
     motion: 0,
@@ -265,7 +327,7 @@ export class NascenteEngine {
     this.player.x = save.x || SPAWN_X;
     this.player.y = save.y || 6;
     this.player.z = save.z || SPAWN_Z;
-    this.player.yaw = save.yaw || 0;
+    this.player.yaw = this.player.face = save.yaw || 0;
     this.camYaw = save.cam || 0;
     this.player.level = save.level || 1;
     this.player.xp = save.xp || 0;
@@ -273,26 +335,17 @@ export class NascenteEngine {
     this.player.hp = Math.min(this.player.maxHp, save.hp > 0 && save.hp < 9000 ? save.hp : this.player.maxHp);
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    this.renderer.setClearColor(0xb7cbb8, 1);
-    this.camera = new THREE.PerspectiveCamera(38, 1, 0.05, 80);
-    this.fog = new THREE.Fog(0xb7cbb8, 5, 14);
-    this.scene.fog = this.fog;
-    this.scene.background = new THREE.Color(0xb7cbb8);
-    this.scene.add(new THREE.HemisphereLight(0xfff4e4, 0x3a3328, 1.25));
-    const dir = new THREE.DirectionalLight(0xffe2c4, 1.45);
-    dir.position.set(30, 50, 18);
-    this.scene.add(dir);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.camera = new THREE.PerspectiveCamera(48, 1, 0.08, 90);
+    this.air = new Atmosphere(this.scene, 150);
+    this.bursts = new Bursts(this.scene);
 
-    this.terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    this.glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    this.waterMat = new THREE.MeshBasicMaterial({
-      color: 0x2a5e58,
-      transparent: true,
-      opacity: 0.58,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
+    this.terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.featureMat = makeFeatureMaterial(this.heroView);
+    this.decoMat = makeDecoMaterial(this.clock);
+    this.glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    this.waterMat = makeWaterMaterial(this.clock);
 
     const race = raceById(save.soul.race);
     const hero = makeHero(race.cloth, race.skin, 0xd8d2c6);
@@ -328,7 +381,7 @@ export class NascenteEngine {
     this.scene.add(this.trailMesh);
 
     this.ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.62, 0.78, 22),
+      new THREE.RingGeometry(0.7, 0.77, 36),
       new THREE.MeshBasicMaterial({ color: 0xd06a32, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
     );
     this.ring.rotation.x = -Math.PI / 2;
@@ -336,12 +389,12 @@ export class NascenteEngine {
     this.scene.add(this.ring);
 
     this.reach = new THREE.Mesh(
-      new THREE.RingGeometry(2.05, 2.22, 40),
+      new THREE.RingGeometry(2.4, 2.45, 48),
       new THREE.MeshBasicMaterial({
         color: 0xf3ead7,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.2,
         depthWrite: false,
       }),
     );
@@ -355,16 +408,36 @@ export class NascenteEngine {
     this.ghost.visible = false;
     this.scene.add(this.ghost);
 
-    this.flame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.28, 0.7, 7),
-      new THREE.MeshBasicMaterial({ color: 0xe07a3a }),
-    );
-    this.flame.position.set(SPAWN_X + 1.4, 6.45, SPAWN_Z + 0.2);
-    this.scene.add(this.flame);
-    const logs = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.16, 0.16), new THREE.MeshLambertMaterial({ color: 0x6a4328 }));
-    logs.position.set(SPAWN_X + 1.4, 6.1, SPAWN_Z + 0.2);
-    logs.rotation.y = 0.6;
-    this.scene.add(logs);
+    const camp = new THREE.Group();
+    camp.position.set(SPAWN_X + 1.4, 6, SPAWN_Z + 0.2);
+    this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.8, 7), new THREE.MeshBasicMaterial({ color: 0xf08a3a }));
+    this.flame.position.y = 0.45;
+    const core = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.5, 6), new THREE.MeshBasicMaterial({ color: 0xffe0a0 }));
+    core.position.y = -0.1;
+    core.scale.setScalar(1.02);
+    this.flame.add(core);
+    this.fireLight = new THREE.PointLight(0xff9a4a, 9, 9, 1.8);
+    this.fireLight.position.y = 1.1;
+    camp.add(this.flame, this.fireLight);
+    const wood = new THREE.MeshLambertMaterial({ color: 0x5a3822 });
+    const stone = new THREE.MeshLambertMaterial({ color: 0x6d6a66, flatShading: true });
+    for (let i = 0; i < 4; i++) {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.75, 7), wood);
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      log.position.set(Math.cos(a) * 0.16, 0.2, Math.sin(a) * 0.16);
+      log.rotation.set(Math.sin(a) * -0.95, 0, Math.cos(a) * 0.95);
+      log.castShadow = true;
+      camp.add(log);
+    }
+    for (let i = 0; i < 9; i++) {
+      const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13 + (i % 3) * 0.03, 0), stone);
+      const a = (i / 9) * Math.PI * 2;
+      rock.position.set(Math.cos(a) * 0.62, 0.05, Math.sin(a) * 0.62);
+      rock.rotation.set(i, i * 2, 0);
+      rock.castShadow = true;
+      camp.add(rock);
+    }
+    this.scene.add(camp);
 
     const boltGeo = new THREE.SphereGeometry(0.18, 8, 6);
     for (let i = 0; i < 28; i++) {
@@ -372,7 +445,7 @@ export class NascenteEngine {
       mesh.visible = false;
       this.scene.add(mesh);
       this.bolts.push({
-        alive: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, dmg: 0, team: "player", life: 0, radius: 0.45, knock: 0, mesh,
+        alive: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, dmg: 0, team: "player", life: 0, radius: 0.45, knock: 0, owner: -1, mesh,
       });
     }
 
@@ -389,7 +462,7 @@ export class NascenteEngine {
       this.pings.push(ping);
     }
 
-    this.player.y = this.world.floorY(this.player.x, this.player.z, this.player.y + 2);
+    this.putPlayer(this.player.x, this.player.z);
 
     this.onKeyDown = (e) => {
       if (e.code === "Space" || e.code.startsWith("Arrow") || e.code === "KeyB") e.preventDefault();
@@ -410,6 +483,7 @@ export class NascenteEngine {
         this.dragging = true;
         this.dragMoved = 0;
         this.dragX = e.clientX;
+        this.dragY = e.clientY;
         this.lookId = e.pointerId;
       }
       try {
@@ -425,7 +499,7 @@ export class NascenteEngine {
       if (this.fingers.size >= 2) {
         const span = this.fingerSpan();
         if (this.pinch > 0) {
-          this.camDist = Math.min(7.2, Math.max(3.8, this.camDist - (span - this.pinch) * 0.018));
+          this.camDist = Math.min(8, Math.max(3.4, this.camDist - (span - this.pinch) * 0.018));
         }
         this.pinch = span;
         return;
@@ -433,9 +507,12 @@ export class NascenteEngine {
       if (!this.dragging || e.pointerId !== this.lookId) return;
       const dx = e.clientX - this.dragX;
       this.dragX = e.clientX;
-      this.dragMoved += Math.abs(dx);
-      if (dx !== 0) {
-        this.camYaw -= dx * 0.006;
+      const dy = e.clientY - this.dragY;
+      this.dragY = e.clientY;
+      this.dragMoved += Math.abs(dx) + Math.abs(dy);
+      if (dx !== 0 || dy !== 0) {
+        this.camYaw -= dx * 0.0056;
+        this.camPitch = Math.min(0.95, Math.max(-0.12, this.camPitch + dy * 0.0036));
         this.camFree = 1.6;
       }
     };
@@ -453,9 +530,18 @@ export class NascenteEngine {
         }
       }
       if (this.fingers.size < 2) this.pinch = 0;
+      const rest = [...this.fingers.entries()][0];
+      if (this.fingers.size === 1 && this.lookId < 0 && rest) {
+        // Depois da pinça, o dedo que ficou volta a girar a câmera sem valer como toque.
+        this.dragging = true;
+        this.lookId = rest[0];
+        this.dragX = rest[1].x;
+        this.dragY = rest[1].y;
+        this.dragMoved = 99;
+      }
     };
     this.onWheel = (e) => {
-      this.camDist = Math.min(7.2, Math.max(3.8, this.camDist + Math.sign(e.deltaY) * 0.22));
+      this.camDist = Math.min(8, Math.max(3.4, this.camDist + Math.sign(e.deltaY) * 0.22));
     };
     this.onContext = (e) => e.preventDefault();
     this.onResize = () => this.resize();
@@ -472,9 +558,8 @@ export class NascenteEngine {
     this.ro.observe(this.canvas.parentElement ?? this.canvas);
     this.resize();
     this.timer.connect(document);
-    this.wantChunks();
-    for (let i = 0; i < 5; i++) this.spawnWild(true);
-    for (let i = 0; i < 3; i++) this.spawnWild(false);
+    this.buildAll();
+    for (let i = 0; i < 11; i++) this.spawnWild(true);
     window.__controlsTest = {
       getYaw: () => this.player.yaw,
       getSpeed: () => this.planar,
@@ -520,11 +605,7 @@ export class NascenteEngine {
   }
   requestDodge(x?: number, y?: number) {
     this.req.dodge = true;
-    if (typeof x === "number" && typeof y === "number") {
-      this.dodgeAim = true;
-      this.dodgeX = x;
-      this.dodgeY = y;
-    } else this.dodgeAim = false;
+    this.dodgeAim = typeof x === "number" && typeof y === "number" ? { x, y } : null;
   }
   requestPlace() {
     this.req.place = true;
@@ -550,12 +631,10 @@ export class NascenteEngine {
     this.player.dmgMul = 1;
     this.player.speedMul = 1;
     this.player.dr = 0;
-    this.player.visual = 1;
+    this.player.visual = 1.08;
     this.player.buff = "";
     this.recomputeMax(true);
-    this.player.x = SPAWN_X;
-    this.player.z = SPAWN_Z;
-    this.player.y = this.world.floorY(SPAWN_X, SPAWN_Z, 12);
+    this.putPlayer(SPAWN_X, SPAWN_Z);
     this.player.yaw = 0;
     this.say("Uma alma nova. O mundo não esqueceu.");
     this.swapHero();
@@ -582,7 +661,11 @@ export class NascenteEngine {
     for (const c of this.chunks.values()) {
       for (const g of c.geos) g.dispose();
     }
+    for (const m of [this.terrainMat, this.featureMat, this.decoMat, this.glowMat, this.waterMat]) m.dispose();
+    this.air.dispose();
+    this.bursts.dispose();
     for (const ping of this.pings) ping.remove();
+    for (const f of this.floaters) f.el.remove();
     this.renderer.dispose();
     this.persist();
   }
@@ -609,8 +692,8 @@ export class NascenteEngine {
     const parent = this.canvas.parentElement ?? this.canvas;
     const w = parent.clientWidth || 1;
     const h = parent.clientHeight || 1;
-    const dprCap = w < 820 ? 1.25 : 1.5;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.renderer.setPixelRatio(this.quality > 0 ? Math.min(1, this.dpr) : this.dpr);
     this.renderer.setSize(w, h, false);
     const aspect = w / Math.max(1, h);
     this.camera.aspect = aspect;
@@ -618,8 +701,8 @@ export class NascenteEngine {
       this.camera.updateProjectionMatrix();
       return;
     }
-    this.camera.fov = aspect < 0.9 ? 40 : 42;
-    if (!this.camTuned) this.camDist = aspect < 0.9 ? 5.05 : 6.4;
+    this.camera.fov = aspect < 0.9 ? 56 : 48;
+    if (!this.camTuned) this.camDist = aspect < 0.9 ? 5.1 : 5.8;
     this.camTuned = true;
     this.camera.updateProjectionMatrix();
   }
@@ -667,18 +750,59 @@ export class NascenteEngine {
     if (this.disposed) return;
     this.timer.update();
     let delta = this.timer.getDelta();
+    this.tuneQuality(delta);
     if (delta > 0.1) delta = 0.1;
-    this.acc += delta;
-    let steps = 0;
-    if (!this.paused) {
-      while (this.acc >= DT && steps < 5) {
+    if (this.paused) {
+      this.acc = 0;
+      this.wish = null;
+    } else if (this.hitStop > 0) this.hitStop -= delta;
+    else {
+      this.acc = Math.min(this.acc + delta, DT * 6);
+      while (this.acc >= DT) {
         this.step(DT);
         this.acc -= DT;
-        steps++;
       }
-    } else this.acc = 0;
-    this.buildBudget(2);
-    this.renderWorld(delta);
+    }
+    this.buildBudget(1);
+    this.renderWorld(this.paused ? 0 : delta);
+  }
+
+  /** Aparelho que não segura 40 quadros perde primeiro resolução, depois sombra. */
+  private tuneQuality(delta: number) {
+    if (delta > 0.25 || this.quality >= 2 || this.paused) return;
+    this.watch += delta;
+    if (this.watch < 2) return;
+    this.slow += (delta - this.slow) * 0.03;
+    if (this.watch < 5 || this.slow < 1 / 40) return;
+    this.quality += 1;
+    this.watch = 0;
+    this.slow = 0;
+    if (this.quality === 1 && this.dpr > 1) this.resize();
+    else {
+      this.quality = 2;
+      this.air.sun.castShadow = false;
+    }
+  }
+
+  private putPlayer(x: number, z: number) {
+    const p = this.player;
+    p.x = p.ox = x;
+    p.z = p.oz = z;
+    p.y = this.world.standY(x, z) ?? this.world.floorY(x, z, 21);
+    p.oy = p.y;
+    p.vy = 0;
+    p.lift = 0;
+    p.rollT = 0;
+    p.poseT = 0;
+    p.striking = false;
+    p.lunge = 0;
+    p.dashT = 0;
+    p.pushX = p.pushZ = 0;
+    p.stamina = STAMINA;
+    p.grounded = true;
+    this.velX = this.velZ = 0;
+    this.wish = null;
+    this.camSnap = true;
   }
 
   private collectInput() {
@@ -697,6 +821,9 @@ export class NascenteEngine {
 
   private step(dt: number) {
     this.t += dt;
+    this.player.ox = this.player.x;
+    this.player.oy = this.player.y + this.player.lift;
+    this.player.oz = this.player.z;
     this.collectInput();
     if (this.camFree > 0) this.camFree = Math.max(0, this.camFree - dt);
     if (this.held("KeyQ")) {
@@ -727,11 +854,14 @@ export class NascenteEngine {
     p.attackCd = Math.max(0, p.attackCd - dt);
     p.invuln = Math.max(0, p.invuln - dt);
     p.hurt = Math.max(0, p.hurt - dt);
-    p.swing = Math.max(0, p.swing - dt * 3.2);
+    p.lift *= Math.exp(-dt * 13);
+    p.stamWait = Math.max(0, p.stamWait - dt);
+    if (p.stamWait <= 0) p.stamina = Math.min(STAMINA, p.stamina + dt * 42);
     p.rollCd = Math.max(0, p.rollCd - dt);
     p.comboT = Math.max(0, p.comboT - dt);
     if (p.poseT > 0) {
       p.poseT += dt / Math.max(0.16, p.poseDur);
+      if (p.striking && p.poseT >= STRIKE_AT) this.landStrike();
       if (p.poseT >= 1) p.poseT = 0;
     }
     if (p.buffT > 0) {
@@ -751,14 +881,8 @@ export class NascenteEngine {
       this.planar = 0;
       if (p.deadT <= 0) this.respawn();
     } else {
-      if (this.req.dodge) this.startRoll();
+      this.takeWish();
       this.movePlayer(dt);
-      if (this.req.jump && p.grounded && p.dashT <= 0) {
-        p.vy = 8.2;
-        p.grounded = false;
-      }
-      if (this.req.attack) this.basicAttack();
-      if (this.req.skill >= 0) this.cast(this.req.skill);
       if (this.build && this.req.place) this.doPlace();
       if (this.build && this.req.brk) this.doBreak();
       const race = raceById(this.save.soul.race);
@@ -769,10 +893,10 @@ export class NascenteEngine {
     this.updateBolts(dt);
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
-      this.spawnT = 1.35;
+      this.spawnT = 1.1;
       const wild = this.mobs.filter((m) => m.team === "wild" && m.alive).length;
-      const cap = 6 + Math.min(4, Math.floor(p.level / 2));
-      if (wild < cap) this.spawnWild(this.camera.aspect < 0.9 || Math.random() < 0.6);
+      const cap = 11 + Math.min(MOB_POOL - 11, Math.floor(p.level / 2));
+      if (wild < cap) this.spawnWild();
     }
 
     this.req.attack = false;
@@ -798,148 +922,263 @@ export class NascenteEngine {
     }
   }
 
+  /** Manche e teclado somados, no máximo 1 de comprimento. */
+  private readStick() {
+    let x = this.stick.x;
+    let y = this.stick.y;
+    if (this.held("KeyA") || this.held("ArrowLeft")) x -= 1;
+    if (this.held("KeyD") || this.held("ArrowRight")) x += 1;
+    if (this.held("KeyW") || this.held("ArrowUp")) y += 1;
+    if (this.held("KeyS") || this.held("ArrowDown")) y -= 1;
+    const len = Math.hypot(x, y);
+    if (len < 0.14) return { x: 0, y: 0, len: 0 };
+    const cap = Math.max(1, len);
+    return { x: x / cap, y: y / cap, len: Math.min(1, len) };
+  }
+
+  /** Direção do manche no mundo, vista da câmera. */
+  private toWorld(x: number, y: number) {
+    const s = Math.sin(this.camYaw);
+    const c = Math.cos(this.camYaw);
+    return { x: -s * y + c * x, z: -c * y - s * x };
+  }
+
+  /**
+   * Guarda o último botão apertado por um instante. Quem aperta rolar no fim
+   * de um golpe rola assim que o golpe deixa, em vez de o toque se perder.
+   */
+  private takeWish() {
+    const until = this.t + BUFFER;
+    if (this.req.attack) this.wish = { kind: "attack", until, skill: 0, aim: null };
+    if (this.req.skill >= 0) this.wish = { kind: "skill", until, skill: this.req.skill, aim: null };
+    if (this.req.jump) this.wish = { kind: "jump", until, skill: 0, aim: null };
+    if (this.req.dodge) this.wish = { kind: "dodge", until, skill: 0, aim: this.dodgeAim };
+    this.dodgeAim = null;
+    const w = this.wish;
+    if (!w) return;
+    if (this.t > w.until) {
+      this.wish = null;
+      return;
+    }
+    let done = false;
+    if (w.kind === "attack") done = this.basicAttack();
+    else if (w.kind === "skill") done = this.cast(w.skill);
+    else if (w.kind === "dodge") done = this.startRoll(w.aim);
+    else done = this.jump();
+    if (done) this.wish = null;
+  }
+
+  private jump(): boolean {
+    const p = this.player;
+    if (p.air > 0.1 || p.vy > 0 || p.dashT > 0 || p.rollT > 0) return false;
+    p.vy = 8.4;
+    p.grounded = false;
+    p.air = 1;
+    return true;
+  }
+
   private movePlayer(dt: number) {
     const p = this.player;
     const race = raceById(this.save.soul.race);
-    let ix = this.stick.x;
-    let iy = this.stick.y;
-    if (this.held("KeyA") || this.held("ArrowLeft")) ix -= 1;
-    if (this.held("KeyD") || this.held("ArrowRight")) ix += 1;
-    if (this.held("KeyW") || this.held("ArrowUp")) iy += 1;
-    if (this.held("KeyS") || this.held("ArrowDown")) iy -= 1;
-    const heldLen = Math.hypot(ix, iy);
-    if (heldLen > 0.2) {
-      this.lastIX = ix / Math.max(1, heldLen);
-      this.lastIY = iy / Math.max(1, heldLen);
+    const inp = this.readStick();
+    if (inp.len > 0.2) {
+      this.lastIX = inp.x;
+      this.lastIY = inp.y;
       this.lastStickAt = this.t;
     }
+    const ox = p.x;
+    const oz = p.z;
+    const oldYaw = p.yaw;
     if (p.rollT > 0) {
-      p.rollT -= dt;
-      const speed = p.rollKind === "b" ? 10 : p.rollKind === "f" ? 15 : 13;
-      this.tryAxis(p.x + p.rollX * speed * dt, p.z, true);
-      this.tryAxis(p.x, p.z + p.rollZ * speed * dt, false);
-      this.planar = speed;
-      this.velX = 0;
-      this.velZ = 0;
+      const def = p.rollBack ? BACKSTEP : ROLL;
+      const before = 1 - p.rollT / p.rollDur;
+      p.rollT = Math.max(0, p.rollT - dt);
+      const u = 1 - p.rollT / p.rollDur;
+      const go = (rollTravel(u) - rollTravel(before)) * def.dist;
+      this.slide(p, p.rollX * go, p.rollZ * go, HERO_R);
+      if (!p.rollBack && before < 0.3 && u >= 0.3) this.dust(9);
+      // Já de pé e com o manche apontado: sai andando sem esperar o fim.
+      if (!p.rollBack && u > 0.86 && inp.len > 0.3) p.rollT = 0;
+      const carry = p.rollBack ? 0 : inp.len > 0.3 ? 4.2 : 1.6;
+      this.velX = p.rollX * carry;
+      this.velZ = p.rollZ * carry;
+    } else if (p.dashT > 0) {
+      p.dashT -= dt;
+      this.velX = p.dashX * 22;
+      this.velZ = p.dashZ * 22;
+      this.slide(p, this.velX * dt, this.velZ * dt, HERO_R);
+      this.dashHits();
+      if (p.dashT <= 0) {
+        this.velX *= 0.2;
+        this.velZ *= 0.2;
+      }
     } else {
-      const len = Math.hypot(ix, iy);
-      if (len > 1) {
-        ix /= len;
-        iy /= len;
+      const dir = this.toWorld(inp.x, inp.y);
+      // Manche até a metade anda; cheio corre.
+      const pace = inp.len === 0 ? 0 : inp.len < 0.55 ? 0.36 : 0.36 + ((inp.len - 0.55) / 0.45) * 0.64;
+      let max = RUN_SPEED * race.spd * p.speedMul;
+      if (p.poseT > 0) max *= p.poseT < CANCEL_AT ? 0.12 : 0.5;
+      if (p.hurt > 0.1) max *= 0.45;
+      const n = Math.hypot(dir.x, dir.z) || 1;
+      const tx = (dir.x / n) * max * pace;
+      const tz = (dir.z / n) * max * pace;
+      // Peso: arranca em ~0,15 s, freia um pouco mais rápido, no ar quase não vira.
+      const rate = (!p.grounded ? 9 : pace > 0 ? 34 : 42) * dt;
+      const dvx = tx - this.velX;
+      const dvz = tz - this.velZ;
+      const dv = Math.hypot(dvx, dvz);
+      const f = dv > rate ? rate / dv : 1;
+      this.velX += dvx * f;
+      this.velZ += dvz * f;
+      if (inp.len > 0 && (p.poseT <= 0 || p.poseT > CANCEL_AT)) {
+        const wishYaw = Math.atan2(-dir.x, -dir.z);
+        const diff = wrapAngle(wishYaw - p.yaw);
+        const most = (9 + Math.abs(diff) * 3.5) * dt;
+        p.yaw += Math.max(-most, Math.min(most, diff));
       }
-      const lookX = -Math.sin(this.camYaw);
-      const lookZ = -Math.cos(this.camYaw);
-      const rightX = Math.cos(this.camYaw);
-      const rightZ = -Math.sin(this.camYaw);
-      let mx = 0;
-      let mz = 0;
-      if (p.dashT > 0) {
-        p.dashT -= dt;
-        mx = p.dashX;
-        mz = p.dashZ;
-      } else if (ix !== 0 || iy !== 0) {
-        mx = lookX * iy + rightX * ix;
-        mz = lookZ * iy + rightZ * ix;
-        const wish = Math.atan2(-mx, -mz);
-        const diff = Math.atan2(Math.sin(wish - p.yaw), Math.cos(wish - p.yaw));
-        p.yaw += diff * Math.min(1, 14 * dt);
-        if (this.camFree <= 0 && iy > 0.62 && Math.abs(ix) < 0.5) {
-          const cdiff = Math.atan2(Math.sin(wish - this.camYaw), Math.cos(wish - this.camYaw));
-          this.camYaw += cdiff * Math.min(1, 1.4 * dt);
-        }
+      let mx = this.velX * dt;
+      let mz = this.velZ * dt;
+      if (p.lunge > 0 && p.poseT > 0.22) {
+        const go = Math.min(p.lunge, dt * 6.5);
+        p.lunge -= go;
+        mx += p.lungeX * go;
+        mz += p.lungeZ * go;
       }
-      const speed = 6.35 * race.spd * p.speedMul * (p.poseT > 0.08 && p.poseT < 0.62 ? 0.42 : 1);
-      const moving = p.dashT > 0 || ix !== 0 || iy !== 0;
-      const scale = p.dashT > 0 ? 22 : speed;
-      const tvx = moving ? mx * scale : 0;
-      const tvz = moving ? mz * scale : 0;
-      const k = 1 - Math.exp(-dt * (p.dashT > 0 ? 26 : 11));
-      this.velX += (tvx - this.velX) * k;
-      this.velZ += (tvz - this.velZ) * k;
-      const ox = p.x;
-      const oz = p.z;
-      if (Math.hypot(this.velX, this.velZ) > 0.04) {
-        this.tryAxis(p.x + this.velX * dt, p.z, true);
-        this.tryAxis(p.x, p.z + this.velZ * dt, false);
-      }
-      this.planar = Math.hypot(p.x - ox, p.z - oz) / dt;
-      if (p.dashT > 0) this.dashHits();
+      this.slide(p, mx, mz, HERO_R);
+      // Correr de lado faz a câmera acompanhar a curva, de leve.
+      if (this.camFree <= 0 && !this.dragging && p.poseT <= 0) this.camYaw -= inp.x * 0.5 * dt * pace;
+      if (p.poseT > 0.82 && inp.len > 0.3) p.poseT = 0;
+    }
+    if (Math.abs(p.pushX) + Math.abs(p.pushZ) > 0.05) {
+      this.slide(p, p.pushX * dt, p.pushZ * dt, HERO_R);
+      const drag = Math.exp(-dt * 9);
+      p.pushX *= drag;
+      p.pushZ *= drag;
+    }
+    this.planar = Math.hypot(p.x - ox, p.z - oz) / dt;
+    this.turn += (wrapAngle(p.yaw - oldYaw) / dt - this.turn) * Math.min(1, dt * 9);
+
+    // Passada pela distância: 1,5 bloco por ciclo andando, 2,9 correndo.
+    const stride = 1.15 + this.planar * 0.31;
+    const old = p.phase;
+    if (p.grounded && p.rollT <= 0) p.phase = (p.phase + ((this.planar * dt) / stride) * Math.PI * 2) % (Math.PI * 2);
+    const side = Math.sin(p.phase) >= 0 ? 1 : -1;
+    if (side !== this.stepSide) {
+      this.stepSide = side;
+      if (this.planar > 3.5 && old !== p.phase) this.dust(1);
     }
 
     const step = this.world.floorY(p.x, p.z, p.y + 1.05);
-    if (step > p.y && step <= p.y + 1.05) p.y = step;
-    if (p.grounded && p.vy <= 0) p.vy = 0;
-    p.vy -= 34 * dt;
+    if (step > p.y && step <= p.y + 1.05 && p.vy <= 0) {
+      p.lift -= step - p.y;
+      p.y = step;
+      p.vy = 0;
+    }
+    const was = p.grounded;
+    const drop = p.vy;
+    p.vy = Math.max(-26, p.vy - 27 * dt);
     p.y += p.vy * dt;
-    const g = this.world.floorY(p.x, p.z, p.y + 0.08);
+    if (p.vy > 0 && this.world.solid(Math.floor(p.x), Math.floor(p.y + 1.85), Math.floor(p.z))) p.vy = 0;
+    const g = this.world.floorY(p.x, p.z, p.y + 0.5);
     if (p.y <= g) {
       p.y = g;
       p.vy = 0;
       p.grounded = true;
+    } else if (was && p.vy <= 0 && p.y - g <= 1.05) {
+      // Descer um degrau não é cair.
+      p.lift += p.y - g;
+      p.y = g;
+      p.vy = 0;
+      p.grounded = true;
     } else p.grounded = false;
+    p.air = p.grounded ? 0 : p.air + dt;
+    if (!was && p.grounded && drop < -7) {
+      p.lift -= 0.12;
+      this.dust(8);
+    }
     if (p.y < -2) this.killPlayer("O chão sumiu.");
   }
 
-  private tryAxis(nx: number, nz: number, xAxis: boolean) {
+  private dust(n: number) {
     const p = this.player;
-    const h = this.world.floorY(xAxis ? nx : p.x, xAxis ? p.z : nz, p.y + 1.05);
-    if (h > p.y + 1.05) return;
-    if (xAxis) p.x = nx;
-    else p.z = nz;
+    const top = BIOMES.find((b) => b.id === this.world.biomeId(p.x, p.z))!.top;
+    const c = new THREE.Color().setRGB(top[0] * 0.6 + 0.3, top[1] * 0.6 + 0.28, top[2] * 0.6 + 0.24, THREE.SRGBColorSpace);
+    this.bursts.emit(p.x, p.y + 0.08, p.z, { n, color: c.getHex(), size: n > 3 ? 0.3 : 0.18, speed: n > 3 ? 1.7 : 0.6, up: 0.7, life: 0.5, spread: 0.3 });
   }
 
-  private startRoll() {
+  /** Move um corpo de raio `r`, sobe degrau de 1 bloco e desliza em parede e tronco. */
+  private slide(b: { x: number; y: number; z: number }, dx: number, dz: number, r: number) {
+    const w = this.world;
+    const blocked = (x: number, z: number) => {
+      const h = w.floorY(x, z, b.y + 1.05);
+      if (h > b.y + 1.05) return true;
+      return w.solid(Math.floor(x), Math.floor(Math.max(h, b.y) + 0.02) + 1, Math.floor(z));
+    };
+    if (!blocked(b.x + dx, b.z)) b.x += dx;
+    if (!blocked(b.x, b.z + dz)) b.z += dz;
+    const eps = 0.001;
+    if (blocked(b.x + r, b.z)) b.x = Math.min(b.x, Math.floor(b.x + r) - r - eps);
+    else if (blocked(b.x - r, b.z)) b.x = Math.max(b.x, Math.floor(b.x - r) + 1 + r + eps);
+    if (blocked(b.x, b.z + r)) b.z = Math.min(b.z, Math.floor(b.z + r) - r - eps);
+    else if (blocked(b.x, b.z - r)) b.z = Math.max(b.z, Math.floor(b.z - r) + 1 + r + eps);
+    const q = r * 0.72;
+    for (const [cx, cz] of CORNERS) {
+      const x = b.x + cx * q;
+      const z = b.z + cz * q;
+      if (!blocked(x, z)) continue;
+      const inX = cx > 0 ? x - Math.floor(x) : Math.floor(x) + 1 - x;
+      const inZ = cz > 0 ? z - Math.floor(z) : Math.floor(z) + 1 - z;
+      if (inX < inZ) b.x -= cx * (inX + eps);
+      else b.z -= cz * (inZ + eps);
+    }
+    b.x = Math.min(WORLD - 2.4, Math.max(2.4, b.x));
+    b.z = Math.min(WORLD - 2.4, Math.max(2.4, b.z));
+  }
+
+  private rollSafe() {
     const p = this.player;
-    if (p.dead || p.rollT > 0 || p.rollCd > 0) {
-      this.dodgeAim = false;
-      return;
+    if (p.rollT <= 0) return false;
+    const def = p.rollBack ? BACKSTEP : ROLL;
+    const at = p.rollDur - p.rollT;
+    return at >= def.safeFrom && at <= def.safeTo;
+  }
+
+  /** Com direção, rola para lá. Sem direção, salta para trás. */
+  private startRoll(aim: { x: number; y: number } | null): boolean {
+    const p = this.player;
+    if (p.dead || p.rollT > 0 || p.rollCd > 0 || p.dashT > 0 || p.air > 0.12 || p.stamina <= 0) return false;
+    if (p.poseT > 0.24 && p.poseT < CANCEL_AT) return false;
+    let dir = aim ?? this.readStick();
+    if (Math.hypot(dir.x, dir.y) < 0.22 && this.t - this.lastStickAt < 0.18) dir = { x: this.lastIX, y: this.lastIY };
+    p.rollBack = Math.hypot(dir.x, dir.y) < 0.22;
+    if (p.rollBack) {
+      p.rollX = Math.sin(p.yaw);
+      p.rollZ = Math.cos(p.yaw);
+    } else {
+      const to = this.toWorld(dir.x, dir.y);
+      const n = Math.hypot(to.x, to.z) || 1;
+      p.rollX = to.x / n;
+      p.rollZ = to.z / n;
+      p.yaw = Math.atan2(-p.rollX, -p.rollZ);
     }
-    let ix = this.stick.x;
-    let iy = this.stick.y;
-    if (this.held("KeyA") || this.held("ArrowLeft")) ix -= 1;
-    if (this.held("KeyD") || this.held("ArrowRight")) ix += 1;
-    if (this.held("KeyW") || this.held("ArrowUp")) iy += 1;
-    if (this.held("KeyS") || this.held("ArrowDown")) iy -= 1;
-    if (this.dodgeAim) {
-      ix = this.dodgeX;
-      iy = this.dodgeY;
-      this.dodgeAim = false;
-    } else if (Math.hypot(ix, iy) < 0.22 && this.t - this.lastStickAt < 0.5) {
-      ix = this.lastIX;
-      iy = this.lastIY;
-    }
-    const aim = Math.hypot(ix, iy);
-    const lookX = -Math.sin(this.camYaw);
-    const lookZ = -Math.cos(this.camYaw);
-    const rightX = Math.cos(this.camYaw);
-    const rightZ = -Math.sin(this.camYaw);
-    let rx = Math.sin(p.yaw);
-    let rz = Math.cos(p.yaw);
-    let kind: "f" | "b" | "l" | "r" = "b";
-    if (aim > 0.22) {
-      ix /= aim;
-      iy /= aim;
-      rx = lookX * iy + rightX * ix;
-      rz = lookZ * iy + rightZ * ix;
-      const n = Math.hypot(rx, rz) || 1;
-      rx /= n;
-      rz /= n;
-      const ang = Math.abs(Math.atan2(ix, iy));
-      if (ang < 0.85) kind = "f";
-      else if (ang > 2.3) kind = "b";
-      else kind = ix >= 0 ? "r" : "l";
-    }
-    p.rollKind = kind;
-    p.rollX = rx;
-    p.rollZ = rz;
-    const dur = kind === "b" ? 0.32 : kind === "f" ? 0.44 : 0.4;
-    p.rollDur = dur;
-    p.rollT = dur;
-    p.rollCd = kind === "b" ? 0.55 : 0.72;
-    p.invuln = Math.max(p.invuln, kind === "b" ? 0.16 : 0.28);
-    if (kind === "f") p.yaw = Math.atan2(-rx, -rz);
+    const def = p.rollBack ? BACKSTEP : ROLL;
+    p.rollDur = p.rollT = def.dur;
+    p.rollCd = def.dur + 0.06;
+    this.spend(def.cost);
     p.poseT = 0;
+    p.striking = false;
+    p.lunge = 0;
     this.trail.length = 0;
+    this.audio.roll();
+    this.dust(5);
+    return true;
+  }
+
+  /** O fôlego pode zerar num golpe, mas nunca fica negativo. */
+  private spend(cost: number) {
+    const p = this.player;
+    p.stamina = Math.max(0, p.stamina - cost);
+    p.stamWait = p.stamina <= 0 ? 0.9 : 0.45;
   }
 
   private playClip(id: string, dur: number) {
@@ -947,7 +1186,6 @@ export class NascenteEngine {
     p.clip = id;
     p.poseDur = dur;
     p.poseT = 0.001;
-    p.swing = 1;
     this.trail.length = 0;
   }
 
@@ -996,54 +1234,71 @@ export class NascenteEngine {
   private facePrey(range: number) {
     const p = this.player;
     const prey = this.nearestWild(range);
-    if (!prey) return { fx: -Math.sin(p.yaw), fz: -Math.cos(p.yaw), dist: 99 };
+    if (!prey) return { fx: -Math.sin(p.yaw), fz: -Math.cos(p.yaw), dist: 99, dy: 0 };
     const dx = prey.x - p.x;
     const dz = prey.z - p.z;
     const dist = Math.hypot(dx, dz) || 1;
     const fx = dx / dist;
     const fz = dz / dist;
-    return { fx, fz, dist };
+    return { fx, fz, dist, dy: (prey.y - p.y) / dist };
   }
 
-  private basicAttack() {
+  /** Arma o golpe. O dano só sai quando a lâmina passa, em `landStrike`. */
+  private basicAttack(): boolean {
     const p = this.player;
-    if (p.attackCd > 0 || p.dead || p.rollT > 0) return;
-    const step = p.comboT > 0 ? (p.combo + 1) % SWORD_CLIPS.length : 0;
-    p.combo = step;
-    p.comboT = 0.62;
-    const dur = step === 2 ? 0.5 : 0.36;
-    p.attackCd = dur * 0.58;
-    const aim = this.facePrey(3.3);
-    if (aim.dist < 3.3) p.yaw = Math.atan2(-aim.fx, -aim.fz);
-    this.playClip(SWORD_CLIPS[step], dur);
-    if (aim.dist > 1.25 && aim.dist < 3.3) {
-      const step = Math.min(0.7, aim.dist - 1.05);
-      this.tryAxis(p.x + aim.fx * step, p.z, true);
-      this.tryAxis(p.x, p.z + aim.fz * step, false);
+    if (p.attackCd > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || p.stamina <= 0) return false;
+    if (p.poseT > 0 && p.poseT < CANCEL_AT) return false;
+    p.combo = p.comboT > 0 ? (p.combo + 1) % SWORD_CLIPS.length : 0;
+    const dur = [0.52, 0.5, 0.7][p.combo];
+    p.comboT = dur + 0.35;
+    const stick = this.readStick();
+    if (stick.len > 0.3) {
+      const to = this.toWorld(stick.x, stick.y);
+      p.yaw = Math.atan2(-to.x, -to.z);
     }
-    const dmg = (13 + (p.level - 1) * 1.7) * raceById(this.save.soul.race).dmg * p.dmgMul * [1, 1.12, 1.45][p.combo];
+    const aim = this.facePrey(3.6);
+    if (aim.dist < 3.6) p.yaw = Math.atan2(-aim.fx, -aim.fz);
+    this.playClip(SWORD_CLIPS[p.combo], dur);
+    this.spend([11, 11, 17][p.combo]);
+    this.audio.swing(p.combo === 2);
+    p.striking = true;
+    p.lunge = aim.dist < 3.6 ? Math.max(0, Math.min(1.3, aim.dist - 1.15)) : 0.45;
+    p.lungeX = aim.fx;
+    p.lungeZ = aim.fz;
+    return true;
+  }
+
+  private landStrike() {
+    const p = this.player;
+    p.striking = false;
+    const fx = -Math.sin(p.yaw);
+    const fz = -Math.cos(p.yaw);
+    const dmg = (13 + (p.level - 1) * 1.7) * raceById(this.save.soul.race).dmg * p.dmgMul * [1, 1.12, 1.6][p.combo];
     let hit = false;
     for (const m of this.mobs) {
-      if (!m.alive || m.team !== "wild") continue;
+      if (!m.alive || m.team !== "wild" || Math.abs(m.y - p.y) > 2.2) continue;
       const dx = m.x - p.x;
       const dz = m.z - p.z;
       const dist = Math.hypot(dx, dz);
       if (dist > 2.45 + m.scale * 0.2) continue;
-      const dot = dist < 0.001 ? 1 : (dx * aim.fx + dz * aim.fz) / dist;
+      const dot = dist < 0.001 ? 1 : (dx * fx + dz * fz) / dist;
       if (dot < 0.15 && dist > 1.2) continue;
-      this.hurtMob(m, dmg, aim.fx, aim.fz);
+      this.hurtMob(m, dmg, fx, fz);
       hit = true;
     }
     if (hit) {
       this.audio.hit();
-      this.shake = Math.max(this.shake, 0.07);
+      this.hitStop = p.combo === 2 ? 0.075 : 0.045;
+      this.shake = Math.max(this.shake, p.combo === 2 ? 0.13 : 0.07);
     }
   }
 
-  private cast(index: number) {
+  private cast(index: number): boolean {
     const p = this.player;
     const soul = this.save.soul.skills[index];
-    if (!soul || p.skillCd[index] > 0 || p.dead || p.rollT > 0) return;
+    if (!soul || p.skillCd[index] > 0 || p.dead || p.rollT > 0 || (p.striking && p.poseT > 0.2)) return false;
+    p.striking = false;
+    p.lunge = 0;
     const def = skillById(soul.id);
     const race = raceById(this.save.soul.race);
     p.skillCd[index] = def.cd * race.cdr * (1 - ["F", "D", "C", "B", "A", "S"].indexOf(soul.rank) * 0.025);
@@ -1053,15 +1308,15 @@ export class NascenteEngine {
     const fx = aim.fx;
     const fz = aim.fz;
     if (aim.dist < 8) p.yaw = Math.atan2(-fx, -fz);
-    this.playClip(skillClipId(def.fx, def.ult), def.ult ? 0.62 : 0.46);
+    this.playClip(skillClipId(def.fx, def.ult), def.ult ? 0.8 : 0.56);
+    p.poseT = 0.12;
     if (def.fx === "dash") {
       p.dashT = 0.18;
       p.dashX = fx;
       p.dashZ = fz;
-      p.swing = 1;
       this.dashDmg = power;
       this.dashHit.clear();
-      return;
+      return true;
     }
     if (def.fx === "cone") {
       const range = def.id === "dreno" ? 3.1 : 3.5;
@@ -1072,12 +1327,12 @@ export class NascenteEngine {
         if (def.id === "dreno") healed += dealt * 0.55;
       }
       if (healed > 0) this.heal(healed);
-      return;
+      return true;
     }
     if (def.fx === "bolt") {
       const fast = def.id === "lamina" ? 20 : def.id === "gancho" ? 11 : 15;
-      this.fire(p.x, p.y + 1.1, p.z, fx * fast, 0, fz * fast, power, "player", def.id === "gancho" ? 2.4 : 0.4);
-      return;
+      this.fire(p.x, p.y + 1, p.z, fx * fast, aim.dy * fast, fz * fast, power, "player", def.id === "gancho" ? 2.4 : 0.4);
+      return true;
     }
     if (def.fx === "nova") {
       const radius = def.id === "apocalipse" ? 6.4 : def.id === "sismo" ? 4.3 : 3.3;
@@ -1092,8 +1347,9 @@ export class NascenteEngine {
         p.vy = 7.4;
         p.grounded = false;
       }
+      this.bursts.emit(p.x, p.y + 0.2, p.z, { n: 34, color: def.ult ? 0xffb060 : 0xcbb894, size: 0.34, speed: radius * 2.2, up: 1.6, life: 0.7, spread: 0.6 });
       this.shake = Math.max(this.shake, def.ult ? 0.45 : 0.2);
-      return;
+      return true;
     }
     if (def.fx === "buff") {
       if (def.id === "muralha") this.applyBuff("Muralha", 4, { dr: 0.55 });
@@ -1102,7 +1358,7 @@ export class NascenteEngine {
         this.heal(p.maxHp * 0.2);
       } else if (def.id === "ancestral") this.applyBuff("Fúria ancestral", 7, { dmg: 1.85, speed: 1.32 });
       else this.applyBuff("Fúria", 5, { dmg: 1.45, speed: 1.25 });
-      return;
+      return true;
     }
     if (def.fx === "heal") {
       if (def.id === "sopro") {
@@ -1113,10 +1369,11 @@ export class NascenteEngine {
         const amount = p.maxHp * 0.22 * SKILL_MUL[soul.rank];
         this.heal(amount);
       }
-      return;
+      return true;
     }
     if (def.fx === "root") {
       const radius = def.ult ? 6.6 : 4.6;
+      this.bursts.emit(p.x, p.y + 0.1, p.z, { n: 30, color: 0x7fae5a, size: 0.26, speed: radius * 1.8, up: 1.1, life: 0.7, spread: 0.8 });
       const slow = def.ult ? 3.3 : 2.6;
       for (const m of this.mobs) {
         if (!m.alive || m.team !== "wild") continue;
@@ -1125,25 +1382,26 @@ export class NascenteEngine {
           this.hurtMob(m, power * (def.ult ? 1 : 0.45), 0, 0);
         }
       }
-      return;
+      return true;
     }
     if (def.fx === "execute") {
       const m = this.nearestWild(3.5);
-      if (!m) return;
+      if (!m) return true;
       const finisher = m.hp / m.max < 0.4 ? 2.7 : 1.15;
       this.hurtMob(m, power * finisher, fx, fz);
-      return;
+      return true;
     }
     if (def.fx === "storm") {
       for (let i = -2; i <= 2; i++) {
         const a = p.yaw + i * 0.18;
         const dx = -Math.sin(a);
         const dz = -Math.cos(a);
-        this.fire(p.x, p.y + 1.15, p.z, dx * 16, 0, dz * 16, power * 0.55, "player", 0.3);
+        this.fire(p.x, p.y + 1, p.z, dx * 16, aim.dy * 16, dz * 16, power * 0.55, "player", 0.3);
       }
-      return;
+      return true;
     }
     if (def.fx === "summon") this.summon();
+    return true;
   }
 
   private applyBuff(label: string, time: number, opts: { dmg?: number; speed?: number; dr?: number; visual?: number }) {
@@ -1189,7 +1447,7 @@ export class NascenteEngine {
     }
   }
 
-  private fire(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, team: "player" | "wild", knock: number) {
+  private fire(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, team: "player" | "wild", knock: number, owner = -1) {
     const b = this.bolts.find((n) => !n.alive);
     if (!b) return;
     b.alive = true;
@@ -1203,6 +1461,7 @@ export class NascenteEngine {
     b.team = team;
     b.life = 1.35;
     b.knock = knock;
+    b.owner = owner;
     b.mesh.visible = true;
     (b.mesh.material as THREE.MeshBasicMaterial).color.set(team === "player" ? 0xf3ead7 : 0xc44b3c);
   }
@@ -1213,9 +1472,16 @@ export class NascenteEngine {
     m.hp -= dealt;
     m.hurt = 0.12;
     m.aggro = true;
+    m.back = false;
     const len = Math.hypot(kx, kz) || 1;
-    m.x += (kx / len) * 0.35;
-    m.z += (kz / len) * 0.35;
+    this.pushMob(m, (kx / len) * 0.35, (kz / len) * 0.35);
+    // Golpe pesado para o corpo dela interrompe o ataque que estava armando.
+    if (dealt > m.max * 0.14) {
+      m.stun = 0.28;
+      m.wind = 0;
+      m.cd = Math.max(m.cd, 0.5);
+    }
+    this.bursts.emit(m.x, m.y + m.crown * m.scale * 0.55, m.z, { n: 7, color: 0xffe2b0, size: 0.09, speed: 3.4, up: 2, life: 0.32, spread: 0.2, fall: 7 });
     this.floatAt(m.x, m.y + m.crown, m.z, `${Math.round(dealt)}`, "#f3ead7");
     if (m.hp <= 0) this.killMob(m, true);
     return dealt;
@@ -1224,7 +1490,9 @@ export class NascenteEngine {
   private killMob(m: Mob, byPlayer: boolean) {
     if (!m.alive) return;
     m.alive = false;
-    m.dying = 0.45;
+    m.dying = DYING;
+    m.wind = 0;
+    this.bursts.emit(m.x, m.y + 0.6, m.z, { n: 16, color: MONSTERS[m.kind].color, size: 0.22, speed: 1.4, up: 1.7, life: 0.9, spread: 0.5 });
     m.aggro = false;
     if (!byPlayer || m.team !== "wild") {
       m.wait = m.team === "ally" ? 999 : 3.5;
@@ -1249,12 +1517,12 @@ export class NascenteEngine {
       this.audio.level();
       this.say(`Nível ${this.player.level}`);
     }
-    m.wait = 4 + Math.random() * 3;
+    m.wait = 7 + Math.random() * 6;
   }
 
   private hurtPlayer(amount: number, killer: Mob | null) {
     const p = this.player;
-    if (p.dead || p.invuln > 0) return;
+    if (p.dead || p.invuln > 0 || this.rollSafe()) return;
     const dealt = Math.max(1, amount * (1 - p.dr));
     p.hp -= dealt;
     p.invuln = 0.38;
@@ -1262,7 +1530,12 @@ export class NascenteEngine {
     this.shake = Math.min(0.7, this.shake + 0.28);
     this.audio.hurt();
     this.floatAt(p.x, p.y + 1.8, p.z, `${Math.round(dealt)}`, "#c44b3c");
-    if (killer) p.killer = killer.id;
+    if (killer) {
+      p.killer = killer.id;
+      const d = Math.hypot(p.x - killer.x, p.z - killer.z) || 1;
+      p.pushX = ((p.x - killer.x) / d) * 5;
+      p.pushZ = ((p.z - killer.z) / d) * 5;
+    }
     if (p.hp <= 0) {
       const name = killer ? `${killer.name} ${killer.rank}` : "O mundo";
       this.killPlayer(`${name} ficou com você.`);
@@ -1300,6 +1573,9 @@ export class NascenteEngine {
     p.dead = true;
     p.hp = 0;
     p.deadT = 2.6;
+    p.rollT = 0;
+    p.poseT = 0;
+    p.striking = false;
     p.deadText = text;
     this.save.deaths += 1;
     this.audio.die();
@@ -1310,10 +1586,18 @@ export class NascenteEngine {
     const p = this.player;
     p.dead = false;
     p.hp = p.maxHp;
-    p.x = SPAWN_X;
-    p.z = SPAWN_Z;
-    p.y = this.world.floorY(SPAWN_X, SPAWN_Z, 20);
-    p.vy = 0;
+    this.putPlayer(SPAWN_X, SPAWN_Z);
+    this.buildAll();
+    p.buffT = 0;
+    p.buff = "";
+    p.dmgMul = p.speedMul = 1;
+    p.dr = 0;
+    p.visual = 1.08;
+    for (const m of this.mobs) {
+      m.aggro = false;
+      m.wind = 0;
+      if (m.alive && m.team === "wild" && Math.hypot(m.x - p.x, m.z - p.z) < CAMP_R) this.relocate(m);
+    }
     p.invuln = 2.2;
     p.killer = -1;
     this.say("A fogueira ainda está acesa.");
@@ -1325,7 +1609,8 @@ export class NascenteEngine {
       ally = this.createMob("lobo", "C", "ally");
       this.mobs.push(ally);
     }
-    const spot = this.findSpot(2.2, 3.2) ?? { x: this.player.x + 1.2, y: this.player.y, z: this.player.z };
+    const spot = { x: this.player.x, y: this.player.y, z: this.player.z };
+    this.bursts.emit(spot.x, spot.y + 0.4, spot.z, { n: 24, color: 0xbfd8ff, size: 0.24, speed: 2.4, up: 1.8, life: 0.7, spread: 0.6 });
     this.placeMob(ally, "lobo", "B", "ally", spot.x, spot.y, spot.z, "Lobo chamado");
     ally.ally = 16;
     ally.max = 90;
@@ -1333,18 +1618,31 @@ export class NascenteEngine {
     this.say("Um lobo atende.");
   }
 
+  private pushMob(m: Mob, dx: number, dz: number) {
+    this.slide(m, dx, dz, MOB_R);
+  }
+
   private updateMobs(dt: number) {
     const p = this.player;
+    let arming = 0;
+    for (const m of this.mobs) if (m.alive && m.team === "wild" && m.wind > 0) arming++;
     for (const m of this.mobs) {
+      m.ox = m.x;
+      m.oy = m.y + m.lift;
+      m.oz = m.z;
+      m.lift *= Math.exp(-dt * 11);
       if (!m.alive) {
         m.dying -= dt;
         m.wait -= dt;
         if (m.team === "wild" && m.wait <= 0 && m.dying <= 0) this.relocate(m);
         continue;
       }
+      m.age += dt;
       m.cd = Math.max(0, m.cd - dt);
       m.slow = Math.max(0, m.slow - dt);
       m.hurt = Math.max(0, m.hurt - dt);
+      m.stun = Math.max(0, m.stun - dt);
+      m.after = Math.max(0, m.after - dt);
       if (m.team === "ally") {
         m.ally -= dt;
         if (m.ally <= 0) {
@@ -1352,79 +1650,146 @@ export class NascenteEngine {
           continue;
         }
       }
+      const def = MONSTERS[m.kind];
       const target = this.pickTarget(m);
+      const foe = m.team === "wild" || (target !== null && target !== p && "team" in target);
+      const gap = target ? Math.hypot(target.x - m.x, target.z - m.z) : 99;
+      const home = Math.hypot(m.x - m.homeX, m.z - m.homeZ);
       let tx = m.wx;
       let tz = m.wz;
+      let stop = 0.4;
+      let pace = 0.42;
       let chasing = false;
-      if (target) {
-        const dist = Math.hypot(target.x - m.x, target.z - m.z);
-        const leash = Math.hypot(m.x - m.homeX, m.z - m.homeZ);
-        const def = MONSTERS[m.kind];
-        if (m.team === "wild" && leash > 26 && dist > 4) {
+
+      if (m.team === "wild") {
+        if (!target || (home > 30 && gap > 4)) {
+          if (m.aggro) m.back = true;
           m.aggro = false;
         }
-        if (m.team === "ally" || m.aggro || dist < def.aggro * (0.9 + rankIndex(m.rank) * 0.04)) {
-          if (m.team === "wild") m.aggro = true;
-          chasing = true;
-          tx = target.x;
-          tz = target.z;
-          if (dist < def.range + m.scale * 0.15 && m.cd <= 0 && !(target === p && p.dead)) {
-            m.cd = def.ranged ? 1.7 : 1.12;
-            if (def.ranged && dist > 2.2) {
-              const dx = target.x - m.x;
-              const dz = target.z - m.z;
-              const len = Math.hypot(dx, dz) || 1;
-              this.fire(m.x, m.y + 1.1, m.z, (dx / len) * 9, 0.2, (dz / len) * 9, def.dmg * RANK_MUL[m.rank], "wild", 0.2);
-            } else if (dist < def.range + 0.3) {
-              if (target === p) this.hurtPlayer(def.dmg * RANK_MUL[m.rank], m);
-              else if ("hp" in target && target !== p) {
-                const ally = target as Mob;
-                ally.hp -= def.dmg * RANK_MUL[m.rank] * 0.6;
-                if (ally.hp <= 0) this.killMob(ally, false);
-              }
-            }
-          }
+        if (m.back && home < 6) m.back = false;
+        const sees = target !== null && Math.abs(target.y - m.y) < 6 && gap < def.aggro * (0.9 + rankIndex(m.rank) * 0.04);
+        if (!m.aggro && !m.back && sees && m.age > 0.6) {
+          m.aggro = true;
+          // Um instante de aviso entre notar e correr.
+          m.after = 0.4;
+          if (target === p) this.floatAt(m.x, m.y + m.crown * m.scale + 0.3, m.z, "!", "#e2b341");
         }
       }
-      if (!chasing) {
+
+      if (target && (m.team === "ally" || m.aggro)) {
+        chasing = true;
+        tx = target.x;
+        tz = target.z;
+        stop = foe ? def.range * 0.72 : 1.2;
+        pace = 1;
+        const ready = foe && m.wind <= 0 && m.after <= 0 && m.stun <= 0 && m.cd <= 0;
+        const level = Math.abs(target.y - m.y) < 2.4 || def.ranged;
+        // No corpo a corpo, no máximo dois armam o golpe ao mesmo tempo.
+        if (ready && level && gap < def.range + m.scale * 0.15 && (m.team === "ally" || def.ranged || arming < 2)) {
+          m.windFull = m.wind = def.ranged ? 0.6 : 0.38 + m.scale * 0.14;
+          arming++;
+        }
+      } else if (m.back) {
+        tx = m.homeX;
+        tz = m.homeZ;
+        stop = 2;
+        pace = 0.8;
+      } else {
         m.wander -= dt;
         if (m.wander <= 0) {
           const a = Math.random() * Math.PI * 2;
-          m.wx = m.homeX + Math.cos(a) * 5;
-          m.wz = m.homeZ + Math.sin(a) * 5;
-          m.wander = 2 + Math.random() * 2.5;
+          const r = Math.random() < 0.4 ? 0 : 5;
+          m.wx = r ? m.homeX + Math.cos(a) * r : m.x;
+          m.wz = r ? m.homeZ + Math.sin(a) * r : m.z;
+          m.wander = 2 + Math.random() * 3;
         }
-        if (m.team === "wild" && !m.aggro && Math.hypot(m.x - p.x, m.z - p.z) > 48) {
+        if (m.team === "wild" && Math.hypot(m.x - p.x, m.z - p.z) > 58) {
           this.relocate(m);
           continue;
         }
       }
+
       const dx = tx - m.x;
       const dz = tz - m.z;
-      const dist = Math.hypot(dx, dz);
-      const def = MONSTERS[m.kind];
-      if (dist > (chasing ? def.range * 0.75 : 0.4)) {
-        const sp = def.speed * (0.92 + rankIndex(m.rank) * 0.03) * (m.slow > 0 ? 0.42 : 1);
-        const nx = m.x + (dx / (dist || 1)) * sp * dt;
-        const nz = m.z + (dz / (dist || 1)) * sp * dt;
-        const h = this.world.floorY(nx, nz, m.y + 1.1);
-        if (h <= m.y + 1.15) {
-          m.x = nx;
-          m.z = nz;
-          m.y = h;
-          m.yaw = Math.atan2(-(dx / (dist || 1)), -(dz / (dist || 1)));
+      const dist = Math.hypot(dx, dz) || 1;
+      const x0 = m.x;
+      const z0 = m.z;
+      const busy = m.wind > 0 || m.after > 0 || m.stun > 0;
+      if (m.wind > 0) {
+        m.wind -= dt;
+        // Trava a mira no fim: dá tempo de rolar para o lado.
+        if (m.wind > m.windFull * 0.35) m.yaw = Math.atan2(-dx, -dz);
+        if (m.wind <= 0) {
+          m.wind = 0;
+          m.cd = def.ranged ? 1.5 : 1.1;
+          m.after = 0.42;
+          if (target) this.mobStrike(m, target);
+          if (!m.alive) continue;
         }
+      } else if (chasing && m.stun <= 0) m.yaw = Math.atan2(-dx, -dz);
+
+      if (!busy && dist > stop) {
+        const sp = def.speed * pace * (0.92 + rankIndex(m.rank) * 0.03) * (m.slow > 0 ? 0.42 : 1);
+        const go = Math.min(sp * dt, dist - stop);
+        this.pushMob(m, (dx / dist) * go, (dz / dist) * go);
+        if (!chasing) m.yaw = Math.atan2(-dx, -dz);
       }
       for (const o of this.mobs) {
         if (o === m || !o.alive) continue;
         const ox = m.x - o.x;
         const oz = m.z - o.z;
         const od = Math.hypot(ox, oz);
-        if (od > 0.001 && od < 0.95) {
-          m.x += (ox / od) * 0.6 * dt;
-          m.z += (oz / od) * 0.6 * dt;
-        }
+        const room = 0.55 * (m.scale + o.scale);
+        if (od > 0.001 && od < room) this.pushMob(m, (ox / od) * 1.6 * dt, (oz / od) * 1.6 * dt);
       }
+      if (m.team === "wild" && !p.dead && p.rollT <= 0) {
+        const hx = m.x - p.x;
+        const hz = m.z - p.z;
+        const hd = Math.hypot(hx, hz);
+        const room = 0.35 + m.scale * 0.4;
+        if (hd > 0.001 && hd < room && Math.abs(m.y - p.y) < 1.5) this.pushMob(m, (hx / hd) * (room - hd) * 0.5, (hz / hd) * (room - hd) * 0.5);
+      }
+
+      const floor = this.world.floorY(m.x, m.z, m.y + 1.05);
+      if (floor !== m.y) {
+        m.lift += m.y - floor;
+        m.y = floor;
+      }
+      const moved = Math.hypot(m.x - x0, m.z - z0) / dt;
+      m.speed += (moved - m.speed) * Math.min(1, dt * 10);
+      m.phase += (m.speed * dt * 5.2) / Math.max(0.7, m.scale);
+      m.face += wrapAngle(m.yaw - m.face) * Math.min(1, dt * 9);
+    }
+  }
+
+  /** O golpe sai: acerta só quem ainda está no alcance e na frente. */
+  private mobStrike(m: Mob, target: { x: number; y: number; z: number }) {
+    const p = this.player;
+    const def = MONSTERS[m.kind];
+    const dx = target.x - m.x;
+    const dz = target.z - m.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const power = def.dmg * RANK_MUL[m.rank];
+    if (m.team === "ally") {
+      if (target !== p && len < def.range + 0.6) this.hurtMob(target as Mob, 11 + this.player.level * 1.5, dx, dz);
+      return;
+    }
+    if (def.ranged && len > 2.2) {
+      const rise = (target.y + 0.9 - (m.y + 1.1)) / len;
+      this.fire(m.x, m.y + 1.1, m.z, (dx / len) * 9.5, rise * 9.5, (dz / len) * 9.5, power, "wild", 0.2, m.id);
+      return;
+    }
+    const fx = -Math.sin(m.yaw);
+    const fz = -Math.cos(m.yaw);
+    this.pushMob(m, fx * 0.35, fz * 0.35);
+    if (len > Math.min(def.range, 2.6) + 0.45 || (len > 0.9 && (dx * fx + dz * fz) / len < 0.45)) return;
+    if (Math.abs(target.y - m.y) > 2.4) return;
+    if (target === p) this.hurtPlayer(power, m);
+    else {
+      const ally = target as Mob;
+      ally.hp -= power * 0.6;
+      ally.hurt = 0.12;
+      if (ally.hp <= 0) this.killMob(ally, false);
     }
   }
 
@@ -1470,19 +1835,19 @@ export class NascenteEngine {
           if (!m.alive || m.team !== "wild") continue;
           if (Math.hypot(m.x - b.x, m.z - b.z) < b.radius + m.scale * 0.35 && Math.abs(m.y + 0.8 - b.y) < 1.4) {
             this.hurtMob(m, b.dmg, b.vx, b.vz);
-            if (b.knock > 1) {
-              m.x += b.vx * 0.04;
-              m.z += b.vz * 0.04;
-            }
+            if (b.knock > 1) this.pushMob(m, b.vx * 0.04, b.vz * 0.04);
             dead = true;
             break;
           }
         }
-      } else if (!this.player.dead && Math.hypot(this.player.x - b.x, this.player.z - b.z) < 0.7 && Math.abs(this.player.y + 0.8 - b.y) < 1.3) {
-        this.hurtPlayer(b.dmg, this.mobs.find((m) => m.alive && m.team === "wild" && m.aggro) ?? null);
+      } else if (!this.player.dead && !this.rollSafe() && Math.hypot(this.player.x - b.x, this.player.z - b.z) < 0.7 && Math.abs(this.player.y + 0.8 - b.y) < 1.3) {
+        this.hurtPlayer(b.dmg, this.mobs.find((m) => m.id === b.owner && m.alive) ?? null);
         dead = true;
       }
-      if (dead) b.alive = false;
+      if (dead) {
+        b.alive = false;
+        this.bursts.emit(b.x, b.y, b.z, { n: 8, color: b.team === "player" ? 0xf3ead7 : 0xe0603c, size: 0.12, speed: 2.6, up: 1, life: 0.35, spread: 0.1 });
+      }
     }
   }
 
@@ -1508,36 +1873,18 @@ export class NascenteEngine {
     return best;
   }
 
-  private spawnWild(ahead = false) {
-    const spot =
-      this.findSpot(ahead ? 3.2 : 7, ahead ? 5.6 : 12, ahead) ?? this.findSpot(4, 12, false);
-    if (!spot) return;
-    const biome = this.world.biomeId(spot.x, spot.z);
-    const table = SPAWNS[biome];
-    const total = table.reduce((s, r) => s + r.weight, 0);
-    let t = Math.random() * total;
-    let row = table[0];
-    for (const r of table) {
-      t -= r.weight;
-      if (t <= 0) {
-        row = r;
-        break;
-      }
-    }
-    const threat = this.save.threat[MONSTER_KINDS.indexOf(row.kind)] ?? 0;
-    const rank = rollMonsterRank(row.min, row.max, threat, Math.random);
+  private spawnWild(first = false) {
     let mob = this.mobs.find((m) => m.team === "wild" && !m.alive && m.dying <= 0 && m.wait <= 0);
     if (!mob) {
-      if (this.mobs.filter((m) => m.team === "wild").length >= 12) return;
-      mob = this.createMob(row.kind, rank, "wild");
+      if (this.mobs.filter((m) => m.team === "wild").length >= MOB_POOL) return;
+      mob = this.createMob("slime", "F", "wild");
       this.mobs.push(mob);
     }
-    this.placeMob(mob, row.kind, rank, "wild", spot.x, spot.y, spot.z, this.prettyName(row.kind, biome));
+    this.relocate(mob, first);
   }
 
-  private relocate(m: Mob) {
-    const narrow = this.camera.aspect < 0.9;
-    const spot = this.findSpot(narrow ? 3.4 : 10, narrow ? 6 : 16, narrow);
+  private relocate(m: Mob, first = false) {
+    const spot = this.findSpot(first);
     if (!spot) {
       m.wait = 1;
       return;
@@ -1567,17 +1914,32 @@ export class NascenteEngine {
     return MONSTERS[kind].name;
   }
 
-  private findSpot(minR: number, maxR: number, ahead = false): { x: number; y: number; z: number } | null {
+  /**
+   * Lugar para uma cria nascer. Dentro do campo de visão, só depois do fim da
+   * neblina; fora dele, longe o bastante para não brotar nas costas.
+   * `first` é o povoamento inicial, antes do primeiro quadro aparecer.
+   */
+  private findSpot(first = false): { x: number; y: number; z: number } | null {
     const p = this.player;
-    const forward = Math.atan2(-Math.cos(this.camYaw), -Math.sin(this.camYaw));
-    for (let i = 0; i < 18; i++) {
-      const a = ahead ? forward + (Math.random() - 0.5) * 1.35 : Math.random() * Math.PI * 2;
-      const d = minR + Math.random() * (maxR - minR);
-      const x = p.x + Math.cos(a) * d;
-      const z = p.z + Math.sin(a) * d;
-      if (x < 4 || z < 4 || x > 108 || z > 108) continue;
-      const y = this.world.floorY(x, z, 40);
-      if (y < 2 || y > 15) continue;
+    const lookX = -Math.sin(this.camYaw);
+    const lookZ = -Math.cos(this.camYaw);
+    const half = Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect);
+    const edge = Math.cos(Math.min(1.5, half + 0.35));
+    const fogEnd = this.air.fog.far;
+    for (let i = 0; i < 30; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const dx = Math.cos(a);
+      const dz = Math.sin(a);
+      const seen = dx * lookX + dz * lookZ > edge;
+      const near = first ? 15 : seen ? fogEnd + 1 : 24;
+      const d = near + Math.random() * (first ? 27 : 12);
+      const x = p.x + dx * d;
+      const z = p.z + dz * d;
+      if (x < 4 || z < 4 || x > WORLD - 4 || z > WORLD - 4) continue;
+      if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < CAMP_R + 2) continue;
+      if (this.mobs.some((m) => m.alive && Math.hypot(m.x - x, m.z - z) < 5)) continue;
+      const y = this.world.standY(x, z);
+      if (y === null || y < 2) continue;
       return { x, y, z };
     }
     return null;
@@ -1586,10 +1948,10 @@ export class NascenteEngine {
   private createMob(kind: MonsterKind, rank: Rank, team: "wild" | "ally"): Mob {
     const made = makeCreature(kind, MONSTERS[kind].color, MONSTERS[kind].accent);
     const gem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.16, 0),
+      new THREE.OctahedronGeometry(0.085, 0),
       new THREE.MeshBasicMaterial({ color: RANK_COLOR[rank] }),
     );
-    gem.position.y = made.crown + 0.35;
+    gem.position.y = made.crown + 0.28;
     made.group.add(gem);
     this.scene.add(made.group);
     return {
@@ -1622,6 +1984,20 @@ export class NascenteEngine {
       crown: made.crown,
       scale: 1,
       gem,
+      ox: 0,
+      oy: 0,
+      oz: 0,
+      lift: 0,
+      face: 0,
+      phase: 0,
+      speed: 0,
+      age: 0,
+      wind: 0,
+      windFull: 1,
+      after: 0,
+      stun: 0,
+      back: false,
+      lit: false,
     };
   }
 
@@ -1647,7 +2023,7 @@ export class NascenteEngine {
     });
     const made = makeCreature(kind, color, accent);
     made.group.add(m.gem);
-    m.gem.position.y = made.crown + 0.35;
+    m.gem.position.y = made.crown + 0.28;
     m.mesh = made.group;
     m.rig = made.rig;
     m.crown = made.crown;
@@ -1656,9 +2032,12 @@ export class NascenteEngine {
     m.name = name;
     m.rank = rank;
     m.team = team;
-    m.x = x;
-    m.y = y;
-    m.z = z;
+    m.x = m.ox = x;
+    m.y = m.oy = y;
+    m.z = m.oz = z;
+    m.lift = m.speed = m.age = m.wind = m.after = m.stun = 0;
+    m.back = false;
+    m.lit = false;
     m.homeX = x;
     m.homeZ = z;
     m.wx = x;
@@ -1674,7 +2053,7 @@ export class NascenteEngine {
     m.dying = 0;
     m.wait = 0;
     m.wander = 1;
-    m.yaw = Math.random() * Math.PI * 2;
+    m.yaw = m.face = Math.random() * Math.PI * 2;
     (m.gem.material as THREE.MeshBasicMaterial).color.set(RANK_COLOR[rank]);
     if (rank === "SSS+") m.gem.scale.setScalar(1.6);
     else if (rank === "SSS" || rank === "SS") m.gem.scale.setScalar(1.3);
@@ -1722,6 +2101,9 @@ export class NascenteEngine {
   private wantChunks() {
     const pcx = Math.floor(this.player.x / CHUNK);
     const pcz = Math.floor(this.player.z / CHUNK);
+    const here = `${pcx},${pcz}`;
+    if (here === this.lastChunk) return;
+    this.lastChunk = here;
     const need = new Set<string>();
     for (let dz = -VIEW; dz <= VIEW; dz++) {
       for (let dx = -VIEW; dx <= VIEW; dx++) {
@@ -1747,10 +2129,21 @@ export class NascenteEngine {
     for (const id of need) this.active.add(id);
   }
 
+  private buildAll() {
+    this.buildBudget(CHUNKS * CHUNKS);
+  }
+
   private buildBudget(n: number) {
     this.wantChunks();
+    if (!this.dirty.size) return;
+    const far = (id: string) => {
+      const [cx, cz] = id.split(",").map(Number);
+      return Math.hypot((cx + 0.5) * CHUNK - this.player.x, (cz + 0.5) * CHUNK - this.player.z);
+    };
+    // O que o jogador acabou de cavar ou erguer vem primeiro.
+    const queue = [...this.dirty].sort((a, b) => far(a) - far(b));
     let built = 0;
-    for (const id of [...this.dirty]) {
+    for (const id of queue) {
       if (built >= n) break;
       this.dirty.delete(id);
       if (!this.active.has(id)) continue;
@@ -1770,18 +2163,24 @@ export class NascenteEngine {
     const data = this.world.buildChunk(cx, cz);
     const group = new THREE.Group();
     const geos: THREE.BufferGeometry[] = [];
-    const add = (pos: Float32Array | null, norm: Float32Array | null, col: Float32Array | null, material: THREE.Material) => {
-      if (!pos || pos.length === 0) return;
+    const add = (part: Surface | null, material: THREE.Material, casts: boolean, sway?: Float32Array) => {
+      if (!part) return;
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-      if (norm) geo.setAttribute("normal", new THREE.BufferAttribute(norm, 3));
-      if (col) geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      geo.setAttribute("position", new THREE.BufferAttribute(part.pos, 3));
+      geo.setAttribute("normal", new THREE.BufferAttribute(part.norm, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(part.col, 3));
+      if (sway) geo.setAttribute("sway", new THREE.BufferAttribute(sway, 1));
       const mesh = new THREE.Mesh(geo, material);
+      mesh.castShadow = casts;
+      mesh.receiveShadow = material !== this.glowMat;
+      mesh.matrixAutoUpdate = false;
       group.add(mesh);
       geos.push(geo);
     };
-    add(data.pos, data.norm, data.col, this.terrainMat);
-    add(data.glowPos, null, data.glowCol, this.glowMat);
+    add(data.ground, this.terrainMat, true);
+    add(data.feature, this.featureMat, true);
+    add(data.deco, this.decoMat, false, data.deco?.sway);
+    add(data.glow, this.glowMat, false);
     if (data.water) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(data.water, 3));
@@ -1795,75 +2194,39 @@ export class NascenteEngine {
 
   private renderWorld(dt: number) {
     const p = this.player;
+    const a = Math.min(1, this.acc / DT);
+    const x = p.ox + (p.x - p.ox) * a;
+    const y = p.oy + (p.y + p.lift - p.oy) * a;
+    const z = p.oz + (p.z - p.oz) * a;
     const biome = BIOMES.find((b) => b.id === this.world.biomeId(p.x, p.z)) ?? BIOMES[0];
-    const fogC = this.fog.color;
-    this.fogTarget.set(biome.fog);
-    fogC.lerp(this.fogTarget, 1 - Math.exp(-dt * 1.6));
-    (this.scene.background as THREE.Color).copy(fogC);
-    if (this.camera.aspect < 0.9) {
-      this.fog.near = biome.id === "trevas" ? 3.5 : 4.5;
-      this.fog.far = biome.id === "trevas" ? 9 : 11.5;
-    } else if (biome.id === "trevas") {
-      this.fog.near = 7;
-      this.fog.far = 18;
-    } else {
-      this.fog.near = 9;
-      this.fog.far = 22;
+    this.clock.value = this.t;
+
+    this.poseBody(dt, x, y, z);
+    this.placeCamera(dt, x, y, z);
+    this.air.update(dt, this.t, biome.id, this.camera.position, x, y, z, this.camSnap);
+    this.camSnap = false;
+    this.bursts.update(dt);
+
+    this.flame.scale.set(1 + Math.sin(this.t * 11) * 0.08, 0.9 + Math.sin(this.t * 14) * 0.16, 1 + Math.cos(this.t * 9) * 0.08);
+    this.flame.rotation.y = this.t * 2;
+    this.fireLight.intensity = 8 + Math.sin(this.t * 13) * 1.2 + Math.sin(this.t * 7.3) * 1.2;
+    this.fireT -= dt;
+    if (this.fireT <= 0 && Math.hypot(x - SPAWN_X, z - SPAWN_Z) < 30) {
+      this.fireT = 0.16;
+      this.bursts.emit(SPAWN_X + 1.4, 6.6, SPAWN_Z + 0.2, { n: 1, color: 0xffa050, size: 0.07, speed: 0.4, up: 2.6, life: 1.2, spread: 0.2 });
     }
-
-    const posed = p.poseT > 0 ? sampleClip(p.clip, Math.min(1, p.poseT)) : null;
-    const rolling = p.rollT > 0;
-    const rollU = rolling ? 1 - p.rollT / Math.max(0.05, p.rollDur) : 0;
-    this.pivot.position.set(p.x, p.y + 0.92, p.z);
-    this.pivot.rotation.y = p.yaw + Math.PI;
-    this.pivot.rotation.x = rolling && p.rollKind === "f" ? rollU * Math.PI * 2 : rolling && p.rollKind === "b" ? -Math.sin(rollU * Math.PI) * 0.55 : 0;
-    this.pivot.rotation.z = rolling && p.rollKind === "l" ? Math.sin(rollU * Math.PI) * 1.2 : rolling && p.rollKind === "r" ? -Math.sin(rollU * Math.PI) * 1.2 : 0;
-    this.pivot.scale.setScalar(p.visual);
-    poseHero(this.heroRig, { t: this.t, dt, planar: this.planar, rolling, rollU, rollKind: p.rollKind, posed });
-    this.paintTrail(p.poseT > 0);
-
-    this.flame.scale.y = 0.85 + Math.sin(this.t * 14) * 0.18;
 
     const targetMob = p.dead ? null : this.nearestWild(6);
+    this.ring.visible = targetMob !== null;
     if (targetMob) {
-      this.ring.visible = true;
-      this.ring.position.set(targetMob.x, targetMob.y + 0.06, targetMob.z);
-      const col = RANK_COLOR[targetMob.rank];
-      (this.ring.material as THREE.MeshBasicMaterial).color.set(col);
+      this.ring.position.set(targetMob.mesh.position.x, targetMob.mesh.position.y + 0.05, targetMob.mesh.position.z);
+      (this.ring.material as THREE.MeshBasicMaterial).color.set(RANK_COLOR[targetMob.rank]);
       this.ring.scale.setScalar(0.8 + targetMob.scale * 0.35);
-    } else this.ring.visible = false;
-
-    this.reach.visible = !p.dead && !this.build;
-    if (this.reach.visible) this.reach.position.set(p.x, p.y + 0.04, p.z);
-
-    for (const m of this.mobs) {
-      m.mesh.visible = m.alive || m.dying > 0;
-      if (!m.mesh.visible) continue;
-      const sink = m.alive ? 0 : (0.45 - m.dying) * 1.4;
-      m.mesh.position.set(m.x, m.y - sink, m.z);
-      m.mesh.rotation.y = m.yaw + Math.PI;
-      m.mesh.scale.setScalar(m.scale);
-      const walk = Math.sin(this.t * 8 + m.id) * (m.alive ? 0.45 : 0);
-      m.rig.legs.forEach((leg, i) => {
-        leg.rotation.x = i % 2 === 0 ? walk : -walk;
-      });
-      if (m.rig.squash) {
-        const s = 1 + Math.sin(this.t * 4 + m.id) * 0.08;
-        m.rig.squash.scale.y = (m.kind === "fantasma" ? 1.35 : 0.9) * s;
-      }
-      if (m.gem && (m.rank === "SSS" || m.rank === "SSS+")) {
-        m.gem.rotation.y += dt * 2;
-        const pulse = 1 + Math.sin(this.t * 5) * 0.15;
-        m.gem.scale.setScalar((m.rank === "SSS+" ? 1.6 : 1.3) * pulse);
-      }
-      m.mesh.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const material = mesh.material as THREE.MeshLambertMaterial;
-        if (!material.emissive) return;
-        material.emissive.set(m.hurt > 0 ? 0xf3ead7 : 0x000000);
-      });
     }
+    this.reach.visible = targetMob !== null && !this.build && p.rollT <= 0;
+    if (this.reach.visible) this.reach.position.set(x, y + 0.04, z);
+
+    this.poseMobs(dt, a);
 
     for (const b of this.bolts) {
       b.mesh.visible = b.alive;
@@ -1876,69 +2239,144 @@ export class NascenteEngine {
       (this.ghost.material as THREE.MeshBasicMaterial).color.set(BLOCKS[this.block]?.color ?? 0xf3ead7);
     }
 
-    const fx = -Math.sin(this.camYaw);
-    const fz = -Math.cos(this.camYaw);
-    const focusY = p.y + 1.35;
-    const tries: [number, number][] = [
-      [this.camDist, Math.min(2.15, this.camDist * 0.42)],
-      [2.8, 1.25],
-      [1.65, 1.5],
-    ];
-    let placed = false;
-    this.desired.set(p.x - fx * 1.65, p.y + 1.5, p.z - fz * 1.65);
-    for (const [back, up] of tries) {
-      const x = p.x - fx * back;
-      const y = p.y + up;
-      const z = p.z - fz * back;
-      if (!this.lineClear(p.x, focusY, p.z, x, y, z)) continue;
-      this.desired.set(x, y, z);
-      placed = back > 2.2;
-      break;
-    }
-    const k = 1 - Math.exp((placed ? -8 : -18) * Math.max(dt, 0.001));
-    this.camera.position.lerp(this.desired, k);
-    if (this.shake > 0) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shake;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.6;
-      this.shake = Math.max(0, this.shake - dt * 1.4);
-    }
-    this.look.set(p.x + fx * 0.15, p.y + 1.2, p.z + fz * 0.15);
-    this.camera.lookAt(this.look);
-
     this.renderer.render(this.scene, this.camera);
     this.placeFloaters(dt);
     this.placePings();
   }
 
-  private blockedAt(x: number, y: number, z: number) {
-    const x0 = Math.floor(x);
-    const y0 = Math.floor(y);
-    const z0 = Math.floor(z);
-    if (this.world.solid(x0, y0, z0)) return true;
-    const margin = 0.42;
-    const fx = x - x0;
-    const fy = y - y0;
-    const fz = z - z0;
-    if (fx < margin && this.world.solid(x0 - 1, y0, z0)) return true;
-    if (fx > 1 - margin && this.world.solid(x0 + 1, y0, z0)) return true;
-    if (fz < margin && this.world.solid(x0, y0, z0 - 1)) return true;
-    if (fz > 1 - margin && this.world.solid(x0, y0, z0 + 1)) return true;
-    if (fy < margin && this.world.solid(x0, y0 - 1, z0)) return true;
-    if (fy > 1 - margin && this.world.solid(x0, y0 + 1, z0)) return true;
-    return false;
+  private poseBody(dt: number, x: number, y: number, z: number) {
+    const p = this.player;
+    const rolling = p.rollT > 0;
+    const u = rolling ? 1 - p.rollT / p.rollDur : 0;
+    p.face += wrapAngle(p.yaw - p.face) * (1 - Math.exp(-dt * (rolling ? 30 : 18)));
+    const tumble = rolling && !p.rollBack;
+    // Encolhido, o centro do corpo desce até rolar rente ao chão.
+    const mid = 0.92 - (tumble ? rollTuck(u) * 0.46 : 0);
+    const hop = rolling && p.rollBack ? Math.sin(Math.min(1, u * 1.25) * Math.PI) * 0.16 : 0;
+    this.pivot.position.set(x, y + (mid + hop) * p.visual, z);
+    this.pivot.rotation.y = p.face + Math.PI;
+    this.pivot.rotation.x = tumble ? rollSpin(u) : p.dead ? -Math.min(1.45, (2.6 - p.deadT) * 3.4) : 0;
+    if (p.dead) this.pivot.position.y = y + 0.92 - Math.min(0.72, (2.6 - p.deadT) * 1.7);
+    const lean = rolling || p.dead ? 0 : Math.max(-0.2, Math.min(0.2, this.turn * this.planar * -0.006));
+    this.pivot.rotation.z += (lean - this.pivot.rotation.z) * (1 - Math.exp(-dt * 10));
+    this.pivot.scale.setScalar(p.visual);
+    poseHero(this.heroRig, {
+      t: this.t,
+      dt,
+      phase: p.phase,
+      speed: p.dead ? 0 : this.planar,
+      grounded: p.grounded || p.air < 0.08,
+      vy: p.vy,
+      hurt: p.hurt > 0.08,
+      roll: rolling ? (p.rollBack ? "back" : "roll") : "none",
+      rollU: u,
+      posed: p.poseT > 0 && !rolling ? sampleClip(p.clip, p.poseT) : null,
+    });
+    this.pivot.updateMatrixWorld(true);
+    this.paintTrail(p.poseT > 0.26 && p.poseT < 0.62);
   }
 
-  private lineClear(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
-    const dx = bx - ax;
-    const dy = by - ay;
-    const dz = bz - az;
-    const len = Math.hypot(dx, dy, dz);
-    const n = Math.max(1, Math.ceil(len / 0.22));
-    for (let i = 1; i <= n; i++) {
-      const t = i / n;
-      if (this.blockedAt(ax + dx * t, ay + dy * t, az + dz * t)) return false;
+  private poseMobs(dt: number, a: number) {
+    const p = this.player;
+    const hide = this.air.fog.far + 3;
+    for (const m of this.mobs) {
+      const away = Math.hypot(m.x - p.x, m.z - p.z);
+      m.mesh.visible = (m.alive || m.dying > 0) && away < hide + this.camReal;
+      if (!m.mesh.visible) continue;
+      const gone = m.alive ? 0 : 1 - Math.max(0, m.dying) / DYING;
+      const fall = Math.min(1, gone * 2.4);
+      const grow = Math.min(1, 0.2 + m.age * 2.2);
+      const arm = m.wind > 0 ? 1 - m.wind / m.windFull : 0;
+      const snap = m.wind > 0 ? 0 : Math.max(0, (m.after - 0.2) / 0.22);
+      m.mesh.position.set(
+        m.ox + (m.x - m.ox) * a,
+        m.oy + (m.y + m.lift - m.oy) * a - Math.max(0, gone - 0.45) * 1.6,
+        m.oz + (m.z - m.oz) * a,
+      );
+      const floaty = m.kind === "fantasma";
+      if (floaty) m.mesh.position.y += Math.sin(this.t * 2 + m.id) * 0.12 + 0.12;
+      m.mesh.rotation.order = "YXZ";
+      m.mesh.rotation.y = m.face + Math.PI;
+      // Recua para armar, avança no golpe, tomba ao morrer.
+      const strike = m.aggro || m.team === "ally" ? snap : 0;
+      m.mesh.rotation.x = -fall * 1.4 - arm * 0.3 + strike * 0.4 - (m.stun > 0 ? 0.25 : 0);
+      m.mesh.scale.setScalar(m.scale * grow);
+      const swing = Math.sin(m.phase) * Math.min(0.75, m.speed * 0.22);
+      m.rig.legs.forEach((leg, i) => {
+        leg.rotation.x = i % 2 === 0 ? swing : -swing;
+      });
+      if (m.rig.arm2) m.rig.arm2.rotation.x = m.kind === "zumbi" ? -1.3 : swing;
+      if (m.rig.arm && m.rig.legs.length < 4) {
+        m.rig.arm.rotation.x = m.kind === "zumbi" ? -1.2 - arm * 0.9 + strike : -swing - arm * 2.5 - strike * 0.9;
+      } else if (m.rig.arm) m.rig.arm.rotation.y = Math.sin(this.t * 6 + m.id) * 0.3;
+      if (m.rig.squash) {
+        const s = 1 + Math.sin(this.t * 4 + m.id) * 0.06 - arm * 0.35 + strike * 0.35;
+        m.rig.squash.scale.y = (floaty ? 1.35 : 0.9) * s;
+      }
+      m.gem.visible = m.alive && away < 20;
+      m.gem.rotation.y += dt * 1.5;
+      if (m.rank === "SSS" || m.rank === "SSS+") {
+        m.gem.scale.setScalar((m.rank === "SSS+" ? 1.6 : 1.3) * (1 + Math.sin(this.t * 5) * 0.15));
+      }
+      // Clarão branco ao apanhar, brasa quando vai bater.
+      const hot = m.hurt > 0 ? 0xb8a890 : arm > 0.45 ? 0x5a1c08 : 0;
+      const lit = hot !== 0;
+      if (lit || m.lit) {
+        m.lit = lit;
+        m.mesh.traverse((obj) => {
+          const material = (obj as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined;
+          material?.emissive?.set(hot);
+        });
+      }
     }
-    return true;
+  }
+
+  private placeCamera(dt: number, x: number, y: number, z: number) {
+    const p = this.player;
+    const snap = this.camSnap;
+    const ease = (rate: number) => (snap ? 1 : 1 - Math.exp(-dt * rate));
+    const head = y + 1.5 * p.visual;
+    this.focus.x += (x - this.focus.x) * ease(14);
+    this.focus.z += (z - this.focus.z) * ease(14);
+    this.focus.y += (head - this.focus.y) * ease(8);
+    const c = Math.cos(this.camPitch);
+    const dx = Math.sin(this.camYaw) * c;
+    const dy = Math.sin(this.camPitch);
+    const dz = Math.cos(this.camYaw) * c;
+    const room = this.camRoom(dx, dy, dz, this.camDist);
+    // Encolhe rápido para não entrar na parede, volta devagar.
+    this.camReal += (room - this.camReal) * ease(room < this.camReal ? 26 : 3.5);
+    if (this.camReal > room + 0.4) this.camReal = room + 0.4;
+    this.camera.position.set(this.focus.x + dx * this.camReal, this.focus.y + dy * this.camReal, this.focus.z + dz * this.camReal);
+    this.look.set(this.focus.x, this.focus.y + 0.12, this.focus.z);
+    if (this.shake > 0) {
+      const s = this.shake * 0.5;
+      this.camera.position.x += Math.sin(this.t * 71) * s * 0.4;
+      this.camera.position.y += Math.sin(this.t * 93) * s * 0.4;
+      this.shake = Math.max(0, this.shake - dt * 1.4);
+    }
+    this.camera.lookAt(this.look);
+    this.camera.updateMatrixWorld(true);
+    this.pivot.visible = this.camReal > 1;
+    this.heroView.value.set(x, y + 1, z).applyMatrix4(this.camera.matrixWorldInverse);
+  }
+
+  /** Distância livre atrás do herói. Só chão e construção empurram a câmera. */
+  private camRoom(dx: number, dy: number, dz: number, want: number) {
+    const f = this.focus;
+    const pad = 0.24;
+    for (let d = 0.3; d <= want; d += 0.12) {
+      const x = f.x + dx * d;
+      const y = f.y + dy * d;
+      const z = f.z + dz * d;
+      for (let i = 0; i < 6; i++) {
+        const sx = i === 0 ? pad : i === 1 ? -pad : 0;
+        const sy = i === 2 ? pad : i === 3 ? -pad : 0;
+        const sz = i === 4 ? pad : i === 5 ? -pad : 0;
+        if (this.world.wall(Math.floor(x + sx), Math.floor(y + sy), Math.floor(z + sz))) return Math.max(0.5, d - 0.12);
+      }
+    }
+    return want;
   }
 
   private aim() {
@@ -1948,7 +2386,7 @@ export class NascenteEngine {
     let last: Cell | null = null;
     this.aimBreak = null;
     this.aimPlace = null;
-    for (let t = 0.5; t < 16; t += 0.2) {
+    for (let t = Math.max(0.5, this.camReal - 0.4); t < this.camReal + 7; t += 0.12) {
       const x = Math.floor(o.x + d.x * t);
       const y = Math.floor(o.y + d.y * t);
       const z = Math.floor(o.z + d.z * t);
@@ -2096,6 +2534,7 @@ export class NascenteEngine {
     this.onHud({
       hp: Math.max(0, p.hp),
       maxHp: p.maxHp,
+      stamina: p.stamina / STAMINA,
       level: p.level,
       xp: p.xp,
       xpNeed: xpNeed(p.level),
@@ -2140,3 +2579,15 @@ export class NascenteEngine {
 }
 
 const WORLD_PX = 112;
+
+const MOB_R = 0.34;
+const CORNERS = [
+  [1, 1],
+  [1, -1],
+  [-1, 1],
+  [-1, -1],
+];
+
+function wrapAngle(a: number) {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
