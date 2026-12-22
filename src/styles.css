@@ -108,3 +108,21 @@
     animation: none !important;
   }
 }
+
+.boss-banner {
+  background: linear-gradient(90deg, transparent, rgba(12, 9, 8, 0.72) 25%, rgba(12, 9, 8, 0.72) 75%, transparent);
+  animation: boss-banner 0.7s ease-out both;
+}
+
+@keyframes boss-banner {
+  from {
+    opacity: 0;
+    letter-spacing: 0.12em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boss-banner {
+    animation: none;
+  }
+}

@@ -1,20 +1,8 @@
-export const RANKS = ["F", "D", "C", "B", "A", "S", "SS", "SSS", "SSS+"] as const;
-export type Rank = (typeof RANKS)[number];
+import type { Banner, HudBoss } from "@/game/horde";
+import type { Rank } from "@/game/bestiary";
 
 export const SKILL_RANKS = ["F", "D", "C", "B", "A", "S"] as const;
 export type SkillRank = (typeof SKILL_RANKS)[number];
-
-export const RANK_MUL: Record<Rank, number> = {
-  F: 0.72,
-  D: 0.88,
-  C: 1,
-  B: 1.18,
-  A: 1.4,
-  S: 1.7,
-  SS: 2.1,
-  SSS: 2.6,
-  "SSS+": 3.3,
-};
 
 export const SKILL_MUL: Record<SkillRank, number> = {
   F: 0.78,
@@ -24,22 +12,6 @@ export const SKILL_MUL: Record<SkillRank, number> = {
   A: 1.36,
   S: 1.6,
 };
-
-export const RANK_COLOR: Record<Rank, string> = {
-  F: "#b7aa96",
-  D: "#8fb56a",
-  C: "#6aa8d6",
-  B: "#b07ad4",
-  A: "#e2b341",
-  S: "#e07a3a",
-  SS: "#d4534a",
-  SSS: "#f4efe4",
-  "SSS+": "#ffe7a3",
-};
-
-export function rankIndex(rank: Rank): number {
-  return RANKS.indexOf(rank);
-}
 
 export function skillRankIndex(rank: SkillRank): number {
   return SKILL_RANKS.indexOf(rank);
@@ -131,256 +103,6 @@ export const BIOMES: BiomeDef[] = [
     sky: "#c98a72",
   },
 ];
-
-export const MONSTER_KINDS = [
-  "lobo",
-  "loboDemon",
-  "arvore",
-  "bandido",
-  "slime",
-  "dragao",
-  "demonio",
-  "celestial",
-  "armadura",
-  "zumbi",
-  "esqueleto",
-  "fantasma",
-] as const;
-
-export type MonsterKind = (typeof MONSTER_KINDS)[number];
-
-export type MonsterDef = {
-  kind: MonsterKind;
-  name: string;
-  hp: number;
-  dmg: number;
-  speed: number;
-  range: number;
-  aggro: number;
-  xp: number;
-  ranged: boolean;
-  scale: number;
-  color: number;
-  accent: number;
-};
-
-export const MONSTERS: Record<MonsterKind, MonsterDef> = {
-  lobo: {
-    kind: "lobo",
-    name: "Lobo",
-    hp: 34,
-    dmg: 7,
-    speed: 4.4,
-    range: 1.65,
-    aggro: 12,
-    xp: 12,
-    ranged: false,
-    scale: 1,
-    color: 0x6e624f,
-    accent: 0x2c261f,
-  },
-  loboDemon: {
-    kind: "loboDemon",
-    name: "Lobo Demoníaco",
-    hp: 72,
-    dmg: 11,
-    speed: 4.8,
-    range: 1.75,
-    aggro: 14,
-    xp: 24,
-    ranged: false,
-    scale: 1.08,
-    color: 0x4a1e24,
-    accent: 0xe07a3a,
-  },
-  arvore: {
-    kind: "arvore",
-    name: "Árvore Devoradora",
-    hp: 130,
-    dmg: 14,
-    speed: 1.55,
-    range: 2.35,
-    aggro: 8,
-    xp: 30,
-    ranged: false,
-    scale: 1.35,
-    color: 0x3d4a28,
-    accent: 0x6a2a22,
-  },
-  bandido: {
-    kind: "bandido",
-    name: "Bandido",
-    hp: 48,
-    dmg: 8,
-    speed: 3.6,
-    range: 1.8,
-    aggro: 13,
-    xp: 16,
-    ranged: false,
-    scale: 1,
-    color: 0x6a5340,
-    accent: 0xc44b3c,
-  },
-  slime: {
-    kind: "slime",
-    name: "Slime",
-    hp: 26,
-    dmg: 5,
-    speed: 2.35,
-    range: 1.45,
-    aggro: 8,
-    xp: 8,
-    ranged: false,
-    scale: 0.95,
-    color: 0x6a8f4a,
-    accent: 0xd6e6a8,
-  },
-  dragao: {
-    kind: "dragao",
-    name: "Dragão",
-    hp: 240,
-    dmg: 18,
-    speed: 3.15,
-    range: 9.5,
-    aggro: 16,
-    xp: 64,
-    ranged: true,
-    scale: 1.75,
-    color: 0x7a2e1c,
-    accent: 0xe07a3a,
-  },
-  demonio: {
-    kind: "demonio",
-    name: "Demônio",
-    hp: 110,
-    dmg: 14,
-    speed: 3.7,
-    range: 2.15,
-    aggro: 14,
-    xp: 36,
-    ranged: false,
-    scale: 1.15,
-    color: 0x5a2030,
-    accent: 0xd06a32,
-  },
-  celestial: {
-    kind: "celestial",
-    name: "Celestial",
-    hp: 120,
-    dmg: 12,
-    speed: 3.35,
-    range: 8.5,
-    aggro: 14,
-    xp: 40,
-    ranged: true,
-    scale: 1.12,
-    color: 0xe7e0cc,
-    accent: 0xe2b341,
-  },
-  armadura: {
-    kind: "armadura",
-    name: "Armadura Viva",
-    hp: 150,
-    dmg: 12,
-    speed: 2.5,
-    range: 1.95,
-    aggro: 11,
-    xp: 32,
-    ranged: false,
-    scale: 1.12,
-    color: 0x8a8680,
-    accent: 0x4a4742,
-  },
-  zumbi: {
-    kind: "zumbi",
-    name: "Zumbi",
-    hp: 58,
-    dmg: 8,
-    speed: 2.15,
-    range: 1.6,
-    aggro: 10,
-    xp: 14,
-    ranged: false,
-    scale: 1,
-    color: 0x5a6a42,
-    accent: 0x2e3824,
-  },
-  esqueleto: {
-    kind: "esqueleto",
-    name: "Esqueleto",
-    hp: 40,
-    dmg: 8,
-    speed: 3.15,
-    range: 8.2,
-    aggro: 13,
-    xp: 16,
-    ranged: true,
-    scale: 1,
-    color: 0xe4dccb,
-    accent: 0x6a6258,
-  },
-  fantasma: {
-    kind: "fantasma",
-    name: "Fantasma",
-    hp: 44,
-    dmg: 9,
-    speed: 3.45,
-    range: 7.4,
-    aggro: 12,
-    xp: 18,
-    ranged: true,
-    scale: 1.05,
-    color: 0xc9d4de,
-    accent: 0x8aa0b4,
-  },
-};
-
-export type SpawnRow = { kind: MonsterKind; weight: number; min: Rank; max: Rank };
-
-export const SPAWNS: Record<BiomeId, SpawnRow[]> = {
-  floresta: [
-    { kind: "lobo", weight: 40, min: "F", max: "B" },
-    { kind: "slime", weight: 26, min: "F", max: "C" },
-    { kind: "bandido", weight: 22, min: "D", max: "A" },
-    { kind: "arvore", weight: 10, min: "C", max: "S" },
-  ],
-  pantano: [
-    { kind: "slime", weight: 30, min: "F", max: "A" },
-    { kind: "zumbi", weight: 32, min: "D", max: "A" },
-    { kind: "fantasma", weight: 18, min: "C", max: "S" },
-    { kind: "lobo", weight: 14, min: "F", max: "C" },
-  ],
-  deserto: [
-    { kind: "bandido", weight: 30, min: "D", max: "A" },
-    { kind: "esqueleto", weight: 32, min: "D", max: "A" },
-    { kind: "armadura", weight: 20, min: "C", max: "S" },
-    { kind: "dragao", weight: 6, min: "A", max: "SSS+" },
-  ],
-  gelo: [
-    { kind: "lobo", weight: 28, min: "C", max: "A" },
-    { kind: "esqueleto", weight: 26, min: "C", max: "S" },
-    { kind: "fantasma", weight: 22, min: "B", max: "S" },
-    { kind: "armadura", weight: 16, min: "B", max: "SS" },
-  ],
-  trevas: [
-    { kind: "loboDemon", weight: 26, min: "B", max: "SS" },
-    { kind: "zumbi", weight: 18, min: "C", max: "S" },
-    { kind: "demonio", weight: 22, min: "A", max: "SSS" },
-    { kind: "fantasma", weight: 16, min: "B", max: "SS" },
-    { kind: "esqueleto", weight: 14, min: "C", max: "A" },
-  ],
-  sagrado: [
-    { kind: "celestial", weight: 36, min: "A", max: "SSS" },
-    { kind: "armadura", weight: 28, min: "B", max: "S" },
-    { kind: "fantasma", weight: 20, min: "C", max: "A" },
-  ],
-  vulcao: [
-    { kind: "dragao", weight: 22, min: "S", max: "SSS+" },
-    { kind: "demonio", weight: 30, min: "A", max: "SS" },
-    { kind: "armadura", weight: 18, min: "A", max: "S" },
-    { kind: "slime", weight: 22, min: "C", max: "A" },
-  ],
-};
 
 export type BlockId =
   | "terra"
@@ -646,19 +368,6 @@ export function rollSoul(rng: () => number = Math.random): Soul {
   };
 }
 
-export function rollMonsterRank(min: Rank, max: Rank, threat: number, rng: () => number): Rank {
-  const i0 = rankIndex(min);
-  const i1 = rankIndex(max);
-  const shift = Math.min(3, Math.floor(threat / 6));
-  const ceiling = Math.min(RANKS.length - 1, i1 + shift);
-  const span = Math.max(1, ceiling - i0 + 1);
-  const biased = Math.pow(rng(), 1.55);
-  let idx = i0 + Math.min(span - 1, Math.floor(biased * span));
-  if (threat >= 8 && rng() < Math.min(0.22, threat * 0.012)) idx += 1;
-  idx = Math.max(i0, Math.min(ceiling, idx));
-  return RANKS[idx];
-}
-
 export function xpNeed(level: number): number {
   return 28 + level * 22;
 }
@@ -676,7 +385,10 @@ export type HudTarget = {
   rank: Rank;
   hp: number;
   max: number;
-  kind: MonsterKind;
+  kind: string;
+  level: number;
+  stage: string;
+  skills: number;
 };
 
 export type HudSnap = {
@@ -694,6 +406,9 @@ export type HudSnap = {
   race: string;
   skills: HudSkill[];
   target: HudTarget | null;
+  boss: HudBoss | null;
+  banner: Banner | null;
+  ail: string;
   build: boolean;
   block: number;
   bag: number[];

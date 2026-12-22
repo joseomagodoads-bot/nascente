@@ -18,15 +18,13 @@ import {
 import {
   BIOMES,
   BLOCKS,
-  MONSTER_KINDS,
-  MONSTERS,
-  RANK_COLOR,
   raceById,
   rollSoul,
   skillById,
   type HudSnap,
 } from "@/game/content";
 import { NascenteEngine } from "@/game/engine";
+import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
 import { DESK_KEYS, DeskHud, Key, KeyList } from "@/game/desk-hud";
 import { forceDevice, useDevice } from "@/game/device";
 import { LOOK_MAX, LOOK_MIN, savePrefs, type DevicePref, type Prefs } from "@/game/prefs";
@@ -143,7 +141,7 @@ function Gate({
 
       <ul className="mt-2 flex flex-col gap-3">
         <Fact icon={<Trees className="size-5" />} title="Sete biomas" text="Floresta, pântano, deserto, gelo, trevas, sagrado e vulcão." />
-        <Fact icon={<Swords className="size-5" />} title="Ranks até SSS+" text="Matar aventureiros deixa a cria mais forte — ou a promove na hora." />
+        <Fact icon={<Swords className="size-5" />} title="Ranks até SSS+" text="56 monstros que evoluem de nível e de classe, e um boss em cada bioma." />
         <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text={desk ? "A luta é de perto. A tecla B troca a espada pelo martelo." : "A luta é de perto. O martelo, lá em cima, é só para o chão."} />
       </ul>
     </main>
@@ -371,25 +369,9 @@ function World({ save }: { save: Save }) {
 
       {panel === "map" && engineRef.current && <WorldMap engine={engineRef.current} onClose={closePanel} />}
 
-      {hud?.target && (
-        <div className="pointer-events-none absolute top-28 left-3 w-44 sm:top-4 sm:left-1/2 sm:-translate-x-1/2">
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="truncate text-sm font-semibold text-fg">{hud.target.name}</p>
-            <p className="font-display text-sm" style={{ color: RANK_COLOR[hud.target.rank] }}>
-              {hud.target.rank}
-            </p>
-          </div>
-          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line">
-            <div
-              className="h-full"
-              style={{
-                width: `${Math.max(0, (hud.target.hp / hud.target.max) * 100)}%`,
-                background: RANK_COLOR[hud.target.rank],
-              }}
-            />
-          </div>
-        </div>
-      )}
+      {hud?.boss ? <BossBar boss={hud.boss} /> : hud?.target && <TargetBar target={hud.target} />}
+      {hud?.banner && <BannerView banner={hud.banner} />}
+      {hud?.ail && !hud.dead && <p className="pointer-events-none absolute top-52 left-3 text-xs font-semibold text-accent sm:top-28">{hud.ail}</p>}
 
       {hud?.toast && (
         <p className="pointer-events-none absolute top-44 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
@@ -929,20 +911,7 @@ function Menu({
           </section>
         )}
 
-        <section>
-          <h3 className="text-sm font-semibold text-fg">Sangue do mundo</h3>
-          <p className="mt-1 text-xs leading-relaxed text-muted">
-            Cada queda sua conta. Quanto mais uma cria mata, mais alto ela nasce — e às vezes sobe de rank na hora.
-          </p>
-          <ul className="mt-2 flex flex-col">
-            {MONSTER_KINDS.map((kind, i) => (
-              <li key={kind} className="flex items-center justify-between border-b border-line py-1.5 text-sm">
-                <span className="text-fg">{MONSTERS[kind].name}</span>
-                <span className="text-muted">{bloodWord(save.threat[i] ?? 0)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <Bestiary save={save} />
 
         {confirm ? (
           <div className="rounded-lg border border-line px-3 py-3">
@@ -965,12 +934,4 @@ function Menu({
       </div>
     </div>
   );
-}
-
-function bloodWord(n: number): string {
-  if (n <= 0) return "quieto";
-  if (n < 4) return "inquieto";
-  if (n < 9) return "faminto";
-  if (n < 16) return "sanguinário";
-  return "lenda viva";
 }

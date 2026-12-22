@@ -57,6 +57,38 @@ export function createAudio() {
     place() {
       tone(480, 0.05, "square", 0.025);
     },
+    alert() {
+      tone(620, 0.07, "square", 0.016, 160);
+    },
+    warn() {
+      tone(190, 0.22, "triangle", 0.035, 130);
+    },
+    shot() {
+      tone(520, 0.12, "triangle", 0.022, -260);
+    },
+    boom(pitch: number) {
+      tone(95 * pitch, 0.26, "sine", 0.09, -50);
+      tone(60 * pitch, 0.2, "sawtooth", 0.02, -15);
+    },
+    blink() {
+      tone(900, 0.16, "sine", 0.025, -700);
+    },
+    breath(dur: number) {
+      tone(85, dur, "sawtooth", 0.028, 45);
+    },
+    roar(pitch: number) {
+      tone(210 * pitch, 0.75, "sawtooth", 0.05, -120 * pitch);
+      tone(138 * pitch, 0.95, "square", 0.028, -70 * pitch);
+    },
+    stagger() {
+      tone(760, 0.3, "triangle", 0.05, -420);
+    },
+    drum(fast: boolean) {
+      tone(fast ? 74 : 62, 0.2, "sine", 0.07, -20);
+    },
+    triumph() {
+      [262, 330, 392, 523].forEach((f, i) => setTimeout(() => tone(f, 0.5, "triangle", 0.045), i * 170));
+    },
     die() {
       tone(180, 0.35, "sawtooth", 0.045, -120);
     },

@@ -1,5 +1,6 @@
+import { MONSTER_KINDS, OLD_KINDS } from "@/game/bestiary";
+import { BLOCKS, type BlockId, type Soul } from "@/game/content";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION } from "@/game/world";
-import { BLOCKS, MONSTER_KINDS, type BlockId, type Soul } from "@/game/content";
 
 export const SAVE_KEY = "nascente-save-v1";
 
@@ -23,6 +24,8 @@ export type Save = {
   threat: number[];
   kills: number;
   deaths: number;
+  /** Bosses vencidos: quantas vezes e quando foi a última. */
+  bosses?: Record<string, { n: number; at: number }>;
 };
 
 export function emptyBag(): number[] {
@@ -34,7 +37,7 @@ export function emptyBag(): number[] {
 }
 
 export function emptyThreat(): number[] {
-  return MONSTER_KINDS.map((_, i) => (i % 3 === 0 ? 2 : 0));
+  return MONSTER_KINDS.map(() => 0);
 }
 
 export function loadSave(): Save | null {
@@ -44,7 +47,12 @@ export function loadSave(): Save | null {
     const data = JSON.parse(raw) as Save;
     if (!data || data.v !== 1 || !data.soul || !Array.isArray(data.soul.skills)) return null;
     if (data.bag.length !== BLOCKS.length) data.bag = emptyBag();
-    if (data.threat.length !== MONSTER_KINDS.length) data.threat = emptyThreat();
+    if (data.threat.length !== MONSTER_KINDS.length) {
+      // Save de antes de cada bioma ter os próprios monstros: leva a ameaça das doze espécies antigas.
+      const old = data.threat;
+      data.threat = emptyThreat();
+      if (old.length === OLD_KINDS.length) OLD_KINDS.forEach((k, i) => (data.threat[MONSTER_KINDS.indexOf(k)] = old[i]));
+    }
     if (data.map !== WORLD_VERSION) {
       // O mapa cresceu: a alma continua, as obras antigas voltam para a mochila.
       for (const p of data.placed ?? []) if (data.bag[p.t] !== undefined) data.bag[p.t] = Math.min(200, data.bag[p.t] + 1);

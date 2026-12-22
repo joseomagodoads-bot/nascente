@@ -2,24 +2,13 @@ import * as THREE from "three";
 import {
   BIOMES,
   BLOCKS,
-  MONSTER_KINDS,
-  MONSTERS,
-  RANKS,
-  RANK_COLOR,
-  RANK_MUL,
   SKILL_MUL,
-  SPAWNS,
   biomeDrop,
   blockIndex,
   raceById,
-  rankIndex,
-  rollMonsterRank,
   skillById,
   xpNeed,
-  type BiomeId,
   type HudSnap,
-  type MonsterKind,
-  type Rank,
   type Soul,
 } from "@/game/content";
 import { createAudio, type AudioBus } from "@/game/audio";
@@ -29,7 +18,9 @@ import { Atmosphere, Bursts } from "@/game/atmosphere";
 import { SURVEY, Terrain } from "@/game/terrain";
 import { SITES } from "@/game/structures";
 import { MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, WORLD, World } from "@/game/world";
-import { makeCreature, makeHero, poseHero, type Rig } from "@/game/creatures";
+import { CLASSES, MONSTER_KINDS, RANK_COLOR, STAGES, defOf, mobXp, stageIndex } from "@/game/bestiary";
+import { Horde, type Mob } from "@/game/horde";
+import { makeHero, poseHero, type Rig } from "@/game/creatures";
 import { BACKSTEP, CANCEL_AT, ROLL, STRIKE_AT, SWORD_CLIPS, rollSpin, rollTravel, rollTuck, sampleClip, skillClipId } from "@/game/motion";
 
 export type ControlsProbe = {
@@ -49,58 +40,6 @@ declare global {
   }
 }
 
-type Mob = {
-  id: number;
-  kind: MonsterKind;
-  name: string;
-  rank: Rank;
-  team: "wild" | "ally";
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  hp: number;
-  max: number;
-  alive: boolean;
-  cd: number;
-  slow: number;
-  aggro: boolean;
-  homeX: number;
-  homeZ: number;
-  wander: number;
-  wx: number;
-  wz: number;
-  hurt: number;
-  dying: number;
-  wait: number;
-  ally: number;
-  mesh: THREE.Group;
-  rig: Rig;
-  crown: number;
-  scale: number;
-  gem: THREE.Mesh;
-  /** Posição desenhada: a do passo anterior, para interpolar. */
-  ox: number;
-  oy: number;
-  oz: number;
-  /** Degrau ainda não absorvido pelo desenho. */
-  lift: number;
-  face: number;
-  phase: number;
-  speed: number;
-  age: number;
-  /** Tempo que falta para o golpe armado sair. 0 = não está armando. */
-  wind: number;
-  windFull: number;
-  after: number;
-  stun: number;
-  /** Desistiu da caça e está voltando para casa. */
-  back: boolean;
-  lit: boolean;
-  /** Está esmaecido pela distância. */
-  veiled?: boolean;
-};
-
 type Bolt = {
   alive: boolean;
   x: number;
@@ -110,11 +49,9 @@ type Bolt = {
   vy: number;
   vz: number;
   dmg: number;
-  team: "player" | "wild";
   life: number;
   radius: number;
   knock: number;
-  owner: number;
   mesh: THREE.Mesh;
 };
 
@@ -130,7 +67,6 @@ type Floater = {
 type Cell = { x: number; y: number; z: number };
 
 const DT = 1 / 60;
-const DYING = 0.95;
 /** Além disto o monstro não é desenhado; ele aparece e some esmaecendo. */
 const MOB_SIGHT = 88;
 /** Nascer à vista, em campo aberto, só daqui para lá. */
@@ -200,6 +136,8 @@ export class NascenteEngine {
   private recenter = false;
   /** Id da cria travada, ou -1. */
   private lock = -1;
+  /** Boss que já recebeu a trava automática. */
+  private rival = -1;
   private lockBlend = 0;
   private readonly lockAt = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
@@ -252,7 +190,9 @@ export class NascenteEngine {
   private readonly reach: THREE.Mesh;
   private readonly ghost: THREE.Mesh;
   private readonly flame: THREE.Mesh;
-  private readonly mobs: Mob[] = [];
+  /** Monstros, bosses e tudo que eles fazem. */
+  private readonly horde: Horde;
+  private readonly mobs: Mob[];
   private readonly bolts: Bolt[] = [];
   private readonly floaters: Floater[] = [];
   private camYaw = 0;
@@ -390,6 +330,30 @@ export class NascenteEngine {
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.12, 760);
     this.air = new Atmosphere(this.scene, 150);
     this.bursts = new Bursts(this.scene);
+    this.horde = new Horde({
+      world: this.world,
+      scene: this.scene,
+      save,
+      audio: this.audio,
+      hero: this.player,
+      noise: () => (this.player.poseT > 0 || this.player.rollT > 0 || this.sprinting ? 1.6 : Math.min(1, this.planar / RUN_SPEED)),
+      hurtHero: (amount, by, soft) => this.hurtPlayer(amount, by, soft),
+      hurtMob: (m, dmg, kx, kz) => this.hurtMob(m, dmg, kx, kz),
+      killMob: (m, byPlayer) => this.killMob(m, byPlayer),
+      slide: (b, dx, dz, r) => this.slide(b, dx, dz, r),
+      float: (x, y, z, text, color) => this.floatAt(x, y, z, text, color),
+      say: (text) => this.say(text),
+      shake: (n) => {
+        this.shake = Math.max(this.shake, n);
+      },
+      findSpot: (first) => this.findSpot(first),
+      lost: (m) => {
+        const p = this.player;
+        const away = Math.hypot(m.x - p.x, m.z - p.z);
+        return (away > 60 || Math.abs(m.y - p.y) > 15) && (away > MOB_SIGHT + 8 || !this.exposed(m.x, m.y, m.z));
+      },
+    });
+    this.mobs = this.horde.mobs;
 
     this.terrain = new Terrain(this.world, this.scene, this.renderer, this.air.sky, this.heroView);
     if (window.matchMedia?.("(pointer: coarse)").matches) {
@@ -504,7 +468,7 @@ export class NascenteEngine {
       mesh.visible = false;
       this.scene.add(mesh);
       this.bolts.push({
-        alive: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, dmg: 0, team: "player", life: 0, radius: 0.45, knock: 0, owner: -1, mesh,
+        alive: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, dmg: 0, life: 0, radius: 0.45, knock: 0, mesh,
       });
     }
 
@@ -682,7 +646,7 @@ export class NascenteEngine {
     this.resize();
     this.timer.connect(document);
     this.terrain.warm(this.player.x, this.player.z);
-    for (let i = 0; i < 14; i++) this.spawnWild(true);
+    for (let i = 0; i < 14; i++) this.horde.spawnWild(true);
     window.__controlsTest = {
       getYaw: () => this.player.yaw,
       getSpeed: () => this.planar,
@@ -848,6 +812,7 @@ export class NascenteEngine {
     this.terrain.dispose();
     this.air.dispose();
     this.bursts.dispose();
+    this.horde.dispose();
     for (const ping of this.pings) ping.remove();
     for (const f of this.floaters) f.el.remove();
     this.renderer.dispose();
@@ -1066,14 +1031,22 @@ export class NascenteEngine {
       if (race.id === "pantano") p.hp = Math.min(p.maxHp, p.hp + dt * 1.4);
     }
 
-    this.updateMobs(dt);
+    this.horde.step(dt);
+    // A luta com um boss já começa com a câmera presa nele; o botão da trava solta.
+    const rival = this.horde.rival()?.id ?? -1;
+    if (rival !== this.rival) {
+      this.rival = rival;
+      if (rival >= 0) {
+        this.lock = rival;
+        this.hidden = 0;
+      }
+    }
     this.updateBolts(dt);
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
       this.spawnT = 1.1;
-      const wild = this.mobs.filter((m) => m.team === "wild" && m.alive).length;
       const cap = 14 + Math.min(MOB_POOL - 14, Math.floor(p.level / 2));
-      if (wild < cap) this.spawnWild();
+      if (this.horde.wildCount() < cap) this.horde.spawnWild();
     }
 
     this.req.attack = false;
@@ -1207,7 +1180,7 @@ export class NascenteEngine {
       }
       // Manche até a metade anda; cheio corre.
       const pace = inp.len === 0 ? 0 : inp.len < 0.55 ? 0.36 : 0.36 + ((inp.len - 0.55) / 0.45) * 0.64;
-      let max = RUN_SPEED * race.spd * p.speedMul * (1 - this.world.wet(p.x, p.y, p.z) * 0.4);
+      let max = RUN_SPEED * race.spd * p.speedMul * (1 - this.world.wet(p.x, p.y, p.z) * 0.4) * this.horde.drag();
       if (this.sprinting) max *= SPRINT;
       // Travado no alvo, recuar e andar de lado é mais lento que avançar.
       else if (foe) max *= 0.74 + Math.max(0, inp.y) * 0.2 - Math.max(0, -inp.y) * 0.12;
@@ -1547,7 +1520,7 @@ export class NascenteEngine {
     }
     if (def.fx === "bolt") {
       const fast = def.id === "lamina" ? 20 : def.id === "gancho" ? 11 : 15;
-      this.fire(p.x, p.y + 1, p.z, fx * fast, aim.dy * fast, fz * fast, power, "player", def.id === "gancho" ? 2.4 : 0.4);
+      this.fire(p.x, p.y + 1, p.z, fx * fast, aim.dy * fast, fz * fast, power, def.id === "gancho" ? 2.4 : 0.4);
       return true;
     }
     if (def.fx === "nova") {
@@ -1612,7 +1585,7 @@ export class NascenteEngine {
         const a = p.yaw + i * 0.18;
         const dx = -Math.sin(a);
         const dz = -Math.cos(a);
-        this.fire(p.x, p.y + 1, p.z, dx * 16, aim.dy * 16, dz * 16, power * 0.55, "player", 0.3);
+        this.fire(p.x, p.y + 1, p.z, dx * 16, aim.dy * 16, dz * 16, power * 0.55, 0.3);
       }
       return true;
     }
@@ -1663,7 +1636,7 @@ export class NascenteEngine {
     }
   }
 
-  private fire(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, team: "player" | "wild", knock: number, owner = -1) {
+  private fire(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, knock: number) {
     const b = this.bolts.find((n) => !n.alive);
     if (!b) return;
     b.alive = true;
@@ -1674,51 +1647,42 @@ export class NascenteEngine {
     b.vy = vy;
     b.vz = vz;
     b.dmg = dmg;
-    b.team = team;
     b.life = 1.35;
     b.knock = knock;
-    b.owner = owner;
     b.mesh.visible = true;
-    (b.mesh.material as THREE.MeshBasicMaterial).color.set(team === "player" ? 0xf3ead7 : 0xc44b3c);
   }
 
   private hurtMob(m: Mob, dmg: number, kx: number, kz: number): number {
     if (!m.alive || m.team !== "wild") return 0;
-    const dealt = Math.max(1, dmg);
+    const real = this.horde.soften(m, dmg);
+    if (real <= 0) return 0;
+    const dealt = Math.max(1, real);
     m.hp -= dealt;
     m.hurt = 0.12;
-    m.aggro = true;
-    m.back = false;
     const len = Math.hypot(kx, kz) || 1;
-    this.pushMob(m, (kx / len) * 0.35, (kz / len) * 0.35);
-    // Golpe pesado para o corpo dela interrompe o ataque que estava armando.
-    if (dealt > m.max * 0.14) {
-      m.stun = 0.28;
-      m.wind = 0;
-      m.cd = Math.max(m.cd, 0.5);
-    }
-    this.bursts.emit(m.x, m.y + m.crown * m.scale * 0.55, m.z, { n: 7, color: 0xffe2b0, size: 0.09, speed: 3.4, up: 2, life: 0.32, spread: 0.2, fall: 7 });
-    this.floatAt(m.x, m.y + m.crown, m.z, `${Math.round(dealt)}`, "#f3ead7");
+    const push = 0.35 * (1 - m.poise);
+    this.pushMob(m, (kx / len) * push, (kz / len) * push);
+    this.horde.struck(m, dealt);
+    this.bursts.emit(m.x, m.y + m.alt + m.crown * m.scale * 0.55, m.z, { n: 7, color: 0xffe2b0, size: 0.09, speed: 3.4, up: 2, life: 0.32, spread: 0.2, fall: 7 });
+    this.floatAt(m.x, m.y + m.alt + m.crown * m.scale * (m.boss ? 0.6 : 1), m.z, `${Math.round(dealt)}`, m.daze > 0 ? "#ffe7a3" : "#f3ead7");
     if (m.hp <= 0) this.killMob(m, true);
     return dealt;
   }
 
   private killMob(m: Mob, byPlayer: boolean) {
-    if (!m.alive) return;
+    if (!m.alive || (byPlayer && this.horde.refuses(m))) return;
     m.alive = false;
-    m.dying = DYING;
-    m.wind = 0;
-    this.bursts.emit(m.x, m.y + 0.6, m.z, { n: 16, color: MONSTERS[m.kind].color, size: 0.22, speed: 1.4, up: 1.7, life: 0.9, spread: 0.5 });
     m.aggro = false;
+    this.horde.fell(m);
     if (!byPlayer || m.team !== "wild") {
       m.wait = m.team === "ally" ? 999 : 3.5;
       return;
     }
-    const def = MONSTERS[m.kind];
-    const gain = Math.round(def.xp * (0.65 + rankIndex(m.rank) * 0.28));
+    // Invocado por outro monstro quase não rende: não dá para criar fila de experiência.
+    const gain = m.boss ? m.boss.xp : Math.round(mobXp(defOf(m.kind), m.rank, m.level) * (m.minion ? 0.25 : 1));
     this.player.xp += gain;
     this.save.kills += 1;
-    this.floatAt(m.x, m.y + m.crown + 0.3, m.z, `+${gain} xp`, "#e2b341");
+    this.floatAt(m.x, m.y + m.crown * m.scale * 0.8 + 0.3, m.z, `+${gain} xp`, "#e2b341");
     const ix = Math.floor(m.x);
     const iz = Math.floor(m.z);
     const drop = blockIndex(biomeDrop(this.world.biomeId(ix, iz)));
@@ -1733,27 +1697,31 @@ export class NascenteEngine {
       this.audio.level();
       this.say(`Nível ${this.player.level}`);
     }
-    m.wait = 7 + Math.random() * 6;
+    if (!m.boss) m.wait = 7 + Math.random() * 6;
   }
 
-  private hurtPlayer(amount: number, killer: Mob | null) {
+  /** `soft`: veneno, fogo e sopro. Dói sem empurrar nem dar o instante intocável. */
+  private hurtPlayer(amount: number, killer: Mob | null, soft = false) {
     const p = this.player;
-    if (p.dead || p.invuln > 0 || this.rollSafe()) return;
+    if (p.dead || (p.invuln > 0 && !soft) || (killer && this.rollSafe())) return;
     const dealt = Math.max(1, amount * (1 - p.dr));
     p.hp -= dealt;
-    p.invuln = 0.38;
-    p.hurt = 0.28;
-    this.shake = Math.min(0.7, this.shake + 0.28);
-    this.audio.hurt();
+    if (!soft) {
+      p.invuln = 0.38;
+      p.hurt = 0.28;
+      this.shake = Math.min(0.7, this.shake + 0.28);
+      this.audio.hurt();
+    }
     this.floatAt(p.x, p.y + 1.8, p.z, `${Math.round(dealt)}`, "#c44b3c");
-    if (killer) {
+    if (killer && !soft) {
       p.killer = killer.id;
       const d = Math.hypot(p.x - killer.x, p.z - killer.z) || 1;
-      p.pushX = ((p.x - killer.x) / d) * 5;
-      p.pushZ = ((p.z - killer.z) / d) * 5;
+      const shove = killer.boss ? 9 : 5;
+      p.pushX = ((p.x - killer.x) / d) * shove;
+      p.pushZ = ((p.z - killer.z) / d) * shove;
     }
     if (p.hp <= 0) {
-      const name = killer ? `${killer.name} ${killer.rank}` : "O mundo";
+      const name = killer ? (killer.boss ? killer.name : `${killer.name} ${killer.rank}`) : "O veneno";
       this.killPlayer(`${name} ficou com você.`);
       if (killer) this.onPlayerKilledBy(killer);
     }
@@ -1763,24 +1731,8 @@ export class NascenteEngine {
     const idx = MONSTER_KINDS.indexOf(killer.kind);
     if (idx < 0) return;
     this.save.threat[idx] = (this.save.threat[idx] ?? 0) + 1;
-    const chance = Math.min(0.62, 0.12 + this.save.threat[idx] * 0.04);
-    if (killer.alive && Math.random() < chance) this.promote(killer);
-  }
-
-  private promote(m: Mob) {
-    const i = rankIndex(m.rank);
-    if (i >= RANKS.length - 1) return;
-    const next = RANKS[i + 1];
-    const ratio = m.max > 0 ? m.hp / m.max : 1;
-    m.rank = next;
-    const def = MONSTERS[m.kind];
-    m.max = Math.round(def.hp * RANK_MUL[next]);
-    m.hp = Math.max(m.hp, m.max * ratio);
-    m.scale = def.scale * (0.84 + rankIndex(next) * 0.07);
-    m.mesh.scale.setScalar(m.scale);
-    (m.gem.material as THREE.MeshBasicMaterial).color.set(RANK_COLOR[next]);
-    this.say(`${m.name} subiu para ${next}`);
-    this.floatAt(m.x, m.y + m.crown + 0.4, m.z, next, RANK_COLOR[next]);
+    // Quem mata um herói evolui na hora.
+    this.horde.heroFell(killer);
   }
 
   private killPlayer(text: string) {
@@ -1809,11 +1761,8 @@ export class NascenteEngine {
     p.dmgMul = p.speedMul = 1;
     p.dr = 0;
     p.visual = 1.08;
-    for (const m of this.mobs) {
-      m.aggro = false;
-      m.wind = 0;
-      if (m.alive && m.team === "wild" && Math.hypot(m.x - p.x, m.z - p.z) < CAMP_R) this.relocate(m);
-    }
+    this.horde.heroBack();
+    this.horde.clearAround(p.x, p.z, CAMP_R);
     p.invuln = 2.2;
     p.killer = -1;
     this.say("A fogueira ainda está acesa.");
@@ -1822,12 +1771,12 @@ export class NascenteEngine {
   private summon() {
     let ally = this.mobs.find((m) => m.team === "ally");
     if (!ally) {
-      ally = this.createMob("lobo", "C", "ally");
+      ally = this.horde.createMob("lobo", "C", "ally");
       this.mobs.push(ally);
     }
     const spot = { x: this.player.x, y: this.player.y, z: this.player.z };
     this.bursts.emit(spot.x, spot.y + 0.4, spot.z, { n: 24, color: 0xbfd8ff, size: 0.24, speed: 2.4, up: 1.8, life: 0.7, spread: 0.6 });
-    this.placeMob(ally, "lobo", "B", "ally", spot.x, spot.y, spot.z, "Lobo chamado");
+    this.horde.placeMob(ally, "lobo", "B", "ally", spot.x, spot.y, spot.z, "Lobo chamado");
     ally.ally = 16;
     ally.max = 90;
     ally.hp = 90;
@@ -1836,204 +1785,6 @@ export class NascenteEngine {
 
   private pushMob(m: Mob, dx: number, dz: number) {
     this.slide(m, dx, dz, MOB_R);
-  }
-
-  private updateMobs(dt: number) {
-    const p = this.player;
-    let arming = 0;
-    for (const m of this.mobs) if (m.alive && m.team === "wild" && m.wind > 0) arming++;
-    for (const m of this.mobs) {
-      m.ox = m.x;
-      m.oy = m.y + m.lift;
-      m.oz = m.z;
-      m.lift *= Math.exp(-dt * 11);
-      if (!m.alive) {
-        m.dying -= dt;
-        m.wait -= dt;
-        if (m.team === "wild" && m.wait <= 0 && m.dying <= 0) this.relocate(m);
-        continue;
-      }
-      m.age += dt;
-      m.cd = Math.max(0, m.cd - dt);
-      m.slow = Math.max(0, m.slow - dt);
-      m.hurt = Math.max(0, m.hurt - dt);
-      m.stun = Math.max(0, m.stun - dt);
-      m.after = Math.max(0, m.after - dt);
-      if (m.team === "ally") {
-        m.ally -= dt;
-        if (m.ally <= 0) {
-          this.killMob(m, false);
-          continue;
-        }
-      }
-      const def = MONSTERS[m.kind];
-      const target = this.pickTarget(m);
-      const foe = m.team === "wild" || (target !== null && target !== p && "team" in target);
-      const gap = target ? Math.hypot(target.x - m.x, target.z - m.z) : 99;
-      const home = Math.hypot(m.x - m.homeX, m.z - m.homeZ);
-      let tx = m.wx;
-      let tz = m.wz;
-      let stop = 0.4;
-      let pace = 0.42;
-      let chasing = false;
-
-      if (m.team === "wild") {
-        if (!target || (home > 30 && gap > 4)) {
-          if (m.aggro) m.back = true;
-          m.aggro = false;
-        }
-        if (m.back && home < 6) m.back = false;
-        const sees = target !== null && Math.abs(target.y - m.y) < 6 && gap < def.aggro * (0.9 + rankIndex(m.rank) * 0.04);
-        if (!m.aggro && !m.back && sees && m.age > 0.6) {
-          m.aggro = true;
-          // Um instante de aviso entre notar e correr.
-          m.after = 0.4;
-          if (target === p) this.floatAt(m.x, m.y + m.crown * m.scale + 0.3, m.z, "!", "#e2b341");
-        }
-      }
-
-      if (target && (m.team === "ally" || m.aggro)) {
-        chasing = true;
-        tx = target.x;
-        tz = target.z;
-        stop = foe ? def.range * 0.72 : 1.2;
-        pace = 1;
-        const ready = foe && m.wind <= 0 && m.after <= 0 && m.stun <= 0 && m.cd <= 0;
-        const level = Math.abs(target.y - m.y) < 2.4 || def.ranged;
-        // No corpo a corpo, no máximo dois armam o golpe ao mesmo tempo.
-        if (ready && level && gap < def.range + m.scale * 0.15 && (m.team === "ally" || def.ranged || arming < 2)) {
-          m.windFull = m.wind = def.ranged ? 0.6 : 0.38 + m.scale * 0.14;
-          arming++;
-        }
-      } else if (m.back) {
-        tx = m.homeX;
-        tz = m.homeZ;
-        stop = 2;
-        pace = 0.8;
-      } else {
-        m.wander -= dt;
-        if (m.wander <= 0) {
-          const a = Math.random() * Math.PI * 2;
-          const r = Math.random() < 0.4 ? 0 : 5;
-          m.wx = r ? m.homeX + Math.cos(a) * r : m.x;
-          m.wz = r ? m.homeZ + Math.sin(a) * r : m.z;
-          m.wander = 2 + Math.random() * 3;
-        }
-        const away = Math.hypot(m.x - p.x, m.z - p.z);
-        if (m.team === "wild" && (away > 60 || Math.abs(m.y - p.y) > 15) && (away > MOB_SIGHT + 8 || !this.exposed(m.x, m.y, m.z))) {
-          this.relocate(m);
-          continue;
-        }
-      }
-
-      const dx = tx - m.x;
-      const dz = tz - m.z;
-      const dist = Math.hypot(dx, dz) || 1;
-      const x0 = m.x;
-      const z0 = m.z;
-      const busy = m.wind > 0 || m.after > 0 || m.stun > 0;
-      if (m.wind > 0) {
-        m.wind -= dt;
-        // Trava a mira no fim: dá tempo de rolar para o lado.
-        if (m.wind > m.windFull * 0.35) m.yaw = Math.atan2(-dx, -dz);
-        if (m.wind <= 0) {
-          m.wind = 0;
-          m.cd = def.ranged ? 1.5 : 1.1;
-          m.after = 0.42;
-          if (target) this.mobStrike(m, target);
-          if (!m.alive) continue;
-        }
-      } else if (chasing && m.stun <= 0) m.yaw = Math.atan2(-dx, -dz);
-
-      if (!busy && dist > stop) {
-        const sp = def.speed * pace * (0.92 + rankIndex(m.rank) * 0.03) * (m.slow > 0 ? 0.42 : 1);
-        const go = Math.min(sp * dt, dist - stop);
-        this.pushMob(m, (dx / dist) * go, (dz / dist) * go);
-        if (!chasing) m.yaw = Math.atan2(-dx, -dz);
-      }
-      for (const o of this.mobs) {
-        if (o === m || !o.alive) continue;
-        const ox = m.x - o.x;
-        const oz = m.z - o.z;
-        const od = Math.hypot(ox, oz);
-        const room = 0.55 * (m.scale + o.scale);
-        if (od > 0.001 && od < room) this.pushMob(m, (ox / od) * 1.6 * dt, (oz / od) * 1.6 * dt);
-      }
-      if (m.team === "wild" && !p.dead && p.rollT <= 0) {
-        const hx = m.x - p.x;
-        const hz = m.z - p.z;
-        const hd = Math.hypot(hx, hz);
-        const room = 0.35 + m.scale * 0.4;
-        if (hd > 0.001 && hd < room && Math.abs(m.y - p.y) < 1.5) this.pushMob(m, (hx / hd) * (room - hd) * 0.5, (hz / hd) * (room - hd) * 0.5);
-      }
-
-      const floor = this.world.floorY(m.x, m.z, m.y + 1.05);
-      if (floor !== m.y) {
-        m.lift += m.y - floor;
-        m.y = floor;
-      }
-      const moved = Math.hypot(m.x - x0, m.z - z0) / dt;
-      m.speed += (moved - m.speed) * Math.min(1, dt * 10);
-      m.phase += (m.speed * dt * 5.2) / Math.max(0.7, m.scale);
-      m.face += wrapAngle(m.yaw - m.face) * Math.min(1, dt * 9);
-    }
-  }
-
-  /** O golpe sai: acerta só quem ainda está no alcance e na frente. */
-  private mobStrike(m: Mob, target: { x: number; y: number; z: number }) {
-    const p = this.player;
-    const def = MONSTERS[m.kind];
-    const dx = target.x - m.x;
-    const dz = target.z - m.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const power = def.dmg * RANK_MUL[m.rank];
-    if (m.team === "ally") {
-      if (target !== p && len < def.range + 0.6) this.hurtMob(target as Mob, 11 + this.player.level * 1.5, dx, dz);
-      return;
-    }
-    if (def.ranged && len > 2.2) {
-      const rise = (target.y + 0.9 - (m.y + 1.1)) / len;
-      this.fire(m.x, m.y + 1.1, m.z, (dx / len) * 9.5, rise * 9.5, (dz / len) * 9.5, power, "wild", 0.2, m.id);
-      return;
-    }
-    const fx = -Math.sin(m.yaw);
-    const fz = -Math.cos(m.yaw);
-    this.pushMob(m, fx * 0.35, fz * 0.35);
-    if (len > Math.min(def.range, 2.6) + 0.45 || (len > 0.9 && (dx * fx + dz * fz) / len < 0.45)) return;
-    if (Math.abs(target.y - m.y) > 2.4) return;
-    if (target === p) this.hurtPlayer(power, m);
-    else {
-      const ally = target as Mob;
-      ally.hp -= power * 0.6;
-      ally.hurt = 0.12;
-      if (ally.hp <= 0) this.killMob(ally, false);
-    }
-  }
-
-  private pickTarget(m: Mob): { x: number; y: number; z: number; hp?: number } | null {
-    const p = this.player;
-    if (m.team === "ally") {
-      let best: Mob | null = null;
-      let bd = 16;
-      for (const o of this.mobs) {
-        if (!o.alive || o.team !== "wild") continue;
-        const d = Math.hypot(o.x - m.x, o.z - m.z);
-        if (d < bd) {
-          bd = d;
-          best = o;
-        }
-      }
-      if (best) return best;
-      return { x: p.x - Math.sin(p.yaw) * 1.4, y: p.y, z: p.z - Math.cos(p.yaw) * 1.4 };
-    }
-    const ally = this.mobs.find((o) => o.team === "ally" && o.alive);
-    if (ally) {
-      const da = Math.hypot(ally.x - m.x, ally.z - m.z);
-      const dp = Math.hypot(p.x - m.x, p.z - m.z);
-      if (da + 1 < dp) return ally;
-    }
-    if (p.dead) return null;
-    return p;
   }
 
   private updateBolts(dt: number) {
@@ -2047,23 +1798,18 @@ export class NascenteEngine {
       const iy = Math.floor(b.y);
       const iz = Math.floor(b.z);
       let dead = b.life <= 0 || this.world.solid(ix, iy, iz);
-      if (b.team === "player") {
-        for (const m of this.mobs) {
-          if (!m.alive || m.team !== "wild") continue;
-          if (Math.hypot(m.x - b.x, m.z - b.z) < b.radius + m.scale * 0.35 && Math.abs(m.y + 0.8 - b.y) < 1.4) {
-            this.hurtMob(m, b.dmg, b.vx, b.vz);
-            if (b.knock > 1) this.pushMob(m, b.vx * 0.04, b.vz * 0.04);
-            dead = true;
-            break;
-          }
+      for (const m of this.mobs) {
+        if (!m.alive || m.team !== "wild" || this.horde.gone(m)) continue;
+        if (Math.hypot(m.x - b.x, m.z - b.z) < b.radius + m.scale * 0.35 && Math.abs(m.y + m.alt * 0.5 + 0.8 * Math.max(1, m.scale * 0.8) - b.y) < 1.2 + m.scale * 0.4 + m.alt * 0.5) {
+          this.hurtMob(m, b.dmg, b.vx, b.vz);
+          if (b.knock > 1) this.pushMob(m, b.vx * 0.04, b.vz * 0.04);
+          dead = true;
+          break;
         }
-      } else if (!this.player.dead && !this.rollSafe() && Math.hypot(this.player.x - b.x, this.player.z - b.z) < 0.7 && Math.abs(this.player.y + 0.8 - b.y) < 1.3) {
-        this.hurtPlayer(b.dmg, this.mobs.find((m) => m.id === b.owner && m.alive) ?? null);
-        dead = true;
       }
       if (dead) {
         b.alive = false;
-        this.bursts.emit(b.x, b.y, b.z, { n: 8, color: b.team === "player" ? 0xf3ead7 : 0xe0603c, size: 0.12, speed: 2.6, up: 1, life: 0.35, spread: 0.1 });
+        this.bursts.emit(b.x, b.y, b.z, { n: 8, color: 0xf3ead7, size: 0.12, speed: 2.6, up: 1, life: 0.35, spread: 0.1 });
       }
     }
   }
@@ -2075,60 +1821,19 @@ export class NascenteEngine {
     let best: Mob | null = null;
     let score = 1e9;
     for (const m of this.mobs) {
-      if (!m.alive || m.team !== "wild") continue;
+      if (!m.alive || m.team !== "wild" || this.horde.gone(m)) continue;
       const dx = m.x - p.x;
       const dz = m.z - p.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > maxDist) continue;
+      if (dist - (m.boss ? m.scale * 0.5 : 0) > maxDist) continue;
       const dot = dist < 0.001 ? 1 : (dx * fx + dz * fz) / dist;
-      const s = dist - dot * 1.5;
+      const s = dist - dot * 1.5 - (m.boss ? 1.5 : 0);
       if (s < score) {
         score = s;
         best = m;
       }
     }
     return best;
-  }
-
-  private spawnWild(first = false) {
-    let mob = this.mobs.find((m) => m.team === "wild" && !m.alive && m.dying <= 0 && m.wait <= 0);
-    if (!mob) {
-      if (this.mobs.filter((m) => m.team === "wild").length >= MOB_POOL) return;
-      mob = this.createMob("slime", "F", "wild");
-      this.mobs.push(mob);
-    }
-    this.relocate(mob, first);
-  }
-
-  private relocate(m: Mob, first = false) {
-    const spot = this.findSpot(first);
-    if (!spot) {
-      m.wait = 1;
-      return;
-    }
-    const biome = this.world.biomeId(spot.x, spot.z);
-    const table = SPAWNS[biome];
-    const total = table.reduce((s, r) => s + r.weight, 0);
-    let t = Math.random() * total;
-    let row = table[0];
-    for (const r of table) {
-      t -= r.weight;
-      if (t <= 0) {
-        row = r;
-        break;
-      }
-    }
-    const threat = this.save.threat[MONSTER_KINDS.indexOf(row.kind)] ?? 0;
-    const rank = rollMonsterRank(row.min, row.max, threat, Math.random);
-    this.placeMob(m, row.kind, rank, "wild", spot.x, spot.y, spot.z, this.prettyName(row.kind, biome));
-  }
-
-  private prettyName(kind: MonsterKind, biome: BiomeId): string {
-    if (kind === "slime" && biome === "vulcao") return "Slime de Magma";
-    if (kind === "lobo" && biome === "gelo") return "Lobo do Gelo";
-    if (kind === "armadura" && biome === "sagrado") return "Armadura Sacra";
-    if (kind === "slime" && biome === "pantano") return "Slime do Lodo";
-    return MONSTERS[kind].name;
   }
 
   /** O ponto está na frente da câmera e sem relevo nem parede tapando? */
@@ -2182,121 +1887,6 @@ export class NascenteEngine {
       return { x, y, z };
     }
     return null;
-  }
-
-  private createMob(kind: MonsterKind, rank: Rank, team: "wild" | "ally"): Mob {
-    const made = makeCreature(kind, MONSTERS[kind].color, MONSTERS[kind].accent);
-    const gem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.085, 0),
-      new THREE.MeshBasicMaterial({ color: RANK_COLOR[rank] }),
-    );
-    gem.position.y = made.crown + 0.28;
-    made.group.add(gem);
-    this.scene.add(made.group);
-    return {
-      id: this.nextId++,
-      kind,
-      name: MONSTERS[kind].name,
-      rank,
-      team,
-      x: 0,
-      y: 0,
-      z: 0,
-      yaw: 0,
-      hp: 1,
-      max: 1,
-      alive: false,
-      cd: 0,
-      slow: 0,
-      aggro: false,
-      homeX: 0,
-      homeZ: 0,
-      wander: 1,
-      wx: 0,
-      wz: 0,
-      hurt: 0,
-      dying: 0,
-      wait: 0,
-      ally: 0,
-      mesh: made.group,
-      rig: made.rig,
-      crown: made.crown,
-      scale: 1,
-      gem,
-      ox: 0,
-      oy: 0,
-      oz: 0,
-      lift: 0,
-      face: 0,
-      phase: 0,
-      speed: 0,
-      age: 0,
-      wind: 0,
-      windFull: 1,
-      after: 0,
-      stun: 0,
-      back: false,
-      lit: false,
-    };
-  }
-
-  private placeMob(m: Mob, kind: MonsterKind, rank: Rank, team: "wild" | "ally", x: number, y: number, z: number, name: string) {
-    const biome = this.world.biomeId(x, z);
-    let color = MONSTERS[kind].color;
-    let accent = MONSTERS[kind].accent;
-    if (kind === "slime" && biome === "vulcao") color = 0xc45a28;
-    if (kind === "lobo" && biome === "gelo") color = 0xd5dde4;
-    if (kind === "armadura" && biome === "sagrado") {
-      color = 0xe6dcc0;
-      accent = 0xe2b341;
-    }
-    const old = m.mesh;
-    old.remove(m.gem);
-    old.removeFromParent();
-    old.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh || mesh === m.gem) return;
-      const material = mesh.material as THREE.Material | THREE.Material[];
-      if (Array.isArray(material)) material.forEach((mm) => mm.dispose());
-      else material.dispose();
-    });
-    const made = makeCreature(kind, color, accent);
-    made.group.add(m.gem);
-    m.gem.position.y = made.crown + 0.28;
-    m.mesh = made.group;
-    m.rig = made.rig;
-    m.crown = made.crown;
-    this.scene.add(m.mesh);
-    m.kind = kind;
-    m.name = name;
-    m.rank = rank;
-    m.team = team;
-    m.x = m.ox = x;
-    m.y = m.oy = y;
-    m.z = m.oz = z;
-    m.lift = m.speed = m.age = m.wind = m.after = m.stun = 0;
-    m.back = false;
-    m.lit = false;
-    m.homeX = x;
-    m.homeZ = z;
-    m.wx = x;
-    m.wz = z;
-    const def = MONSTERS[kind];
-    m.scale = def.scale * (0.84 + rankIndex(rank) * 0.07);
-    m.max = Math.round(def.hp * RANK_MUL[rank]);
-    m.hp = m.max;
-    m.alive = true;
-    m.cd = 0.4;
-    m.slow = 0;
-    m.aggro = false;
-    m.dying = 0;
-    m.wait = 0;
-    m.wander = 1;
-    m.yaw = m.face = Math.random() * Math.PI * 2;
-    (m.gem.material as THREE.MeshBasicMaterial).color.set(RANK_COLOR[rank]);
-    if (rank === "SSS+") m.gem.scale.setScalar(1.6);
-    else if (rank === "SSS" || rank === "SS") m.gem.scale.setScalar(1.3);
-    else m.gem.scale.setScalar(1);
   }
 
   private doPlace() {
@@ -2369,7 +1959,8 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     this.reach.visible = targetMob !== null && !this.build && p.rollT <= 0;
     if (this.reach.visible) this.reach.position.set(x, y + 0.04, z);
 
-    this.poseMobs(dt, a);
+    const hide = Math.min(MOB_SIGHT, this.air.fog.far * 0.6) + this.camReal;
+    this.horde.pose(dt, a, hide);
     this.clearLens();
 
     for (const b of this.bolts) {
@@ -2419,79 +2010,6 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     });
     this.pivot.updateMatrixWorld(true);
     this.paintTrail(p.poseT > 0.26 && p.poseT < 0.62);
-  }
-
-  private poseMobs(dt: number, a: number) {
-    const p = this.player;
-    const hide = Math.min(MOB_SIGHT, this.air.fog.far * 0.6);
-    for (const m of this.mobs) {
-      const away = Math.hypot(m.x - p.x, m.z - p.z);
-      m.mesh.visible = (m.alive || m.dying > 0) && away < hide + this.camReal;
-      if (!m.mesh.visible) continue;
-      this.veil(m, Math.min(1, (hide + this.camReal - away) / 10));
-      const gone = m.alive ? 0 : 1 - Math.max(0, m.dying) / DYING;
-      const fall = Math.min(1, gone * 2.4);
-      const grow = Math.min(1, 0.2 + m.age * 2.2);
-      const arm = m.wind > 0 ? 1 - m.wind / m.windFull : 0;
-      const snap = m.wind > 0 ? 0 : Math.max(0, (m.after - 0.2) / 0.22);
-      m.mesh.position.set(
-        m.ox + (m.x - m.ox) * a,
-        m.oy + (m.y + m.lift - m.oy) * a - Math.max(0, gone - 0.45) * 1.6,
-        m.oz + (m.z - m.oz) * a,
-      );
-      const floaty = m.kind === "fantasma";
-      if (floaty) m.mesh.position.y += Math.sin(this.t * 2 + m.id) * 0.12 + 0.12;
-      m.mesh.rotation.order = "YXZ";
-      m.mesh.rotation.y = m.face + Math.PI;
-      // Recua para armar, avança no golpe, tomba ao morrer.
-      const strike = m.aggro || m.team === "ally" ? snap : 0;
-      m.mesh.rotation.x = -fall * 1.4 - arm * 0.3 + strike * 0.4 - (m.stun > 0 ? 0.25 : 0);
-      m.mesh.scale.setScalar(m.scale * grow);
-      const swing = Math.sin(m.phase) * Math.min(0.75, m.speed * 0.22);
-      m.rig.legs.forEach((leg, i) => {
-        leg.rotation.x = i % 2 === 0 ? swing : -swing;
-      });
-      if (m.rig.arm2) m.rig.arm2.rotation.x = m.kind === "zumbi" ? -1.3 : swing;
-      if (m.rig.arm && m.rig.legs.length < 4) {
-        m.rig.arm.rotation.x = m.kind === "zumbi" ? -1.2 - arm * 0.9 + strike : -swing - arm * 2.5 - strike * 0.9;
-      } else if (m.rig.arm) m.rig.arm.rotation.y = Math.sin(this.t * 6 + m.id) * 0.3;
-      if (m.rig.squash) {
-        const s = 1 + Math.sin(this.t * 4 + m.id) * 0.06 - arm * 0.35 + strike * 0.35;
-        m.rig.squash.scale.y = (floaty ? 1.35 : 0.9) * s;
-      }
-      m.gem.visible = m.alive && away < 20;
-      m.gem.rotation.y += dt * 1.5;
-      if (m.rank === "SSS" || m.rank === "SSS+") {
-        m.gem.scale.setScalar((m.rank === "SSS+" ? 1.6 : 1.3) * (1 + Math.sin(this.t * 5) * 0.15));
-      }
-      // Clarão branco ao apanhar, brasa quando vai bater.
-      const hot = m.hurt > 0 ? 0xb8a890 : arm > 0.45 ? 0x5a1c08 : 0;
-      const lit = hot !== 0;
-      if (lit || m.lit) {
-        m.lit = lit;
-        m.mesh.traverse((obj) => {
-          const material = (obj as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined;
-          material?.emissive?.set(hot);
-        });
-      }
-    }
-  }
-
-  /** Esmaece quem está no limite do que se enxerga, para ninguém brotar do nada. */
-  private veil(m: Mob, alpha: number) {
-    if (alpha >= 1 && !m.veiled) return;
-    m.veiled = alpha < 1;
-    m.mesh.traverse((obj) => {
-      const mat = (obj as THREE.Mesh).material as THREE.Material | undefined;
-      if (!mat) return;
-      if (mat.transparent !== m.veiled && mat.userData.clear !== true) {
-        if (mat.userData.clear === undefined) mat.userData.clear = mat.transparent;
-        if (mat.userData.clear) return;
-        mat.transparent = alpha < 1;
-        mat.needsUpdate = true;
-      }
-      if (!mat.userData.clear) mat.opacity = Math.max(0, alpha);
-    });
   }
 
   private placeCamera(dt: number, x: number, y: number, z: number) {
@@ -2554,7 +2072,7 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     );
     this.look.set(this.eye.x, this.eye.y + 0.12, this.eye.z);
     this.lockBlend += ((foe ? 1 : 0) - this.lockBlend) * ease(5);
-    if (foe) this.lockAt.set(foe.mesh.position.x, foe.mesh.position.y + tall * 0.55, foe.mesh.position.z);
+    if (foe) this.lockAt.set(foe.mesh.position.x, Math.max(foe.y, foe.mesh.position.y) + tall * 0.55, foe.mesh.position.z);
     if (this.lockBlend > 0.01) {
       // Enquadra os dois: o olhar vai um pouco na direção do alvo.
       const gap = this.lockAt.distanceTo(this.look);
@@ -2700,6 +2218,8 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
       return;
     }
     this.hidden = this.inSight(m) ? 0 : this.hidden + dt;
+    // Boss some no chão e no ar o tempo todo: a trava espera por ele.
+    if (m.id === this.rival) return;
     if (this.hidden > 2.5 || Math.hypot(m.x - p.x, m.z - p.z) > LOCK_RANGE + 5) this.lock = -1;
   }
 
@@ -2814,7 +2334,7 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     const top = 78;
     const bottom = Math.min(h - 36, h * 0.72);
     const ranked = this.mobs
-      .filter((m) => m.alive && m.team === "wild")
+      .filter((m) => m.alive && m.team === "wild" && (this.rival < 0 || m.id === this.rival) && m.asleep <= 0)
       .map((m) => ({ m, d: Math.hypot(m.x - this.player.x, m.z - this.player.z) }))
       .filter((o) => o.d < 40)
       .sort((a, b) => a.d - b.d);
@@ -2866,6 +2386,22 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
       ctx.fillStyle = RANK_COLOR[m.rank];
       ctx.fillRect((m.x - left) * k - 1.5, (m.z - top) * k - 1.5, 3, 3);
     }
+    // Covis perto daqui: losango cheio se o boss está lá, escuro se foi vencido há pouco.
+    for (const l of this.horde.lairs()) {
+      const x = (l.x - left) * k;
+      const y = (l.z - top) * k;
+      if (x < 4 || y < 4 || x > w - 4 || y > w - 4) continue;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 5);
+      ctx.lineTo(x + 4, y);
+      ctx.lineTo(x, y + 5);
+      ctx.lineTo(x - 4, y);
+      ctx.closePath();
+      ctx.strokeStyle = "#14120e";
+      ctx.fillStyle = l.awake ? RANK_COLOR[l.boss.rank] : "rgba(20,18,14,0.5)";
+      ctx.fill();
+      ctx.stroke();
+    }
     // As grandes construções ficam na borda, apontando o rumo.
     for (const s of SITES) {
       const dx = (s.x - p.x) * k;
@@ -2901,15 +2437,24 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     return { image: this.terrain.map, caves: (this.mouthList ??= this.world.entrances()), x: this.player.x, z: this.player.z, yaw: this.player.yaw };
   }
 
+  /** Covis de boss que o mapa mostra. */
+  lairs() {
+    return this.horde.lairs();
+  }
+
   /** Leva o herói até um lugar do mapa. */
   travel(x: number, z: number, yaw: number) {
     if (this.player.dead) return;
+    if (this.horde.rival()) {
+      this.say("A névoa não deixa sair");
+      return;
+    }
     this.terrain.warm(x, z);
     this.putPlayer(x, z);
     this.player.yaw = this.player.face = yaw;
     this.camYaw = yaw;
     this.player.invuln = Math.max(this.player.invuln, 2);
-    for (const m of this.mobs) if (m.alive && m.team === "wild") this.relocate(m, true);
+    for (const m of this.mobs) if (m.alive && m.team === "wild" && !m.boss) this.horde.relocate(m, true);
     this.persist();
   }
 
@@ -2958,8 +2503,14 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
       race: raceById(this.save.soul.race).name,
       skills,
       target: target
-        ? { name: target.name, rank: target.rank, hp: Math.max(0, target.hp), max: target.max, kind: target.kind }
+        ? {
+            name: target.name, rank: target.rank, hp: Math.max(0, target.hp), max: target.max, kind: target.kind, level: target.level,
+            stage: STAGES[stageIndex(target.level)].name, skills: CLASSES[target.rank].skills,
+          }
         : null,
+      boss: this.horde.bossHud(),
+      banner: this.horde.banner,
+      ail: this.horde.ailWord(),
       build: this.build,
       block: this.block,
       bag: this.save.bag.slice(),
