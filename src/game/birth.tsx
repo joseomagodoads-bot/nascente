@@ -13,6 +13,7 @@ const TABS: { id: Tab; name: string }[] = [
   { id: "visual", name: "Aparência" },
 ];
 const ROLES: ClassDef["role"][] = ["Linha de frente", "Lâmina", "Distância", "Magia", "Apoio"];
+const ORDERED = ROLES.flatMap((role) => CLASSES.filter((c) => c.role === role));
 
 /** Nascimento: a sorte escolhe tudo, e a pessoa pode sortear de novo ou ajustar. */
 export function Birth({ onBorn, onBack }: { onBorn: (soul: Soul) => void; onBack: () => void }) {
@@ -108,17 +109,12 @@ export function Birth({ onBorn, onBack }: { onBorn: (soul: Soul) => void; onBack
           )}
           {tab === "classe" && (
             <>
-              {ROLES.map((role) => (
-                <div key={role} className="mb-2">
-                  <h2 className="mb-1 text-xs text-muted">{role}</h2>
-                  <Chips items={CLASSES.filter((c) => c.role === role)} value={soul.cls} onPick={(id) => put({ cls: id })} />
-                </div>
-              ))}
+              <Chips items={ORDERED} value={soul.cls} onPick={(id) => put({ cls: id })} />
+              <Kit key={cls.id} soul={soul} onPlay={(i) => (i < 0 ? stage.current?.combo() : stage.current?.play(i))} />
             </>
           )}
           {tab === "visual" && <Looks soul={soul} onLook={(look) => put({ look })} onFace={(on) => stage.current?.face(on)} />}
         </div>
-        {tab === "classe" && <Kit soul={soul} onPlay={(i) => (i < 0 ? stage.current?.combo() : stage.current?.play(i))} />}
         <div className="safe-b shrink-0 border-t border-line px-4 pt-3">
           <button type="button" onClick={() => onBorn(soul)} className="mb-3 h-14 w-full rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.99]">
             Nascer
@@ -130,15 +126,21 @@ export function Birth({ onBorn, onBack }: { onBorn: (soul: Soul) => void; onBack
 }
 
 function Chips<T extends string>({ items, value, onPick }: { items: { id: T; name: string }[]; value: T; onPick: (id: T) => void }) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = row.current;
+    const on = el?.querySelector<HTMLElement>("[aria-pressed=true]");
+    if (el && on) el.scrollTo({ left: on.offsetLeft - el.clientWidth / 2 + on.clientWidth / 2, behavior: "smooth" });
+  }, [value]);
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div ref={row} className="sheet-scroll relative -mx-4 grid snap-x auto-cols-max grid-flow-col grid-rows-2 gap-1.5 overflow-x-auto px-4 pb-1">
       {items.map((r) => (
         <button
           key={r.id}
           type="button"
           aria-pressed={value === r.id}
           onClick={() => onPick(r.id)}
-          className={`h-10 rounded-full border px-3 text-sm ${value === r.id ? "border-accent bg-accent font-semibold text-bg" : "border-line text-fg"}`}
+          className={`h-11 rounded-full border px-3.5 text-sm ${value === r.id ? "border-accent bg-accent font-semibold text-bg" : "border-line text-fg"}`}
         >
           {r.name}
         </button>
@@ -169,25 +171,8 @@ function Kit({ soul, onPlay }: { soul: Soul; onPlay: (i: number) => void }) {
   const [open, setOpen] = useState(-1);
   const at = open >= 0 ? doms[open] : null;
   return (
-    <div className="shrink-0 border-t border-line px-4 pt-2 pb-3">
-      <p className="min-h-14 text-sm leading-snug text-muted">
-        {at ? (
-          <>
-            <b className="text-fg">{at.name}</b> <span className="font-display text-accent">{soul.ranks[open]}</span>
-            <span className="text-xs">
-              {" "}
-              · {at.cost} {cls.res.name.toLowerCase()} · {at.cd} s{open === 2 ? " · dom da alma, só na sorte" : ""}
-            </span>
-            <br />
-            {at.blurb}
-          </>
-        ) : (
-          <>
-            <b className="text-fg">{cls.mech.name}.</b> {cls.mech.text}
-          </>
-        )}
-      </p>
-      <div className="mt-2 grid grid-cols-5 gap-1.5">
+    <div className="mt-3">
+      <div className="grid grid-cols-5 gap-1.5">
         <KitButton
           name="Golpes"
           icon={<Swords className="size-4" />}
@@ -210,6 +195,25 @@ function Kit({ soul, onPlay }: { soul: Soul; onPlay: (i: number) => void }) {
           />
         ))}
       </div>
+      <p className="mt-2 min-h-14 text-sm leading-snug text-muted">
+        {at ? (
+          <>
+            <b className="text-fg">{at.name}</b> <span className="font-display text-accent">{soul.ranks[open]}</span>
+            <span className="text-xs">
+              {" "}
+              · {at.cost} {cls.res.name.toLowerCase()} · {at.cd} s{open === 2 ? " · da alma" : ""}
+            </span>
+            <br />
+            {at.blurb}
+          </>
+        ) : (
+          <>
+            {cls.role}. {cls.blurb}
+            <br />
+            <b className="text-fg">{cls.mech.name}.</b> {cls.mech.text}
+          </>
+        )}
+      </p>
     </div>
   );
 }

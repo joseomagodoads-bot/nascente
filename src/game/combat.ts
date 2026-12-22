@@ -181,7 +181,7 @@ export class Combat {
     let c = this.doms[i].cost;
     if (this.cls.id === "runico" && this.pips >= 3) c *= 0.5;
     if (this.cls.id === "arcanista") c *= 1 + this.pips * 0.2;
-    return Math.round(c);
+    return Math.min(this.resMax, Math.round(c));
   }
   canPay(i: number) {
     const id = this.cls.id;
@@ -440,9 +440,18 @@ export class Combat {
         break;
       }
       case "blink": {
-        const go = Math.abs(d) || 5;
+        let go = Math.abs(d) || 5;
         const s = Math.sign(d) || 1;
+        // Com alvo ao alcance, surge logo atrás dele e já virado para as costas.
+        const reach = Math.hypot(src.ax - p.x, src.az - p.z) + 1.3;
+        const cross = src.aimed && s > 0 && reach <= go + 2;
+        if (cross) go = reach;
         for (let i = 0; i < go / 0.3; i++) this.h.slide(fx * s * 0.3, fz * s * 0.3);
+        if (cross) {
+          p.yaw += Math.PI;
+          src.fx = -fx;
+          src.fz = -fz;
+        }
         p.invuln = Math.max(p.invuln, 0.25);
         vfx.bursts.emit(p.x, p.y + 0.8, p.z, { n: 16, color: hue, size: 0.2, speed: 2.2, up: 1, life: 0.4, spread: 0.4 });
         vfx.flash(p.x, p.y, p.z, hue);
@@ -904,7 +913,7 @@ export class Combat {
     this.shield = Math.min(p.maxHp * 0.6, this.shield + amount);
     if (this.dome) vfx.stop(this.dome);
     const at = new THREE.Vector3();
-    this.dome = vfx.dome(this.cls.hue, 1.25, 3600, () => at.set(p.x, p.y + 0.95, p.z));
+    this.dome = vfx.dome(this.cls.hue, 1.25, 3600, () => at.set(p.x, p.y + 0.95, p.z), 0.45);
   }
 
   private gainRes(n: number) {

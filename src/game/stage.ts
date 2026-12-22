@@ -26,6 +26,7 @@ export class Stage {
   private y = 0;
   private hop: { v: number; y: number } | null = null;
   private dash: { v: number; left: number } | null = null;
+  private readonly empty = new THREE.Object3D();
   private readonly disc: THREE.Mesh;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -96,11 +97,14 @@ export class Stage {
     this.show = null;
     this.hop = this.dash = null;
     this.y = this.z = 0;
+    this.face(this.near === 1);
   }
 
   /** De perto para rosto e cabelo; de longe para o resto. */
   face(on: boolean) {
     this.near = on ? 1 : 0;
+    // A arma na mão taparia o rosto.
+    this.hero?.hold(on ? this.empty : null);
   }
 
   play(index: number) {
@@ -126,7 +130,7 @@ export class Stage {
   private start(dom: Dom) {
     this.queue = [];
     this.show = { dom, t: 0, next: 0 };
-    this.near = 0;
+    this.face(false);
     this.yaw = Math.max(-0.7, Math.min(1, Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw))));
   }
 
@@ -177,7 +181,7 @@ export class Stage {
     const aspect = this.camera.aspect;
     const full = Math.max(4.1, aspect < 0.8 ? 3.4 / aspect : 4.1) * (0.35 + tall * 0.65) + (this.show ? 0.9 : 0);
     const dist = full + (1.75 - full) * this.zoom;
-    const look = tall * 0.92 + (tall * 1.5 - tall * 0.92) * this.zoom;
+    const look = tall * 0.92 + (tall * 1.36 - tall * 0.92) * this.zoom;
     const cam = this.camera.position;
     const k = 1 - Math.exp(-dt * 8);
     cam.x = 0;

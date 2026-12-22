@@ -50,6 +50,9 @@ declare global {
   }
 }
 
+/** Fatias do rastro da arma. */
+const TRAIL = 60;
+
 export type Mob = {
   id: number;
   kind: MonsterKind;
@@ -146,6 +149,7 @@ const BUFFER = 0.3;
 const CAM_PITCH = 0.27;
 /** Radianos por pixel: atravessar um celular em pé vira cerca de 125°. */
 const LOOK_TURN = 0.0056;
+const MOUSE_TURN = 0.0024;
 const LOCK_RANGE = 18;
 const SPRINT = 1.42;
 const SPRINT_COST = 17;
@@ -159,8 +163,14 @@ export class NascenteEngine {
   camNudge = 0;
   /** Botão de rolar segurado: depois da rolagem, dispara. */
   holdRun = false;
+  /** Botão esquerdo do mouse segurado. */
+  holdMain = false;
+  /** Chamado quando o mouse é preso ou solto. `asked` é falso se foi o jogador, com Esc ou trocando de janela. */
+  onMouse: ((held: boolean, asked: boolean) => void) | null = null;
   readonly prefs: Prefs = loadPrefs();
   paused = false;
+  /** Uma tela cheia cobre o mundo: não vale a pena desenhar. */
+  veiled = false;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly floatRoot: HTMLElement;
@@ -206,6 +216,13 @@ export class NascenteEngine {
   private hidden = 0;
   private swipe = 0;
   private downAt = 0;
+  private mouseHeld = false;
+  private mouseSince = -1e6;
+  /** O navegador não prende o mouse (página embutida): a câmera segue o cursor solto. */
+  private mouseFree = false;
+  private mouseClick = false;
+  private mouseEdge = 0;
+  private mouseAsked = false;
   private sprinting = false;
   private winded = false;
   private runT = 0;
@@ -237,8 +254,7 @@ export class NascenteEngine {
   private lastIY = 0;
   private lastStickAt = -1;
   private dodgeAim: { x: number; y: number } | null = null;
-  private readonly tip = new THREE.Vector3();
-  private readonly trail: number[] = [];
+  private readonly trail: { age: number; tip: THREE.Vector3; mid: THREE.Vector3 }[] = [];
   private trailGeo!: THREE.BufferGeometry;
   private trailMesh!: THREE.Mesh;
   private hero: Hero;
@@ -287,6 +303,11 @@ export class NascenteEngine {
   private readonly onPointerDown: (e: PointerEvent) => void;
   private readonly onPointerMove: (e: PointerEvent) => void;
   private readonly onPointerUp: (e: PointerEvent) => void;
+  private readonly onMouseDown: (e: MouseEvent) => void;
+  private readonly onMouseUp: (e: MouseEvent) => void;
+  private readonly onMouseLock: () => void;
+  private readonly onMouseDeny: () => void;
+  private readonly onMouseOut: () => void;
   private readonly onWheel: (e: WheelEvent) => void;
   private readonly onContext: (e: Event) => void;
   private readonly onResize: () => void;
@@ -403,11 +424,11 @@ export class NascenteEngine {
     this.hero = new Hero(save.soul);
     this.scene.add(this.hero.group);
     this.player.visual = 1.08 * this.hero.height;
-    const trailN = 18;
     this.trailGeo = new THREE.BufferGeometry();
-    this.trailGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(trailN * 2 * 3), 3));
+    this.trailGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
+    this.trailGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
     const trailIndex: number[] = [];
-    for (let i = 0; i < trailN - 1; i++) {
+    for (let i = 0; i < TRAIL - 1; i++) {
       const a = i * 2;
       trailIndex.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
@@ -417,8 +438,9 @@ export class NascenteEngine {
       this.trailGeo,
       new THREE.MeshBasicMaterial({
         color: 0xfff0cc,
+        vertexColors: true,
         transparent: true,
-        opacity: 0.4,
+        opacity: 0.55,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
@@ -550,12 +572,19 @@ export class NascenteEngine {
     this.onBlur = () => {
       this.keys.clear();
       this.holdRun = false;
+      this.holdMain = false;
+      this.mouseEdge = 0;
       this.stick.x = this.stick.y = 0;
     };
     this.onPointerDown = (e) => {
-      if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
-      e.preventDefault();
       this.audio.unlock();
+      if (e.pointerType === "mouse") {
+        // Com o mouse preso, quem responde é `onMouseDown`.
+        if (this.mouseHeld) return;
+        this.grabMouse(true);
+        if (this.mouseFree) return;
+        if (e.button !== 0 && e.button !== 2) return;
+      } else e.preventDefault();
       this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.fingers.size >= 2) {
         this.dragging = false;
@@ -577,6 +606,19 @@ export class NascenteEngine {
       }
     };
     this.onPointerMove = (e) => {
+      if (this.mouseHeld && e.pointerType === "mouse") {
+        // Ao prender o mouse, alguns navegadores soltam um salto enorme.
+        if (performance.now() - this.mouseSince < 120) return;
+        const cap = (v: number) => Math.max(-160, Math.min(160, v));
+        this.lookBy(cap(e.movementX), cap(e.movementY), MOUSE_TURN, 110);
+        return;
+      }
+      if (this.mouseFree && e.pointerType === "mouse") {
+        const at = e.offsetX / (this.canvas.clientWidth || 1);
+        this.mouseEdge = at < 0.05 ? -1 : at > 0.95 ? 1 : 0;
+        this.lookBy(e.movementX, e.movementY, MOUSE_TURN, 110);
+        return;
+      }
       if (!this.fingers.has(e.pointerId)) return;
       if (e.cancelable) e.preventDefault();
       this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -594,25 +636,9 @@ export class NascenteEngine {
       const dy = e.clientY - this.dragY;
       this.dragY = e.clientY;
       this.dragMoved += Math.abs(dx) + Math.abs(dy);
-      if (this.lock >= 0) {
-        // Com alvo travado, deslizar de lado troca de alvo.
-        this.swipe += dx;
-        if (Math.abs(this.swipe) > 44) {
-          const next = this.pickLock(LOCK_RANGE, this.swipe > 0 ? 1 : -1);
-          if (next) {
-            this.lock = next.id;
-            this.audio.lock();
-          }
-          this.swipe = 0;
-        }
-        return;
-      }
       // Os primeiros pixels podem ser só o tremor de um toque.
-      if (this.dragMoved < 5) return;
-      const turn = LOOK_TURN * this.prefs.look;
-      this.owedYaw -= dx * turn;
-      this.owedPitch += dy * turn * 0.68 * (this.prefs.invertY ? -1 : 1);
-      this.camFree = 1.6;
+      if (this.lock < 0 && this.dragMoved < 5) return;
+      this.lookBy(dx, dy, LOOK_TURN, 44);
     };
     this.onPointerUp = (e) => {
       const wasLook = e.pointerId === this.lookId;
@@ -621,8 +647,9 @@ export class NascenteEngine {
       if (wasLook) {
         this.dragging = false;
         this.lookId = -1;
-        const tap = e.type !== "pointercancel" && moved < 12 && performance.now() - this.downAt < 260 && (e.pointerType !== "mouse" || e.button === 0);
-        if (tap) {
+        const tap = e.type !== "pointercancel" && moved < 12 && performance.now() - this.downAt < 260 && (e.pointerType !== "mouse" || e.button === 0 || e.button === 2);
+        if (tap && e.pointerType === "mouse") this.mouseAct(e.button);
+        else if (tap) {
           if (this.build) this.req.place = true;
           else this.req.attack = true;
         }
@@ -638,8 +665,46 @@ export class NascenteEngine {
         this.dragMoved = 99;
       }
     };
+    this.onMouseUp = (e) => {
+      if (e.button === 0) this.holdMain = false;
+    };
+    this.onMouseDown = (e) => {
+      if (e.button === 0) this.holdMain = true;
+      if (!this.mouseHeld && !this.mouseFree) return;
+      e.preventDefault();
+      this.mouseAct(e.button);
+    };
+    this.onMouseLock = () => {
+      const held = document.pointerLockElement === this.canvas;
+      if (held === this.mouseHeld) return;
+      this.mouseHeld = held;
+      this.mouseSince = performance.now();
+      this.mouseFree = false;
+      this.mouseEdge = 0;
+      this.dragging = false;
+      this.lookId = -1;
+      this.fingers.clear();
+      this.swipe = 0;
+      const asked = this.mouseAsked;
+      this.mouseAsked = false;
+      this.onMouse?.(held, asked);
+    };
+    this.onMouseDeny = () => {
+      // Logo depois do Esc a recusa é passageira; num clique avulso, é a página que não deixa.
+      if (this.mouseFree || !this.mouseClick || performance.now() - this.mouseSince < 2000) return;
+      this.mouseFree = true;
+      this.dragging = false;
+      this.lookId = -1;
+      this.fingers.clear();
+      this.onMouse?.(true, true);
+    };
+    this.onMouseOut = () => {
+      this.mouseEdge = 0;
+    };
     this.onWheel = (e) => {
-      this.camDist = Math.min(8, Math.max(3.4, this.camDist + Math.sign(e.deltaY) * 0.22));
+      const turn = Math.sign(e.deltaY);
+      if (this.build) this.block = (this.block + turn + BLOCKS.length) % BLOCKS.length;
+      else this.camDist = Math.min(8, Math.max(3.4, this.camDist + turn * 0.22));
     };
     this.onContext = (e) => e.preventDefault();
     this.onResize = () => this.resize();
@@ -650,6 +715,11 @@ export class NascenteEngine {
     this.canvas.addEventListener("pointermove", this.onPointerMove, { passive: false });
     window.addEventListener("pointerup", this.onPointerUp);
     window.addEventListener("pointercancel", this.onPointerUp);
+    this.canvas.addEventListener("mousedown", this.onMouseDown);
+    window.addEventListener("mouseup", this.onMouseUp);
+    document.addEventListener("pointerlockchange", this.onMouseLock);
+    document.addEventListener("pointerlockerror", this.onMouseDeny);
+    this.canvas.addEventListener("pointerleave", this.onMouseOut);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: true });
     this.canvas.addEventListener("contextmenu", this.onContext);
     this.ro = new ResizeObserver(this.onResize);
@@ -687,6 +757,59 @@ export class NascenteEngine {
     };
     this.pushHud(true);
     this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  /** Prende o mouse para olhar em volta. Se um clique for recusado, a câmera segue o cursor solto. */
+  grabMouse(click = false) {
+    if (this.mouseHeld || !this.canvas.requestPointerLock) return;
+    this.mouseClick = click;
+    try {
+      const asked = this.canvas.requestPointerLock() as unknown;
+      if (asked instanceof Promise) asked.catch(() => undefined);
+    } catch {
+      /* sem suporte */
+    }
+  }
+
+  releaseMouse() {
+    if (!this.mouseHeld) return;
+    this.mouseAsked = true;
+    document.exitPointerLock();
+  }
+
+  /** Solta manche, corrida e teclas: ao abrir painel ou trocar de aparelho. */
+  letGo() {
+    this.onBlur();
+  }
+
+  private mouseAct(button: number) {
+    if (button === 1) this.req.lock = true;
+    else if (button === 0) {
+      if (this.build) this.req.brk = true;
+      else this.req.attack = true;
+    } else if (button === 2) {
+      if (this.build) this.req.place = true;
+      else this.req.lock = true;
+    }
+  }
+
+  /** Gira a câmera; com alvo travado, um deslize maior que `flick` troca de alvo. */
+  private lookBy(dx: number, dy: number, rate: number, flick: number) {
+    if (this.lock >= 0) {
+      this.swipe += dx;
+      if (Math.abs(this.swipe) < flick) return;
+      const next = this.pickLock(LOCK_RANGE, this.swipe > 0 ? 1 : -1);
+      if (next) {
+        this.lock = next.id;
+        this.audio.lock();
+      }
+      this.swipe = 0;
+      return;
+    }
+    const turn = rate * this.prefs.look;
+    this.owedYaw -= dx * turn;
+    this.owedPitch += dy * turn * (rate === MOUSE_TURN ? 0.85 : 0.68) * (this.prefs.invertY ? -1 : 1);
+    this.camFree = 1.6;
   }
 
   unlock() {
@@ -752,6 +875,13 @@ export class NascenteEngine {
     this.canvas.removeEventListener("pointermove", this.onPointerMove);
     window.removeEventListener("pointerup", this.onPointerUp);
     window.removeEventListener("pointercancel", this.onPointerUp);
+    this.canvas.removeEventListener("mousedown", this.onMouseDown);
+    window.removeEventListener("mouseup", this.onMouseUp);
+    document.removeEventListener("pointerlockchange", this.onMouseLock);
+    document.removeEventListener("pointerlockerror", this.onMouseDeny);
+    this.canvas.removeEventListener("pointerleave", this.onMouseOut);
+    this.onMouse = null;
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
     this.canvas.removeEventListener("wheel", this.onWheel);
     this.canvas.removeEventListener("contextmenu", this.onContext);
     this.ro.disconnect();
@@ -863,6 +993,7 @@ export class NascenteEngine {
         this.acc -= DT;
       }
     }
+    if (this.veiled) return;
     this.buildBudget(1);
     this.renderWorld(this.paused ? 0 : delta);
   }
@@ -937,10 +1068,11 @@ export class NascenteEngine {
       this.camFree = 0.35;
     }
     if (this.edge("KeyF")) this.req.attack = true;
-    if (this.edge("Digit1")) this.req.skill = 0;
-    if (this.edge("Digit2")) this.req.skill = 1;
-    if (this.edge("Digit3")) this.req.skill = 2;
-    if (this.edge("Digit4")) this.req.skill = 3;
+    for (let i = 0; i < 9; i++) {
+      if (!this.edge(`Digit${i + 1}`)) continue;
+      if (this.build) this.selectBlock(i);
+      else if (i < 4) this.req.skill = i;
+    }
     if (this.edge("Space")) this.req.jump = true;
     if (this.edge("ShiftLeft") || this.edge("ShiftRight")) this.req.dodge = true;
     if (this.edge("KeyB")) this.req.build = true;
@@ -949,6 +1081,10 @@ export class NascenteEngine {
     if (this.edge("KeyR")) this.req.lock = true;
     if (this.req.lock) this.toggleLock();
     this.keepLock(dt);
+    // Movimento lento do mouse não acumula até virar troca de alvo.
+    if (this.mouseHeld || this.mouseFree) this.swipe *= Math.exp(-dt * 5);
+    // Cursor solto encostado na borda continua girando.
+    if (this.mouseEdge !== 0 && this.lock < 0) this.owedYaw -= this.mouseEdge * 2.4 * this.prefs.look * dt;
 
     if (this.req.build) {
       this.build = !this.build;
@@ -1351,47 +1487,43 @@ export class NascenteEngine {
     this.trail.length = 0;
   }
 
-  private paintTrail(active: boolean) {
-    // Duas armas: o rastro segue a mão que está batendo.
-    const left = this.player.left || this.combat.cls.weapon === "bow";
+  /** Rastro da lâmina: guarda ponta e meio do fio por um instante e liga os pontos com curva. */
+  private paintTrail(active: boolean, dt: number) {
+    const tr = this.trail;
+    for (const s of tr) s.age += dt;
+    while (tr.length && (tr[0].age > 0.14 || tr.length > 12)) tr.shift();
     if (active) {
-      (left ? this.hero.tipL : this.hero.tipR).getWorldPosition(this.tip);
-      this.trail.push(this.tip.x, this.tip.y, this.tip.z);
-      const max = 18 * 3;
-      if (this.trail.length > max) this.trail.splice(0, this.trail.length - max);
-    } else if (this.trail.length > 3) this.trail.splice(0, 3);
-    else this.trail.length = 0;
-    const n = Math.floor(this.trail.length / 3);
-    if (n < 2) {
-      this.trailMesh.visible = false;
-      return;
+      // Duas armas: o rastro segue a mão que está batendo.
+      const left = this.player.left || this.combat.cls.weapon === "bow";
+      const tip = (left ? this.hero.tipL : this.hero.tipR).getWorldPosition(new THREE.Vector3());
+      const mid = (left ? this.hero.rootL : this.hero.rootR).getWorldPosition(new THREE.Vector3()).lerp(tip, 0.45);
+      tr.push({ age: 0, tip, mid });
     }
+    const n = tr.length;
+    this.trailMesh.visible = n > 1;
+    if (n < 2) return;
     const pos = this.trailGeo.getAttribute("position") as THREE.BufferAttribute;
-    const arr = pos.array as Float32Array;
-    for (let i = 0; i < n; i++) {
-      const x = this.trail[i * 3];
-      const y = this.trail[i * 3 + 1];
-      const z = this.trail[i * 3 + 2];
-      const px = i > 0 ? this.trail[(i - 1) * 3] : x;
-      const pz = i > 0 ? this.trail[(i - 1) * 3 + 2] : z;
-      let dx = x - px;
-      let dz = z - pz;
-      const len = Math.hypot(dx, dz) || 1;
-      dx /= len;
-      dz /= len;
-      const w = 0.02 + (i / n) * 0.12;
-      const o = i * 6;
-      arr[o] = x - dz * w;
-      arr[o + 1] = y;
-      arr[o + 2] = z + dx * w;
-      arr[o + 3] = x + dz * w;
-      arr[o + 4] = y + 0.03;
-      arr[o + 5] = z - dx * w;
+    const col = this.trailGeo.getAttribute("color") as THREE.BufferAttribute;
+    const count = Math.min(TRAIL, (n - 1) * 5 + 1);
+    const curve = (a: number, b: number, c: number, d: number, t: number) =>
+      b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+    for (let i = 0; i < count; i++) {
+      const f = (i / (count - 1)) * (n - 1);
+      const k = Math.min(n - 2, Math.floor(f));
+      const t = f - k;
+      const a = tr[Math.max(0, k - 1)];
+      const b = tr[k];
+      const c = tr[k + 1];
+      const d = tr[Math.min(n - 1, k + 2)];
+      for (const [at, side] of [[0, "tip"], [1, "mid"]] as const) {
+        const [pa, pb, pc, pd] = [a[side], b[side], c[side], d[side]];
+        pos.setXYZ(i * 2 + at, curve(pa.x, pb.x, pc.x, pd.x, t), curve(pa.y, pb.y, pc.y, pd.y, t), curve(pa.z, pb.z, pc.z, pd.z, t));
+        const lit = at ? 0 : Math.max(0, 1 - (b.age + (c.age - b.age) * t) / 0.14) ** 1.4;
+        col.setXYZ(i * 2 + at, lit, lit, lit);
+      }
     }
-    pos.needsUpdate = true;
-    this.trailGeo.setDrawRange(0, (n - 1) * 6);
-    this.trailGeo.computeBoundingSphere();
-    this.trailMesh.visible = true;
+    pos.needsUpdate = col.needsUpdate = true;
+    this.trailGeo.setDrawRange(0, (count - 1) * 6);
   }
 
   private facePrey(range: number) {
@@ -2327,7 +2459,8 @@ export class NascenteEngine {
       glide: this.gliding,
     });
     g.updateMatrixWorld(true);
-    this.paintTrail(p.poseT > 0.26 && p.poseT < 0.62 && !this.combat.cls.basic.shot);
+    const cuts = this.combat.run ? this.combat.run.dom.acts.some((a) => a.k === "cut" || a.k === "execute") : !this.combat.cls.basic.shot;
+    this.paintTrail(p.poseT > 0.26 && p.poseT < 0.62 && cuts, dt);
   }
 
   private poseMobs(dt: number, a: number) {

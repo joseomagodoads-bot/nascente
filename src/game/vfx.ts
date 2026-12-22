@@ -32,7 +32,7 @@ void main() {
 
 const FRAG = `
 varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-uniform vec3 uC; uniform float uU; uniform float uT; uniform float uA; uniform float uS; uniform int uM;
+uniform vec3 uC; uniform float uU; uniform float uT; uniform float uA; uniform float uS; uniform float uB; uniform int uM;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float n2(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -62,7 +62,7 @@ void main() {
     a = along * body * streak * 1.25; hot = along * line(vUv.y, 0.9, 0.12); a += hot; a *= 1.0 - smoothstep(0.75, 1.0, uU);
   } else if (uM == 3) {
     float f = n2(vec2(vUv.x * 14.0, vUv.y * 3.0 - uT * 5.0 + uS)); float edge = pow(abs(dot(normalize(vV), vN)), 1.4);
-    a = (0.45 + f) * edge * (1.0 - smoothstep(0.5, 1.0, vUv.y)); hot = pow(edge, 4.0) * 0.8;
+    a = (0.45 + f) * edge * (1.0 - smoothstep(0.5, 1.0, vUv.y)); hot = pow(edge, 4.0) * 0.55;
     a *= smoothstep(0.0, 0.08, uU) * (1.0 - smoothstep(0.45, 1.0, uU));
   } else if (uM == 4) {
     float f = n2(q * 5.0 + vec2(uT * 0.5, uS)) * n2(q * 9.0 - vec2(uT * 0.7, uS));
@@ -83,9 +83,12 @@ void main() {
     a = smoothstep(rim, rim - 0.12, r) * (0.42 + f * 0.5) + step(0.8, n2(q * 11.0 + uT)) * step(r, rim) * 0.5;
     a *= smoothstep(0.0, 0.08, uU) * (1.0 - smoothstep(0.85, 1.0, uU));
   }
-  a *= uA; if (a < 0.006) discard;
-  gl_FragColor = vec4(mix(uC, vec3(1.0), clamp(hot, 0.0, 0.85)), clamp(a, 0.0, 1.0));
+  // Some perto da lente: dentro de uma coluna de luz não se enxerga nada.
+  a = clamp(a * uA, 0.0, 1.0) * smoothstep(0.7, 2.6, length(vV)); if (a < 0.006) discard;
+  gl_FragColor = vec4(mix(uC, vec3(1.0), clamp(hot, 0.0, 0.7)), 1.0);
   #include <colorspace_fragment>
+  // Cobre parte do fundo, para a cor não virar branco sobre a grama clara.
+  gl_FragColor = vec4(gl_FragColor.rgb * a, a * uB);
 }`;
 
 type FxMat = THREE.ShaderMaterial;
@@ -238,6 +241,13 @@ function glowTex() {
   return t;
 }
 
+const hsl = { h: 0, s: 0, l: 0 };
+/** A mesma cor, mais viva: a luz já clareia sozinha ao somar. */
+function vivid(c: THREE.Color, hue: number) {
+  c.set(hue).getHSL(hsl);
+  if (hsl.s > 0.15) c.setHSL(hsl.h, Math.min(1, hsl.s * 1.35), Math.min(hsl.l, 0.56));
+}
+
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
 
@@ -320,11 +330,13 @@ export class Vfx {
         new THREE.ShaderMaterial({
           vertexShader: VERT,
           fragmentShader: FRAG,
-          uniforms: { uC: { value: new THREE.Color() }, uU: { value: 0 }, uT: { value: 0 }, uA: { value: 1 }, uS: { value: 0 }, uM: { value: 0 } },
+          uniforms: { uC: { value: new THREE.Color() }, uU: { value: 0 }, uT: { value: 0 }, uA: { value: 1 }, uS: { value: 0 }, uB: { value: 0 }, uM: { value: 0 } },
           transparent: true,
           depthWrite: false,
           side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
+          blending: THREE.CustomBlending,
+          blendSrc: THREE.OneFactor,
+          blendDst: THREE.OneMinusSrcAlphaFactor,
         }),
       );
     mesh.geometry = geo;
@@ -334,13 +346,13 @@ export class Vfx {
     mesh.frustumCulled = true;
     mesh.renderOrder = 5;
     const un = mesh.material.uniforms;
-    (un.uC.value as THREE.Color).set(hue);
+    vivid(un.uC.value as THREE.Color, hue);
     un.uU.value = 0;
     un.uA.value = alpha;
     un.uM.value = mode;
     un.uS.value = (this.seed = (this.seed * 7.13 + 3.7) % 97);
     // Pó e veneno escurecem o chão em vez de acender.
-    mesh.material.blending = mode === Mode.Pool ? THREE.NormalBlending : THREE.AdditiveBlending;
+    un.uB.value = mode === Mode.Pool ? 1 : mode === Mode.Dome ? 0.35 : 0.72;
     this.scene.add(mesh);
     const live: Live = { mesh, t: 0, dur, tick, end: () => this.pool.push(mesh) };
     this.live.push(live);
@@ -349,7 +361,9 @@ export class Vfx {
 
   /** Encerra antes da hora, com o mesmo sumiço suave. */
   stop(live: Live) {
-    live.t = Math.max(live.t, live.dur * 0.92);
+    if (live.t > live.dur * 0.92) return;
+    live.dur = 3;
+    live.t = 2.76;
   }
 
   ring(x: number, y: number, z: number, r: number, hue: number, dur = 0.5) {
@@ -373,17 +387,18 @@ export class Vfx {
     mesh.scale.setScalar(r);
     return live;
   }
-  pillar(x: number, y: number, z: number, r: number, hue: number, tall = 9, dur = 0.75) {
+  pillar(x: number, y: number, z: number, size: number, hue: number, tall = 9, dur = 0.75, glow = 1) {
+    const r = Math.min(size, 1.25);
     for (const k of [1, 0.55]) {
-      const { mesh } = this.take(column, Mode.Column, hue, dur, k === 1 ? 0.9 : 1.2, (u) => mesh.scale.set(r * k * (1 + u * 0.12), tall, r * k * (1 + u * 0.12)));
+      const { mesh } = this.take(column, Mode.Column, hue, dur, (k === 1 ? 0.45 : 0.6) * glow, (u) => mesh.scale.set(r * k * (1 + u * 0.12), tall, r * k * (1 + u * 0.12)));
       mesh.position.set(x, y, z);
       mesh.scale.set(r * k, tall, r * k);
     }
     this.flash(x, y, z, hue, 1.4);
     this.bursts.emit(x, y + 0.2, z, { n: 18, color: hue, size: 0.2, speed: r * 1.4, up: 5, life: 0.7, spread: r * 0.7 });
   }
-  dome(hue: number, r: number, dur: number, follow: () => THREE.Vector3) {
-    const { mesh, live } = this.take(dome, Mode.Dome, hue, dur, 0.85, () => mesh.position.copy(follow()));
+  dome(hue: number, r: number, dur: number, follow: () => THREE.Vector3, alpha = 0.85) {
+    const { mesh, live } = this.take(dome, Mode.Dome, hue, dur, alpha, () => mesh.position.copy(follow()));
     mesh.position.copy(follow());
     mesh.scale.setScalar(r);
     return live;
@@ -592,7 +607,7 @@ export class Vfx {
         old.mesh.geometry = src.geometry;
         g = old;
       } else {
-        const mat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+        const mat = new THREE.MeshBasicMaterial({ transparent: true });
         const mesh = new THREE.SkinnedMesh(src.geometry, mat);
         const sk = new THREE.Skeleton(src.skeleton.bones);
         // Osso congelado: a pose é copiada uma vez e não acompanha mais o herói.
@@ -614,8 +629,8 @@ export class Vfx {
     g.mesh.matrix.copy(src.matrixWorld);
     this.scene.add(g.mesh);
     const mat = g.mat;
-    mat.color.set(hue);
-    this.live.push({ mesh: g.mesh, t: 0, dur, tick: (u) => (mat.opacity = 0.42 * (1 - u)) });
+    vivid(mat.color, hue);
+    this.live.push({ mesh: g.mesh, t: 0, dur, tick: (u) => (mat.opacity = 0.4 * (1 - u)) });
     mat.opacity = 0.42;
   }
 
@@ -703,11 +718,11 @@ export class Vfx {
         break;
       case "buff":
         this.ring(x, y, z, 1.7, hue, 0.45);
-        this.pillar(x, y, z, 0.75, hue, 3.4, 0.6);
+        this.pillar(x, y, z, 0.75, hue, 3.4, 0.6, 0.6);
         if (a.wings) this.wings(hue, a.t ?? 6, () => this.back(hero));
         break;
       case "heal":
-        this.pillar(x, y, z, 0.85, 0xb8f0a0, 3.2, 0.7);
+        this.pillar(x, y, z, 0.85, 0xb8f0a0, 3.2, 0.7, 0.6);
         this.sigil(x, y, z, 1.4, 0xb8f0a0, 0.8);
         break;
       case "shield":
