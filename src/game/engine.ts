@@ -26,8 +26,10 @@ import { createAudio, type AudioBus } from "@/game/audio";
 import { itemDef, countOf, give, type Arm, type Family, type ItemId } from "@/game/gear";
 import { loadPrefs, type Prefs } from "@/game/prefs";
 import { writeSave, type Save } from "@/game/save";
-import { Atmosphere, Bursts, makeDecoMaterial, makeFeatureMaterial, makeWaterMaterial } from "@/game/atmosphere";
-import { CHUNK, CHUNKS, SPAWN_X, SPAWN_Z, WORLD, World, type Surface } from "@/game/world";
+import { Atmosphere, Bursts } from "@/game/atmosphere";
+import { SURVEY, Terrain } from "@/game/terrain";
+import { SITES } from "@/game/structures";
+import { MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, WORLD, World } from "@/game/world";
 import { Works, type Done, type Target } from "@/game/works";
 import { dropGroup } from "@/game/props";
 import { makeCreature, makeHero, poseHero, type Rig } from "@/game/creatures";
@@ -98,6 +100,8 @@ type Mob = {
   /** Desistiu da caça e está voltando para casa. */
   back: boolean;
   lit: boolean;
+  /** Está esmaecido pela distância. */
+  veiled?: boolean;
 };
 
 type Bolt = {
@@ -130,11 +134,14 @@ type Cell = { x: number; y: number; z: number };
 
 const DT = 1 / 60;
 const DYING = 0.95;
-const VIEW = 3;
+/** Além disto o monstro não é desenhado; ele aparece e some esmaecendo. */
+const MOB_SIGHT = 88;
+/** Nascer à vista, em campo aberto, só daqui para lá. */
+const MOB_OPEN = 80;
 const STAMINA = 100;
 const RUN_SPEED = 5.7;
 const HERO_R = 0.3;
-const MOB_POOL = 16;
+const MOB_POOL = 22;
 /** Raio de paz em volta da fogueira. */
 const CAMP_R = 13;
 /** Por quanto tempo um botão apertado cedo demais ainda vale. */
@@ -182,11 +189,7 @@ export class NascenteEngine {
   private readonly ndc = new THREE.Vector2(0, 0.08);
   private readonly look = new THREE.Vector3();
   private readonly proj = new THREE.Vector3();
-  private readonly terrainMat: THREE.MeshLambertMaterial;
-  private readonly glowMat: THREE.MeshBasicMaterial;
-  private readonly featureMat: THREE.MeshLambertMaterial;
-  private readonly decoMat: THREE.MeshLambertMaterial;
-  private readonly waterMat: THREE.MeshLambertMaterial;
+  private readonly terrain: Terrain;
   private readonly clock = { value: 0 };
   private readonly heroView = { value: new THREE.Vector3(0, 0, -5) };
   private readonly air: Atmosphere;
@@ -227,7 +230,7 @@ export class NascenteEngine {
   private readonly focus = new THREE.Vector3();
   private turn = 0;
   private hitStop = 0;
-  private lastChunk = "";
+  private place = "";
   private slow = 0;
   private watch = 0;
   private quality = 0;
@@ -235,9 +238,6 @@ export class NascenteEngine {
   private fireT = 0;
   private stepSide = 1;
   private strafe = 0;
-  private readonly chunks = new Map<string, { group: THREE.Group; geos: THREE.BufferGeometry[] }>();
-  private readonly dirty = new Set<string>();
-  private readonly active = new Set<string>();
   private readonly keys = new Set<string>();
   private readonly down = new Set<string>();
   private readonly prev = new Set<string>();
@@ -263,7 +263,6 @@ export class NascenteEngine {
   private readonly mobs: Mob[] = [];
   private readonly bolts: Bolt[] = [];
   private readonly floaters: Floater[] = [];
-  private readonly mapImg: HTMLCanvasElement;
   private camYaw = 0;
   private camFree = 0;
   private camDist = 5.1;
@@ -318,7 +317,7 @@ export class NascenteEngine {
 
   private player = {
     x: SPAWN_X,
-    y: 6,
+    y: SPAWN_Y,
     z: SPAWN_Z,
     yaw: 0,
     vy: 0,
@@ -344,7 +343,7 @@ export class NascenteEngine {
     deadT: 0,
     deadText: "",
     ox: SPAWN_X,
-    oy: 6,
+    oy: SPAWN_Y,
     oz: SPAWN_Z,
     lift: 0,
     face: 0,
@@ -389,7 +388,7 @@ export class NascenteEngine {
     this.world.loadEdits(save.placed, save.carved);
     this.audio = createAudio();
     this.player.x = save.x || SPAWN_X;
-    this.player.y = save.y || 6;
+    this.player.y = save.y || SPAWN_Y;
     this.player.z = save.z || SPAWN_Z;
     this.player.yaw = this.player.face = save.yaw || 0;
     this.camYaw = save.cam || 0;
@@ -399,17 +398,19 @@ export class NascenteEngine {
     this.player.hp = Math.min(this.player.maxHp, save.hp > 0 && save.hp < 9000 ? save.hp : this.player.maxHp);
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.camera = new THREE.PerspectiveCamera(48, 1, 0.08, 90);
+    this.camera = new THREE.PerspectiveCamera(48, 1, 0.12, 760);
     this.air = new Atmosphere(this.scene, 150);
     this.bursts = new Bursts(this.scene);
 
-    this.terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.featureMat = makeFeatureMaterial(this.heroView);
-    this.decoMat = makeDecoMaterial(this.clock);
-    this.glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
-    this.waterMat = makeWaterMaterial(this.clock);
+    this.terrain = new Terrain(this.world, this.scene, this.renderer, this.air.sky, this.heroView);
+    if (window.matchMedia?.("(pointer: coarse)").matches) {
+      this.terrain.setLevel(1);
+      this.air.setShadow(1536);
+    }
 
     const race = raceById(save.soul.race);
     const hero = makeHero(race.cloth, race.skin, 0xd8d2c6);
@@ -481,7 +482,7 @@ export class NascenteEngine {
     this.scene.add(this.ghost);
 
     const camp = new THREE.Group();
-    camp.position.set(SPAWN_X + 1.4, 6, SPAWN_Z + 0.2);
+    camp.position.set(SPAWN_X + 1.4, SPAWN_Y, SPAWN_Z + 0.2);
     this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.8, 7), new THREE.MeshBasicMaterial({ color: 0xf08a3a }));
     this.flame.position.y = 0.45;
     const core = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.5, 6), new THREE.MeshBasicMaterial({ color: 0xffe0a0 }));
@@ -490,7 +491,8 @@ export class NascenteEngine {
     this.flame.add(core);
     this.fireLight = new THREE.PointLight(0xff9a4a, 9, 9, 1.8);
     this.fireLight.position.y = 1.1;
-    camp.add(this.flame, this.fireLight);
+    camp.add(this.flame);
+    this.scene.add(this.fireLight);
     const wood = new THREE.MeshLambertMaterial({ color: 0x5a3822 });
     const stone = new THREE.MeshLambertMaterial({ color: 0x6d6a66, flatShading: true });
     for (let i = 0; i < 4; i++) {
@@ -526,7 +528,7 @@ export class NascenteEngine {
       world: this.world,
       scene: this.scene,
       player: this.player,
-      mark: (x, z) => this.mark(x, z),
+      mark: (x, z) => this.terrain.touch(x, z),
       say: (text) => this.say(text),
       float: (x, y, z, text, color) => this.floatAt(x, y, z, text, color),
       chips: (x, y, z, color, n) => this.bursts.emit(x, y, z, { n, color, size: 0.1, speed: 2.8, up: 2.2, life: 0.5, spread: 0.3, fall: 8 }),
@@ -536,11 +538,6 @@ export class NascenteEngine {
         Math.hypot(this.player.x - x, this.player.z - z) < r || this.mobs.some((m) => m.alive && Math.hypot(m.x - x, m.z - z) < r),
     });
     this.applyArm();
-
-    this.mapImg = document.createElement("canvas");
-    this.mapImg.width = WORLD_PX;
-    this.mapImg.height = WORLD_PX;
-    this.paintMap();
 
     for (let i = 0; i < 5; i++) {
       const ping = document.createElement("div");
@@ -713,8 +710,8 @@ export class NascenteEngine {
     this.ro.observe(this.canvas.parentElement ?? this.canvas);
     this.resize();
     this.timer.connect(document);
-    this.buildAll();
-    for (let i = 0; i < 11; i++) this.spawnWild(true);
+    this.terrain.warm(this.player.x, this.player.z);
+    for (let i = 0; i < 14; i++) this.spawnWild(true);
     window.__controlsTest = {
       getYaw: () => this.player.yaw,
       getSpeed: () => this.planar,
@@ -947,11 +944,8 @@ export class NascenteEngine {
     this.canvas.removeEventListener("contextmenu", this.onContext);
     this.ro.disconnect();
     if (window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
-    for (const c of this.chunks.values()) {
-      for (const g of c.geos) g.dispose();
-    }
-    for (const m of [this.terrainMat, this.featureMat, this.decoMat, this.glowMat, this.waterMat]) m.dispose();
     this.works.dispose();
+    this.terrain.dispose();
     this.air.dispose();
     this.bursts.dispose();
     for (const ping of this.pings) ping.remove();
@@ -1018,24 +1012,6 @@ export class NascenteEngine {
     return n;
   }
 
-  private paintMap() {
-    const ctx = this.mapImg.getContext("2d");
-    if (!ctx) return;
-    const img = ctx.createImageData(WORLD_PX, WORLD_PX);
-    for (let z = 0; z < WORLD_PX; z++) {
-      for (let x = 0; x < WORLD_PX; x++) {
-        const id = this.world.biomeId(x, z);
-        const biome = BIOMES.find((b) => b.id === id)!;
-        const i = (z * WORLD_PX + x) * 4;
-        img.data[i] = Math.round(biome.top[0] * 255);
-        img.data[i + 1] = Math.round(biome.top[1] * 255);
-        img.data[i + 2] = Math.round(biome.top[2] * 255);
-        img.data[i + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-
   private frame() {
     if (this.disposed) return;
     this.timer.update();
@@ -1053,13 +1029,12 @@ export class NascenteEngine {
         this.acc -= DT;
       }
     }
-    this.buildBudget(1);
     this.renderWorld(this.paused ? 0 : delta);
   }
 
-  /** Aparelho que não segura 40 quadros perde primeiro resolução, depois sombra. */
+  /** Aparelho que não segura 40 quadros perde resolução, depois alcance, depois sombra. */
   private tuneQuality(delta: number) {
-    if (delta > 0.25 || this.quality >= 2 || this.paused) return;
+    if (delta > 0.25 || this.quality >= 3 || this.paused) return;
     this.watch += delta;
     if (this.watch < 2) return;
     this.slow += (delta - this.slow) * 0.03;
@@ -1068,17 +1043,18 @@ export class NascenteEngine {
     this.watch = 0;
     this.slow = 0;
     if (this.quality === 1 && this.dpr > 1) this.resize();
-    else {
+    else if (this.quality <= 2) {
       this.quality = 2;
-      this.air.sun.castShadow = false;
-    }
+      this.terrain.setLevel(2);
+      this.air.setShadow(1024);
+    } else this.air.sun.castShadow = false;
   }
 
   private putPlayer(x: number, z: number) {
     const p = this.player;
     p.x = p.ox = x;
     p.z = p.oz = z;
-    p.y = this.world.standY(x, z) ?? this.world.floorY(x, z, 21);
+    p.y = this.world.standY(x, z) ?? this.world.floorY(x, z, MAX_Y - 1);
     p.oy = p.y;
     p.vy = 0;
     p.lift = 0;
@@ -1204,7 +1180,7 @@ export class NascenteEngine {
     if (this.spawnT <= 0) {
       this.spawnT = 1.1;
       const wild = this.mobs.filter((m) => m.team === "wild" && m.alive).length;
-      const cap = 11 + Math.min(MOB_POOL - 11, Math.floor(p.level / 2));
+      const cap = 14 + Math.min(MOB_POOL - 14, Math.floor(p.level / 2));
       if (wild < cap) this.spawnWild();
     }
 
@@ -1225,6 +1201,7 @@ export class NascenteEngine {
       this.hudT = 0;
       this.pushHud(false);
       this.drawMinimap();
+      this.notePlace();
     }
     if (this.saveT >= 4) {
       this.saveT = 0;
@@ -1338,7 +1315,7 @@ export class NascenteEngine {
       }
       // Manche até a metade anda; cheio corre.
       const pace = inp.len === 0 ? 0 : inp.len < 0.55 ? 0.36 : 0.36 + ((inp.len - 0.55) / 0.45) * 0.64;
-      let max = RUN_SPEED * race.spd * p.speedMul;
+      let max = RUN_SPEED * race.spd * p.speedMul * (1 - this.world.wet(p.x, p.y, p.z) * 0.4);
       if (this.sprinting) max *= SPRINT;
       // Travado no alvo, recuar e andar de lado é mais lento que avançar.
       else if (foe) max *= 0.74 + Math.max(0, inp.y) * 0.2 - Math.max(0, -inp.y) * 0.12;
@@ -1476,8 +1453,8 @@ export class NascenteEngine {
       if (inX < inZ) b.x -= cx * (inX + eps);
       else b.z -= cz * (inZ + eps);
     }
-    b.x = Math.min(WORLD - 2.4, Math.max(2.4, b.x));
-    b.z = Math.min(WORLD - 2.4, Math.max(2.4, b.z));
+    b.x = Math.min(WORLD - 9.4, Math.max(9.4, b.x));
+    b.z = Math.min(WORLD - 9.4, Math.max(9.4, b.z));
   }
 
   private rollSafe() {
@@ -2022,7 +1999,7 @@ export class NascenteEngine {
     p.dead = false;
     p.hp = p.maxHp;
     this.putPlayer(SPAWN_X, SPAWN_Z);
-    this.buildAll();
+    this.terrain.warm(p.x, p.z, p.y);
     p.buffT = 0;
     p.buff = "";
     p.dmgMul = p.speedMul = 1;
@@ -2138,7 +2115,8 @@ export class NascenteEngine {
           m.wz = r ? m.homeZ + Math.sin(a) * r : m.z;
           m.wander = 2 + Math.random() * 3;
         }
-        if (m.team === "wild" && Math.hypot(m.x - p.x, m.z - p.z) > 58) {
+        const away = Math.hypot(m.x - p.x, m.z - p.z);
+        if (m.team === "wild" && (away > 60 || Math.abs(m.y - p.y) > 15) && (away > MOB_SIGHT + 8 || !this.exposed(m.x, m.y, m.z))) {
           this.relocate(m);
           continue;
         }
@@ -2349,33 +2327,55 @@ export class NascenteEngine {
     return MONSTERS[kind].name;
   }
 
+  /** O ponto está na frente da câmera e sem relevo nem parede tapando? */
+  private exposed(x: number, y: number, z: number): boolean {
+    const dx = x - this.camera.position.x;
+    const dz = z - this.camera.position.z;
+    const half = Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect);
+    const ahead = (dx * -Math.sin(this.camYaw) + dz * -Math.cos(this.camYaw)) / (Math.hypot(dx, dz) || 1);
+    if (ahead < Math.cos(Math.min(1.5, half + 0.35))) return false;
+    const c = this.camera.position;
+    return this.world.sees(c.x, c.y, c.z, x, y + 1.7, z);
+  }
+
   /**
-   * Lugar para uma cria nascer. Dentro do campo de visão, só depois do fim da
-   * neblina; fora dele, longe o bastante para não brotar nas costas.
+   * Lugar para uma cria nascer: fora da câmera, atrás de relevo ou construção,
+   * ou tão longe que ainda nem é desenhada.
    * `first` é o povoamento inicial, antes do primeiro quadro aparecer.
    */
   private findSpot(first = false): { x: number; y: number; z: number } | null {
     const p = this.player;
-    const lookX = -Math.sin(this.camYaw);
-    const lookZ = -Math.cos(this.camYaw);
-    const half = Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect);
-    const edge = Math.cos(Math.min(1.5, half + 0.35));
-    const fogEnd = this.air.fog.far;
-    for (let i = 0; i < 30; i++) {
+    if (this.world.caveAt(p.x, p.y + 0.5, p.z)) {
+      const hide = Math.min(MOB_SIGHT, this.air.fog.far * 0.6);
+      for (let i = 0; i < 12; i++) {
+        const spot = this.world.caveSpot(p.x, p.y + 0.5, p.z, 16, 48);
+        if (!spot || this.mobs.some((m) => m.alive && Math.abs(m.y - spot.y) < 6 && Math.hypot(m.x - spot.x, m.z - spot.z) < 5)) continue;
+        if (!first && Math.hypot(spot.x - p.x, spot.z - p.z) < hide + 2 && this.exposed(spot.x, spot.y, spot.z)) continue;
+        return spot;
+      }
+      return null;
+    }
+    for (let i = 0; i < 24; i++) {
       const a = Math.random() * Math.PI * 2;
-      const dx = Math.cos(a);
-      const dz = Math.sin(a);
-      const seen = dx * lookX + dz * lookZ > edge;
-      const near = first ? 15 : seen ? fogEnd + 1 : 24;
-      const d = near + Math.random() * (first ? 27 : 12);
-      const x = p.x + dx * d;
-      const z = p.z + dz * d;
-      if (x < 4 || z < 4 || x > WORLD - 4 || z > WORLD - 4) continue;
+      const d = first ? 18 + Math.random() * 34 : 28 + Math.random() * 24;
+      let x = p.x + Math.cos(a) * d;
+      let z = p.z + Math.sin(a) * d;
+      if (x < 12 || z < 12 || x > WORLD - 12 || z > WORLD - 12) continue;
+      let y = this.world.standY(x, z);
+      if (y === null) continue;
+      if (!first && this.exposed(x, y, z)) {
+        // Campo aberto: empurra para além do que se enxerga.
+        const go = MOB_OPEN + Math.random() * 10;
+        x = p.x + Math.cos(a) * go;
+        z = p.z + Math.sin(a) * go;
+        y = this.world.standY(x, z);
+        if (y === null) continue;
+      }
+      // Dentro da muralha dos homens é lugar seguro, e ninguém nasce na água.
+      if (y < WATER || this.world.placeAt(x, z)?.id === "cidade") continue;
       if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < CAMP_R + 2) continue;
       if (this.works.landAt(x, z)) continue;
       if (this.mobs.some((m) => m.alive && Math.hypot(m.x - x, m.z - z) < 5)) continue;
-      const y = this.world.standY(x, z);
-      if (y === null || y < 2) continue;
       return { x, y, z };
     }
     return null;
@@ -2512,7 +2512,7 @@ export class NascenteEngine {
     }
     if (!this.world.placeCell(cell.x, cell.y, cell.z, this.block)) return;
     this.save.bag[this.block] -= 1;
-    this.mark(cell.x, cell.z);
+    this.terrain.touch(cell.x, cell.z);
     this.audio.place();
   }
 
@@ -2524,117 +2524,13 @@ export class NascenteEngine {
     const got = this.world.breakCell(cell.x, cell.y, cell.z);
     if (got === null) return;
     this.save.bag[got] = Math.min(200, (this.save.bag[got] ?? 0) + 1);
-    this.mark(cell.x, cell.z);
+    this.terrain.touch(cell.x, cell.z);
     this.audio.place();
   }
 
   private refuse(why: string) {
     this.say(why);
     this.audio.deny();
-  }
-
-  private mark(x: number, z: number) {
-    const cx = Math.floor(x / CHUNK);
-    const cz = Math.floor(z / CHUNK);
-    this.dirty.add(`${cx},${cz}`);
-    if (x % CHUNK === 0) this.dirty.add(`${cx - 1},${cz}`);
-    if (x % CHUNK === CHUNK - 1) this.dirty.add(`${cx + 1},${cz}`);
-    if (z % CHUNK === 0) this.dirty.add(`${cx},${cz - 1}`);
-    if (z % CHUNK === CHUNK - 1) this.dirty.add(`${cx},${cz + 1}`);
-  }
-
-  private wantChunks() {
-    const pcx = Math.floor(this.player.x / CHUNK);
-    const pcz = Math.floor(this.player.z / CHUNK);
-    const here = `${pcx},${pcz}`;
-    if (here === this.lastChunk) return;
-    this.lastChunk = here;
-    const need = new Set<string>();
-    for (let dz = -VIEW; dz <= VIEW; dz++) {
-      for (let dx = -VIEW; dx <= VIEW; dx++) {
-        const cx = pcx + dx;
-        const cz = pcz + dz;
-        if (cx < 0 || cz < 0 || cx >= CHUNKS || cz >= CHUNKS) continue;
-        const id = `${cx},${cz}`;
-        need.add(id);
-        if (!this.chunks.has(id)) this.dirty.add(id);
-      }
-    }
-    for (const id of this.active) {
-      if (!need.has(id)) {
-        const rec = this.chunks.get(id);
-        if (rec) {
-          this.scene.remove(rec.group);
-          for (const g of rec.geos) g.dispose();
-          this.chunks.delete(id);
-        }
-      }
-    }
-    this.active.clear();
-    for (const id of need) this.active.add(id);
-  }
-
-  private buildAll() {
-    this.buildBudget(CHUNKS * CHUNKS);
-  }
-
-  private buildBudget(n: number) {
-    this.wantChunks();
-    if (!this.dirty.size) return;
-    const far = (id: string) => {
-      const [cx, cz] = id.split(",").map(Number);
-      return Math.hypot((cx + 0.5) * CHUNK - this.player.x, (cz + 0.5) * CHUNK - this.player.z);
-    };
-    // O que o jogador acabou de cavar ou erguer vem primeiro.
-    const queue = [...this.dirty].sort((a, b) => far(a) - far(b));
-    let built = 0;
-    for (const id of queue) {
-      if (built >= n) break;
-      this.dirty.delete(id);
-      if (!this.active.has(id)) continue;
-      const [cx, cz] = id.split(",").map(Number);
-      this.rebuild(cx, cz);
-      built++;
-    }
-  }
-
-  private rebuild(cx: number, cz: number) {
-    const id = `${cx},${cz}`;
-    const prev = this.chunks.get(id);
-    if (prev) {
-      this.scene.remove(prev.group);
-      for (const g of prev.geos) g.dispose();
-    }
-    const data = this.world.buildChunk(cx, cz);
-    const group = new THREE.Group();
-    const geos: THREE.BufferGeometry[] = [];
-    const add = (part: Surface | null, material: THREE.Material, casts: boolean, sway?: Float32Array) => {
-      if (!part) return;
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(part.pos, 3));
-      geo.setAttribute("normal", new THREE.BufferAttribute(part.norm, 3));
-      geo.setAttribute("color", new THREE.BufferAttribute(part.col, 3));
-      if (sway) geo.setAttribute("sway", new THREE.BufferAttribute(sway, 1));
-      const mesh = new THREE.Mesh(geo, material);
-      mesh.castShadow = casts;
-      mesh.receiveShadow = material !== this.glowMat;
-      mesh.matrixAutoUpdate = false;
-      group.add(mesh);
-      geos.push(geo);
-    };
-    add(data.ground, this.terrainMat, true);
-    add(data.feature, this.featureMat, true);
-    add(data.deco, this.decoMat, false, data.deco?.sway);
-    add(data.glow, this.glowMat, false);
-    if (data.water) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(data.water, 3));
-      geo.computeVertexNormals();
-      group.add(new THREE.Mesh(geo, this.waterMat));
-      geos.push(geo);
-    }
-    this.scene.add(group);
-    this.chunks.set(id, { group, geos });
   }
 
   private renderWorld(dt: number) {
@@ -2648,17 +2544,25 @@ export class NascenteEngine {
 
     this.poseBody(dt, x, y, z);
     this.placeCamera(dt, x, y, z);
-    this.air.update(dt, this.t, biome.id, this.camera.position, x, y, z, this.camSnap);
+    this.air.update(dt, this.t, biome.id, this.camera.position, x, y, z, this.camSnap, this.world.caveAt(p.x, p.y + 0.5, p.z));
+    this.terrain.update(x, z, this.camera.position, p.y);
     this.camSnap = false;
     this.bursts.update(dt);
 
     this.flame.scale.set(1 + Math.sin(this.t * 11) * 0.08, 0.9 + Math.sin(this.t * 14) * 0.16, 1 + Math.cos(this.t * 9) * 0.08);
     this.flame.rotation.y = this.t * 2;
-    this.fireLight.intensity = 8 + Math.sin(this.t * 13) * 1.2 + Math.sin(this.t * 7.3) * 1.2;
+const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
+    // Embaixo da terra a mesma luz vira a tocha do herói.
+    const below = this.air.under > 0.35;
+    if (below) this.fireLight.position.set(x, y + 2.3, z);
+    else this.fireLight.position.set(SPAWN_X + 1.4, SPAWN_Y + 1.1, SPAWN_Z + 0.2);
+    this.fireLight.distance = below ? 24 : 9;
+    this.fireLight.decay = below ? 1.3 : 1.8;
+    this.fireLight.intensity = below ? (this.air.under - 0.35) * 34 * (1 + flick * 0.5) : 8 * (1 + flick);
     this.fireT -= dt;
     if (this.fireT <= 0 && Math.hypot(x - SPAWN_X, z - SPAWN_Z) < 30) {
       this.fireT = 0.16;
-      this.bursts.emit(SPAWN_X + 1.4, 6.6, SPAWN_Z + 0.2, { n: 1, color: 0xffa050, size: 0.07, speed: 0.4, up: 2.6, life: 1.2, spread: 0.2 });
+      this.bursts.emit(SPAWN_X + 1.4, SPAWN_Y + 0.6, SPAWN_Z + 0.2, { n: 1, color: 0xffa050, size: 0.07, speed: 0.4, up: 2.6, life: 1.2, spread: 0.2 });
     }
 
     const targetMob = p.dead ? null : this.focusMob();
@@ -2734,11 +2638,12 @@ export class NascenteEngine {
 
   private poseMobs(dt: number, a: number) {
     const p = this.player;
-    const hide = this.air.fog.far + 3;
+    const hide = Math.min(MOB_SIGHT, this.air.fog.far * 0.6);
     for (const m of this.mobs) {
       const away = Math.hypot(m.x - p.x, m.z - p.z);
       m.mesh.visible = (m.alive || m.dying > 0) && away < hide + this.camReal;
       if (!m.mesh.visible) continue;
+      this.veil(m, Math.min(1, (hide + this.camReal - away) / 10));
       const gone = m.alive ? 0 : 1 - Math.max(0, m.dying) / DYING;
       const fall = Math.min(1, gone * 2.4);
       const grow = Math.min(1, 0.2 + m.age * 2.2);
@@ -2785,6 +2690,23 @@ export class NascenteEngine {
         });
       }
     }
+  }
+
+  /** Esmaece quem está no limite do que se enxerga, para ninguém brotar do nada. */
+  private veil(m: Mob, alpha: number) {
+    if (alpha >= 1 && !m.veiled) return;
+    m.veiled = alpha < 1;
+    m.mesh.traverse((obj) => {
+      const mat = (obj as THREE.Mesh).material as THREE.Material | undefined;
+      if (!mat) return;
+      if (mat.transparent !== m.veiled && mat.userData.clear !== true) {
+        if (mat.userData.clear === undefined) mat.userData.clear = mat.transparent;
+        if (mat.userData.clear) return;
+        mat.transparent = alpha < 1;
+        mat.needsUpdate = true;
+      }
+      if (!mat.userData.clear) mat.opacity = Math.max(0, alpha);
+    });
   }
 
   private placeCamera(dt: number, x: number, y: number, z: number) {
@@ -3044,7 +2966,7 @@ export class NascenteEngine {
       const x = Math.floor(o.x + d.x * t);
       const y = Math.floor(o.y + d.y * t);
       const z = Math.floor(o.z + d.z * t);
-      if (y < 0 || y >= 22) break;
+      if (y < 0 || y >= MAX_Y) break;
       if (this.world.solid(x, y, z)) {
         this.aimBreak = { x, y, z };
         this.aimPlace = last;
@@ -3066,7 +2988,7 @@ export class NascenteEngine {
       const x = Math.floor(this.player.x - Math.sin(this.player.yaw) * 1.4);
       const z = Math.floor(this.player.z - Math.cos(this.player.yaw) * 1.4);
       const foot = Math.floor(this.player.y);
-      for (const y of [foot + 1, foot, foot - 1]) {
+      for (const y of [foot + 1, foot, foot - 1, foot - 2]) {
         if (!this.world.solid(x, y, z)) continue;
         this.aimBreak = { x, y, z };
         break;
@@ -3157,26 +3079,79 @@ export class NascenteEngine {
     const ctx = this.mapCanvas.getContext("2d");
     if (!ctx) return;
     const w = this.mapCanvas.width;
-    const h = this.mapCanvas.height;
-    ctx.drawImage(this.mapImg, 0, 0, w, h);
+    const p = this.player;
+    const k = w / MAP_SPAN;
+    const left = p.x - MAP_SPAN / 2;
+    const top = p.z - MAP_SPAN / 2;
+    const cell = WORLD / SURVEY;
+    ctx.fillStyle = "#2c6076";
+    ctx.fillRect(0, 0, w, w);
+    ctx.drawImage(this.terrain.map, left / cell, top / cell, MAP_SPAN / cell, MAP_SPAN / cell, 0, 0, w, w);
     for (const m of this.mobs) {
       if (!m.alive || m.team !== "wild") continue;
       ctx.fillStyle = RANK_COLOR[m.rank];
-      ctx.fillRect((m.x / WORLD_PX) * w - 1.5, (m.z / WORLD_PX) * h - 1.5, 3, 3);
+      ctx.fillRect((m.x - left) * k - 1.5, (m.z - top) * k - 1.5, 3, 3);
     }
     const plot = this.works.mine();
     if (plot) {
-      const side = Math.max(5, ((plot.r * 2 + 1) / WORLD_PX) * w);
+      const side = Math.max(5, (plot.r * 2 + 1) * k);
       ctx.strokeStyle = "#ffc26a";
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(((plot.x + 0.5) / WORLD_PX) * w - side / 2, ((plot.z + 0.5) / WORLD_PX) * h - side / 2, side, side);
+      ctx.strokeRect((plot.x + 0.5 - left) * k - side / 2, (plot.z + 0.5 - top) * k - side / 2, side, side);
     }
-    const px = (this.player.x / WORLD_PX) * w;
-    const pz = (this.player.z / WORLD_PX) * h;
-    ctx.fillStyle = "#d06a32";
+    // As grandes construções ficam na borda, apontando o rumo.
+    for (const s of SITES) {
+      const dx = (s.x - p.x) * k;
+      const dz = (s.z - p.z) * k;
+      const f = Math.min(1, (w / 2 - 6) / Math.max(Math.abs(dx), Math.abs(dz), 1));
+      ctx.save();
+      ctx.translate(w / 2 + dx * f, w / 2 + dz * f);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = "#14100c";
+      ctx.fillRect(-5, -5, 10, 10);
+      ctx.fillStyle = SITE_COLOR[s.id];
+      ctx.fillRect(-3.4, -3.4, 6.8, 6.8);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.translate(w / 2, w / 2);
+    ctx.rotate(-p.yaw);
+    ctx.fillStyle = "#fff";
     ctx.beginPath();
-    ctx.arc(px, pz, 3.5, 0, Math.PI * 2);
+    ctx.moveTo(0, -6);
+    ctx.lineTo(4, 5);
+    ctx.lineTo(0, 2.6);
+    ctx.lineTo(-4, 5);
     ctx.fill();
+    ctx.restore();
+  }
+
+  private mouthList: { x: number; z: number }[] | null = null;
+
+  /** O que o mapa grande precisa para se desenhar. */
+  mapView() {
+    this.terrain.rushMap(14);
+    return { image: this.terrain.map, caves: (this.mouthList ??= this.world.entrances()), x: this.player.x, z: this.player.z, yaw: this.player.yaw };
+  }
+
+  /** Leva o herói até um lugar do mapa. */
+  travel(x: number, z: number, yaw: number) {
+    if (this.player.dead) return;
+    this.terrain.warm(x, z);
+    this.putPlayer(x, z);
+    this.player.yaw = this.player.face = yaw;
+    this.camYaw = yaw;
+    this.player.invuln = Math.max(this.player.invuln, 2);
+    for (const m of this.mobs) if (m.alive && m.team === "wild") this.relocate(m, true);
+    this.persist();
+  }
+
+  /** Avisa ao entrar numa das grandes construções. */
+  private notePlace() {
+    const here = this.world.placeAt(this.player.x, this.player.z);
+    const id = here?.id ?? "";
+    if (id !== this.place && here) this.say(here.name);
+    this.place = id;
   }
 
   private say(text: string) {
@@ -3211,7 +3186,7 @@ export class NascenteEngine {
       level: p.level,
       xp: p.xp,
       xpNeed: xpNeed(p.level),
-      biome: biome.name,
+      biome: CAVE_NAME[this.world.caveAt(p.x, p.y + 0.5, p.z)] ?? this.world.placeAt(p.x, p.z)?.name ?? biome.name,
       biomeId,
       race: raceById(this.save.soul.race).name,
       skills,
@@ -3255,7 +3230,12 @@ export class NascenteEngine {
   }
 }
 
-const WORLD_PX = 112;
+/** Nome da camada no topo da tela. A posição 0 é a superfície. */
+const CAVE_NAME = [undefined, "Grutas", "Galerias de Prata", "Coração da Terra"];
+
+/** Lado do minimapa, em blocos. */
+const MAP_SPAN = 240;
+export const SITE_COLOR = { cidade: "#7fb0ff", bastilha: "#ff4a3c", santuario: "#ffd76a" } as const;
 
 /** A prata queima estes. */
 const UNHOLY = new Set<MonsterKind>(MONSTER_KINDS.filter((k) => /zumbi|esqueleto|fantasma|dem/i.test(k)));

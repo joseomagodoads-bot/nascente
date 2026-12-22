@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { M } from "@/game/blocks";
 import { metalColor, TOOL_METALS, type StationKind, type ToolKind } from "@/game/gear";
 
 /** Peças que não são bloco: rocha de veio, ferramentas, bancada, forja, bigorna e marco. */
@@ -149,15 +150,40 @@ export function makeMarker(cloth: number): THREE.Group {
   return g;
 }
 
-/** Árvore que tomba: tronco e copa simples, só durante a queda. */
-export function makeFalling(tint: [number, number | null] | null): THREE.Group {
-  const [trunk, crown] = tint ?? [0x6a4a2c, 0x4c7a34];
+const BARK: Record<number, number> = { [M.LOG]: 0x6a4a2c, [M.DARKLOG]: 0x41332f, [M.DEADLOG]: 0x7d705c, [M.BIRCH]: 0xc9c2b2, [M.CACTUS]: 0x4e7a3a };
+const CROWN: Record<number, number> = {
+  [M.LEAF]: 0x4c7a34, [M.NEEDLE]: 0x35563a, [M.SNOWNEEDLE]: 0x86a596, [M.DARKLEAF]: 0x4a2a55, [M.GOLDLEAF]: 0xd8a63c, [M.SWAMPLEAF]: 0x4d5c30,
+};
+
+/** Casca e folha de longe: manchas em cinza que a cor do bloco pinta. */
+let grain: THREE.DataTexture | null = null;
+function grainMap() {
+  if (grain) return grain;
+  const n = 16;
+  const px = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) {
+    const v = 90 + (Math.abs(Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1) * 110;
+    px.set([v, v, v, 255], i * 4);
+  }
+  grain = new THREE.DataTexture(px, n, n);
+  grain.colorSpace = THREE.SRGBColorSpace;
+  grain.needsUpdate = true;
+  return grain;
+}
+
+/** A árvore que tomba, bloco por bloco. Cada bloco: posição a partir do pé e material. */
+export function makeFalling(blocks: [number, number, number, number][]): THREE.Group {
   const g = new THREE.Group();
-  const tall = crown === null ? 3 : 3.8;
-  part(g, box(0.86, tall, 0.86), lambert(trunk), 0, tall / 2, 0);
-  if (crown === null) return g;
-  part(g, box(3, 1, 3), lambert(crown), 0, tall, 0);
-  part(g, box(2, 1, 2), lambert(crown), 0.2, tall + 0.9, -0.1);
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ map: grainMap() }), blocks.length);
+  const at = new THREE.Matrix4();
+  const tint = new THREE.Color();
+  blocks.forEach(([x, y, z, m], i) => {
+    mesh.setMatrixAt(i, at.makeTranslation(x, y + 0.5, z));
+    mesh.setColorAt(i, tint.setHex(BARK[m] ?? CROWN[m] ?? 0x6a4a2c).multiplyScalar(0.88 + ((x * 7 + y * 5 + z * 3) & 3) * 0.06));
+  });
+  mesh.castShadow = true;
+  mesh.frustumCulled = false;
+  g.add(mesh);
   return g;
 }
 

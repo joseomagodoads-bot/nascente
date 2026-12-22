@@ -36,13 +36,15 @@ import { DESK_KEYS, DeskHud, Key, KeyList } from "@/game/desk-hud";
 import { forceDevice, useDevice } from "@/game/device";
 import { LOOK_MAX, LOOK_MIN, savePrefs, type DevicePref, type Prefs } from "@/game/prefs";
 import { freshSave, loadSave, type Save } from "@/game/save";
-import { SPAWN_X, SPAWN_Z } from "@/game/world";
+import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
+import { SITES } from "@/game/structures";
+import { WorldMap } from "@/game/worldmap";
 
 type Phase = "gate" | "world";
 
 /** Painéis que pausam o jogo e soltam o mouse. */
-type Panel = "none" | "menu" | "mochila" | "fabricar";
-const PANEL_KEYS: Record<string, Panel> = { KeyM: "menu", KeyI: "mochila", Tab: "mochila", KeyC: "fabricar" };
+type Panel = "none" | "menu" | "map" | "mochila" | "fabricar";
+const PANEL_KEYS: Record<string, Panel> = { KeyM: "menu", KeyN: "map", KeyI: "mochila", Tab: "mochila", KeyC: "fabricar" };
 
 export function NascenteApp() {
   const [phase, setPhase] = useState<Phase>("gate");
@@ -60,14 +62,14 @@ export function NascenteApp() {
 
   function bornFresh() {
     const soul = rollSoul();
-    enter(freshSave(Math.floor(Math.random() * 1_000_000_000), soul, SPAWN_X, 6, SPAWN_Z));
+    enter(freshSave(Math.floor(Math.random() * 1_000_000_000), soul, SPAWN_X, SPAWN_Y, SPAWN_Z));
   }
 
   function bornAgain() {
     const prev = loadSave();
     const soul = rollSoul();
     if (!prev) {
-      enter(freshSave(Math.floor(Math.random() * 1_000_000_000), soul, SPAWN_X, 6, SPAWN_Z));
+      enter(freshSave(Math.floor(Math.random() * 1_000_000_000), soul, SPAWN_X, SPAWN_Y, SPAWN_Z));
       return;
     }
     prev.soul = soul;
@@ -75,7 +77,7 @@ export function NascenteApp() {
     prev.xp = 0;
     prev.hp = 9999;
     prev.x = SPAWN_X;
-    prev.y = 6;
+    prev.y = SPAWN_Y;
     prev.z = SPAWN_Z;
     prev.yaw = 0;
     prev.cam = 0;
@@ -246,7 +248,7 @@ function World({ save }: { save: Save }) {
       if (!want) return;
       e.preventDefault();
       // A mochila abre por duas teclas, e as duas fecham.
-      const same = panel === want || (bag && want !== "menu");
+      const same = panel === want || (bag && (want === "mochila" || want === "fabricar"));
       if (!same && want === "fabricar" && !near.current) return;
       if (!same && want !== "menu" && (sheet || dead.current)) return;
       if (same) closePanel();
@@ -316,11 +318,13 @@ function World({ save }: { save: Save }) {
             {hud?.biome ?? "…"}
             <span className="ml-2 font-sans text-xs text-muted">nv {hud?.level ?? 1}</span>
           </p>
-          <p className="truncate text-xs text-fg/80">{hud?.zone || (biome?.line ?? "Abrindo o mundo")}</p>
+          <p className="truncate text-xs text-fg/80">{hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>
           {hud?.buff && <p className="mt-1 text-xs text-accent">{hud.buff}</p>}
         </div>
         <div className="pointer-events-auto flex flex-col items-end gap-2">
-          <canvas ref={mapRef} width={112} height={112} className="h-16 w-16 rounded-lg border border-line sm:h-24 sm:w-24" />
+          <button type="button" aria-label="Abrir o mapa" onClick={() => openPanel("map")}>
+            <canvas ref={mapRef} width={168} height={168} className="h-20 w-20 rounded-lg border border-line sm:h-28 sm:w-28" />
+          </button>
           {desk ? (
             <div className="flex gap-1.5">
               <DeskChip k="B" on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
@@ -328,6 +332,9 @@ function World({ save }: { save: Save }) {
               </DeskChip>
               <DeskChip k="I" onClick={() => openPanel("mochila")}>
                 Mochila
+              </DeskChip>
+              <DeskChip k="N" onClick={() => openPanel("map")}>
+                Mapa
               </DeskChip>
               <DeskChip k="M" onClick={() => openPanel("menu")}>
                 Menu
@@ -399,6 +406,8 @@ function World({ save }: { save: Save }) {
           )}
         </div>
       </header>
+
+      {panel === "map" && engineRef.current && <WorldMap engine={engineRef.current} onClose={closePanel} />}
 
       {hud?.target && (
         <div className="pointer-events-none absolute top-28 left-3 w-44 sm:top-4 sm:left-1/2 sm:-translate-x-1/2">

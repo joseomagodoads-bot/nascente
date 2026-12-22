@@ -261,6 +261,19 @@ export function readGear(raw: Partial<Gear> | undefined): Gear {
   };
 }
 
+/** O mapa mudou: terreno, veios e árvores eram de lá. As peças montadas voltam em material. */
+export function leaveWorld(s: Pack) {
+  for (const st of s.gear.stations) for (const [id, n] of stationCost(st.kind)) give(s, id, n);
+  s.gear.plots = [];
+  s.gear.stations = [];
+  s.gear.veins = [];
+  s.gear.trees = [];
+}
+
+export function stationCost(kind: StationKind): Cost {
+  return RECIPES.find((q) => q.make.kind === "station" && q.make.station === kind)?.cost ?? [];
+}
+
 type Pack = { bag: number[]; gear: Gear };
 
 export function countOf(s: Pack, id: ItemId): number {

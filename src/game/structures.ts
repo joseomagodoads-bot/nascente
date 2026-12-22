@@ -1,0 +1,753 @@
+import { M } from "@/game/blocks";
+import type { BiomeId } from "@/game/content";
+import { rng } from "@/game/noise";
+
+/** Célula que a construção esvazia mesmo onde havia chão. */
+export const CARVE = 255;
+
+/**
+ * Molde de construção, com coordenadas a partir do centro. y = 0 é a camada
+ * do piso; quem anda ali pisa em y = 1.
+ */
+export class Blueprint {
+  readonly v: Uint8Array;
+  readonly side: number;
+  constructor(
+    readonly r: number,
+    readonly low: number,
+    readonly high: number,
+    /** Material da fundação que desce até achar chão. 0 = sem fundação. */
+    readonly base = 0,
+  ) {
+    this.side = r * 2 + 1;
+    this.v = new Uint8Array(this.side * this.side * (high - low));
+  }
+
+  at(x: number, y: number, z: number): number {
+    if (x < -this.r || x > this.r || z < -this.r || z > this.r || y < this.low || y >= this.high) return 0;
+    return this.v[x + this.r + (z + this.r) * this.side + (y - this.low) * this.side * this.side];
+  }
+
+  set(x: number, y: number, z: number, m: number) {
+    x = Math.round(x);
+    y = Math.round(y);
+    z = Math.round(z);
+    if (x < -this.r || x > this.r || z < -this.r || z > this.r || y < this.low || y >= this.high) return;
+    this.v[x + this.r + (z + this.r) * this.side + (y - this.low) * this.side * this.side] = m;
+  }
+
+  box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, m: number) {
+    for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) this.set(x, y, z, m);
+  }
+
+  /** Paredes sem piso nem teto. */
+  shell(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, m: number) {
+    this.box(x0, y0, z0, x1, y1, z0, m);
+    this.box(x0, y0, z1, x1, y1, z1, m);
+    this.box(x0, y0, z0, x0, y1, z1, m);
+    this.box(x1, y0, z0, x1, y1, z1, m);
+  }
+
+  /** Disco ou anel, de y0 a y1. */
+  ring(cx: number, cz: number, inner: number, outer: number, y0: number, y1: number, m: number) {
+    const o = Math.ceil(outer);
+    for (let z = -o; z <= o; z++) {
+      for (let x = -o; x <= o; x++) {
+        const d = Math.hypot(x, z);
+        if (d > outer + 0.3 || d < inner) continue;
+        for (let y = y0; y <= y1; y++) this.set(cx + x, y, cz + z, m);
+      }
+    }
+  }
+
+  cone(cx: number, cz: number, r: number, y0: number, h: number, m: number) {
+    for (let i = 0; i <= h; i++) this.ring(cx, cz, 0, r * (1 - i / h), y0 + i, y0 + i, m);
+  }
+
+  /** Dentes de muralha em volta de um retângulo. */
+  crown(x0: number, z0: number, x1: number, z1: number, y: number, m: number) {
+    for (let x = x0; x <= x1; x++) {
+      for (const z of [z0, z1]) if ((x - x0) % 3 !== 2) this.box(x, y, z, x, y + 1, z, m);
+    }
+    for (let z = z0; z <= z1; z++) {
+      for (const x of [x0, x1]) if ((z - z0) % 3 !== 2) this.box(x, y, z, x, y + 1, z, m);
+    }
+  }
+
+  /** Torre redonda e oca, com janelas, ameias e telhado de cone (se houver). */
+  tower(cx: number, cz: number, r: number, h: number, wall: number, win: number, roof: number, spire: number) {
+    this.ring(cx, cz, 0, r, 1, h, wall);
+    this.ring(cx, cz, 0, r - 1.4, 1, h - 1, CARVE);
+    for (let y = 5; y < h - 2; y += 6) {
+      for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) this.box(cx + dx, y, cz + dz, cx + dx, y + 1, cz + dz, win);
+    }
+    this.ring(cx, cz, r - 0.6, r + 1, h, h, wall);
+    if (roof) {
+      this.ring(cx, cz, 0, r + 1, h + 1, h + 1, roof);
+      this.cone(cx, cz, r + 1, h + 2, spire, roof);
+      this.box(cx, h + 2 + spire, cz, cx, h + 4 + spire, cz, M.GOLD);
+    } else {
+      for (let a = 0; a < 16; a += 2) this.box(cx + Math.round(Math.cos((a / 8) * Math.PI) * (r + 0.8)), h + 1, cz + Math.round(Math.sin((a / 8) * Math.PI) * (r + 0.8)), cx + Math.round(Math.cos((a / 8) * Math.PI) * (r + 0.8)), h + 2, cz + Math.round(Math.sin((a / 8) * Math.PI) * (r + 0.8)), wall);
+    }
+  }
+
+  lampPost(x: number, z: number, post: number, lamp: number = M.LAMP) {
+    this.box(x, 1, z, x, 3, z, post);
+    this.set(x, 4, z, lamp);
+  }
+
+  /** Árvore de jardim. */
+  tree(x: number, z: number, y: number, h: number, log: number, leaf: number) {
+    for (let dy = -2; dy <= 2; dy++) {
+      const r = 2.7 - Math.abs(dy) * 0.75;
+      this.ring(x, z, 0, r, y + h + dy, y + h + dy, leaf);
+    }
+    this.box(x, y, z, x, y + h, z, log);
+  }
+}
+
+type HouseStyle = { wall: number; beam: number; roof: number; foot: number };
+
+/** Casa com porta, janelas, telhado de duas águas, chaminé e luz dentro. */
+function house(b: Blueprint, cx: number, cz: number, hw: number, hd: number, floors: number, s: HouseStyle, door: number, rnd: () => number) {
+  const top = floors * 4;
+  const x0 = cx - hw;
+  const x1 = cx + hw;
+  const z0 = cz - hd;
+  const z1 = cz + hd;
+  b.box(x0, 0, z0, x1, 0, z1, s.foot);
+  b.box(x0 + 1, 0, z0 + 1, x1 - 1, 0, z1 - 1, M.PLANK);
+  b.box(x0 + 1, 1, z0 + 1, x1 - 1, top, z1 - 1, CARVE);
+  b.shell(x0, 1, z0, x1, top, z1, s.wall);
+  b.shell(x0, 1, z0, x1, 1, z1, s.foot);
+  for (let f = 1; f < floors; f++) {
+    b.box(x0, f * 4, z0, x1, f * 4, z1, M.PLANK);
+    b.shell(x0, f * 4, z0, x1, f * 4, z1, s.beam);
+    // Escada em bloco até o andar de cima.
+    for (let i = 0; i < 4; i++) {
+      b.box(x0 + 1 + i, f * 4 - 3, z0 + 1, x0 + 1 + i, f * 4 - 3 + i, z0 + 1, M.PLANK);
+      if (i > 0) b.set(x0 + 1 + i - 1, f * 4, z0 + 1, CARVE);
+    }
+    b.set(x0 + 4, f * 4, z0 + 1, M.PLANK);
+  }
+  for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) b.box(x, 1, z, x, top, z, s.beam);
+  for (let f = 0; f < floors; f++) {
+    const y = f * 4 + 2;
+    for (let x = x0 + 2; x <= x1 - 2; x += 3) {
+      b.box(x, y, z0, x, y, z0, M.WINDOW);
+      b.box(x, y, z1, x, y, z1, M.WINDOW);
+    }
+    for (let z = z0 + 2; z <= z1 - 2; z += 3) {
+      b.set(x0, y, z, M.WINDOW);
+      b.set(x1, y, z, M.WINDOW);
+    }
+    b.set(cx, f * 4 + 3, cz, M.LAMP);
+  }
+  // Porta de dois de largura: 0 sul, 1 norte, 2 leste, 3 oeste.
+  if (door < 2) {
+    const z = door === 0 ? z1 : z0;
+    b.box(cx, 1, z, cx + 1, 3, z, CARVE);
+    b.box(cx, 0, z + (door === 0 ? 1 : -1), cx + 1, 0, z + (door === 0 ? 1 : -1), s.foot);
+  } else {
+    const x = door === 2 ? x1 : x0;
+    b.box(x, 1, cz, x, 3, cz + 1, CARVE);
+    b.box(x + (door === 2 ? 1 : -1), 0, cz, x + (door === 2 ? 1 : -1), 0, cz + 1, s.foot);
+  }
+  b.set(x1 - 1, 1, z1 - 1, M.HAY);
+  b.box(x0 + 1, 1, z1 - 1, x0 + 1, 1, z1 - 1, M.PLANK);
+  const alongX = hw >= hd;
+  const half = alongX ? hd : hw;
+  for (let i = 0; i <= half + 1; i++) {
+    const y = top + i;
+    const o = half + 1 - i;
+    for (let a = -(alongX ? hw : hd) - 1; a <= (alongX ? hw : hd) + 1; a++) {
+      const end = Math.abs(a) >= (alongX ? hw : hd) + 1;
+      for (let q = -o; q <= o; q++) {
+        const rim = Math.abs(q) >= o - 1;
+        if (!rim && (end || Math.abs(a) < (alongX ? hw : hd))) continue;
+        b.set(alongX ? cx + a : cx + q, y + (rim ? 0 : 0), alongX ? cz + q : cz + a, rim ? s.roof : s.wall);
+      }
+    }
+  }
+  if (rnd() < 0.75) {
+    const x = cx + (alongX ? hw - 1 : 1);
+    const z = cz + (alongX ? 1 : hd - 1);
+    b.box(x, top + 1, z, x, top + half + 3, z, M.COBBLE);
+  }
+}
+
+const STYLES: HouseStyle[] = [
+  { wall: M.TIMBER, beam: M.BEAM, roof: M.ROOFRED, foot: M.COBBLE },
+  { wall: M.PLASTER, beam: M.BEAM, roof: M.ROOFBROWN, foot: M.COBBLE },
+  { wall: M.TIMBER, beam: M.BEAM, roof: M.ROOFBLUE, foot: M.BRICK },
+  { wall: M.BRICK, beam: M.COBBLE, roof: M.ROOFRED, foot: M.COBBLE },
+];
+
+export const CITY_WALL = 94;
+
+/** Valdória: muralha com fosso, quatro portões, bairros, feira e castelo no centro. */
+function buildCity(): Blueprint {
+  const b = new Blueprint(108, -1, 74);
+  const rnd = rng(4021);
+  const W = CITY_WALL;
+  const R = 108;
+  for (let z = -R; z <= R; z++) {
+    for (let x = -R; x <= R; x++) {
+      const d = Math.hypot(x, z);
+      const onAve = Math.min(Math.abs(x), Math.abs(z)) <= 3;
+      if (d < W && (onAve || Math.abs(d - 58) <= 1.6 || Math.abs(d - 86) <= 1.5 || (Math.max(Math.abs(x), Math.abs(z)) <= 33 && Math.max(Math.abs(x), Math.abs(z)) >= 28))) b.set(x, 0, z, M.COBBLE);
+      if (d >= W - 4 && d <= W) {
+        b.box(x, 0, z, x, 11, z, d > W - 0.9 || d < W - 3.2 ? M.BRICK : M.COBBLE);
+        b.box(x, 1, z, x, 2, z, M.COBBLE);
+        if (d > W - 1.2) {
+          b.set(x, 12, z, M.BRICK);
+          if (Math.floor((Math.atan2(z, x) * W) / 2 + 400) % 2) b.set(x, 13, z, M.BRICK);
+        }
+      }
+      // Pontes sobre o fosso.
+      if (d > W && onAve) {
+        b.set(x, 0, z, M.PLANK);
+        b.set(x, -1, z, M.BEAM);
+        if (Math.min(Math.abs(x), Math.abs(z)) === 3 && d < W + 12) b.set(x, 1, z, M.COBBLE);
+      }
+    }
+  }
+  for (let k = 0; k < 12; k++) {
+    const a = ((k + 0.5) / 12) * Math.PI * 2;
+    b.tower(Math.round(Math.cos(a) * (W - 2)), Math.round(Math.sin(a) * (W - 2)), 5, 19, M.BRICK, M.WINDOW, k % 2 ? M.ROOFBLUE : M.ROOFRED, 10);
+  }
+  // Portões: túnel no muro, duas torres quadradas e estandartes.
+  for (let g = 0; g < 4; g++) {
+    const put = (a: number, y: number, o: number, m: number) => {
+      const p = g < 2 ? a : (g === 2 ? 1 : -1) * o;
+      const q = g < 2 ? (g === 0 ? 1 : -1) * o : a;
+      b.set(p, y, q, m);
+    };
+    for (let o = W - 6; o <= W + 2; o++) {
+      for (let a = -10; a <= 10; a++) {
+        const side = Math.abs(a) >= 4;
+        const h = side ? 19 : 14;
+        for (let y = 1; y <= h; y++) {
+          const hole = !side && y <= 6 - (Math.abs(a) === 3 ? 1 : 0);
+          const core = side && Math.abs(a) >= 5 && Math.abs(a) <= 9 && o > W - 6 && o < W + 2;
+          put(a, y, o, hole ? CARVE : core && y < h ? M.COBBLE : M.BRICK);
+        }
+        if ((a + o) % 2 === 0 && (Math.abs(a) === 10 || Math.abs(a) === 4 || o === W - 6 || o === W + 2)) put(a, h + 1, o, M.BRICK);
+      }
+    }
+    for (let a = -2; a <= 2; a++) if (a % 2 === 0) for (let y = 6; y <= 7; y++) put(a, y, W, M.DARKLOG);
+    for (const a of [-7, 7]) {
+      for (let y = 8; y <= 15; y++) for (let k = -1; k <= 1; k++) put(a + k, y, W + 3, M.CLOTHBLUE);
+      put(a, 13, W + 3, M.GOLD);
+    }
+    put(-4, 3, W + 3, M.LAMP);
+    put(4, 3, W + 3, M.LAMP);
+  }
+  // Bairros.
+  for (let gz = -5; gz <= 5; gz++) {
+    for (let gx = -5; gx <= 5; gx++) {
+      if (!gx || !gz) continue;
+      const cx = Math.sign(gx) * (11 + (Math.abs(gx) - 1) * 15);
+      const cz = Math.sign(gz) * (11 + (Math.abs(gz) - 1) * 15);
+      if (Math.max(Math.abs(cx), Math.abs(cz)) < 40 || Math.hypot(cx, cz) > W - 13) continue;
+      const plaza = Math.abs(cx) <= 11 && cz >= 56 && cz <= 71;
+      if (plaza) continue;
+      if (cx === SMITHY.dx && cz === SMITHY.dz) {
+        smithy(b, cx, cz);
+        continue;
+      }
+      const kind = rnd();
+      if (kind < 0.12) {
+        b.tree(cx, cz, 1, 5, M.LOG, M.LEAF);
+        b.tree(cx + 4, cz - 3, 1, 4, M.BIRCH, M.LEAF);
+        b.box(cx - 4, 1, cz + 3, cx - 2, 1, cz + 3, M.PLANK);
+        b.lampPost(cx - 1, cz + 4, M.BEAM);
+        continue;
+      }
+      const hw = 3 + Math.floor(rnd() * 3);
+      const hd = 3 + Math.floor(rnd() * 3);
+      const floors = rnd() < 0.3 ? 1 : rnd() < 0.72 ? 2 : 3;
+      const door = Math.abs(cx) < Math.abs(cz) ? (cx > 0 ? 3 : 2) : cz > 0 ? 1 : 0;
+      house(b, cx, cz, hw, hd, floors, STYLES[Math.floor(rnd() * STYLES.length)], door, rnd);
+    }
+  }
+  // Praça da feira, com fonte e barracas.
+  b.ring(0, 63, 0, 13, 0, 0, M.BRICK);
+  b.ring(0, 63, 3, 4, 1, 1, M.MBRICK);
+  b.ring(0, 63, 0, 2.6, 1, 1, M.FOUNT);
+  b.box(0, 1, 63, 0, 4, 63, M.MARBLE);
+  b.ring(0, 63, 0, 1, 4, 4, M.MBRICK);
+  b.set(0, 5, 63, M.FOUNT);
+  let c = 0;
+  for (const [x, z] of [[-10, 57], [-10, 68], [10, 57], [10, 68]]) {
+    for (const [dx, dz] of [[-2, -1], [2, -1], [-2, 2], [2, 2]]) b.box(x + dx, 1, z + dz, x + dx, 3, z + dz, M.BEAM);
+    for (let q = -3; q <= 3; q++) b.box(x + q, 4, z - 2, x + q, 4, z + 3, q % 2 ? M.PLASTER : c % 2 ? M.CLOTHBLUE : M.CLOTHRED);
+    b.box(x - 1, 1, z, x + 1, 1, z, c % 2 ? M.HAY : M.PLANK);
+    c++;
+  }
+  for (let d = 36; d < W - 8; d += 10) {
+    for (const s of [-1, 1]) {
+      if (Math.abs(d - 63) > 9) b.lampPost(s * 4, d, M.BEAM);
+      b.lampPost(s * 4, -d, M.BEAM);
+      b.lampPost(d, s * 4, M.BEAM);
+      b.lampPost(-d, s * 4, M.BEAM);
+    }
+  }
+  castle(b);
+  return b;
+}
+
+/** Ferraria aberta perto da feira. O miolo fica livre para bancada e bigorna. */
+export const SMITHY = { dx: 26, dz: 56 };
+function smithy(b: Blueprint, cx: number, cz: number) {
+  b.box(cx - 5, 0, cz - 4, cx + 5, 0, cz + 4, M.COBBLE);
+  for (const x of [-5, 0, 5]) for (const z of [-4, 4]) if (x || z < 0) b.box(cx + x, 1, cz + z, cx + x, 4, cz + z, M.BEAM);
+  b.box(cx - 5, 1, cz - 4, cx + 5, 3, cz - 4, M.TIMBER);
+  for (let i = 0; i <= 5; i++) b.box(cx - 6, 5 + (i >> 1), cz - 5 + i, cx + 6, 5 + (i >> 1), cz + 5 - i, M.ROOFBROWN);
+  b.box(cx + 3, 1, cz - 3, cx + 5, 10, cz - 2, M.CLAY);
+  b.set(cx + 3, 2, cz - 2, M.LAVA);
+  b.set(cx - 5, 3, cz + 3, M.LAMP);
+  b.box(cx - 4, 1, cz - 3, cx - 3, 2, cz - 3, M.HAY);
+}
+
+function castle(b: Blueprint) {
+  const S = 25;
+  b.box(-S, 0, -S, S, 0, S, M.BRICK);
+  for (let t = 0; t < 3; t++) b.shell(-S + t, 1, -S + t, S - t, 13, S - t, t === 1 ? M.COBBLE : M.BRICK);
+  b.crown(-S, -S, S, S, 14, M.BRICK);
+  for (const x of [-S, S]) for (const z of [-S, S]) b.tower(x, z, 5, 25, M.BRICK, M.WINDOW, M.ROOFBLUE, 12);
+  b.box(-3, 1, S - 2, 3, 6, S, CARVE);
+  b.shell(-6, 1, S - 3, -4, 18, S + 1, M.BRICK);
+  b.shell(4, 1, S - 3, 6, 18, S + 1, M.BRICK);
+  b.box(-6, 14, S - 3, 6, 18, S + 1, M.BRICK);
+  b.crown(-6, S - 3, 6, S + 1, 19, M.BRICK);
+  for (const x of [-5, 5]) {
+    b.box(x, 7, S + 2, x, 14, S + 2, M.CLOTHBLUE);
+    b.set(x, 12, S + 2, M.GOLD);
+  }
+  // Torre de menagem com salão do trono.
+  b.box(-14, 1, -18, 14, 24, 7, M.BRICK);
+  b.box(-12, 1, -16, 12, 13, 5, CARVE);
+  b.box(-12, 0, -16, 12, 0, 5, M.MARBLE);
+  b.box(-12, 15, -16, 12, 23, 5, CARVE);
+  b.crown(-14, -18, 14, 7, 25, M.BRICK);
+  for (const z of [-18, 7]) for (let x = -10; x <= 10; x += 5) if (x || z < 0) for (const y of [5, 10, 18]) b.box(x, y, z, x, y + 1, z, M.WINDOW);
+  for (const x of [-14, 14]) for (let z = -14; z <= 3; z += 4) for (const y of [5, 10, 18]) b.box(x, y, z, x, y + 1, z, M.WINDOW);
+  b.box(-12, 5, -17, 12, 6, -17, CARVE);
+  b.box(-12, 10, -17, 12, 11, -17, CARVE);
+  b.box(-2, 1, 6, 2, 6, 7, CARVE);
+  b.box(-2, 1, 8, 2, 7, 8, 0);
+  b.box(-1, 0, -13, 1, 0, 24, M.CLOTHRED);
+  for (const x of [-7, 7]) {
+    for (let z = -13; z <= 3; z += 5) {
+      b.box(x, 1, z, x, 13, z, M.MARBLE);
+      b.set(x, 5, z, M.LAMP);
+    }
+  }
+  b.box(-4, 1, -16, 4, 1, -13, M.MBRICK);
+  b.box(-1, 2, -16, 1, 5, -16, M.GOLD);
+  b.box(-1, 2, -15, 1, 2, -15, M.CLOTHRED);
+  for (const x of [-4, 4]) b.box(x, 5, -16, x, 11, -16, M.CLOTHBLUE);
+  for (const x of [-14, 14]) for (const z of [-18, 7]) b.tower(x, z, 3, 33, M.BRICK, M.WINDOW, M.ROOFBLUE, 9);
+  b.ring(0, -7, 0, 7, 25, 47, M.BRICK);
+  b.ring(0, -7, 0, 5, 26, 45, CARVE);
+  for (const [x, z] of [[7, -7], [-7, -7], [0, 0], [0, -14]]) for (const y of [30, 38]) b.box(x, y, z, x, y + 2, z, M.WINDOW);
+  b.ring(0, -7, 6, 8, 47, 48, M.COBBLE);
+  b.cone(0, -7, 8, 49, 17, M.ROOFBLUE);
+  b.box(0, 66, -7, 0, 71, -7, M.GOLD);
+  b.box(1, 69, -7, 4, 71, -7, M.CLOTHRED);
+  for (const x of [-18, 18]) {
+    b.tree(x, 14, 1, 5, M.LOG, M.LEAF);
+    b.lampPost(x - Math.sign(x) * 9, 14, M.COBBLE);
+  }
+}
+
+/** Praça do príncipe demônio, dentro da muralha: raio livre para a luta. */
+export const DEMON_YARD = { dx: 0, dz: 27 };
+/** Praça aberta em frente ao santuário. */
+export const HOLY_YARD = { dx: 0, dz: 70 };
+
+/** Bastilha do Abismo: fosso de lava, muralha de espinhos e cidadela com chifres. */
+function buildDemon(): Blueprint {
+  const b = new Blueprint(66, -4, 74);
+  const R = 66;
+  const oct = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z), (Math.abs(x) + Math.abs(z)) * 0.7071);
+  for (let z = -R; z <= R; z++) {
+    for (let x = -R; x <= R; x++) {
+      const d = oct(x, z);
+      if (d <= 48) b.set(x, 0, z, d < 44 && (x * 7 + z * 13) % 11 === 0 ? M.OBSIDIAN : M.DBRICK);
+      if (d > 49 && d <= 57) {
+        b.box(x, -1, z, x, 0, z, CARVE);
+        b.set(x, -2, z, M.LAVA);
+        b.box(x, -4, z, x, -3, z, M.BASALT);
+      }
+      if (d >= 44.5 && d <= 48.5) {
+        b.box(x, 1, z, x, 14, z, M.DBRICK);
+        if (d > 47.4) {
+          const k = Math.abs(Math.floor(Math.atan2(z, x) * 24)) % 4;
+          b.box(x, 15, z, x, 15 + (k === 0 ? 4 : k === 1 ? 2 : 0), z, M.OBSIDIAN);
+        }
+        if (d > 47.4 && (Math.abs(x) + Math.abs(z)) % 9 === 0) b.box(x, 7, z, x, 8, z, M.DWINDOW);
+      }
+    }
+  }
+  const horns = (cx: number, cz: number, r: number, y: number, h: number) => {
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+      for (let i = 0; i <= h; i++) {
+        const o = r + Math.sin((i / h) * Math.PI * 0.8) * h * 0.3;
+        const px = cx + Math.cos(a) * o;
+        const pz = cz + Math.sin(a) * o;
+        b.set(px, y + i, pz, M.OBSIDIAN);
+        if (i < h * 0.6) {
+          b.set(px + 1, y + i, pz, M.OBSIDIAN);
+          b.set(px, y + i, pz + 1, M.OBSIDIAN);
+        }
+      }
+    }
+  };
+  for (let k = 0; k < 8; k++) {
+    const a = ((k + 0.5) / 8) * Math.PI * 2;
+    const x = Math.round(Math.cos(a) * 50);
+    const z = Math.round(Math.sin(a) * 50);
+    const h = 26 + (k % 3) * 5;
+    b.ring(x, z, 0, 6, -4, 8, M.DBRICK);
+    b.tower(x, z, 5, h, M.DBRICK, M.DWINDOW, 0, 0);
+    b.ring(x, z, 0, 3, h + 1, h + 4, M.DBRICK);
+    b.cone(x, z, 3, h + 5, 9, M.OBSIDIAN);
+    horns(x, z, 5, h, 9);
+  }
+  // Ponte e portão em forma de boca.
+  b.box(-4, -1, 47, 4, -1, 66, M.OBSIDIAN);
+  b.box(-4, 0, 47, 4, 0, 66, M.DBRICK);
+  for (let z = 50; z <= 64; z += 4) for (const x of [-4, 4]) {
+    b.box(x, 1, z, x, 2, z, M.OBSIDIAN);
+    b.set(x, 3, z, z % 8 === 2 ? M.LAMP : M.BONE);
+  }
+  b.box(-10, 1, 43, 10, 22, 50, M.DBRICK);
+  b.box(-4, 1, 43, 4, 9, 50, CARVE);
+  for (let x = -4; x <= 4; x += 2) {
+    b.box(x, 8, 50, x, 9, 50, M.BONE);
+    b.set(x, 7, 50, Math.abs(x) === 4 ? M.BONE : CARVE);
+  }
+  for (const s of [-1, 1]) {
+    b.box(s === 1 ? 3 : -6, 14, 51, s === 1 ? 6 : -3, 16, 51, M.DWINDOW);
+    for (let i = 0; i < 13; i++) b.box(s * (8 + Math.round(Math.sin(i / 5) * 5)), 20 + i, 46, s * (8 + Math.round(Math.sin(i / 5) * 5)) + (i < 8 ? s : 0), 20 + i, 48, M.OBSIDIAN);
+  }
+  // Cidadela em degraus.
+  const Z = -13;
+  const block = (r: number, y0: number, y1: number) => {
+    b.box(-r, y0, Z - r, r, y1, Z + r, M.DBRICK);
+    for (let a = -r; a <= r; a += 4) for (const s of [-r, r]) {
+      for (const [x, z] of [[a, Z + s], [s, Z + a]]) {
+        b.box(x, y0, z, x, y1 + 3, z, M.OBSIDIAN);
+        b.set(x, y1 + 4, z, M.OBSIDIAN);
+      }
+      if (a < r) for (const [x, z] of [[a + 2, Z + s], [s, Z + a + 2]]) for (let y = y0 + 6; y < y1 - 2; y += 7) b.box(x, y, z, x, y + 2, z, M.DWINDOW);
+    }
+  };
+  block(20, 1, 19);
+  block(14, 20, 31);
+  b.ring(0, Z, 0, 9, 32, 50, M.DBRICK);
+  for (const [x, z] of [[9, Z], [-9, Z], [0, Z + 9], [0, Z - 9]]) for (const y of [36, 43]) b.box(x, y, z, x, y + 3, z, M.DWINDOW);
+  b.ring(0, Z, 8, 10, 50, 52, M.OBSIDIAN);
+  b.cone(0, Z, 6, 51, 9, M.OBSIDIAN);
+  horns(0, Z, 9, 51, 20);
+  b.box(-2, 26, Z + 15, 2, 30, Z + 15, M.RUNE);
+  // Salão: colunas, canais de lava e trono de ossos.
+  b.box(-18, 1, Z - 18, 18, 15, Z + 18, CARVE);
+  b.box(-18, 16, Z - 18, 18, 16, Z + 18, M.OBSIDIAN);
+  b.box(-3, 1, Z + 18, 3, 9, Z + 21, CARVE);
+  b.box(-2, 0, Z - 14, 2, 0, Z + 21, M.CLOTHRED);
+  for (const x of [-9, 9]) {
+    b.box(x - 1, 0, Z - 16, x + 1, 0, Z + 15, M.LAVA);
+    for (let z = Z - 14; z <= Z + 14; z += 7) {
+      b.ring(x + Math.sign(x) * 4, z, 0, 1, 1, 15, M.OBSIDIAN);
+      b.box(x + Math.sign(x) * 2, 5, z, x + Math.sign(x) * 2, 6, z, M.DWINDOW);
+    }
+  }
+  b.box(-6, 1, Z - 18, 6, 1, Z - 12, M.OBSIDIAN);
+  b.box(-4, 2, Z - 18, 4, 2, Z - 14, M.OBSIDIAN);
+  b.box(-2, 3, Z - 18, 2, 8, Z - 17, M.BONE);
+  b.box(-1, 3, Z - 16, 1, 3, Z - 16, M.CLOTHRED);
+  for (const x of [-3, 3]) b.box(x, 3, Z - 17, x, 11, Z - 17, M.BONE);
+  b.box(-1, 11, Z - 18, 1, 13, Z - 18, M.RUNE);
+  for (const x of [-20, 20]) for (const z of [15, 30]) {
+    b.ring(x, z, 0, 1, 1, 3, M.OBSIDIAN);
+    b.set(x, 4, z, M.LAVA);
+  }
+  b.ring(DEMON_YARD.dx, DEMON_YARD.dz, 10.4, 11.4, 0, 0, M.RUNE);
+  return b;
+}
+
+/** Santuário de Elísia: três terraços, templo de cúpula dourada e ilhas no ar. */
+function buildHoly(): Blueprint {
+  const b = new Blueprint(84, -3, 72);
+  const tiers = [[52, 3], [41, 6], [28, 9]];
+  tiers.forEach(([r, y], i) => {
+    b.ring(0, 0, 0, r, i ? tiers[i - 1][1] + 1 : 0, y, M.MBRICK);
+    b.ring(0, 0, r - 1, r, y, y, M.GOLD);
+    b.ring(0, 0, 0, r - 2, y, y, i === 2 ? M.MARBLE : M.MBRICK);
+    // Escadarias nos quatro lados.
+    for (let s = 1; s <= 3; s++) {
+      const o = r + 3 - s + 1;
+      const top = y - 3 + s;
+      for (let a = -4; a <= 4; a++) for (let q = r - 3; q <= o; q++) {
+        for (const [x, z] of [[a, q], [a, -q], [q, a], [-q, a]]) {
+          b.box(x, Math.max(0, top - 2), z, x, top, z, Math.abs(a) === 4 ? M.GOLD : M.MARBLE);
+        }
+      }
+    }
+  });
+  const column = (x: number, z: number, y: number, h: number) => {
+    b.box(x - 1, y, z - 1, x + 1, y, z + 1, M.MBRICK);
+    b.box(x, y + 1, z, x, y + h, z, M.MARBLE);
+    b.box(x - 1, y + h, z - 1, x + 1, y + h, z + 1, M.GOLD);
+  };
+  // Colunata do primeiro terraço, aberta nas escadas.
+  for (let k = 0; k < 32; k++) {
+    const a = ((k + 0.5) / 32) * Math.PI * 2;
+    const x = Math.round(Math.cos(a) * 47);
+    const z = Math.round(Math.sin(a) * 47);
+    if (Math.min(Math.abs(x), Math.abs(z)) > 7) column(x, z, 4, 9);
+  }
+  for (let z = -49; z <= 49; z++) for (let x = -49; x <= 49; x++) {
+    const d = Math.hypot(x, z);
+    if (d < 45.4 || d > 48.6 || Math.min(Math.abs(x), Math.abs(z)) < 9) continue;
+    b.box(x, 14, z, x, 14, z, M.MBRICK);
+    if (d > 47.6 || d < 46.3) b.set(x, 15, z, M.GOLD);
+  }
+  // Espelhos d'água e árvores douradas no segundo terraço.
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    b.ring(sx * 25, sz * 25, 0, 4, 6, 6, M.FOUNT);
+    b.ring(sx * 25, sz * 25, 4, 5, 7, 7, M.MARBLE);
+    b.tree(sx * 33, sz * 17, 7, 5, M.BIRCH, M.GOLDLEAF);
+    b.tree(sx * 17, sz * 33, 7, 5, M.BIRCH, M.GOLDLEAF);
+    const tx = sx * 40;
+    const tz = sz * 40;
+    b.ring(tx, tz, 0, 6, -3, 4, M.MBRICK);
+    b.tower(tx, tz, 4, 30, M.MBRICK, M.HOLYLAMP, M.GOLD, 13);
+    b.ring(tx, tz, 7, 8, 26, 26, M.GOLD);
+    for (const [x, z] of [[5, 0], [-5, 0], [0, 5], [0, -5], [6, 0], [-6, 0], [0, 6], [0, -6]]) b.set(tx + x, 26, tz + z, M.GOLD);
+  }
+  // Templo.
+  for (let k = 0; k < 24; k++) {
+    const a = ((k + 0.5) / 24) * Math.PI * 2;
+    column(Math.round(Math.cos(a) * 23), Math.round(Math.sin(a) * 23), 10, 13);
+  }
+  b.ring(0, 0, 16, 25, 24, 25, M.MBRICK);
+  b.ring(0, 0, 24, 25.5, 26, 26, M.GOLD);
+  b.ring(0, 0, 16, 17.6, 10, 27, M.MBRICK);
+  for (let k = 0; k < 16; k++) {
+    const a = ((k + 0.5) / 16) * Math.PI * 2;
+    for (let y = 14; y <= 20; y++) b.set(Math.cos(a) * 17.4, y, Math.sin(a) * 17.4, M.HOLYLAMP);
+  }
+  for (const [x0, z0, x1, z1] of [[-3, 14, 3, 19], [-3, -19, 3, -14], [14, -3, 19, 3], [-19, -3, -14, 3]]) b.box(x0, 10, z0, x1, 17, z1, CARVE);
+  const D = 18;
+  for (let y = 0; y <= D; y++) for (let z = -D; z <= D; z++) for (let x = -D; x <= D; x++) {
+    const d = Math.sqrt(x * x + y * y + z * z);
+    if (d > D + 0.2 || d < D - 1.6) continue;
+    const rib = Math.floor((Math.atan2(z, x) / Math.PI + 1) * 8 + 0.08) !== Math.floor((Math.atan2(z, x) / Math.PI + 1) * 8 - 0.08);
+    b.set(x, 27 + y, z, rib || y < 2 ? M.GOLD : M.MARBLE);
+  }
+  b.ring(0, 0, 0, 4, 45, 46, M.GOLD);
+  for (let k = 0; k < 8; k++) b.box(Math.round(Math.cos((k / 4) * Math.PI) * 3), 47, Math.round(Math.sin((k / 4) * Math.PI) * 3), Math.round(Math.cos((k / 4) * Math.PI) * 3), 51, Math.round(Math.sin((k / 4) * Math.PI) * 3), M.MARBLE);
+  b.box(-1, 47, -1, 1, 50, 1, M.HOLYLAMP);
+  b.cone(0, 0, 5, 52, 12, M.GOLD);
+  b.ring(0, 0, 0, 5, 10, 10, M.MBRICK);
+  b.ring(0, 0, 0, 3, 11, 11, M.GOLD);
+  b.box(0, 12, 0, 0, 14, 0, M.HOLYLAMP);
+  // Ilhas suspensas.
+  for (const [cx, cz, y, r] of [[-66, -18, 34, 9], [62, -34, 44, 11], [66, 26, 30, 8], [-58, 44, 48, 10], [4, -68, 38, 12]]) {
+    for (let d = 0; d <= r; d++) b.ring(cx, cz, 0, r * Math.sqrt(1 - (d / (r + 0.5)) ** 1.4), y - d, y - d, d === 0 ? M.HOLY : M.LIME);
+    b.tree(cx - 2, cz + 1, y + 1, 5, M.BIRCH, M.GOLDLEAF);
+    b.box(cx + 3, y + 1, cz - 2, cx + 3, y + 5, cz - 2, M.MARBLE);
+    b.set(cx + 3, y + 6, cz - 2, M.HOLYLAMP);
+  }
+  // Praça da frente e caminho até ela.
+  b.box(-4, 0, 55, 4, 0, 60, M.MBRICK);
+  b.ring(HOLY_YARD.dx, HOLY_YARD.dz, 0, 13, 0, 0, M.MBRICK);
+  b.ring(HOLY_YARD.dx, HOLY_YARD.dz, 12, 13, 0, 0, M.GOLD);
+  b.ring(HOLY_YARD.dx, HOLY_YARD.dz, 5, 6, 0, 0, M.GOLD);
+  for (const x of [-13, 13]) b.lampPost(x, HOLY_YARD.dz, M.MARBLE, M.HOLYLAMP);
+  return b;
+}
+
+export type Site = {
+  id: "cidade" | "bastilha" | "santuario";
+  name: string;
+  line: string;
+  biome: BiomeId;
+  x: number;
+  z: number;
+  /** Altura da camada de piso. */
+  y: number;
+  /** Raio aplainado em volta. */
+  flat: number;
+  /** Raio em que a construção é protegida e tem nome no topo da tela. */
+  r: number;
+  build: () => Blueprint;
+};
+
+/**
+ * As três construções únicas. Mudar x/z aqui leva junto o terreno, o bioma em
+ * volta, a estrada e o marcador do mapa.
+ */
+export const SITES: Site[] = [
+  { id: "cidade", name: "Valdória", line: "A cidade dos homens, atrás de muralha e fosso.", biome: "floresta", x: 512, z: 400, y: 63, flat: 112, r: 106, build: buildCity },
+  { id: "bastilha", name: "Bastilha do Abismo", line: "O castelo do príncipe demônio.", biome: "trevas", x: 148, z: 330, y: 66, flat: 68, r: 62, build: buildDemon },
+  { id: "santuario", name: "Santuário de Elísia", line: "Onde os celestiais ainda descem.", biome: "sagrado", x: 876, z: 330, y: 69, flat: 86, r: 84, build: buildHoly },
+];
+
+type Mini = { name: string; r: number; make: () => (rnd: () => number) => Blueprint };
+const mini = (name: string, r: number, high: number, base: number, draw: (b: Blueprint, rnd: () => number) => void): Mini => ({
+  name,
+  r,
+  make: () => (rnd) => {
+    const b = new Blueprint(r, -1, high, base);
+    draw(b, rnd);
+    return b;
+  },
+});
+
+const ruin = (wall: number, floor: number, light: number) => (b: Blueprint, rnd: () => number) => {
+  for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) {
+    if (rnd() < 0.75) b.set(x, 0, z, floor);
+    const edge = Math.max(Math.abs(x), Math.abs(z)) === 6;
+    if (!edge || (Math.abs(x) < 2 && z === 6)) continue;
+    const h = Math.floor(rnd() * 3 + (Math.abs(x) === 6 && Math.abs(z) === 6 ? 5 : 1));
+    if (h > 0) b.box(x, 0, z, x, h, z, wall);
+  }
+  for (const x of [-3, 3]) for (const z of [-3, 3]) b.box(x, 1, z, x, 2 + Math.floor(rnd() * 5), z, wall);
+  b.set(0, 1, -4, light);
+};
+const watch = (wall: number, win: number, roof: number) => (b: Blueprint) => {
+  b.ring(0, 0, 0, 4, 0, 0, wall);
+  b.tower(0, 0, 4, 15, wall, win, roof, 8);
+  b.box(0, 1, 3, 1, 3, 5, CARVE);
+  for (let i = 0; i < 40; i++) {
+    const a = i * 0.42;
+    b.set(Math.cos(a) * 2.2, 1 + Math.floor(i / 3), Math.sin(a) * 2.2, M.PLANK);
+  }
+  b.set(0, 12, 0, M.LAMP);
+};
+const cabin = (b: Blueprint, rnd: () => number) => {
+  house(b, 0, 0, 4, 3, 1, { wall: M.LOG, beam: M.LOG, roof: M.ROOFBROWN, foot: M.COBBLE }, 0, rnd);
+  b.box(6, 1, -2, 7, 2, 1, M.LOG);
+};
+const well = (b: Blueprint, x: number, z: number) => {
+  b.ring(x, z, 1.2, 2, 0, 1, M.COBBLE);
+  b.ring(x, z, 0, 1, 0, 0, M.FOUNT);
+  for (const s of [-2, 2]) b.box(x + s, 2, z, x + s, 4, z, M.BEAM);
+  b.box(x - 3, 5, z - 1, x + 3, 5, z + 1, M.ROOFBROWN);
+};
+const village = (b: Blueprint, rnd: () => number) => {
+  well(b, 0, 0);
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2 + 0.3;
+    const x = Math.round(Math.cos(a) * 14);
+    const z = Math.round(Math.sin(a) * 14);
+    house(b, x, z, 3 + (k % 2), 3, 1 + (k % 2), STYLES[k % STYLES.length], Math.abs(x) > Math.abs(z) ? (x > 0 ? 3 : 2) : z > 0 ? 1 : 0, rnd);
+  }
+  for (const [x, z] of [[5, 5], [-5, -5], [5, -5], [-5, 5]]) b.lampPost(x, z, M.BEAM);
+};
+const pyramid = (b: Blueprint) => {
+  for (let i = 0; i <= 13; i++) b.box(-14 + i, i, -14 + i, 14 - i, i, 14 - i, M.SANDSTONE);
+  b.set(0, 14, 0, M.GOLD);
+  b.box(-5, 1, -5, 5, 5, 5, CARVE);
+  b.box(-1, 1, 6, 1, 4, 14, CARVE);
+  for (const x of [-2, 2]) b.box(x, 1, 13, x, 7, 13, M.LIME);
+  for (const x of [-4, 4]) for (const z of [-4, 4]) b.set(x, 3, z, M.LAMP);
+  b.box(-1, 1, -4, 1, 1, -3, M.GOLD);
+};
+const oasis = (b: Blueprint, rnd: () => number) => {
+  b.ring(0, 0, 0, 5, -1, -1, M.SAND);
+  b.ring(0, 0, 0, 4, 0, 0, M.FOUNT);
+  b.ring(0, 0, 4.4, 6.6, 0, 0, M.GRASS);
+  for (let k = 0; k < 4; k++) {
+    const a = k * 1.6 + rnd();
+    const x = Math.round(Math.cos(a) * 6);
+    const z = Math.round(Math.sin(a) * 6);
+    b.box(x, 1, z, x, 6, z, M.LOG);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let i = 0; i < 4; i++) b.set(x + dx * i, 7 - (i > 2 ? 1 : 0), z + dz * i, M.LEAF);
+  }
+  for (let i = 0; i <= 3; i++) b.box(-11 + i, 1 + i, 6, -5 - i, 1 + i, 11, M.CLOTHRED);
+  b.box(-10, 1, 6, -6, 1, 11, CARVE);
+};
+const obelisks = (m: number, light: number) => (b: Blueprint) => {
+  b.ring(0, 0, 0, 7, 0, 0, m);
+  for (let k = 0; k < 6; k++) {
+    const x = Math.round(Math.cos((k / 3) * Math.PI) * 6);
+    const z = Math.round(Math.sin((k / 3) * Math.PI) * 6);
+    b.box(x, 1, z, x, 4 + (k % 3) * 2, z, m);
+  }
+  b.box(-1, 1, -1, 1, 1, 1, m);
+  b.set(0, 2, 0, light);
+};
+const stilts = (b: Blueprint, rnd: () => number) => {
+  const up = new Blueprint(8, 0, 14);
+  house(up, 0, 0, 4, 3, 1, { wall: M.PLANK, beam: M.DEADLOG, roof: M.HAY, foot: M.PLANK }, 0, rnd);
+  for (let y = 0; y < 14; y++) for (let z = -8; z <= 8; z++) for (let x = -8; x <= 8; x++) if (up.at(x, y, z)) b.set(x, y + 4, z, up.at(x, y, z));
+  b.box(-6, 4, 4, 6, 4, 6, M.PLANK);
+  for (const x of [-5, 0, 5]) for (const z of [-3, 3, 6]) b.box(x, 0, z, x, 4, z, M.DEADLOG);
+  for (let i = 0; i < 4; i++) b.box(5 - i, 0, 7, 5 - i, i + 1, 7, M.PLANK);
+};
+const graves = (b: Blueprint, rnd: () => number) => {
+  for (let z = -7; z <= 7; z++) for (let x = -8; x <= 8; x++) if ((Math.abs(x) === 8 || Math.abs(z) === 7) && Math.abs(x) > 1) b.box(x, 0, z, x, x % 3 ? 1 : 2, z, x % 3 ? M.DARKLOG : M.COBBLE);
+  for (let z = -5; z <= 5; z += 3) for (let x = -6; x <= 6; x += 3) if (x && rnd() < 0.8) b.box(x, 0, z, x, 1 + (rnd() < 0.3 ? 1 : 0), z, M.COBBLE);
+  b.set(0, 1, -5, M.LAMP);
+};
+const igloo = (b: Blueprint) => {
+  for (let y = 0; y <= 5; y++) {
+    const r = Math.sqrt(30 - y * y);
+    b.ring(0, 0, 0, r, y, y, y % 2 ? M.SNOW : M.ICE);
+    if (y && y < 5) b.ring(0, 0, 0, r - 1.6, y, y, CARVE);
+  }
+  b.box(-1, 1, 3, 1, 3, 8, CARVE);
+  for (const x of [-2, 2]) b.box(x, 0, 5, x, 3, 8, M.ICE);
+  b.box(-2, 4, 5, 2, 4, 8, M.ICE);
+  b.set(0, 1, 0, M.LAMP);
+};
+const altar = (b: Blueprint) => {
+  b.ring(0, 0, 0, 8, 0, 0, M.DBRICK);
+  b.ring(0, 0, 4, 5, 0, 0, M.RUNE);
+  b.box(-1, 1, -1, 1, 1, 1, M.OBSIDIAN);
+  b.set(0, 2, 0, M.LAVA);
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2;
+    for (let i = 0; i < 9; i++) b.set(Math.cos(a) * (7.5 - (i * i) / 18), 1 + i, Math.sin(a) * (7.5 - (i * i) / 18), i > 6 ? M.BONE : M.OBSIDIAN);
+  }
+};
+const shrine = (b: Blueprint) => {
+  b.box(-7, 0, -9, 7, 0, 9, M.MBRICK);
+  b.box(-6, 1, -8, 6, 1, 8, M.MARBLE);
+  for (const x of [-5, 5]) for (let z = -7; z <= 7; z += 3) b.box(x, 2, z, x, 8, z, M.MARBLE);
+  b.box(-6, 9, -8, 6, 9, 8, M.MBRICK);
+  for (let i = 0; i <= 6; i++) b.box(-6 + i, 10 + (i >> 1), -8, 6 - i, 10 + (i >> 1), 8, i % 2 ? M.MBRICK : M.GOLD);
+  b.box(0, 2, -5, 0, 4, -5, M.HOLYLAMP);
+};
+const forge = (b: Blueprint, rnd: () => number) => {
+  ruin(M.BASALT, M.OBSIDIAN, M.LAVA)(b, rnd);
+  b.ring(0, 0, 0, 2, 0, 0, M.LAVA);
+  b.box(3, 1, -5, 5, 11, -3, M.CLAY);
+  b.box(4, 11, -4, 4, 11, -4, M.LAVA);
+};
+const spire = (m: number, light: number) => (b: Blueprint, rnd: () => number) => {
+  for (let k = 0; k < 7; k++) {
+    const x = Math.round((rnd() - 0.5) * 11);
+    const z = Math.round((rnd() - 0.5) * 11);
+    b.cone(x, z, 1.8, 0, 6 + Math.floor(rnd() * 11), m);
+  }
+  b.set(0, 1, 0, light);
+};
+
+/** Mini construções sorteadas pelo mundo, por bioma. */
+export const MINIS: Record<BiomeId, Mini[]> = {
+  floresta: [mini("Vila", 21, 20, M.COBBLE, village), mini("Cabana", 9, 14, M.COBBLE, cabin), mini("Torre de vigia", 7, 32, M.COBBLE, watch(M.COBBLE, M.WINDOW, M.ROOFRED)), mini("Ruína", 7, 12, M.COBBLE, ruin(M.COBBLE, M.BRICK, M.LAMP)), mini("Círculo de pedra", 8, 12, M.STONE, obelisks(M.STONE, M.CRYSTAL))],
+  pantano: [mini("Palafita", 9, 22, M.DEADLOG, stilts), mini("Cemitério", 9, 6, M.COBBLE, graves), mini("Ruína afundada", 7, 12, M.COBBLE, ruin(M.COBBLE, M.COBBLE, M.LAMP))],
+  deserto: [mini("Pirâmide", 15, 18, M.SANDSTONE, pyramid), mini("Oásis", 12, 12, M.SAND, oasis), mini("Ruína do deserto", 7, 12, M.SANDSTONE, ruin(M.SANDSTONE, M.SANDSTONE, M.LAMP)), mini("Obeliscos", 8, 12, M.SANDSTONE, obelisks(M.LIME, M.GOLD))],
+  gelo: [mini("Iglu", 9, 8, M.ICE, igloo), mini("Torre congelada", 7, 32, M.STONE, watch(M.BRICK, M.CRYSTAL, M.ROOFBLUE)), mini("Agulhas de cristal", 8, 20, M.ICE, spire(M.CRYSTAL, M.CRYSTAL))],
+  trevas: [mini("Altar profano", 9, 12, M.DBRICK, altar), mini("Torre sombria", 7, 32, M.DBRICK, watch(M.DBRICK, M.DWINDOW, M.OBSIDIAN)), mini("Cemitério", 9, 6, M.DBRICK, graves)],
+  sagrado: [mini("Templo", 10, 16, M.MBRICK, shrine), mini("Círculo de luz", 8, 12, M.LIME, obelisks(M.MARBLE, M.HOLYLAMP)), mini("Ruína clara", 7, 12, M.LIME, ruin(M.MARBLE, M.MBRICK, M.HOLYLAMP))],
+  vulcao: [mini("Forja abandonada", 7, 14, M.BASALT, forge), mini("Garras de obsidiana", 8, 20, M.BASALT, spire(M.OBSIDIAN, M.LAVA))],
+};

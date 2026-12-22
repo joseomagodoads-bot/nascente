@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { BLOCKS } from "@/game/content";
+import { DEFS } from "@/game/blocks";
 import {
   canPay,
   countOf,
@@ -12,6 +14,7 @@ import {
   qualityOf,
   RECIPES,
   STATION_NAME,
+  stationCost,
   TOOL_NAME,
   WEAPON_CAP,
   weaponName,
@@ -29,7 +32,7 @@ import { ORE_IDS, ORES, type OreId, type Vein } from "@/game/ores";
 import { dropGroup, makeFalling, makeFence, makeMarker, makeStation, makeTool, veinOreGeo, veinRockGeo } from "@/game/props";
 import { judge, judgeClaim, PLOT_BLOCKS, PLOT_R, plotAt, plotOf, type Act, type Land, type Plot, type Verdict } from "@/game/rules";
 import type { Save } from "@/game/save";
-import { cellKey, MAX_Y, SMITHY, WORLD, type World } from "@/game/world";
+import { cellKey, SMITHY, SPAWN_X, SPAWN_Z, WORLD, type World } from "@/game/world";
 
 /** O que o trabalho precisa do motor. */
 export type WorksHost = {
@@ -59,7 +62,12 @@ export type WorkHud = {
 
 export type Target =
   | { kind: "vein"; vein: Vein; x: number; y: number; z: number }
-  | { kind: "tree"; id: number; x: number; y: number; z: number };
+  /** `drop` é o índice em BLOCKS: 1 é madeira, o resto é rocha ou cristal solto. */
+  | { kind: "tree"; id: number; drop: number; x: number; y: number; z: number };
+
+const WOOD = 1;
+/** Oficinas de todos: ao lado da fogueira e na ferraria de Valdória. */
+const SHOPS = [{ x: Math.floor(SPAWN_X) - 6, z: Math.floor(SPAWN_Z) - 3 }, SMITHY];
 
 const SIGHT = 44;
 const TREE_BACK = 200;
@@ -112,12 +120,14 @@ export class Works {
     const now = Date.now();
     for (const [id, at] of this.gear.veins) this.spentVeins.set(id, at);
     for (const [id] of this.gear.trees) host.world.fell(id, true);
-    const y = host.world.groundColumn(SMITHY.x, SMITHY.z);
-    this.publicStations = [
-      { kind: "forja", x: SMITHY.x - 1, y, z: SMITHY.z - 1 },
-      { kind: "bigorna", x: SMITHY.x, y, z: SMITHY.z },
-      { kind: "bancada", x: SMITHY.x + 1, y, z: SMITHY.z - 1 },
-    ];
+    this.publicStations = SHOPS.flatMap(({ x, z }): Station[] => {
+      const y = host.world.groundColumn(x, z);
+      return [
+        { kind: "forja", x: x - 1, y, z: z - 1 },
+        { kind: "bigorna", x, y, z },
+        { kind: "bancada", x: x + 1, y, z: z - 1 },
+      ];
+    });
     this.regrow(now);
     this.showStations();
     this.showPlots();
@@ -195,10 +205,12 @@ export class Works {
   /** Atualiza quais veios existem perto do jogador e onde eles barram o corpo. */
   private look() {
     const { world, player } = this.host;
+    // Grutas ficam embaixo dos veios de fora: conta também a altura.
+    const far = (v: Vein) => Math.hypot(v.x - player.x, v.y - player.y, v.z - player.z);
     this.near = world
       .veinsNear(player.x, player.z, SIGHT)
       .filter((v) => !this.spentVeins.has(v.id))
-      .sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z))
+      .sort((a, b) => far(a) - far(b))
       .slice(0, MAX_VEINS);
     for (const k of this.myBlocks) world.blockers.delete(k);
     this.myBlocks.clear();
@@ -241,10 +253,9 @@ export class Works {
 
   private regrow(now: number) {
     const { world, player, busy } = this.host;
-    for (const v of world.veinsNear(player.x, player.z, SIGHT)) {
-      const at = this.spentVeins.get(v.id);
-      if (at !== undefined && now >= at && !busy(v.x + 0.5, v.z + 0.5, 1.6)) this.spentVeins.delete(v.id);
-    }
+    const held = new Set<number>();
+    for (const v of world.veinsNear(player.x, player.z, SIGHT)) if (busy(v.x + 0.5, v.z + 0.5, 1.6)) held.add(v.id);
+    for (const [id, at] of this.spentVeins) if (now >= at && !held.has(id)) this.spentVeins.delete(id);
     const kept: Gear["trees"] = [];
     for (const row of this.gear.trees) {
       const [id, at, x, z] = row;
@@ -259,7 +270,7 @@ export class Works {
   }
 
   private touch(x: number, z: number) {
-    for (const dx of [-3, 3]) for (const dz of [-3, 3]) this.host.mark(x + dx, z + dz);
+    for (const dx of [-7, 0, 7]) for (const dz of [-7, 0, 7]) this.host.mark(x + dx, z + dz);
   }
 
   /* ---------------------------- mineração ---------------------------- */
@@ -297,7 +308,7 @@ export class Works {
           const tree = this.host.world.treeOf(x, y, z);
           if (!tree) continue;
           score = s;
-          best = { kind: "tree", id: tree.id, x, y, z };
+          best = { kind: "tree", id: tree.id, drop: DEFS[this.host.world.cell(x, y, z)].drop, x, y, z };
           break;
         }
       }
@@ -306,10 +317,11 @@ export class Works {
   }
 
   private need(t: Target): { hits: number; why: string } {
-    if (t.kind === "tree") return { hits: Math.max(2, 7 - this.gear.tools.machado * 1.5), why: "" };
-    const def = ORES[t.vein.ore];
+    if (t.kind === "tree" && t.drop === WOOD) return { hits: Math.max(2, 7 - this.gear.tools.machado * 1.5), why: "" };
     const level = this.gear.tools.picareta;
     if (level < 1) return { hits: 1, why: "Precisa de uma picareta. Faça uma na bancada." };
+    if (t.kind === "tree") return { hits: Math.max(2, 6 - level), why: "" };
+    const def = ORES[t.vein.ore];
     if (level < def.need) return { hits: 1, why: `Pede picareta de nível ${def.need}. A sua é ${level}.` };
     return { hits: Math.max(2, def.hits - (level - def.need)), why: "" };
   }
@@ -320,8 +332,8 @@ export class Works {
     const { hits, why } = this.need(t);
     const id = t.kind === "tree" ? -1 - t.id : t.vein.id;
     return {
-      tool: t.kind === "tree" ? "machado" : "picareta",
-      name: t.kind === "tree" ? "Árvore" : ORES[t.vein.ore].name,
+      tool: toolFor(t),
+      name: t.kind === "vein" ? ORES[t.vein.ore].name : t.drop === WOOD ? "Árvore" : t.drop === 4 ? "Cristal" : "Rocha",
       left: Math.max(0, 1 - (this.dents.get(id) ?? 0) / Math.ceil(hits)),
       why,
     };
@@ -333,7 +345,7 @@ export class Works {
     if (!t) return null;
     const { why } = this.need(t);
     if (why) return { why };
-    const tool: ToolKind = t.kind === "tree" ? "machado" : "picareta";
+    const tool = toolFor(t);
     const level = this.gear.tools[tool];
     return { tool, level, speed: 1 + level * 0.07 };
   }
@@ -373,26 +385,42 @@ export class Works {
       this.look();
       return { metal: true, broke: true };
     }
-    chips(cx, player.y + 0.9, cz, 0xb98a55, 8);
+    const wood = t.drop === WOOD;
+    chips(cx, player.y + 0.9, cz, wood ? 0xb98a55 : 0x9a948a, 8);
     if (dent < Math.ceil(hits)) {
       this.dents.set(id, dent);
-      return { metal: false, broke: false };
+      return { metal: !wood, broke: false };
     }
     this.dents.delete(id);
     const tree = world.treeOf(t.x, t.y, t.z)!;
     const base = world.groundColumn(tree.x, tree.z);
+    // Bloco posto por alguém no meio da copa não cai junto.
+    const blocks = tree.cells
+      .filter((k) => !world.placed.has(k) && !world.carved.has(k))
+      .map((k): [number, number, number, number] => {
+        const x = k % WORLD;
+        const z = Math.floor(k / WORLD) % WORLD;
+        const y = Math.floor(k / (WORLD * WORLD));
+        return [x - tree.x, y - base, z - tree.z, world.cell(x, y, z)];
+      })
+      .filter((b) => b[3] > 0);
     world.fell(tree.id, true);
     this.gear.trees.push([tree.id, Date.now() + TREE_BACK * 1000, tree.x, tree.z]);
     this.touch(tree.x, tree.z);
+    this.host.gainXp(2);
+    this.target = null;
+    if (!wood) {
+      chips(cx, t.y + 0.6, cz, 0x9a948a, 22);
+      this.gain(`b:${BLOCKS[t.drop].id}`, 4 + Math.floor(Math.random() * 3), cx, t.y + 1.3, cz);
+      return { metal: true, broke: true };
+    }
     const away = Math.hypot(cx - player.x, cz - player.z) || 1;
-    const g = makeFalling(TREE_TINT[world.biomeId(tree.x, tree.z)] ?? null);
+    const g = makeFalling(blocks);
     g.position.set(tree.x + 0.5, base, tree.z + 0.5);
     this.host.scene.add(g);
     this.falling.push({ g, t: 0, ax: (cx - player.x) / away, az: (cz - player.z) / away });
-    this.gain("b:madeira", 4 + Math.floor(Math.random() * 3), cx, t.y + 1.3, cz);
+    this.gain("b:madeira", 4 + Math.floor(Math.random() * 3) + Math.min(4, Math.floor(blocks.length / 60)), cx, t.y + 1.3, cz);
     if (Math.random() < 0.4) this.gain("fruta", 1, cx, t.y + 1.8, cz);
-    this.host.gainXp(2);
-    this.target = null;
     return { metal: false, broke: true };
   }
 
@@ -485,19 +513,9 @@ export class Works {
     const { world, save } = this.host;
     for (const s of [...this.gear.stations]) this.refund(s);
     this.gear.stations = [];
-    for (let z = plot.z - plot.r; z <= plot.z + plot.r; z++) {
-      for (let x = plot.x - plot.r; x <= plot.x + plot.r; x++) {
-        for (let y = 0; y < MAX_Y; y++) {
-          const k = cellKey(x, y, z);
-          const block = world.placed.get(k);
-          // Sem teto de pilha aqui: ninguém perde bloco por mudar de casa.
-          if (block !== undefined) save.bag[block] = (save.bag[block] ?? 0) + 1;
-          world.placed.delete(k);
-          world.carved.delete(k);
-        }
-        this.host.mark(x, z);
-      }
-    }
+    // Sem teto de pilha aqui: ninguém perde bloco por mudar de casa.
+    for (const block of world.restore(plot.x, plot.z, plot.r)) save.bag[block] = (save.bag[block] ?? 0) + 1;
+    for (let z = plot.z - plot.r; z <= plot.z + plot.r; z++) for (let x = plot.x - plot.r; x <= plot.x + plot.r; x++) this.host.mark(x, z);
     this.gear.plots = this.gear.plots.filter((p) => p !== plot);
     this.showPlots();
     this.showStations();
@@ -558,8 +576,7 @@ export class Works {
   }
 
   private refund(s: Station) {
-    const r = RECIPES.find((q) => q.make.kind === "station" && q.make.station === s.kind);
-    for (const [id, n] of r?.cost ?? []) give(this.host.save, id, n);
+    for (const [id, n] of stationCost(s.kind)) give(this.host.save, id, n);
   }
 
   /** Recolhe a peça sua mais perto. */
@@ -659,11 +676,4 @@ export class Works {
   }
 }
 
-/** Tronco e copa de cada bioma. Sem copa: madeira morta e cacto. */
-const TREE_TINT: Record<string, [number, number | null]> = {
-  floresta: [0x6a4a2c, 0x4c7a34],
-  pantano: [0x6a5e4c, null],
-  deserto: [0x4e7a3a, null],
-  gelo: [0x2a2030, 0x3f6558],
-  trevas: [0x2a2030, 0x5a3a58],
-};
+const toolFor = (t: Target): "picareta" | "machado" => (t.kind === "tree" && t.drop === WOOD ? "machado" : "picareta");

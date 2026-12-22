@@ -1,5 +1,3 @@
-import type { BiomeId } from "@/game/content";
-
 export const ORE_IDS = [
   "carvao",
   "cobre",
@@ -42,17 +40,6 @@ export const ORES: Record<OreId, OreDef> = {
   solarita: { id: "solarita", name: "Solarita", color: 0xffe08a, glow: true, need: 4, hits: 7, xp: 18, back: 540 },
   adamante: { id: "adamante", name: "Adamante", color: 0x3fae74, glow: true, need: 4, hits: 8, xp: 24, back: 720 },
   draconita: { id: "draconita", name: "Draconita", color: 0xff5a2a, glow: true, need: 5, hits: 9, xp: 30, back: 900 },
-};
-
-/** Peso de cada minério por bioma. O gerador do mundo sorteia daqui. */
-export const ORE_ROLL: Record<BiomeId, [OreId, number][]> = {
-  floresta: [["carvao", 5], ["cobre", 5], ["ferro", 3]],
-  pantano: [["cobre", 4], ["ferro", 5], ["carvao", 2]],
-  deserto: [["cobre", 4], ["ouro", 4], ["ferro", 2]],
-  gelo: [["ferro", 4], ["prata", 4], ["gelaria", 3], ["mitril", 1]],
-  trevas: [["umbrita", 4], ["ferro", 3], ["carvao", 3], ["adamante", 1]],
-  sagrado: [["prata", 4], ["solarita", 3], ["ouro", 2], ["mitril", 2]],
-  vulcao: [["carvao", 4], ["ouro", 2], ["adamante", 2], ["draconita", 2]],
 };
 
 export type Vein = { id: number; ore: OreId; x: number; y: number; z: number };

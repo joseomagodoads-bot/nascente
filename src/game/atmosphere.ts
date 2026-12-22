@@ -11,6 +11,8 @@ export type Air = {
   hemiSky: number;
   hemiGround: number;
   hemiPower: number;
+  /** Quanto do céu as nuvens cobrem, 0 a 1. */
+  cover: number;
   mote: number;
   /** Velocidade do ar: x/z arrasta, y sobe (positivo) ou cai (negativo). */
   drift: [number, number, number];
@@ -18,98 +20,178 @@ export type Air = {
   moteAlpha: number;
 };
 
-/**
- * O fim da neblina nunca passa do raio de chunks carregados (48 blocos),
- * então nem terreno nem monstro surge no ar limpo.
- */
+/** Ar de cada bioma ao meio-dia. A hora do dia escurece e esquenta estas cores. */
 export const AIR: Record<BiomeId, Air> = {
   floresta: {
-    fog: 0xb9d2cb, zenith: 0x5f9cc4, near: 14, far: 44, sun: 0xffe3b8, sunPower: 2.5,
-    hemiSky: 0xcfe6f2, hemiGround: 0x5a5a3a, hemiPower: 1.5, mote: 0xf4efb0, drift: [0.25, 0.05, 0.12], moteSize: 0.06, moteAlpha: 0.7,
+    fog: 0xb4cfe2, zenith: 0x2f74c4, near: 36, far: 400, sun: 0xfff0d2, sunPower: 4.6,
+    hemiSky: 0xa9cdf2, hemiGround: 0x6a6444, hemiPower: 1.75, cover: 0.42, mote: 0xf4efb0, drift: [0.25, 0.05, 0.12], moteSize: 0.05, moteAlpha: 0.6,
   },
   pantano: {
-    fog: 0x7f8f7e, zenith: 0x5c6d68, near: 5, far: 32, sun: 0xd6dcae, sunPower: 1.3,
-    hemiSky: 0xa9bcae, hemiGround: 0x3a4030, hemiPower: 1.5, mote: 0xb8e08a, drift: [0.1, 0.12, 0.06], moteSize: 0.07, moteAlpha: 0.75,
+    fog: 0x8fa294, zenith: 0x587a86, near: 6, far: 150, sun: 0xe6e2b4, sunPower: 2.7,
+    hemiSky: 0xa9bcae, hemiGround: 0x4a4c34, hemiPower: 1.8, cover: 0.75, mote: 0xb8e08a, drift: [0.1, 0.12, 0.06], moteSize: 0.07, moteAlpha: 0.75,
   },
   deserto: {
-    fog: 0xe8cd9f, zenith: 0x6fa9cc, near: 16, far: 46, sun: 0xffe0a6, sunPower: 3,
-    hemiSky: 0xf2e4c8, hemiGround: 0x8a6a42, hemiPower: 1.3, mote: 0xf2dcae, drift: [2.6, 0.1, 0.7], moteSize: 0.045, moteAlpha: 0.55,
+    fog: 0xecd2a4, zenith: 0x3d86c6, near: 34, far: 390, sun: 0xffe8bc, sunPower: 5.2,
+    hemiSky: 0xd8dce0, hemiGround: 0xa07a4a, hemiPower: 1.6, cover: 0.14, mote: 0xf2dcae, drift: [2.6, 0.1, 0.7], moteSize: 0.045, moteAlpha: 0.55,
   },
   gelo: {
-    fog: 0xcfdfea, zenith: 0x7fa6c8, near: 9, far: 38, sun: 0xeaf3ff, sunPower: 2,
-    hemiSky: 0xd8e8f6, hemiGround: 0x7d90a4, hemiPower: 1.4, mote: 0xffffff, drift: [0.9, -1.5, 0.4], moteSize: 0.075, moteAlpha: 0.9,
+    fog: 0xcfe0ee, zenith: 0x4d8ac4, near: 18, far: 270, sun: 0xf6f6ff, sunPower: 3.7,
+    hemiSky: 0xbcd6f4, hemiGround: 0x8296ac, hemiPower: 1.6, cover: 0.5, mote: 0xffffff, drift: [0.9, -1.5, 0.4], moteSize: 0.075, moteAlpha: 0.9,
   },
   trevas: {
-    fog: 0x2b2140, zenith: 0x0d0a1a, near: 5, far: 29, sun: 0x9a86d8, sunPower: 1.5,
-    hemiSky: 0x8674b4, hemiGround: 0x40325a, hemiPower: 3, mote: 0xb48af0, drift: [0.1, 0.35, 0.1], moteSize: 0.06, moteAlpha: 0.8,
+    fog: 0x3a2b52, zenith: 0x120c24, near: 10, far: 235, sun: 0xb39af0, sunPower: 3.4,
+    hemiSky: 0xa292d0, hemiGround: 0x5c4878, hemiPower: 3, cover: 0.82, mote: 0xb48af0, drift: [0.1, 0.35, 0.1], moteSize: 0.06, moteAlpha: 0.8,
   },
   sagrado: {
-    fog: 0xefe2c0, zenith: 0x9cc3dc, near: 14, far: 45, sun: 0xfff0c4, sunPower: 2.3,
-    hemiSky: 0xfff6e0, hemiGround: 0xa89a74, hemiPower: 1.3, mote: 0xffe9a0, drift: [0.05, 0.4, 0.05], moteSize: 0.07, moteAlpha: 0.9,
+    fog: 0xf0e2c2, zenith: 0x64a4dc, near: 34, far: 400, sun: 0xfff2cc, sunPower: 4.5,
+    hemiSky: 0xe6ecf4, hemiGround: 0xa89a74, hemiPower: 1.6, cover: 0.36, mote: 0xffe9a0, drift: [0.05, 0.4, 0.05], moteSize: 0.07, moteAlpha: 0.9,
   },
   vulcao: {
-    fog: 0x6e4038, zenith: 0x2a1a1c, near: 6, far: 36, sun: 0xffa877, sunPower: 2.2,
-    hemiSky: 0xc98a72, hemiGround: 0x5a2a1c, hemiPower: 1.6, mote: 0xff8a3c, drift: [0.4, 1.1, 0.2], moteSize: 0.06, moteAlpha: 1,
+    fog: 0x7d4a3c, zenith: 0x33232a, near: 12, far: 240, sun: 0xffb184, sunPower: 4.2,
+    hemiSky: 0xe0aa94, hemiGround: 0x8a4a30, hemiPower: 2.6, cover: 0.8, mote: 0xff8a3c, drift: [0.4, 1.1, 0.2], moteSize: 0.06, moteAlpha: 1,
   },
 };
 
-const SUN_OFFSET = new THREE.Vector3(16, 26, 11);
-const SHADOW_SPAN = 17;
-const SHADOW_MAP = 1024;
+export type SkyUniforms = {
+  uTime: { value: number };
+  uSunDir: { value: THREE.Vector3 };
+  uSunGlow: { value: THREE.Color };
+  uLow: { value: THREE.Color };
+  uHigh: { value: THREE.Color };
+  uDay: { value: number };
+  uCover: { value: number };
+  uLamp: { value: number };
+  uNoise: { value: THREE.Texture | null };
+};
 
-/** Céu, luz e neblina que deslizam de um bioma para o outro. */
+/** Ar das cavernas, da camada rasa à funda. */
+const CAVE_AIR = [
+  { fog: 0x1d2c30, light: 0xb8d6d0, ground: 0x74866f, near: 6, far: 74 },
+  { fog: 0x221b38, light: 0xb4acec, ground: 0x6d6296, near: 5, far: 64 },
+  { fog: 0x3a160e, light: 0xeab49a, ground: 0xb8603a, near: 5, far: 70 },
+];
+
+/** Um dia inteiro dura 24 minutos. A noite passa três vezes mais rápido. */
+const DAY = 24 * 60;
+const DAWN = 9.2;
+const SHADOW_SPAN = 30;
+const NIGHT_LOW = new THREE.Color(0x1a2a48);
+const NIGHT_HIGH = new THREE.Color(0x060c1e);
+const DUSK = new THREE.Color(0xf2935a);
+const MOON = new THREE.Color(0x8fb0ea);
+
+/** Neblina que engrossa em curva, igual em todos os materiais. */
+THREE.ShaderChunk.fog_fragment = `
+#ifdef USE_FOG
+  float haze = clamp((vFogDepth - fogNear) / (fogFar - fogNear), 0.0, 1.4);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 1.0 - exp(-haze * haze * 2.6));
+#endif`;
+
+/** Céu, sol, nuvens e neblina, que mudam com a hora e com o bioma. */
 export class Atmosphere {
   readonly fog = new THREE.Fog(AIR.floresta.fog, AIR.floresta.near, AIR.floresta.far);
   readonly sun = new THREE.DirectionalLight(0xffffff, 1);
+  readonly sky: SkyUniforms = {
+    uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
+    uSunGlow: { value: new THREE.Color() },
+    uLow: { value: this.fog.color },
+    uHigh: { value: new THREE.Color() },
+    uDay: { value: 1 },
+    uCover: { value: 0.4 },
+    uLamp: { value: 1 },
+    uNoise: { value: null },
+  };
+  /** Hora do dia, 0 a 24. */
+  hour = DAWN;
   private readonly hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
-  private readonly zenith = new THREE.Color();
   private readonly dome: THREE.Mesh;
   private readonly tmp = new THREE.Color();
   private readonly motes: Sparks;
   private readonly moteColor = new THREE.Color();
   private readonly drift = new THREE.Vector3();
+  private readonly right = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
+  // Cores do bioma ao meio-dia, já deslizando de um para o outro.
+  private readonly low = new THREE.Color();
+  private readonly high = new THREE.Color();
+  private readonly warm = new THREE.Color();
+  private readonly skyLight = new THREE.Color();
+  private readonly groundLight = new THREE.Color();
+  private power = 4;
+  private fill = 1.6;
   private moteSize = 0.06;
   private moteAlpha = 0.8;
   private started = false;
+  /** 0 a céu aberto, 1 dentro da caverna. */
+  under = 0;
+  private readonly caveFog = new THREE.Color(CAVE_AIR[0].fog);
+  private caveFar = 70;
+  private openNear = 36;
+  private openFar = 400;
+  private mapSize = 2048;
 
   constructor(private readonly scene: THREE.Scene, moteCount: number) {
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      depthTest: false,
       fog: false,
-      uniforms: {
-        uLow: { value: this.fog.color },
-        uHigh: { value: this.zenith },
-        uSun: { value: this.sun.color },
-        uDir: { value: SUN_OFFSET.clone().normalize() },
-      },
+      uniforms: this.sky,
       vertexShader: `varying vec3 vDir;
-        void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `varying vec3 vDir; uniform vec3 uLow; uniform vec3 uHigh; uniform vec3 uSun; uniform vec3 uDir;
+        void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }`,
+      fragmentShader: `varying vec3 vDir;
+        uniform vec3 uLow; uniform vec3 uHigh; uniform vec3 uSunGlow; uniform vec3 uSunDir; uniform float uDay; uniform float uCover; uniform float uTime; uniform sampler2D uNoise;
+        float puff(vec2 p) {
+          return texture2D(uNoise, p).r * 0.66 + texture2D(uNoise, p * 2.7 + uTime * 0.0006).g * 0.24 + texture2D(uNoise, p * 7.3).g * 0.1;
+        }
         void main() {
           vec3 d = normalize(vDir);
-          vec3 c = mix(uLow, uHigh, smoothstep(0.02, 0.62, d.y));
-          float s = max(0.0, dot(d, uDir));
-          c += uSun * (pow(s, 6.0) * 0.12 + pow(s, 220.0) * 0.9);
+          float s = max(0.0, dot(d, uSunDir));
+          vec3 c = mix(uLow, uHigh, smoothstep(-0.02, 0.6, d.y));
+          // Halo largo, clarão e disco.
+          c += uSunGlow * (pow(s, 5.0) * 0.16 + pow(s, 36.0) * 0.3);
+          float disc = smoothstep(0.99925, 0.9996, s) * step(-0.02, uSunDir.y);
+          if (uDay < 0.6 && d.y > 0.0) {
+            vec3 q = floor(d * 170.0);
+            float h = fract(sin(dot(q, vec3(12.99, 78.23, 37.72))) * 43758.5453);
+            float dotted = 1.0 - smoothstep(0.1, 0.45, length(fract(d * 170.0) - 0.5));
+            c += step(0.9965, h) * dotted * (1.0 - uDay / 0.6) * (0.6 + 0.4 * sin(uTime * 2.0 + h * 900.0)) * smoothstep(0.0, 0.25, d.y);
+          }
+          c += uSunGlow * (disc * 7.0 + pow(s, 700.0) * 2.0);
+          if (d.y > 0.004) {
+            vec2 p = d.xz / (d.y + 0.11) * 0.105 + uTime * vec2(0.0016, 0.0007);
+            float lo = 0.655 - uCover * 0.32;
+            float n = puff(p);
+            float body = smoothstep(lo, lo + 0.16, n);
+            // Amostra na direção do sol: o lado virado para ele fica claro.
+            float ahead = puff(p + uSunDir.xz * 0.014);
+            float ahead2 = puff(p + uSunDir.xz * 0.034);
+            float shade = clamp(1.0 - (smoothstep(lo, lo + 0.3, ahead) * 0.55 + smoothstep(lo, lo + 0.3, ahead2) * 0.4), 0.0, 1.0);
+            vec3 dark = mix(uHigh, uLow, 0.72) * 0.74;
+            vec3 lit = uLow * 0.62 + uSunGlow * 0.5;
+            vec3 cloud = mix(dark, lit, shade);
+            cloud += uSunGlow * pow(s, 10.0) * (1.0 - body) * 1.3;
+            c = mix(c, cloud, body * smoothstep(0.004, 0.17, d.y) * 0.94);
+          }
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
     });
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(40, 20, 14), mat);
-    this.dome.renderOrder = -10;
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 20), mat);
+    // Depois do chão: só pinta o que sobrou de céu.
+    this.dome.renderOrder = 5;
     this.dome.frustumCulled = false;
     scene.add(this.dome);
 
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -SHADOW_SPAN;
     cam.right = cam.top = SHADOW_SPAN;
     cam.near = 1;
-    cam.far = 70;
-    this.sun.shadow.normalBias = 0.05;
-    this.sun.shadow.bias = -0.0006;
+    cam.far = 190;
+    this.sun.shadow.normalBias = 0.07;
+    this.sun.shadow.bias = -0.0004;
+    this.setShadow(2048);
     scene.add(this.hemi, this.sun, this.sun.target);
     scene.fog = this.fog;
 
@@ -123,35 +205,103 @@ export class Atmosphere {
     }
   }
 
+  setShadow(size: number) {
+    this.mapSize = size;
+    this.sun.shadow.mapSize.set(size, size);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+  }
+
   /** Mistura para o ar do bioma. `snap` pula a transição (nascer, renascer). */
-  update(dt: number, t: number, id: BiomeId, camera: THREE.Vector3, x: number, y: number, z: number, snap = false) {
+  update(dt: number, t: number, id: BiomeId, camera: THREE.Vector3, x: number, y: number, z: number, snap = false, depth = 0) {
     const air = AIR[id];
-    const k = snap || !this.started ? 1 : 1 - Math.exp(-dt * 1.1);
+    const k = snap || !this.started ? 1 : 1 - Math.exp(-dt * 0.8);
     this.started = true;
     const mix = (c: THREE.Color, hex: number) => c.lerp(this.tmp.set(hex), k);
-    mix(this.fog.color, air.fog);
-    mix(this.zenith, air.zenith);
-    mix(this.sun.color, air.sun);
-    mix(this.hemi.color, air.hemiSky);
-    mix(this.hemi.groundColor, air.hemiGround);
+    mix(this.low, air.fog);
+    mix(this.high, air.zenith);
+    mix(this.warm, air.sun);
+    mix(this.skyLight, air.hemiSky);
+    mix(this.groundLight, air.hemiGround);
     mix(this.moteColor, air.mote);
-    this.fog.near += (air.near - this.fog.near) * k;
-    this.fog.far += (air.far - this.fog.far) * k;
-    this.sun.intensity += (air.sunPower - this.sun.intensity) * k;
-    this.hemi.intensity += (air.hemiPower - this.hemi.intensity) * k;
+    this.openNear += (air.near - this.openNear) * k;
+    this.openFar += (air.far - this.openFar) * k;
+    this.power += (air.sunPower - this.power) * k;
+    this.fill += (air.hemiPower - this.fill) * k;
     this.moteSize += (air.moteSize - this.moteSize) * k;
     this.moteAlpha += (air.moteAlpha - this.moteAlpha) * k;
     this.drift.lerp(this.tmpV.set(...air.drift), k);
+    const sky = this.sky;
+    sky.uCover.value += (air.cover - sky.uCover.value) * k;
+    sky.uTime.value = t;
+
+    const night = this.hour < 5.2 || this.hour > 18.8;
+    this.hour = (this.hour + (dt * 24 * (night ? 3 : 1)) / DAY) % 24;
+    const a = ((this.hour - 6) / 12) * Math.PI;
+    const lift = Math.sin(a);
+    // A luz anda em passos pequenos: sombra que rasteja a cada quadro treme.
+    const stepA = Math.round(a * 400) / 400;
+    const isDay = lift > -0.03;
+    const s = isDay ? 1 : -1;
+    const dir = sky.uSunDir.value.set(Math.cos(stepA) * s * 0.92, Math.max(0.09, Math.sin(stepA) * s), 0.42 * Math.max(0.3, Math.abs(lift))).normalize();
+    const day = THREE.MathUtils.smoothstep(lift, -0.12, 0.22);
+    const dusk = Math.exp(-((lift / 0.24) ** 2)) * (isDay ? 1 : 0.4);
+    const glow = THREE.MathUtils.smoothstep(Math.abs(lift + 0.03), 0, 0.1);
+    sky.uDay.value = day;
+    sky.uLamp.value = 0.8 + (1 - day) * 1.9;
+
+    this.fog.color.copy(this.low).multiplyScalar(day).add(this.tmp.copy(NIGHT_LOW).lerp(this.low, 0.12).multiplyScalar(1 - day)).lerp(DUSK, dusk * 0.42);
+    sky.uHigh.value.copy(this.high).multiplyScalar(day).add(this.tmp.copy(NIGHT_HIGH).multiplyScalar(1 - day));
+    this.sun.color.copy(this.warm).lerp(DUSK, dusk * 0.75);
+    if (!isDay) this.sun.color.copy(MOON);
+    this.sun.intensity = isDay ? this.power * glow * (0.35 + 0.65 * THREE.MathUtils.smoothstep(lift, 0, 0.4)) : 1.15 * glow;
+    sky.uSunGlow.value.copy(this.sun.color).multiplyScalar(isDay ? Math.min(1, this.power / 4.4) * glow : 0.3 * glow);
+    this.hemi.color.copy(this.skyLight).lerp(this.tmp.set(0x4a6aa6), (1 - day) * 0.7);
+    this.hemi.groundColor.copy(this.groundLight);
+    this.hemi.intensity = this.fill * (0.42 + day * 0.58);
+
+    const fast = snap ? 1 : 1 - Math.exp(-dt * 1.8);
+    this.under += ((depth ? 1 : 0) - this.under) * fast;
+    const dark = this.under;
+    const cave = CAVE_AIR[Math.max(0, depth - 1)];
+    if (depth) {
+      this.caveFog.lerp(this.tmp.set(cave.fog), fast);
+      this.caveFar += (cave.far - this.caveFar) * fast;
+    }
+    this.fog.near = this.openNear + (cave.near - this.openNear) * dark;
+    this.fog.far = this.openFar + (this.caveFar - this.openFar) * dark;
+    if (dark > 0.002) {
+      this.fog.color.lerp(this.caveFog, dark);
+      sky.uHigh.value.lerp(this.caveFog, dark);
+      sky.uSunGlow.value.multiplyScalar(1 - dark);
+      this.sun.intensity *= 1 - dark;
+      this.hemi.color.lerp(this.tmp.set(cave.light), dark);
+      this.hemi.groundColor.lerp(this.tmp.set(cave.ground), dark);
+      this.hemi.intensity += (2.9 - this.hemi.intensity) * dark;
+      sky.uLamp.value += (2.6 - sky.uLamp.value) * dark;
+    }
 
     this.dome.position.copy(camera);
-    // Anda em passos de um texel, senão a sombra treme quando o herói anda.
-    const step = (SHADOW_SPAN * 2) / SHADOW_MAP * 8;
-    this.sun.target.position.set(Math.round(x / step) * step, Math.round(y), Math.round(z / step) * step);
-    this.sun.position.copy(this.sun.target.position).add(SUN_OFFSET);
+    // Alinha a sombra à grade do próprio mapa, senão ela treme quando o herói anda.
+    this.right.set(dir.z, 0, -dir.x).normalize();
+    this.up.crossVectors(dir, this.right);
+    const texel = (SHADOW_SPAN * 2) / this.mapSize;
+    const target = this.tmpV.set(x, y, z).addScaledVector(this.toward(camera, x, z), 9);
+    const u = Math.round(target.dot(this.right) / texel) * texel;
+    const v = Math.round(target.dot(this.up) / texel) * texel;
+    const w = target.dot(dir);
+    this.sun.target.position.copy(this.right).multiplyScalar(u).addScaledVector(this.up, v).addScaledVector(dir, w);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(dir, 95);
     this.driftMotes(dt, t, x, y, z);
   }
 
   private readonly tmpV = new THREE.Vector3();
+  private readonly tmpW = new THREE.Vector3();
+
+  /** Para onde a câmera olha no plano: a sombra cobre mais o que está na frente. */
+  private toward(camera: THREE.Vector3, x: number, z: number) {
+    return this.tmpW.set(x - camera.x, 0, z - camera.z).normalize();
+  }
 
   private driftMotes(dt: number, t: number, x: number, y: number, z: number) {
     const m = this.motes;
@@ -309,80 +459,4 @@ export class Bursts {
   dispose() {
     this.sparks.dispose();
   }
-}
-
-/** Capim que balança. O vértice traz em `sway` a própria altura. */
-export function makeDecoMaterial(time: { value: number }) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = time;
-    sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float sway; uniform float uTime;")
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-         float gust = sin(uTime * 1.6 + position.x * 0.5 + position.z * 0.35) + 0.4 * sin(uTime * 4.1 + position.x * 2.0);
-         transformed.x += gust * sway * 0.16;
-         transformed.z += gust * sway * 0.09;`,
-      );
-    // Lâmina de capim vista por trás recebe a mesma luz que pela frente.
-    sh.fragmentShader = sh.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;");
-  };
-  return mat;
-}
-
-/**
- * Árvore e coluna: o que ficar entre a câmera e o herói vira um pontilhado,
- * em vez de tapar a luta ou empurrar a câmera.
- */
-export function makeFeatureMaterial(hero: { value: THREE.Vector3 }) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uHero = hero;
-    sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform vec3 uHero;")
-      .replace(
-        "#include <clipping_planes_fragment>",
-        `#include <clipping_planes_fragment>
-         {
-           vec3 v = -vViewPosition;
-           float depth = v.z / min(-0.01, uHero.z);
-           float off = length(v.xy - uHero.xy * depth) / max(0.2, depth);
-           float open = (1.0 - smoothstep(0.9, 1.7, off)) * (1.0 - smoothstep(0.72, 0.9, depth));
-           open = max(open, 1.0 - smoothstep(0.6, 1.4, -v.z));
-           ivec2 g = ivec2(mod(gl_FragCoord.xy, 4.0));
-           int bx = g.x ^ g.y;
-           float grain = (float(((bx & 1) << 3) | ((g.y & 1) << 2) | (bx & 2) | ((g.y & 2) >> 1)) + 0.5) / 16.0;
-           if (open * 0.94 > grain) discard;
-         }`,
-      );
-  };
-  return mat;
-}
-
-/** Água do pântano: transparente, com reflexo que anda. */
-export function makeWaterMaterial(time: { value: number }) {
-  const mat = new THREE.MeshLambertMaterial({
-    color: 0x3c6e62,
-    transparent: true,
-    opacity: 0.68,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = time;
-    sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vW;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position.xz;");
-    sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vW; uniform float uTime;")
-      .replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
-         float w = sin(vW.x * 1.7 + uTime * 0.7 + sin(vW.y * 1.3 - uTime * 0.5) * 1.4) * sin(vW.y * 2.1 - uTime * 0.6 + sin(vW.x * 0.9) * 1.6);
-         diffuseColor.rgb += smoothstep(0.72, 0.98, w) * 0.3;
-         diffuseColor.a += smoothstep(0.72, 0.98, w) * 0.2;`,
-      );
-  };
-  return mat;
 }

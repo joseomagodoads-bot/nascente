@@ -23,6 +23,7 @@ export const DESK_KEYS: [string[], string][] = [
   [["I"], "Mochila"],
   [["C"], "Fabricar perto da bancada"],
   [["B"], "Construir"],
+  [["N"], "Mapa"],
   [["M"], "Menu"],
 ];
 

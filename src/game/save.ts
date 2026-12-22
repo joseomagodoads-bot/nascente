@@ -1,4 +1,5 @@
-import { emptyGear, readGear, type Gear } from "@/game/gear";
+import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
+import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION } from "@/game/world";
 import { BLOCKS, MONSTER_KINDS, type BlockId, type Soul } from "@/game/content";
 
 export const SAVE_KEY = "nascente-save-v1";
@@ -6,6 +7,8 @@ export const SAVE_KEY = "nascente-save-v1";
 export type Save = {
   v: 1;
   seed: number;
+  /** Versão do mapa em que as posições e as obras foram gravadas. */
+  map?: number;
   soul: Soul;
   level: number;
   xp: number;
@@ -45,6 +48,17 @@ export function loadSave(): Save | null {
     if (data.bag.length !== BLOCKS.length) data.bag = emptyBag();
     if (data.threat.length !== MONSTER_KINDS.length) data.threat = emptyThreat();
     data.gear = readGear(data.gear);
+    if (data.map !== WORLD_VERSION) {
+      // O mapa cresceu: a alma continua, as obras antigas voltam para a mochila.
+      for (const p of data.placed ?? []) if (data.bag[p.t] !== undefined) data.bag[p.t] = Math.min(200, data.bag[p.t] + 1);
+      data.placed = [];
+      data.carved = [];
+      data.x = SPAWN_X;
+      data.y = SPAWN_Y;
+      data.z = SPAWN_Z;
+      leaveWorld(data);
+      data.map = WORLD_VERSION;
+    }
     return data;
   } catch {
     return null;
@@ -62,6 +76,7 @@ export function writeSave(save: Save) {
 export function freshSave(seed: number, soul: Soul, x: number, y: number, z: number): Save {
   return {
     v: 1,
+    map: WORLD_VERSION,
     seed,
     soul,
     level: 1,
