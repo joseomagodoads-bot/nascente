@@ -1,4 +1,4 @@
-import { CLASSES, BOSSES, MONSTERS, MONSTER_KINDS, RANKS, RANK_COLOR, SPAWNS, STAGES } from "@/game/bestiary";
+import { CAVE_LAYERS, CAVE_SPAWNS, CLASSES, BOSSES, MONSTERS, MONSTER_KINDS, RANKS, RANK_COLOR, SECRET_BOSSES, SPAWNS, STAGES, type SpawnRow } from "@/game/bestiary";
 import { BIOMES, type HudTarget } from "@/game/content";
 import type { Banner, HudBoss } from "@/game/horde";
 import type { Save } from "@/game/save";
@@ -70,6 +70,26 @@ function bloodWord(n: number): string {
   return "lenda viva";
 }
 
+function Species({ row, save }: { row: SpawnRow; save: Save }) {
+  const m = MONSTERS[row.kind];
+  return (
+    <li className="border-t border-line py-2">
+      <p className="flex justify-between gap-2 text-sm text-fg">
+        <span>{m.name}</span>
+        <span className="shrink-0 font-display text-xs">
+          <span style={{ color: RANK_COLOR[row.min] }}>{row.min}</span>
+          <span className="text-muted"> a </span>
+          <span style={{ color: RANK_COLOR[row.max] }}>{row.max}</span>
+        </span>
+      </p>
+      <p className="text-xs leading-snug text-muted">{m.line}</p>
+      <p className="mt-0.5 text-xs leading-snug text-fg/75">{m.skills.map((s) => s.name).join(" · ")}</p>
+      {m.blind && <p className="mt-0.5 text-xs text-muted">Cego: caça só pelo barulho. Pare e ele perde você.</p>}
+      <p className="mt-0.5 text-xs text-accent">{bloodWord(save.threat[MONSTER_KINDS.indexOf(row.kind)] ?? 0)}</p>
+    </li>
+  );
+}
+
 export function Bestiary({ save }: { save: Save }) {
   return (
     <section>
@@ -116,28 +136,49 @@ export function Bestiary({ save }: { save: Save }) {
               <p className="mt-0.5 text-xs text-accent">{won ? `Vencido ${won}×` : `Recomendado: nível ${boss.heroLevel}`}</p>
             </div>
             <ul className="flex flex-col">
-              {SPAWNS[b.id].map((row) => {
-                const m = MONSTERS[row.kind];
-                return (
-                  <li key={row.kind} className="border-t border-line py-2">
-                    <p className="flex justify-between gap-2 text-sm text-fg">
-                      <span>{m.name}</span>
-                      <span className="shrink-0 font-display text-xs">
-                        <span style={{ color: RANK_COLOR[row.min] }}>{row.min}</span>
-                        <span className="text-muted"> a </span>
-                        <span style={{ color: RANK_COLOR[row.max] }}>{row.max}</span>
-                      </span>
-                    </p>
-                    <p className="text-xs leading-snug text-muted">{m.line}</p>
-                    <p className="mt-0.5 text-xs leading-snug text-fg/75">{m.skills.map((s) => s.name).join(" · ")}</p>
-                    <p className="mt-0.5 text-xs text-accent">{bloodWord(save.threat[MONSTER_KINDS.indexOf(row.kind)] ?? 0)}</p>
-                  </li>
-                );
-              })}
+              {SPAWNS[b.id].map((row) => (
+                <Species key={row.kind} row={row} save={save} />
+              ))}
             </ul>
           </details>
         );
       })}
+
+      {([1, 2, 3] as const).map((n) => (
+        <details key={n} className="mt-2 rounded-lg border border-line px-3 py-2">
+          <summary className="cursor-pointer py-1 text-sm text-fg">
+            Cavernas: {CAVE_LAYERS[n]} <span className="text-xs text-muted">· {CAVE_SPAWNS[n].length} monstros</span>
+          </summary>
+          <ul className="mt-1 flex flex-col">
+            {CAVE_SPAWNS[n].map((row) => (
+              <Species key={row.kind} row={row} save={save} />
+            ))}
+          </ul>
+        </details>
+      ))}
+
+      <details className="mt-2 rounded-lg border border-line px-3 py-2">
+        <summary className="cursor-pointer py-1 text-sm text-fg">
+          Os que ninguém anuncia <span className="text-xs text-muted">· 3 bosses secretos</span>
+        </summary>
+        <ul className="mt-1 flex flex-col">
+          {Object.values(SECRET_BOSSES).map((boss) => {
+            const met = save.bosses?.[boss.kind];
+            return (
+              <li key={boss.kind} className="border-t border-line py-2">
+                <p className="flex justify-between gap-2 text-sm font-semibold text-fg">
+                  <span>{met ? `${boss.name}, ${boss.title}` : "???"}</span>
+                  <span className="font-display" style={{ color: RANK_COLOR[boss.rank] }}>
+                    {boss.rank}
+                  </span>
+                </p>
+                <p className="text-xs leading-snug text-muted">{met ? boss.line : boss.secret!.hint}</p>
+                {met && <p className="mt-0.5 text-xs text-accent">{met.n ? `Vencido ${met.n}×` : `Recomendado: nível ${boss.heroLevel}`}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      </details>
     </section>
   );
 }

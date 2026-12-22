@@ -2076,7 +2076,8 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     if (this.lockBlend > 0.01) {
       // Enquadra os dois: o olhar vai um pouco na direção do alvo.
       const gap = this.lockAt.distanceTo(this.look);
-      this.look.lerp(this.lockAt, this.lockBlend * Math.min(0.3, 1.6 / Math.max(1, gap)));
+      const high = foe ? Math.max(0, foe.alt - 2) : 0;
+      this.look.lerp(this.lockAt, this.lockBlend * Math.min(0.3 + high * 0.04, (1.6 + high * 0.6) / Math.max(1, gap)));
     }
     if (this.shake > 0) {
       const s = this.shake * 0.5;
@@ -2114,8 +2115,8 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
       // Colado no alvo o ângulo muda rápido demais: a câmera afrouxa.
       const firm = Math.min(1, Math.max(0, (gap - 0.7) / 1.5));
       this.camYaw += wrapAngle(Math.atan2(-dx, -dz) - this.camYaw) * ease(7) * firm;
-      const rise = Math.atan2(foe.y + foe.crown * foe.scale * 0.5 - (p.y + 1.2), Math.max(1.5, gap));
-      const want = Math.min(0.7, Math.max(0.02, 0.34 - rise * 0.6));
+      const rise = Math.atan2(foe.y + foe.alt * 0.7 + foe.crown * foe.scale * 0.5 - (p.y + 1.2), Math.max(1.5, gap));
+      const want = Math.min(0.7, Math.max(foe.alt > 3 ? -0.14 : 0.02, 0.34 - rise * 0.6));
       this.camPitch += (want - this.camPitch) * ease(3.5);
       return;
     }
@@ -2382,7 +2383,8 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     ctx.fillRect(0, 0, w, w);
     ctx.drawImage(this.terrain.map, left / cell, top / cell, MAP_SPAN / cell, MAP_SPAN / cell, 0, 0, w, w);
     for (const m of this.mobs) {
-      if (!m.alive || m.team !== "wild") continue;
+      // O secreto não se entrega no mapa enquanto dorme.
+      if (!m.alive || m.team !== "wild" || (m.boss?.secret && m.asleep > 0.5)) continue;
       ctx.fillStyle = RANK_COLOR[m.rank];
       ctx.fillRect((m.x - left) * k - 1.5, (m.z - top) * k - 1.5, 3, 3);
     }

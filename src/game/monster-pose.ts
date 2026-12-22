@@ -9,7 +9,9 @@ import type { Joint, MonsterRig } from "@/game/monster-kit";
 export type Anim =
   | "bote" | "garra" | "chifrada" | "corteD" | "corteE" | "cutelo" | "estocada" | "abraco" | "esmaga" | "pancada" | "varrida" | "cauda" | "ferrao"
   | "boteA" | "boteB" | "boteC" | "investida" | "salto" | "rasante" | "tiro" | "conjura" | "cospe" | "sopro" | "feixe" | "urro" | "giro" | "some"
-  | "mergulha" | "guarda" | "asas" | "crava";
+  | "mergulha" | "guarda" | "asas" | "crava"
+  /* só dos bosses secretos */
+  | "orbita" | "eclipse" | "puxa" | "cruz" | "racha" | "encara" | "muralha";
 
 type P3 = [number, number?, number?];
 
@@ -148,6 +150,49 @@ const POSES: Record<Anim, [wind: Pose, hit: Pose]> = {
     { chest: [-0.35], arms: [-2.65, 0, -0.1], fores: [-0.5], weapon: [0.8], head: [0.2], move: [0, 0.08, -0.04], neck: [-0.4], rear: [-0.5], legFL: [-0.7], legFR: [-0.7], shinFL: [0.8], shinFR: [0.8], tail: [-0.5], squash: [0.2], jaw: [0.3] },
     { chest: [0.95], arms: [-0.6, 0, -0.1], fores: [-0.1], weapon: [1.5], head: [-0.2], move: [0, -0.38, 0.12], legL: [-1.35], shinL: [1.45], legR: [0.25], shinR: [1.2], neck: [0.8], rear: [0.1], tail: [2], squash: [-0.35], jaw: [0.5] },
   ],
+  orbita: [
+    { wings: [1.05, 0.5], rear: [-0.55], neck: [-0.4], legBL: [0.6], legBR: [0.6], move: [0, -0.16, 0], tail: [0.5], jaw: [0.5] },
+    { body: [0, 0, 0], rear: [0.18], neck: [0.35, 0.9], head: [0.2, 0.35], jaw: [0.9], wings: [0.15, 0.1], tail: [-0.1, -0.7], legFL: [0.7], legFR: [0.7], legBL: [0.9], legBR: [0.9] },
+  ],
+  eclipse: [
+    { rear: [-0.85], legFL: [-0.9], legFR: [-0.9], shinFL: [1.4], shinFR: [1.4], legBL: [0.75], legBR: [0.75], neck: [0.9], head: [0.8], wings: [-0.2, -1.1], move: [0, 0.24, -0.1], tail: [-0.5], chest: [0.6], arms: [-1.2, 0, -0.5] },
+    { rear: [-0.95], legFL: [-1.2], legFR: [-1.2], legBL: [0.85], legBR: [0.85], neck: [-1.15], head: [-0.7], jaw: [1.25], wings: [1.15, 0.6], move: [0, 0.34, 0], tail: [0.4], chest: [-0.6], arms: [-2.2, 0, 1.3] },
+  ],
+  puxa: [
+    { neck: [-0.9], head: [-0.4], jaw: [0.3], rear: [-0.35], wings: [0.9, 0.3], legFL: [-0.4], legFR: [-0.4], move: [0, 0.05, -0.2], chest: [-0.45], arms: [-1.5, 0, 0.9], fores: [0.4], tail: [0.4] },
+    { neck: [0.35], head: [0.1], jaw: [1.35], rear: [0.12], wings: [-0.55, 0.5], legFL: [0.3], legFR: [0.3], legBL: [-0.3], legBR: [-0.3], move: [0, -0.18, 0.14], chest: [0.3], arms: [-1.5, 0, 0.2], fores: [-1.5], tail: [-0.3, 0.4] },
+  ],
+  cruz: [
+    { chest: [0.5], head: [0.5], arms: [-1.1, 0, -0.6], fores: [-1.6], move: [0, -0.25, 0], jaw: [0.1], tail: [0.5] },
+    { chest: [-0.25], head: [-0.5], arms: [-0.2, 0, 1.35], fores: [0.65], move: [0, 0.35, 0], jaw: [1.1], tail: [-0.2] },
+  ],
+  racha: [
+    { chest: [0.85], head: [0.7], arms: [-1, 0, -0.7], fores: [-1.9], move: [0, -0.35, 0], jaw: [-0.2], tail: [0.6] },
+    { chest: [-0.75], head: [-0.9], arms: [-0.9, 0, 1.5], fores: [-0.5], move: [0, 0.3, 0.1], jaw: [1.5], tail: [-0.35] },
+  ],
+  encara: [
+    { chest: [0.5], head: [0.75], move: [0, -0.2, 0], neck: [0.3] },
+    { chest: [-0.12], head: [-0.3], move: [0, 0.3, 0.1], neck: [0.1], jaw: [0.6] },
+  ],
+  muralha: [
+    { chest: [-0.4, -0.5], head: [0, 0.4], arms: [-2, 0, 0.8], move: [0, 0.2, -0.2] },
+    { chest: [0.4, 0.3], head: [-0.2, -0.2], arms: [-1.5, 0, 0.1], move: [0, -0.05, 0.25] },
+  ],
+};
+
+type Hand = [x: number, y: number, z: number, tip: number, turn: number];
+/** Mãos soltas de Ysmir: quanto cada uma sai do lugar ao armar e ao bater. */
+const HANDS: Partial<Record<Anim, [windL: Hand, windR: Hand, hitL: Hand, hitR: Hand]>> = {
+  boteA: [[-0.4, 1.5, 0.3, -0.5, 0], [0.1, 0.1, -0.2, 0, 0], [-0.8, -0.85, 1.9, 0.35, 0], [0.1, 0.2, -0.2, 0, 0]],
+  boteB: [[-0.1, 0.2, -0.2, 0, 0], [0.4, 1.5, 0.3, -0.5, 0], [-0.1, 0.2, -0.2, 0, 0], [0.8, -0.85, 1.9, 0.35, 0]],
+  pancada: [[-0.6, 1.9, 0.2, -0.6, 0], [0.6, 1.9, 0.2, -0.6, 0], [-0.75, -0.9, 1.7, 0.3, 0], [0.75, -0.9, 1.7, 0.3, 0]],
+  abraco: [[0.9, 0.3, 0.9, 0, -1.5], [-0.9, 0.3, 0.9, 0, 1.5], [-0.95, 0.1, 1.5, 0, -1.5], [0.95, 0.1, 1.5, 0, 1.5]],
+  crava: [[-0.5, 1.4, 0.3, 1.2, 0], [0.5, 1.4, 0.3, 1.2, 0], [-0.4, -1.05, 0.7, 1.5, 0], [0.4, -1.05, 0.7, 1.5, 0]],
+  conjura: [[0.2, 1.5, 0, -1.4, 0.4], [-0.2, 1.5, 0, -1.4, -0.4], [0.5, 0.7, 0.8, -0.6, 0], [-0.5, 0.7, 0.8, -0.6, 0]],
+  muralha: [[-0.5, 0.5, -0.7, -1.4, 0], [0.5, 0.5, -0.7, -1.4, 0], [-0.4, 0.5, 1.5, -1.4, 0], [0.4, 0.5, 1.5, -1.4, 0]],
+  encara: [[-0.85, 0.95, 0.15, -1.4, 0], [0.85, 0.95, 0.15, -1.4, 0], [0.5, 1.1, 0.1, -1.4, 0.7], [-0.5, 1.1, 0.1, -1.4, -0.7]],
+  eclipse: [[-0.9, 1.7, 0.2, -1.5, 0], [0.9, 1.7, 0.2, -1.5, 0], [0.9, 1.6, 0, -1.2, 0.5], [-0.9, 1.6, 0, -1.2, -0.5]],
+  urro: [[-0.6, -0.4, 0.4, 0.4, 0], [0.6, -0.4, 0.4, 0.4, 0], [0.9, 0.8, 0, -0.9, 0.5], [-0.9, 0.8, 0, -0.9, -0.5]],
 };
 
 export const ANIMS = Object.keys(POSES) as Anim[];
@@ -173,6 +218,8 @@ export type PoseState = {
   daze: number;
   /** 0 vivo, 1 no chão. */
   dead: number;
+  /** Inclinação de curva em voo. */
+  bank?: number;
   /** Boss adormecido: 0 a 1. */
   asleep: number;
 };
@@ -466,6 +513,63 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
     }
   }
 
+  if (look.a === "lacraia") {
+    tag("tail")!.forEach((j, i) => {
+      j.ty += Math.sin(s.phase * 1.1 - i * 0.75) * 0.3 * Math.min(1, run * 1.5) + Math.sin(n * 1.2 - i * 0.6) * 0.08 * calm * live;
+    });
+    // Onda de pernas correndo da cabeça ao rabo.
+    for (const [side, set] of [[0, "legA"], [Math.PI, "legB"]] as const) tag(set)!.forEach((j, i) => (j.tx += Math.sin(s.phase * 2.4 + side - i * 0.8) * 0.55 * Math.min(1, run * 2) + s.dead * 1.2));
+    push(tag("body"), s.alert && live ? -0.12 : 0, 0, 0, calm);
+  }
+  if (look.a === "veio" && live) {
+    // Calmo é só pedra; caçando, abre a boca e balança a cada passo.
+    push(tag("jaw"), s.alert ? -0.35 - Math.abs(Math.sin(n * 5)) * 0.25 : 0, 0, 0, calm);
+  }
+  if (look.a === "fungo") {
+    push(tag("head"), Math.sin(n * 1.8) * 0.05, 0, Math.sin(s.phase) * 0.16 * run, calm * live);
+    push(tag("armL"), -0.4 - Math.sin(s.phase) * 0.5 * run, 0, 0, calm);
+    push(tag("armR"), -0.4 + Math.sin(s.phase) * 0.5 * run, 0, 0, calm);
+  }
+  if (look.a === "tita") {
+    for (const [i, S] of ["L", "R"].entries()) {
+      const h = tag(`float${S}`)![0];
+      const drift = calm * live;
+      h.mx += Math.sin(n * 0.9 + i * 2) * 0.08 * drift;
+      h.my += Math.sin(n * 1.4 + i * 1.6) * 0.14 * drift;
+      h.mz += Math.cos(n * 1.1 + i * 2.4) * 0.1 * drift - run * 0.4;
+      h.tz += Math.sin(n * 1.2 + i) * 0.12 * drift;
+      const set = s.anim ? (HANDS[s.anim] ?? HANDS.conjura!) : null;
+      if (set) {
+        for (const [pose, k] of [[set[i], s.wind], [set[2 + i], s.hit]] as const) {
+          h.mx += pose[0] * k;
+          h.my += pose[1] * k;
+          h.mz += pose[2] * k;
+          h.tx += pose[3] * k;
+          h.ty += pose[4] * k;
+        }
+      }
+      h.my -= (s.daze * 0.9 + s.asleep * 1.1 + s.dead * 1.15) * 1;
+      h.tx += s.daze * 0.4;
+    }
+  }
+  if (look.a === "abismo") {
+    push(tag("chest"), run * 0.3, 0, 0, calm);
+    push(tag("jaw"), 0.12 + Math.max(0, Math.sin(n * 1.7)) * 0.18, 0, 0, calm * live);
+    tag("tail")!.forEach((j, i) => (j.tx += 0.08 + run * 0.3 + Math.sin(n * 2 - i * 0.7) * 0.09));
+    push(tag("armL"), Math.sin(n * 1.1) * 0.12 - (s.alert ? 0.4 : 0), 0, 0.12, calm);
+    push(tag("armR"), Math.sin(n * 1.1 + 1.4) * 0.12 - (s.alert ? 0.4 : 0), 0, -0.12, calm);
+    // O par de baixo repete o de cima com atraso, em vez de copiar.
+    for (const S of ["L", "R"]) {
+      for (const part of ["arm", "fore"]) {
+        const up = tag(`${part}${S}`)![0];
+        const low = tag(`low${part}${S}`)![0];
+        const late = part === "arm" ? Math.sin(n * 1.6 + (S === "L" ? 0 : 2)) * 0.12 * calm : 0;
+        low.tx += up.tx * 0.7 + late;
+        low.tz += up.tz * 0.75;
+      }
+    }
+  }
+
   if (s.hurt > 0) {
     const k = Math.min(1, s.hurt * 8);
     const side = id % 2 ? 1 : -1;
@@ -554,11 +658,16 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
       push(tag("neck"), 2.4, 0.9 * side, 0, fall);
       push(tag("jaw"), 0.7, 0, 0, fall);
       body.my -= fall * 0.2;
-    } else if (look.a === "alma" || look.a === "genio" || look.a === "olho") {
+    } else if (look.a === "alma" || look.a === "genio" || look.a === "olho" || look.a === "abismo") {
       melt = 1 - fall * 0.6;
       push(tag("chest"), -0.6, 0, 0, fall);
       push(tag("arms"), -2, 0, 0, fall);
       whirl += fall * 5;
+    } else if (look.a === "tita") {
+      // Racha e desce: as mãos já caíram, o rosto olha para cima.
+      body.my -= fall * 0.85;
+      push(tag("chest"), -0.7, 0.3 * side, 0.25 * side, fall);
+      push(tag("head"), -0.6, 0.4 * side, 0, fall);
     } else if (id % 3 === 0 && look.a !== "arvore") {
       // Cai de joelhos e depois de cara.
       const knee = Math.min(1, fall * 2);
@@ -592,7 +701,7 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
     r.x += (j.rx + j.tx - r.x) * k;
     r.y += (j.ry + j.ty - r.y) * k;
     r.z += (j.rz + j.tz - r.z) * k;
-    if (j === body) {
+    if (j === body || j.name.startsWith("float")) {
       p.x += (j.px + j.mx - p.x) * k;
       p.y += (j.py + j.my - p.y) * k;
       p.z += (j.pz + j.mz - p.z) * k;
@@ -608,5 +717,6 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
 
   g.rotation.y += whirl;
   g.rotation.x = pitch;
-  g.rotation.z = roll;
+  // Voando em círculo, o corpo inteiro inclina para dentro da curva.
+  g.rotation.z = roll + (s.bank ?? 0);
 }

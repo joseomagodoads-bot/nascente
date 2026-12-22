@@ -11,7 +11,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
  */
 export type Body =
   | "fera" | "cervo" | "gente" | "bruto" | "gosma" | "arvore" | "aranha" | "sapo" | "cobra" | "alma" | "inseto"
-  | "planta" | "ave" | "genio" | "nucleo" | "olho" | "dragao" | "hidra";
+  | "planta" | "ave" | "genio" | "nucleo" | "olho" | "dragao" | "hidra" | "abismo" | "tita" | "fungo" | "veio" | "lacraia";
 
 export type Arms = "nada" | "garras" | "espada" | "duas" | "montante" | "machado" | "malho" | "lanca" | "tridente" | "cajado" | "arco";
 
@@ -38,7 +38,7 @@ export type Look = {
 type Flag =
   | "hood" | "ears" | "bones" | "limp" | "robe" | "hat" | "wraps" | "plate" | "shield" | "beard" | "tailH" | "bare" | "halo" | "magma" | "mask" | "boss"
   | "tusks" | "moss" | "spikes" | "sun" | "beak" | "low" | "sting" | "claws" | "shell" | "horn" | "worm" | "veil" | "scythe" | "bald" | "face" | "bat" | "fire"
-  | "fur" | "rock" | "crown";
+  | "fur" | "rock" | "crown" | "star";
 
 export type Joint = {
   name: string;
@@ -664,6 +664,14 @@ function gosma(k: Kit, l: Look) {
   k.put("body", "ball", mix(l.c, 0xffffff, 0.35), [0.4, 0.16, 0.3], [-0.2, 0.74, 0.12], [0.3, 0, 0.4]);
   for (let i = 0; i < 7; i++) k.put("body", "ball", mix(l.c, l.b, 0.35), [0.2, 0.2, 0.2], [Math.sin(i * 0.9) * 0.6, 0.12 + (i % 3) * 0.08, Math.cos(i * 0.9) * 0.6]);
   if (l.bones) for (let i = 0; i < 5; i++) k.put("body", "cyl", l.b, [0.06, 0.42, 0.06], [Math.sin(i * 1.9) * 0.42, 0.46 + (i % 2) * 0.14, Math.cos(i * 1.9) * 0.42], [i, 0, i * 1.3]);
+  // Cristais furando a pele.
+  if (l.spikes) for (let i = 0; i < 10; i++) {
+    const a = i * 2.4;
+    const u = 0.2 + (i % 5) * 0.2;
+    const n = 0.3 + (i % 3) * 0.12;
+    const mk = i % 3 ? "put" : "shine";
+    k[mk]("body", "gem", i % 2 ? l.b : l.g, [0.15, n, 0.15], [Math.sin(a) * u * 0.56, 0.42 + Math.sqrt(1 - u * u * 0.8) * 0.4, -0.12 + Math.cos(a) * u * 0.42], [Math.cos(a) * u * 1.2 - 0.2, 0, -Math.sin(a) * u * 1.2]);
+  }
   if (l.magma) {
     for (let i = 0; i < 9; i++) k.put("body", "rock", 0x2a1610, [0.36, 0.2, 0.36], [Math.sin(i * 2.4) * 0.4, 0.62 - (i % 4) * 0.13, Math.cos(i * 2.4) * 0.42], [i, i * 2, 0]);
     for (let i = 0; i < 6; i++) k.shine("body", "box", l.g, [0.04, 0.34, 0.04], [Math.sin(i * 1.05) * 0.545, 0.4, Math.cos(i * 1.05) * 0.545], [0, 0, i % 2 ? 0.7 : -0.6]);
@@ -959,6 +967,17 @@ function alma(k: Kit, l: Look) {
     k.j(`hand${s}`, `fore${s}`, 0, -0.31, 0);
     for (let i = 0; i < 4; i++) k.put(`hand${s}`, "cone", 0xd8d4c4, [0.022, 0.16, 0.022], [(i - 1.5) * 0.025, 0, 0], [Math.PI - 0.3, 0, (i - 1.5) * 0.14]);
   }
+  if (l.fire) {
+    // Lampião pendurado e capacete de mina.
+    k.j("weaponL", "handL", 0, -0.08, 0.04, [0.9, 0, 0], "weapon");
+    k.put("weaponL", "ring", 0x3a3430, [0.16, 0.2, 0.16], [0, -0.04, 0]);
+    k.put("weaponL", "cone", 0x3a3430, [0.24, 0.12, 0.24], [0, -0.2, 0]);
+    k.shine("weaponL", "ball", l.g, [0.17, 0.22, 0.17], [0, -0.29, 0]);
+    k.put("weaponL", "cyl", 0x3a3430, [0.24, 0.05, 0.24], [0, -0.41, 0]);
+    k.put("head", "hood", 0xb88a30, [0.42, 0.36, 0.44], [0, 0.18, 0]);
+    k.put("head", "cyl", 0x8a6620, [0.5, 0.03, 0.54], [0, 0.19, 0.03]);
+    k.shine("head", "ball", l.g, [0.1, 0.1, 0.07], [0, 0.27, 0.2]);
+  }
   if (l.scythe) {
     k.j("weaponR", "handR", 0, -0.02, 0.02, [Math.PI * 0.5, 0, 0], "weapon");
     k.put("weaponR", "cyl", 0x3a2a20, [0.05, 1.9, 0.05], [0, 0.35, 0]);
@@ -1214,6 +1233,28 @@ function dragao(k: Kit, l: Look) {
   }
   for (const s of [1, -1] as const) wing(k, "body", 0, s, [0.2, 0.3, 0.26], big ? 3.1 : 2.4, 0.55, l, "couro");
   tail(k, "body", 7, [0, 0.04, -0.58], 0.26, 0.2, l.c, l.b, true);
+  if (l.star) {
+    // Segundo par de asas, anel de eclipse nas costas e estrelas no corpo.
+    for (const s of [1, -1] as const) wing(k, "body", 1, s, [0.2, 0.2, -0.16], 2.1, 0.2, l, "couro");
+    k.j("halo", "body", 0, 0.95, -0.1);
+    k.put("halo", "ring", 0x0a0814, [1.75, 1.75, 1.6]);
+    k.shine("halo", "ring", l.g, [1.9, 1.9, 0.5]);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      k.shine("halo", "cone", i % 3 ? l.b : l.g, [0.07, i % 3 ? 0.24 : 0.5, 0.04], [Math.sin(a) * 0.96, Math.cos(a) * 0.96, 0], [0, 0, -a]);
+    }
+    for (let i = 0; i < 26; i++) {
+      const a = i * 2.4;
+      const z = 0.6 - (i / 26) * 1.3;
+      const w = 0.33 * Math.sqrt(Math.max(0.1, 1 - (z - 0.1) ** 2 * 1.2));
+      k.shine("body", "gem", i % 4 ? l.g : 0xffe0a0, [0.035, 0.035, 0.035], [Math.sin(a) * w, 0.03 + Math.cos(a) * w, z]);
+    }
+    for (const s of [1, -1]) {
+      k.horn("head", l.b, [0.07 * s, 0.14, 0.02], [-0.3, 0, -s * 0.2], 0.5, -0.9, 0.035);
+      k.horn("head", l.b, [0.15 * s, -0.04, 0.02], [-1.5, 0, -s * 1.2], 0.3, -0.4, 0.03, 4);
+    }
+    k.shine("head", "gem", l.g, [0.09, 0.15, 0.06], [0, 0.17, 0.16]);
+  }
   k.crestOn = "body";
   for (const s of [1, -1]) {
     k.spike(1, l.b, 0.26, [0.2 * s, 0.3, 0.4], [-0.3, 0, -s * 0.5]);
@@ -1223,8 +1264,228 @@ function dragao(k: Kit, l: Look) {
   k.height = 2.05;
 }
 
+/** Azhgorath: tronco sem pernas, quatro braços e a boca no lugar da barriga. */
+function abismo(k: Kit, l: Look) {
+  k.crestOn = "chest";
+  k.j("body", null, 0, 0.95, 0);
+  let hook = "body";
+  for (let i = 0; i < 6; i++) {
+    const w = 0.5 - i * 0.07;
+    k.j(`tail${i}`, hook, 0, i ? -0.17 : -0.05, 0, [i % 2 ? 0.2 : -0.1, 0, 0], "tail");
+    k.put(`tail${i}`, "rock2", dim(l.c, 1 - i * 0.08), [w, 0.26, w * 0.9]);
+    for (let j = 0; j < 4; j++) k.put(`tail${i}`, "cone", dim(l.b, 0.6), [0.05, 0.16, 0.05], [Math.sin(j * 1.57 + i) * w * 0.42, 0, Math.cos(j * 1.57 + i) * w * 0.4], [Math.cos(j * 1.57 + i) * 1.9, 0, -Math.sin(j * 1.57 + i) * 1.9]);
+    hook = `tail${i}`;
+  }
+  k.j("chest", "body", 0, 0.05, 0);
+  k.put("chest", "ball", l.c, [0.74, 0.8, 0.54], [0, 0.26, -0.04]);
+  k.put("chest", "ball", l.c, [1.02, 0.5, 0.52], [0, 0.62, -0.03]);
+  for (const s of [1, -1]) {
+    k.put("chest", "ball", dim(l.b, 0.9), [0.34, 0.3, 0.36], [0.45 * s, 0.72, -0.02]);
+    for (let i = 0; i < 3; i++) k.put("chest", "cone", 0x1a0a0c, [0.09, 0.3 - i * 0.05, 0.09], [(0.42 + i * 0.07) * s, 0.82 - i * 0.05, -0.08], [-0.5, 0, -s * (0.4 + i * 0.4)]);
+    for (let i = 0; i < 3; i++) k.shine("chest", "box", l.g, [0.02, 0.2, 0.02], [0.3 * s, 0.5 + i * 0.11, 0.2 - i * 0.015], [0.2, 0, s * 0.9]);
+  }
+  // A boca: fundo em brasa, dentes em pé e a mandíbula que desce.
+  k.shine("chest", "ball", l.g, [0.42, 0.5, 0.2], [0, 0.22, 0.16]);
+  k.put("chest", "ball", 0x140406, [0.34, 0.42, 0.16], [0, 0.22, 0.22]);
+  for (let i = 0; i < 7; i++) {
+    const u = (i / 6) * 2 - 1;
+    k.put("chest", "cone", 0xf0dcc0, [0.06, 0.24 - Math.abs(u) * 0.08, 0.06], [u * 0.25, 0.46 - u * u * 0.08, 0.24 - Math.abs(u) * 0.06], [Math.PI - 0.15, 0, 0]);
+  }
+  k.j("jaw", "chest", 0, 0.08, 0.1);
+  k.put("jaw", "ball", l.b, [0.56, 0.16, 0.38], [0, -0.05, 0.1]);
+  for (let i = 0; i < 7; i++) {
+    const u = (i / 6) * 2 - 1;
+    k.put("jaw", "cone", 0xf0dcc0, [0.06, 0.22 - Math.abs(u) * 0.06, 0.06], [u * 0.23, 0, 0.24 - Math.abs(u) * 0.09], [0.15, 0, 0]);
+  }
+  k.j("neck", "chest", 0, 0.84, 0.02);
+  k.limb("neck", -0.12, 0.12, 0.1, l.c);
+  k.j("head", "neck", 0, 0.16, 0.05);
+  k.put("head", "ball", 0xd8c8b0, [0.32, 0.36, 0.34], [0, 0.1, 0.02]);
+  k.put("head", "ball", 0xc0ae96, [0.2, 0.26, 0.26], [0, -0.05, 0.1]);
+  eyes(k, "head", l.g, 0.075, 0.13, 0.15, 0.06);
+  eyes(k, "head", l.g, 0.12, 0.22, 0.09, 0.035);
+  for (let i = 0; i < 5; i++) k.put("head", "cone", 0xf0e6cc, [0.028, 0.11, 0.028], [(i - 2) * 0.035, -0.12, 0.19], [Math.PI, 0, 0]);
+  for (let i = 0; i < (l.horns ?? 1); i++) for (const s of [1, -1]) k.horn("head", 0x1a0c0e, [0.13 * s, 0.24 - i * 0.12, -0.02 - i * 0.05], [0.2 - i * 0.7, 0, -s * (0.75 + i * 0.35)], 0.62 - i * 0.13, i % 2 ? 0.9 : -1, 0.055, 6);
+  for (const [low, y, x, len] of [["", 0.68, 0.52, 0.42], ["low", 0.4, 0.4, 0.36]] as const) {
+    for (const [S, s] of [["L", 1], ["R", -1]] as const) {
+      const arm = k.j(`${low}arm${S}`, "chest", x * s, y, -0.02, [low ? -0.45 : -0.15, 0, s * (low ? 0.75 : 0.45)]);
+      k.limb(arm, len, 0.12, 0.08, l.c);
+      const fore = k.j(`${low}fore${S}`, arm, 0, -len, 0, [low ? -1.2 : -0.7, 0, 0]);
+      k.limb(fore, len, 0.085, 0.07, mix(l.c, l.b, 0.4));
+      k.shine(fore, "ring", l.g, [0.2, 0.2, 0.3], [0, -len * 0.6, 0], [Math.PI / 2, 0, 0]);
+      const hand = k.j(`${low}hand${S}`, fore, 0, -len - 0.04, 0);
+      k.put(hand, "ball", l.b, [0.2, 0.16, 0.16]);
+      for (let i = 0; i < 4; i++) k.put(hand, "cone", 0x120a0a, [0.05, 0.28, 0.05], [(i - 1.5) * 0.055, -0.04, 0.02], [Math.PI - 0.25, 0, (i - 1.5) * -0.16]);
+    }
+  }
+  if (l.boss) {
+    // Coroa de ossos girando atrás da cabeça.
+    k.j("halo", "chest", 0, 0.95, -0.34);
+    k.put("halo", "ring", 0x2a1418, [1.5, 1.5, 1.4]);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      k.put("halo", "ball", 0xd8c8b0, [0.2, 0.22, 0.18], [Math.sin(a) * 0.75, Math.cos(a) * 0.75, 0.03]);
+      for (const s of [1, -1]) k.shine("halo", "ball", l.g, [0.045, 0.05, 0.03], [Math.sin(a) * 0.75 + 0.045 * s, Math.cos(a) * 0.75, 0.125]);
+    }
+  }
+  k.height = 2.25;
+}
+
+/** Ysmir: um torso de geleira flutuando, sem braços: as mãos andam sozinhas. */
+function tita(k: Kit, l: Look) {
+  const deep = l.b;
+  const pale = mix(l.c, 0xffffff, 0.55);
+  k.j("body", null, 0, 1.05, 0);
+  k.j("chest", "body", 0, 0, 0);
+  k.put("chest", "rock2", l.c, [1.1, 0.8, 0.74], [0, 0.52, 0], [0.2, 0.3, 0]);
+  k.put("chest", "rock", deep, [0.72, 0.78, 0.56], [0, 0.12, 0], [0, 0.6, 0.2]);
+  k.shine("chest", "gem", l.g, [0.24, 0.5, 0.2], [0, 0.42, 0.34]);
+  for (let i = 0; i < 12; i++) {
+    const s = i % 2 ? 1 : -1;
+    const u = (i >> 1) / 5;
+    k.put("chest", "cone", i % 3 ? l.c : pale, [0.2, 0.75 - u * 0.25, 0.2], [s * (0.3 + u * 0.3), 0.74 - u * 0.12, -0.12 - u * 0.05], [-0.35 - u * 0.2, i, -s * (0.3 + u * 0.75)]);
+  }
+  for (let i = 0; i < 6; i++) k.shine("chest", "box", l.g, [0.025, 0.3, 0.02], [(i % 2 ? 1 : -1) * (0.16 + i * 0.05), 0.5 - i * 0.05, 0.33 - i * 0.02], [0, 0, (i % 2 ? 1 : -1) * 0.7]);
+  let hook = "body";
+  for (let i = 0; i < 4; i++) {
+    k.j(`tail${i}`, hook, 0, i ? -0.24 : -0.2, 0, [0, i * 0.4, 0], "tail");
+    k.put(`tail${i}`, "rock2", mix(deep, l.c, i * 0.25), [0.5 - i * 0.1, 0.3, 0.44 - i * 0.09]);
+    k.put(`tail${i}`, "cone", pale, [0.12, 0.3, 0.12], [0.14 - i * 0.03, -0.05, 0], [Math.PI, 0, 0]);
+    hook = `tail${i}`;
+  }
+  k.j("neck", "chest", 0, 0.86, 0.06);
+  k.j("head", "neck", 0, 0.1, 0.04);
+  // Rosto liso rachado ao meio; a fenda é o olho.
+  k.put("head", "ball", pale, [0.6, 0.78, 0.5], [0, 0.24, 0]);
+  k.put("head", "gem", deep, [0.26, 0.74, 0.16], [0, 0.26, 0.2], [0.06, 0, 0.1]);
+  k.shine("head", "gem", l.g, [0.15, 0.52, 0.12], [0, 0.26, 0.25], [0.06, 0, 0.1]);
+  k.put("head", "ball", 0x0c1824, [0.05, 0.16, 0.05], [0, 0.26, 0.3], [0, 0, 0.1]);
+  for (const s of [1, -1]) k.put("head", "box", l.c, [0.03, 0.26, 0.03], [0.17 * s, 0.12, 0.19], [0.2, 0, s * 0.5]);
+  for (let i = 0; i < 9; i++) {
+    const u = (i / 8) * 2 - 1;
+    k.put("head", "cone", i % 2 ? pale : l.c, [0.12, 0.72 - Math.abs(u) * 0.3, 0.12], [u * 0.3, 0.5 - Math.abs(u) * 0.14, -0.04], [-0.15, 0, -u * 0.85]);
+  }
+  k.j("halo", "chest", 0, 0.95, -0.4);
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    k.put("halo", "gem", i % 2 ? l.c : pale, [0.12, i % 2 ? 0.34 : 0.55, 0.1], [Math.sin(a) * 1, Math.cos(a) * 1, 0], [0, 0, -a]);
+  }
+  k.put("halo", "ring", deep, [1.6, 1.6, 0.9]);
+  for (const [S, s] of [["L", 1], ["R", -1]] as const) {
+    const h = k.j(`float${S}`, "body", 1.12 * s, 0.1, 0.42);
+    k.put(h, "rock2", l.c, [0.5, 0.26, 0.52]);
+    k.put(h, "rock", deep, [0.34, 0.3, 0.3], [0, 0.04, -0.28]);
+    k.shine(h, "gem", l.g, [0.16, 0.06, 0.2], [0, 0.13, 0]);
+    for (let i = 0; i < 4; i++) {
+      k.put(h, "box", l.c, [0.1, 0.11, 0.24], [(i - 1.5) * 0.13, -0.02, 0.34], [0.35, 0, 0]);
+      k.put(h, "cone", pale, [0.11, 0.3, 0.11], [(i - 1.5) * 0.14, -0.07, 0.44], [1.95, 0, 0]);
+    }
+    k.put(h, "cone", pale, [0.13, 0.34, 0.13], [-0.24 * s, -0.02, 0.1], [1.4, 0, s * 0.8]);
+    k.put(h, "gem", pale, [0.12, 0.3, 0.12], [0.1 * s, 0.1, -0.42], [-0.9, 0, 0]);
+  }
+  k.height = 2.5;
+}
+
+/** Cogumelo de pernas curtas: o chapéu é metade do corpo. */
+function fungo(k: Kit, l: Look) {
+  k.crestOn = "head";
+  k.j("body", null, 0, 0.34, 0);
+  k.put("body", "ball", l.c, [0.56, 0.7, 0.52], [0, 0.18, 0]);
+  k.put("body", "skirt", dim(l.c, 0.85), [0.8, 0.16, 0.8], [0, 0.4, 0]);
+  eyes(k, "body", 0x1a1410, 0.11, 0.26, 0.22, 0.07);
+  k.put("body", "ball", 0x4a2a2a, [0.2, 0.07, 0.08], [0, 0.12, 0.24]);
+  k.j("head", "body", 0, 0.5, 0);
+  k.put("head", "hood", l.b, [1.3, 0.95, 1.3], [0, -0.02, 0]);
+  k.put("head", "cyl", mix(l.c, 0x8a6a5a, 0.4), [1.16, 0.05, 1.16], [0, 0.02, 0]);
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4;
+    const u = 0.25 + (i / 9) * 0.62;
+    const s = 0.24 - (i / 9) * 0.1;
+    k.shine("head", "ball", l.g, [s, s * 0.45, s], [Math.sin(a) * u * 0.58, 0.02 + Math.sqrt(1 - u * u) * 0.44, Math.cos(a) * u * 0.58], [Math.cos(a) * u, 0, -Math.sin(a) * u]);
+  }
+  // Dois filhotes agarrados no pé.
+  for (const [x, z, s] of [[0.24, -0.2, 0.7], [-0.27, -0.12, 0.5]]) {
+    k.put("body", "cyl", l.c, [0.08 * s, 0.24 * s, 0.08 * s], [x, 0.02, z]);
+    k.put("body", "hood", l.b, [0.3 * s, 0.24 * s, 0.3 * s], [x, 0.12 * s, z]);
+  }
+  for (const [S, s] of [["L", 1], ["R", -1]] as const) {
+    k.j(`leg${S}`, "body", 0.15 * s, -0.06, 0);
+    k.limb(`leg${S}`, 0.26, 0.11, 0.09, dim(l.c, 0.8));
+    k.put(`leg${S}`, "ball", dim(l.c, 0.7), [0.2, 0.1, 0.28], [0, -0.26, 0.05]);
+    k.j(`arm${S}`, "body", 0.25 * s, 0.24, 0.02, [0, 0, 0.5 * s]);
+    k.limb(`arm${S}`, 0.26, 0.07, 0.06, l.c);
+    k.put(`arm${S}`, "ball", l.c, [0.13, 0.13, 0.13], [0, -0.28, 0]);
+  }
+  k.height = 1.35;
+}
+
+/** Finge ser um veio de minério até abrir a boca. */
+function veio(k: Kit, l: Look) {
+  k.crestOn = "head";
+  k.j("body", null, 0, 0.3, 0);
+  k.put("body", "rock2", l.c, [1.05, 0.5, 0.95], [0, 0, 0], [0.2, 0.5, 0]);
+  k.put("body", "rock", dim(l.c, 0.85), [0.6, 0.45, 0.6], [0.38, -0.04, -0.2]);
+  k.put("body", "ball", 0x1c0a0c, [0.8, 0.2, 0.74], [0, 0.17, 0.04]);
+  k.put("body", "ball", l.b, [0.32, 0.1, 0.66], [0, 0.24, 0.16]);
+  k.j("jaw", "body", 0, 0.24, -0.36);
+  k.put("jaw", "rock2", l.c, [1.02, 0.62, 0.92], [0, 0.24, 0.38], [0.1, 1.1, 0.1]);
+  k.put("jaw", "rock", dim(l.c, 1.15), [0.5, 0.5, 0.45], [-0.3, 0.38, 0.22], [0.5, 0, 0.3]);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 7 - 0.5) * 2.6;
+    const at: [number, number, number] = [Math.sin(a) * 0.4, 0.16, 0.04 + Math.cos(a) * 0.38];
+    k.put("body", "cone", 0xf0e4c4, [0.09, 0.22, 0.09], at);
+    k.put("jaw", "cone", 0xf0e4c4, [0.08, 0.2, 0.08], [at[0] * 0.94, 0.04, at[2] + 0.34], [Math.PI, 0, 0]);
+  }
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4;
+    const s = 0.12 + (i % 3) * 0.05;
+    k.shine("jaw", "gem", i % 4 === 3 ? 0xfff0b0 : l.g, [s, s * 1.5, s], [Math.sin(a) * 0.4, 0.3 + (i % 4) * 0.07, 0.36 + Math.cos(a) * 0.36], [Math.cos(a) * 0.8, i, -Math.sin(a) * 0.8]);
+  }
+  for (let i = 0; i < 4; i++) k.shine("body", "gem", l.g, [0.12, 0.17, 0.12], [Math.sin(i * 1.7 + 0.4) * 0.48, -0.02, Math.cos(i * 1.7 + 0.4) * 0.42], [0.6, i, 0.4]);
+  for (const [z, Z] of [[0.28, "F"], [-0.3, "B"]] as const) {
+    for (const [S, s] of [["L", 1], ["R", -1]] as const) {
+      k.j(`leg${Z}${S}`, "body", 0.36 * s, -0.08, z, [0, 0, 0.35 * s]);
+      k.limb(`leg${Z}${S}`, 0.24, 0.13, 0.08, dim(l.c, 0.7));
+    }
+  }
+  k.j("head", "jaw", 0, 0.42, 0.34);
+  k.height = 1.15;
+}
+
+/** Lacraia: gomos em fila, um par de pernas em cada, pinça na frente e atrás. */
+function lacraia(k: Kit, l: Look) {
+  k.crestOn = "body";
+  k.j("body", null, 0, 0.34, 0.36);
+  k.put("body", "ball", l.c, [0.42, 0.3, 0.42]);
+  k.j("head", "body", 0, 0.05, 0.26);
+  k.put("head", "ball", l.b, [0.4, 0.24, 0.36], [0, 0, 0.06]);
+  eyes(k, "head", l.g, 0.1, 0.07, 0.19, 0.05);
+  for (const [S, s] of [["L", 1], ["R", -1]] as const) {
+    k.horn("head", dim(l.b, 0.7), [0.13 * s, -0.04, 0.18], [1.4, 0, -s * 0.5], 0.3, 0.9, 0.04, 4);
+    k.horn("head", l.b, [0.07 * s, 0.1, 0.16], [0.9, 0, -s * 0.5], 0.66, -0.7, 0.016, 6);
+    void S;
+  }
+  let hook = "body";
+  for (let i = 0; i < 9; i++) {
+    const w = 0.44 - Math.max(0, i - 4) * 0.045;
+    if (i) {
+      k.j(`tail${i}`, hook, 0, 0, i === 1 ? -0.24 : -0.23, [0, 0, 0], "tail");
+      hook = `tail${i}`;
+      k.put(hook, "ball", i % 2 ? l.b : l.c, [w, 0.27, 0.32]);
+      k.put(hook, "box", dim(l.c, 0.7), [w * 0.8, 0.05, 0.2], [0, 0.125, 0]);
+      k.shine(hook, "ball", l.g, [0.05, 0.05, 0.05], [0, 0.15, 0]);
+    }
+    for (const s of [1, -1]) {
+      const leg = k.j(`pata${i}${s}`, hook, w * 0.42 * s, -0.02, 0, [0, 0, 1.05 * s], i % 2 === (s > 0 ? 0 : 1) ? "legA" : "legB");
+      k.limb(leg, 0.34, 0.035, 0.02, l.b);
+    }
+  }
+  for (const s of [1, -1]) k.horn(hook, dim(l.b, 0.7), [0.07 * s, 0, -0.12], [-1.5, 0, -s * 0.3], 0.4, 0.8, 0.035, 4);
+  k.height = 0.85;
+}
+
 const BODIES: Record<Body, (k: Kit, l: Look) => void> = {
-  fera, cervo, gente, bruto, gosma, arvore, aranha, sapo, cobra, alma, inseto, planta, ave, genio, nucleo, olho, dragao, hidra,
+  fera, cervo, gente, bruto, gosma, arvore, aranha, sapo, cobra, alma, inseto, planta, ave, genio, nucleo, olho, dragao, hidra, abismo, tita, fungo, veio, lacraia,
 };
 
 /* ---------- montagem ---------- */

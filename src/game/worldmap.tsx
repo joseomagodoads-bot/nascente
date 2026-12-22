@@ -36,7 +36,7 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
         name: `${boss.name}, ${boss.title}`,
         line: wins ? `Vencido ${wins}×${awake ? "" : ", ainda não voltou"}` : `Classe ${boss.rank}, para nível ${boss.heroLevel}`,
         color: RANK_COLOR[boss.rank],
-        x, z, tx: x, tz: z + r + 3, yaw: 0,
+        x, z, tx: x, tz: boss.secret ? z + r - 1 : z + r + 3, yaw: 0,
       })),
     [engine],
   );

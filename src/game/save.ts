@@ -51,7 +51,9 @@ export function loadSave(): Save | null {
       // Save de antes de cada bioma ter os próprios monstros: leva a ameaça das doze espécies antigas.
       const old = data.threat;
       data.threat = emptyThreat();
-      if (old.length === OLD_KINDS.length) OLD_KINDS.forEach((k, i) => (data.threat[MONSTER_KINDS.indexOf(k)] = old[i]));
+      // Espécie nova entra sempre no fim: quem já estava mantém o lugar.
+      if (old.length >= 56) data.threat.forEach((_, i) => (data.threat[i] = old[i] ?? 0));
+      else if (old.length === OLD_KINDS.length) OLD_KINDS.forEach((k, i) => (data.threat[MONSTER_KINDS.indexOf(k)] = old[i]));
     }
     if (data.map !== WORLD_VERSION) {
       // O mapa cresceu: a alma continua, as obras antigas voltam para a mochila.

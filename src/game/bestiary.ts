@@ -119,13 +119,15 @@ export type MonsterDef = {
   hits: Anim[];
   /** As quatro habilidades, na ordem em que a classe as abre. */
   skills: Move[];
+  /** Não enxerga: caça só pelo barulho. */
+  blind?: boolean;
 };
 
 type Stat = [hp: number, dmg: number, speed: number, range: number, aggro: number, xp: number, scale: number];
 
 const list: MonsterDef[] = [];
 
-function sp(biome: BiomeId, kind: string, name: string, line: string, el: Element, s: Stat, look: Look, hits: Anim[], skills: Move[], more?: { fly?: number; shoots?: boolean }) {
+function sp(biome: BiomeId, kind: string, name: string, line: string, el: Element, s: Stat, look: Look, hits: Anim[], skills: Move[], more?: { fly?: number; shoots?: boolean; blind?: boolean }) {
   const [hp, dmg, speed, range, aggro, xp, scale] = s;
   list.push({ biome, kind, name, line, el, hp, dmg, speed, range, aggro, xp, scale, look, hits, skills, ...more });
 }
@@ -312,6 +314,49 @@ sp("vulcao", "forjado", "Forjado", "Saiu da bigorna de pé.", "fogo", [190, 17, 
   { a: "gente", c: 0x4a3c38, b: 0x8a3a20, g: 0xff8a30, plate: true, arm: "malho", magma: true, horns: 1 }, ["cutelo", "corteD", "pancada"],
   [slam("Bigorna", 3), erupt("Fio em Brasa", 10), spin("Malho Solto", 2.8, 0.9), wave("Fornalha", 8, 1.6)]);
 
+/* ---------- Cavernas ----------
+ * Sempre no fim da lista: a ameaça salva segue a ordem dela.
+ * O bioma aqui só diz de onde o bicho veio; quem manda é CAVE_SPAWNS. */
+sp("floresta", "morcegoGruta", "Morcego de Gruta", "Nunca viu nada. Já ouviu você.", "vento", [26, 6, 5.4, 1.5, 13, 12, 0.72],
+  { a: "ave", c: 0x5a4a44, b: 0x8a5a4a, g: 0xffc080, bat: true }, ["bote", "garra"],
+  [dive("Queda do Teto", 1.4, 1.4), wave("Guincho", 5, 0.8), summon("Acordar o Teto", "morcegoGruta", 2), mend("Lamber Ferida", 0.3)], { fly: 1.3, blind: true });
+sp("floresta", "kobold", "Kobold Mineiro", "Diz que o veio é dele. Tem picareta para provar.", "terra", [44, 9, 4, 1.8, 13, 18, 0.8],
+  { a: "gente", c: 0x7a4a28, b: 0x4a3828, g: 0xffe070, skin: 0xa86a44, ears: true, horns: 1, tailH: true, arm: "machado", big: 1.25 }, ["cutelo", "corteD"],
+  [volley("Pedrada", 3, 0.7), flurry("Picaretada"), erupt("Bater o Veio", 7), summon("Turno da Noite", "kobold", 2)]);
+sp("floresta", "toupeira", "Toupeira de Pá", "O túnel é novo. Ela acabou de abrir.", "terra", [70, 11, 3.6, 1.8, 11, 22, 1],
+  { a: "fera", c: 0x3e3230, b: 0xd8a088, g: 0xffb0a0, low: true, bulk: 1.5, snout: 1.15, tail: 0.3 }, ["garra", "bote"],
+  [burrow("Por Baixo", 2, 1.5), sweep("Pá Dupla"), erupt("Túnel Novo", 9), rain("Desabar", 6, 1.2)], { blind: true });
+sp("floresta", "slimeCristal", "Slime de Cristal", "Engoliu um geodo. O geodo gostou.", "raio", [56, 8, 2.3, 1.6, 9, 20, 1],
+  { a: "gosma", c: 0x5a88b8, b: 0xd0f0ff, g: 0xe0ffff, spikes: true }, ["esmaga"],
+  [nova("Lascas", 10), ward("Facetar"), leap("Salto Quebrado", 2), summon("Lapidar", "slimeCristal", 2, { below: 0.6 })]);
+sp("pantano", "fungo", "Cogumelo Andarilho", "Bom de sopa. Ele pensa o mesmo de você.", "veneno", [84, 10, 2.4, 1.8, 10, 24, 1],
+  { a: "fungo", c: 0xd8ccb0, b: 0xa84a5a, g: 0x90ffd0 }, ["esmaga", "bote"],
+  [pool("Nuvem de Esporo", 2.4), leap("Pulo de Chapéu", 2.2), mend("Micélio"), rain("Chuva de Esporo", 8, 1)]);
+sp("deserto", "veio", "Veio Faminto", "Brilha como ouro. Mastiga como outra coisa.", "terra", [130, 15, 3.4, 2, 9, 36, 1.1],
+  { a: "veio", c: 0x6a6660, b: 0x8a2a34, g: 0xffc83a }, ["bote", "esmaga"],
+  [snare("Língua de Ouro", 1.6), leap("Bocada", 2.2, 1.8), nova("Cuspir Pepitas", 12), ward("Virar Pedra")]);
+sp("deserto", "lacraia", "Lacraia de Ferro", "Conte as pernas. Dá tempo de duas.", "veneno", [96, 13, 4.6, 1.9, 12, 32, 1],
+  { a: "lacraia", c: 0x5a3c34, b: 0xc06a30, g: 0xffd060 }, ["bote", "ferrao"],
+  [charge("Correria", 9), pool("Peçonha Ferrugenta"), burrow("Sumir na Fresta"), sweep("Rabo de Pinça", 3, 1.4)]);
+sp("gelo", "golemMinerio", "Golem de Minério", "Alguém cavou o coração dele. Ele foi atrás.", "terra", [230, 18, 1.9, 2.4, 9, 48, 1.2],
+  { a: "bruto", c: 0x55504c, b: 0xc89a3a, g: 0x70e0ff, rock: true }, ["pancada", "corteD"],
+  [slam("Marreta", 3.1), volley("Bloco Inteiro", 1, 1.7), ward("Casca de Minério"), wave("Desmoronar", 8, 1.6)]);
+sp("trevas", "mineiro", "Alma do Mineiro", "O lampião ainda acende. Ele não.", "fogo", [80, 13, 3.2, 8, 12, 34, 1],
+  { a: "alma", c: 0x8a8478, b: 0x4a4038, g: 0xffb040, fire: true }, ["conjura"],
+  [seek("Brasa do Lampião", 3), blink("Apagar a Luz"), snare("Mão na Parede"), rain("Última Dinamite", 7, 1.5)], { fly: 0.35, shoots: true });
+sp("trevas", "rastejante", "Rastejante do Fundo", "Foi gente há muitos andares.", "sangue", [150, 18, 5, 1.9, 14, 50, 1.08],
+  { a: "gente", c: 0xb8a8a0, b: 0x6a2c30, g: 0xff5a5a, skin: 0xc8b8b0, bare: true, limp: true, arm: "garras" }, ["corteD", "corteE", "abraco"],
+  [leap("Do Escuro", 2.2, 1.7), flurry("Unhas", 0.95), rage("Grito Oco"), mend("Roer", 0.3)], { blind: true });
+sp("vulcao", "geodo", "Coração de Geodo", "A caverna cresceu em volta dele.", "raio", [120, 16, 2.9, 9, 14, 52, 1.1],
+  { a: "nucleo", c: 0x8a4ad0, b: 0xe0b0ff, g: 0xffffff }, ["tiro", "conjura"],
+  [beam("Prisma", 12), nova("Estilhaçar", 18), seek("Facetas", 4, 0.8), ward("Casca de Pedra")], { fly: 0.8, shoots: true });
+sp("vulcao", "vermeMitril", "Verme de Mitril", "Come metal. Você está usando metal.", "raio", [260, 20, 3.4, 2.4, 14, 66, 1.2],
+  { a: "cobra", c: 0x8ab0c0, b: 0x3a5a70, g: 0xb0ffff, worm: true }, ["bote", "esmaga"],
+  [burrow("Engolir o Piso", 3, 2), breath("Pó de Metal", 5.5), wave("Rosca", 7, 1.5), burst("Cuspir Aço", 6, 0.6)], { blind: true });
+sp("vulcao", "dracoCego", "Dragonete Cego", "Os olhos foram embora. O fogo ficou.", "fogo", [280, 21, 3.7, 2.4, 15, 78, 1.1],
+  { a: "dragao", c: 0x9a8a80, b: 0xd8c0b0, g: 0xff7a40 }, ["bote", "garra", "cauda"],
+  [breath("Fogo às Cegas", 6, 0.6), sweep("Cauda na Parede", 3.6, 1.5, { anim: "cauda" }), charge("Disparada", 9, 1.7), rain("Teto Abaixo", 10, 1.4)], { blind: true });
+
 export const MONSTERS: Record<string, MonsterDef> = Object.fromEntries(list.map((m) => [m.kind, m]));
 export const MONSTER_KINDS: string[] = list.map((m) => m.kind);
 
@@ -325,6 +370,23 @@ export const OLD_KINDS = ["lobo", "loboDemon", "arvore", "bandido", "slime", "dr
 export type SpawnRow = { kind: string; weight: number; min: Rank; max: Rank };
 
 const row = (kind: string, weight: number, min: Rank, max: Rank): SpawnRow => ({ kind, weight, min, max });
+
+/** Camadas da caverna, da mais rasa à mais funda. */
+export const CAVE_LAYERS = ["", "Grutas", "Galerias de Prata", "Coração da Terra"] as const;
+export const CAVE_SPAWNS: Record<1 | 2 | 3, SpawnRow[]> = {
+  1: [
+    row("morcegoGruta", 26, "F", "B"), row("kobold", 24, "F", "A"), row("toupeira", 16, "D", "A"), row("slimeCristal", 16, "F", "A"),
+    row("fungo", 12, "D", "A"), row("veio", 5, "C", "A"),
+  ],
+  2: [
+    row("lacraia", 22, "C", "S"), row("fungo", 16, "C", "S"), row("veio", 14, "C", "SS"), row("kobold", 12, "C", "S"),
+    row("mineiro", 14, "C", "S"), row("golemMinerio", 11, "B", "SS"), row("slimeCristal", 10, "C", "S"),
+  ],
+  3: [
+    row("rastejante", 24, "B", "SS"), row("geodo", 16, "A", "SSS"), row("lacraia", 14, "B", "SS"), row("vermeMitril", 12, "A", "SSS"),
+    row("golemMinerio", 12, "A", "SSS"), row("dracoCego", 9, "S", "SSS+"), row("veio", 8, "A", "SSS"),
+  ],
+};
 
 export const SPAWNS: Record<BiomeId, SpawnRow[]> = {
   floresta: [
@@ -391,6 +453,10 @@ export type BossDef = MonsterDef & {
   heroLevel: number;
   /** Nome da segunda fase. */
   form: string;
+  /** Boss secreto: onde dorme, a pista que o bestiário dá e a terceira forma. */
+  secret?: { lair: "dragao" | "demonio" | "gelo"; hint: string; form: string; say: string };
+  /** Parte do dano causado que volta como vida. */
+  leech?: number;
 };
 
 const mv = (
@@ -519,8 +585,72 @@ export const BOSSES: Record<BiomeId, BossDef> = {
   },
 };
 
-export const BOSS_BY_KIND: Record<string, BossDef> = Object.fromEntries(Object.values(BOSSES).map((b) => [b.kind, b]));
+/* Três que ninguém anuncia. Cada um tem três formas e uma regra que só ele impõe. */
+export const SECRET_BOSSES: Record<NonNullable<BossDef["secret"]>["lair"], BossDef> = {
+  dragao: {
+    kind: "secretoDragao", biome: "vulcao", name: "Vharoth", title: "o Eclipse", rank: "SSS+", heroLevel: 28, form: "O Sol Apagado",
+    line: "Comeu uma estrela quando o mundo era novo. Ainda está com fome.",
+    says: ["O céu olha de volta.", "O brilho some. Fica só o contorno dele.", "A estrela volta para o céu."],
+    secret: { lair: "dragao", hint: "Há um olho aberto no topo do vulcão. Ele olha para cima.", form: "Fome de Estrela", say: "A luz inteira do vulcão corre para a boca dele." },
+    look: { a: "dragao", c: 0x1c1a34, b: 0xc89a3c, g: 0xbfe4ff, boss: true, star: true }, el: "raio",
+    hp: 6200, dmg: 78, speed: 4.4, range: 5.4, aggro: 14, xp: 6000, scale: 3.3, hits: ["bote"],
+    skills: [
+      mv("Garra de Constelação", "garra", 0.55, 1.9, 1, [0, 6.4], 2.4, [[0, cone(6, 2, 0.75, true)], [0.6, cone(6, 2, 0.75, true)], [1.4, disc(4.2, 1.1, "frente", 2.4)]], { then: [[0.2, "bote"], [0.8, "pancada"]], weight: 4 }),
+      mv("Volta do Eclipse", "orbita", 0.8, 5.2, 1.6, [0, 20], 13, [[0, { k: "orbit", r: 9.5, h: 6, t: 4.4, laps: 1.5 }], [0.7, { k: "bolts", n: 3, fan: 0.22, spd: 13, m: 0.7, size: 1.6 }], [1.4, { k: "bolts", n: 3, fan: 0.22, spd: 13, m: 0.7, size: 1.6 }], [2.1, { k: "bolts", n: 5, fan: 0.2, spd: 13, m: 0.7, size: 1.6 }], [2.8, { k: "bolts", n: 5, fan: 0.2, spd: 13, m: 0.7, size: 1.6 }], [3.5, { k: "bolts", n: 7, fan: 0.18, spd: 13, m: 0.7, size: 1.6 }], [4.5, { k: "leap", t: 0.6, r: 5, m: 1.5, max: 20, h: 1 }], [5.1, { k: "wave", r: 13, m: 0.8 }]], { then: [[4.1, "rasante"]], weight: 3 }),
+      mv("Poço sem Fundo", "puxa", 0.9, 2.9, 1.2, [3, 20], 12, [[0, { k: "pull", t: 2.3, f: 5.2 }], [2.4, disc(6, 1.4, "corpo")]], { then: [[1.9, "pancada"]], weight: 3 }),
+      mv("Sopro de Aurora", "sopro", 1, 2.4, 1.1, [0, 12], 9, [[0, { k: "breath", r: 11, arc: 0.7, dur: 2.4, m: 0.42, sweep: 2.4 }]], { weight: 2 }),
+      mv("Cauda de Cometa", "cauda", 0.7, 0.9, 1, [0, 6.5], 6, [[0, disc(6, 1, "corpo")], [0.2, { k: "radial", n: 18, spd: 8, m: 0.6 }]], { weight: 2 }),
+      mv("Eclipse", "eclipse", 0.8, 3.6, 1.5, [0, 20], 20, [[0, { k: "doom", t: 3, n: 3, r: 2.6, m: 2 }]], { phase: 2, weight: 5 }),
+      mv("Chuva de Estrelas", "orbita", 0.8, 5, 1.6, [0, 20], 17, [[0, { k: "orbit", r: 8, h: 8, t: 4.2, laps: -1.5 }], [0.3, { k: "rain", n: 26, area: 9, r: 1.7, m: 0.95, gap: 0.13 }], [4.3, { k: "leap", t: 0.6, r: 5, m: 1.5, max: 20, h: 1 }], [4.9, { k: "wave", r: 13, m: 0.8 }]], { then: [[3.9, "rasante"]], phase: 2, weight: 3 }),
+      mv("Fome de Estrela", "eclipse", 0.9, 6.2, 2.2, [0, 20], 22, [[0, { k: "pull", t: 2, f: 5.6 }], [0.2, { k: "radial", n: 20, spd: 6, m: 0.6 }], [1.1, { k: "radial", n: 20, spd: 6, m: 0.6 }], [2.2, { k: "doom", t: 2.8, n: 1, r: 2.8, m: 2.2 }], [5.3, { k: "wave", r: 14, m: 1 }]], { phase: 3, weight: 6 }),
+    ],
+  },
+  demonio: {
+    kind: "secretoDemonio", biome: "trevas", name: "Azhgorath", title: "a Boca do Abismo", rank: "SSS+", heroLevel: 26, form: "Quatro Mãos, Uma Fome",
+    line: "O príncipe das Trevas dorme de porta trancada. É por causa deste aqui.",
+    says: ["Alguma coisa lambe o lado de dentro do chão.", "A boca se abre no lugar errado do corpo.", "A boca se fecha. O abismo continua."],
+    secret: { lair: "demonio", hint: "No sul das Trevas o chão desiste. Quem desce ouve mastigar.", form: "O Banquete", say: "Tudo o que ele comeu começa a gritar." },
+    look: { a: "abismo", c: 0x2a1018, b: 0x8a2430, g: 0xff3a2a, boss: true, horns: 3 }, el: "sangue", leech: 1.4,
+    hp: 5200, dmg: 74, speed: 4.6, range: 4.8, aggro: 14, xp: 5200, scale: 2.7, fly: 0.5, hits: ["garra"],
+    skills: [
+      mv("Quatro Garras", "corteD", 0.5, 2.1, 1, [0, 5.6], 2.2, [[0, cone(5.4, 2.1, 0.55, true)], [0.4, cone(5.4, 2.1, 0.55, true)], [0.8, cone(5.4, 2.1, 0.55, true)], [1.7, disc(4, 1.2, "frente", 2)]], { then: [[0.1, "corteE"], [0.5, "corteD"], [1, "cutelo"]], weight: 4 }),
+      mv("Corrente de Língua", "puxa", 0.7, 1.9, 1.1, [4, 20], 9, [[0, { k: "line", len: 14, w: 1.8, m: 0.6 }], [0.1, { k: "pull", t: 1, f: 11, hook: true }], [1.5, disc(4.6, 1.3, "corpo")]], { then: [[1, "abraco"]], weight: 3 }),
+      mv("Relógio de Sangue", "cruz", 1, 4.6, 1.5, [0, 20], 14, [[0, { k: "cross", arms: 4, len: 14, w: 1.4, dur: 4.4, m: 0.55, turn: 0.62 }]], { weight: 3 }),
+      mv("Por Baixo", "mergulha", 0.5, 3.4, 1.2, [3, 20], 10, [[0, { k: "burrow", t: 1.3, r: 3.6, m: 1 }], [1.7, { k: "burrow", t: 1.3, r: 4.2, m: 1.3 }]], { weight: 2 }),
+      mv("Ecos do Abismo", "racha", 1, 1.2, 0.9, [0, 20], 24, [[0, { k: "summon", kind: "eco", n: 3 }], [0.6, { k: "radial", n: 16, spd: 7, m: 0.6 }]], { phase: 2, weight: 4 }),
+      mv("Relógio Partido", "cruz", 0.9, 6.4, 1.8, [0, 20], 18, [[0, { k: "cross", arms: 3, len: 14, w: 1.5, dur: 2.8, m: 0.55, turn: 0.85 }], [1.2, { k: "rain", n: 9, area: 6, r: 1.7, m: 0.9, gap: 0.2 }], [3.3, { k: "cross", arms: 3, len: 14, w: 1.5, dur: 2.8, m: 0.55, turn: -0.85 }]], { phase: 2, weight: 3 }),
+      mv("O Banquete", "racha", 1.1, 6, 2.4, [0, 20], 22, [[0, { k: "pull", t: 4.2, f: 4.3 }], [0.2, { k: "cross", arms: 2, len: 14, w: 1.6, dur: 4, m: 0.55, turn: 1 }], [1, { k: "pool", r: 2.6, dur: 7, m: 0.35, at: "alvo" }], [2.4, { k: "pool", r: 2.6, dur: 7, m: 0.35, at: "alvo" }], [4.6, disc(6.5, 1.6, "corpo")], [5.1, { k: "wave", r: 14, m: 1 }]], { then: [[4.1, "pancada"]], phase: 3, weight: 6 }),
+    ],
+  },
+  gelo: {
+    kind: "secretoGelo", biome: "gelo", name: "Ysmir", title: "a Primeira Geleira", rank: "SSS+", heroLevel: 24, form: "O Olho Aberto",
+    line: "Não foi o frio que fez a serra. Foi ela, esperando.",
+    says: ["O vento para. Ela estava prendendo a respiração.", "O gelo racha no meio do rosto. Há um olho.", "Pela primeira vez, a serra degela."],
+    secret: { lair: "gelo", hint: "No meio da serra há um buraco redondo onde a neve não faz barulho.", form: "Zero Absoluto", say: "O ar vira vidro. Não se mexa." },
+    look: { a: "tita", c: 0x8ab6cc, b: 0x355a78, g: 0xd8f8ff, boss: true }, el: "gelo",
+    hp: 5000, dmg: 70, speed: 3, range: 6, aggro: 14, xp: 4600, scale: 3.1, fly: 0.4, hits: ["pancada"],
+    skills: [
+      mv("Mãos da Geleira", "boteA", 0.6, 2.4, 1.1, [0, 8], 2.5, [[0, disc(2.8, 0.9, "alvo")], [0.8, disc(2.8, 0.9, "alvo")], [1.9, disc(4.2, 1.2, "alvo")], [2, { k: "wave", r: 11, m: 0.7 }]], { then: [[0.2, "boteB"], [1, "pancada"]], weight: 4 }),
+      mv("Palmas", "abraco", 0.9, 0.6, 1.1, [2, 12], 7, [[0, disc(3.4, 1.4, "alvo")], [0.1, { k: "radial", n: 16, spd: 8, m: 0.6 }]], { weight: 2 }),
+      mv("Muralhas", "muralha", 0.9, 5.2, 1.3, [0, 20], 14, [[0, { k: "rows", n: 7, gap: 4.4, dt: 0.62, m: 1 }]], { weight: 3 }),
+      mv("Espinha da Serra", "crava", 0.8, 1.2, 1, [2, 16], 8, [[0, { k: "erupt", len: 15, n: 10, r: 1.4, m: 1, fan: 7 }]], { weight: 2 }),
+      mv("Não se Mexa", "encara", 1.1, 3, 1.2, [0, 20], 17, [[0, { k: "gaze", t: 2.8, m: 0.5 }]], { phase: 2, weight: 4 }),
+      mv("Granizo Cego", "conjura", 0.9, 2.6, 0.9, [0, 20], 13, [[0, { k: "rain", n: 18, area: 8, r: 1.7, m: 0.95, gap: 0.12 }], [0.6, { k: "bolts", n: 6, fan: 0.6, spd: 6, m: 0.6, homing: 1.8, size: 1.6 }]], { phase: 2, weight: 2 }),
+      mv("Zero Absoluto", "encara", 1.2, 8, 2.6, [0, 20], 24, [[0, { k: "gaze", t: 2.2, m: 0.55 }], [2.6, { k: "rows", n: 6, gap: 4, dt: 0.52, m: 1 }], [5.4, { k: "doom", t: 2.4, n: 2, r: 2.6, m: 2 }]], { then: [[2.2, "muralha"], [5.2, "eclipse"]], phase: 3, weight: 6 }),
+    ],
+  },
+};
+
+export const BOSS_BY_KIND: Record<string, BossDef> = Object.fromEntries([...Object.values(BOSSES), ...Object.values(SECRET_BOSSES)].map((b) => [b.kind, b]));
+
+/** Pedaço de Azhgorath: só existe enquanto ele luta. */
+const ECO: MonsterDef = {
+  kind: "eco", biome: "trevas", name: "Eco do Abismo", line: "", look: { a: "abismo", c: 0x3a1020, b: 0x6a1a28, g: 0xff6a4a, horns: 1 }, el: "sangue",
+  hp: 60, dmg: 12, speed: 4.6, range: 2.4, aggro: 20, xp: 6, scale: 0.85, fly: 0.4, hits: ["garra", "corteD"],
+  skills: [leap("Mordida do Eco"), charge("Vulto"), volley("Cacos de Sangue"), nova("Grito")],
+};
 
 export function defOf(kind: string): MonsterDef {
+  if (kind === ECO.kind) return ECO;
   return MONSTERS[kind] ?? BOSS_BY_KIND[kind] ?? MONSTERS.lobo;
 }

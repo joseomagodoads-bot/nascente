@@ -45,7 +45,20 @@ export type Fx =
   | { k: "summon"; kind: string; n: number }
   | { k: "heal"; f: number }
   | { k: "ward"; t: number; dr: number }
-  | { k: "rage"; t: number };
+  | { k: "rage"; t: number }
+  /* Só os bosses secretos usam estas. */
+  /** Voa em volta da arena. */
+  | { k: "orbit"; r: number; h: number; t: number; laps: number }
+  /** Puxa o herói; rolar escapa. `hook`: só se ele estiver na frente. */
+  | { k: "pull"; t: number; f: number; hook?: boolean }
+  /** A arena inteira cai, menos `n` círculos de abrigo. */
+  | { k: "doom"; t: number; n: number; r: number; m: number }
+  /** Feixes em cruz girando em volta do corpo. */
+  | { k: "cross"; arms: number; len: number; w: number; dur: number; m: number; turn: number }
+  /** Enquanto dura, quem se mexe se machuca. */
+  | { k: "gaze"; t: number; m: number }
+  /** Muralhas que varrem a arena, cada uma com uma passagem. */
+  | { k: "rows"; n: number; gap: number; dt: number; m: number };
 
 export type Move = {
   name: string;
@@ -65,8 +78,8 @@ export type Move = {
   then?: [number, Anim][];
   /** Só usa quando tem menos vida que isto (0 a 1). */
   below?: number;
-  /** Boss: fase em que o golpe existe. Sem valor, vale nas duas. */
-  phase?: 1 | 2;
+  /** Boss: fase em que o golpe existe. Sem valor, vale em todas; 2 continua valendo na terceira. */
+  phase?: 1 | 2 | 3;
   weight?: number;
 };
 

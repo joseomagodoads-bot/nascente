@@ -22,7 +22,7 @@ export type Temper =
 
 export function temperOf(look: Look, shoots: boolean): Temper {
   if (shoots) return "longe";
-  if (look.a === "arvore" || look.a === "planta" || look.worm) return "tocaia";
+  if (look.a === "arvore" || look.a === "planta" || look.a === "veio" || look.worm) return "tocaia";
   if (look.limp || look.a === "bruto" || look.a === "gosma") return "vazio";
   if (look.a === "fera" || look.a === "ave" || look.a === "inseto" || look.a === "aranha") return look.bulk && look.bulk > 1.3 ? "frente" : "bando";
   return "frente";
