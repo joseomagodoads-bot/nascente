@@ -310,6 +310,8 @@ export type HeroMotion = {
   grounded: boolean;
   vy: number;
   hurt: boolean;
+  /** Direção do passo em relação ao corpo: 0 em frente, ±π de costas. */
+  strafe?: number;
   roll: "none" | "roll" | "back";
   rollU: number;
   posed: BodyPose | null;
@@ -327,7 +329,7 @@ export function poseHero(rig: Rig, m: HeroMotion) {
     e.z += (z - e.z) * k;
   };
   const breathe = Math.sin(m.t * 1.9);
-  const run = Math.min(1, m.speed / 5.6);
+  const run = Math.min(1.25, m.speed / 5.6);
   const walk = Math.min(1, m.speed / 1.4);
 
   // Parado, em guarda.
@@ -436,13 +438,18 @@ export function poseHero(rig: Rig, m: HeroMotion) {
     lz += 0.4;
   }
 
+  // De lado, o quadril vira para o passo e o tronco continua no alvo.
+  let twist = m.roll === "none" && !m.posed ? (m.strafe ?? 0) : 0;
+  if (Math.abs(twist) > 1.9) twist -= Math.sign(twist) * Math.PI;
+  twist = Math.max(-0.95, Math.min(0.95, twist * 0.75));
+
   go(h.thighL, -legL);
   go(h.thighR, -legR);
   go(h.shinL, kneeL);
   go(h.shinR, kneeR);
   go(h.ankleL, (legL - kneeL) * 0.7);
   go(h.ankleR, (legR - kneeR) * 0.7);
-  go(h.waist, spineX * 0.35, spineY * 0.4 - hipY, 0);
+  go(h.waist, spineX * 0.35, spineY * 0.4 - hipY - twist, 0);
   go(h.spine, spineX * 0.65, spineY * 0.6, spineZ);
   go(h.shoulderR, -sx, sy, sz);
   go(h.elbowR, -elR);
@@ -460,7 +467,7 @@ export function poseHero(rig: Rig, m: HeroMotion) {
   const planted = m.roll === "roll" ? 0.82 : Math.max(len(h.thighL, h.shinL), len(h.thighR, h.shinR)) + hop;
   h.hips.position.y += (planted - h.hips.position.y) * (1 - Math.exp(-m.dt * 40));
   const hipK = 1 - Math.exp(-m.dt * 20);
-  h.hips.rotation.y += ((m.roll === "none" ? hipY : 0) - h.hips.rotation.y) * hipK;
+  h.hips.rotation.y += ((m.roll === "none" ? hipY + twist : 0) - h.hips.rotation.y) * hipK;
 
   // Capa: levanta com a corrida e a queda, com onda descendo pelos gomos.
   const lift = m.roll === "roll" ? 0.25 : 0.1 + run * 0.5 + (m.grounded ? 0 : Math.max(0, -m.vy) * 0.06);

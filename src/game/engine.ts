@@ -23,6 +23,7 @@ import {
   type Soul,
 } from "@/game/content";
 import { createAudio, type AudioBus } from "@/game/audio";
+import { loadPrefs, type Prefs } from "@/game/prefs";
 import { writeSave, type Save } from "@/game/save";
 import { Atmosphere, Bursts, makeDecoMaterial, makeFeatureMaterial, makeWaterMaterial } from "@/game/atmosphere";
 import { CHUNK, CHUNKS, SPAWN_X, SPAWN_Z, WORLD, World, type Surface } from "@/game/world";
@@ -135,6 +136,12 @@ const MOB_POOL = 16;
 const CAMP_R = 13;
 /** Por quanto tempo um botão apertado cedo demais ainda vale. */
 const BUFFER = 0.3;
+const CAM_PITCH = 0.27;
+/** Radianos por pixel: atravessar um celular em pé vira cerca de 125°. */
+const LOOK_TURN = 0.0056;
+const LOCK_RANGE = 18;
+const SPRINT = 1.42;
+const SPRINT_COST = 17;
 
 type Wish = { kind: "attack" | "skill" | "jump" | "dodge"; until: number; skill: number; aim: { x: number; y: number } | null };
 
@@ -143,6 +150,9 @@ export class NascenteEngine {
   readonly stick = { x: 0, y: 0 };
   /** -1 gira a câmera à esquerda, +1 à direita. O toque segura o valor. */
   camNudge = 0;
+  /** Botão de rolar segurado: depois da rolagem, dispara. */
+  holdRun = false;
+  readonly prefs: Prefs = loadPrefs();
   paused = false;
 
   private readonly canvas: HTMLCanvasElement;
@@ -170,7 +180,28 @@ export class NascenteEngine {
   private readonly bursts: Bursts;
   private readonly fireLight: THREE.PointLight;
   private wish: Wish | null = null;
-  private camPitch = 0.24;
+  private camPitch = CAM_PITCH;
+  private camSide = 0;
+  private camLift = 0;
+  private camSlope = 0;
+  private camFar = 5.1;
+  private baseFov = 48;
+  /** Giro pedido pelo dedo que a câmera ainda não fez. */
+  private owedYaw = 0;
+  private owedPitch = 0;
+  private recenter = false;
+  /** Id da cria travada, ou -1. */
+  private lock = -1;
+  private lockBlend = 0;
+  private readonly lockAt = new THREE.Vector3();
+  private readonly eye = new THREE.Vector3();
+  private readonly lockMark: THREE.Mesh;
+  private hidden = 0;
+  private swipe = 0;
+  private downAt = 0;
+  private sprinting = false;
+  private winded = false;
+  private runT = 0;
   private camReal = 5;
   private camSnap = true;
   private readonly focus = new THREE.Vector3();
@@ -183,6 +214,7 @@ export class NascenteEngine {
   private dpr = 1;
   private fireT = 0;
   private stepSide = 1;
+  private strafe = 0;
   private readonly chunks = new Map<string, { group: THREE.Group; geos: THREE.BufferGeometry[] }>();
   private readonly dirty = new Set<string>();
   private readonly active = new Set<string>();
@@ -190,7 +222,7 @@ export class NascenteEngine {
   private readonly down = new Set<string>();
   private readonly prev = new Set<string>();
   private probe: Set<string> | null = null;
-  private readonly req = { attack: false, skill: -1, jump: false, place: false, brk: false, build: false, dodge: false };
+  private readonly req = { attack: false, skill: -1, jump: false, place: false, brk: false, build: false, dodge: false, lock: false };
   private velX = 0;
   private velZ = 0;
   private lastIX = 0;
@@ -401,6 +433,14 @@ export class NascenteEngine {
     this.reach.rotation.x = -Math.PI / 2;
     this.scene.add(this.reach);
 
+    this.lockMark = new THREE.Mesh(
+      new THREE.RingGeometry(0.1, 0.16, 4),
+      new THREE.MeshBasicMaterial({ color: 0xfff3d6, transparent: true, opacity: 0.95, depthTest: false, fog: false }),
+    );
+    this.lockMark.renderOrder = 20;
+    this.lockMark.visible = false;
+    this.scene.add(this.lockMark);
+
     this.ghost = new THREE.Mesh(
       new THREE.BoxGeometry(1.02, 1.02, 1.02),
       new THREE.MeshBasicMaterial({ color: 0xf3ead7, transparent: true, opacity: 0.32, depthWrite: false }),
@@ -469,7 +509,11 @@ export class NascenteEngine {
       this.keys.add(e.code);
     };
     this.onKeyUp = (e) => this.keys.delete(e.code);
-    this.onBlur = () => this.keys.clear();
+    this.onBlur = () => {
+      this.keys.clear();
+      this.holdRun = false;
+      this.stick.x = this.stick.y = 0;
+    };
     this.onPointerDown = (e) => {
       if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
       e.preventDefault();
@@ -482,6 +526,8 @@ export class NascenteEngine {
       } else {
         this.dragging = true;
         this.dragMoved = 0;
+        this.swipe = 0;
+        this.downAt = performance.now();
         this.dragX = e.clientX;
         this.dragY = e.clientY;
         this.lookId = e.pointerId;
@@ -510,11 +556,25 @@ export class NascenteEngine {
       const dy = e.clientY - this.dragY;
       this.dragY = e.clientY;
       this.dragMoved += Math.abs(dx) + Math.abs(dy);
-      if (dx !== 0 || dy !== 0) {
-        this.camYaw -= dx * 0.0056;
-        this.camPitch = Math.min(0.95, Math.max(-0.12, this.camPitch + dy * 0.0036));
-        this.camFree = 1.6;
+      if (this.lock >= 0) {
+        // Com alvo travado, deslizar de lado troca de alvo.
+        this.swipe += dx;
+        if (Math.abs(this.swipe) > 44) {
+          const next = this.pickLock(LOCK_RANGE, this.swipe > 0 ? 1 : -1);
+          if (next) {
+            this.lock = next.id;
+            this.audio.lock();
+          }
+          this.swipe = 0;
+        }
+        return;
       }
+      // Os primeiros pixels podem ser só o tremor de um toque.
+      if (this.dragMoved < 5) return;
+      const turn = LOOK_TURN * this.prefs.look;
+      this.owedYaw -= dx * turn;
+      this.owedPitch += dy * turn * 0.68 * (this.prefs.invertY ? -1 : 1);
+      this.camFree = 1.6;
     };
     this.onPointerUp = (e) => {
       const wasLook = e.pointerId === this.lookId;
@@ -523,7 +583,7 @@ export class NascenteEngine {
       if (wasLook) {
         this.dragging = false;
         this.lookId = -1;
-        const tap = e.type !== "pointercancel" && moved < 12 && (e.pointerType !== "mouse" || e.button === 0);
+        const tap = e.type !== "pointercancel" && moved < 12 && performance.now() - this.downAt < 260 && (e.pointerType !== "mouse" || e.button === 0);
         if (tap) {
           if (this.build) this.req.place = true;
           else this.req.attack = true;
@@ -606,6 +666,10 @@ export class NascenteEngine {
   requestDodge(x?: number, y?: number) {
     this.req.dodge = true;
     this.dodgeAim = typeof x === "number" && typeof y === "number" ? { x, y } : null;
+  }
+  /** Trava na cria à frente; sem ninguém, põe a câmera atrás do herói. */
+  requestLock() {
+    this.req.lock = true;
   }
   requestPlace() {
     this.req.place = true;
@@ -701,7 +765,7 @@ export class NascenteEngine {
       this.camera.updateProjectionMatrix();
       return;
     }
-    this.camera.fov = aspect < 0.9 ? 56 : 48;
+    this.baseFov = this.camera.fov = aspect < 0.9 ? 56 : 48;
     if (!this.camTuned) this.camDist = aspect < 0.9 ? 5.1 : 5.8;
     this.camTuned = true;
     this.camera.updateProjectionMatrix();
@@ -802,6 +866,8 @@ export class NascenteEngine {
     p.grounded = true;
     this.velX = this.velZ = 0;
     this.wish = null;
+    this.lock = -1;
+    this.owedYaw = this.owedPitch = 0;
     this.camSnap = true;
   }
 
@@ -843,6 +909,9 @@ export class NascenteEngine {
     if (this.edge("KeyB")) this.req.build = true;
     if (this.edge("KeyX")) this.req.brk = true;
     if (this.edge("KeyG")) this.req.place = true;
+    if (this.edge("KeyR")) this.req.lock = true;
+    if (this.req.lock) this.toggleLock();
+    this.keepLock(dt);
 
     if (this.req.build) {
       this.build = !this.build;
@@ -906,6 +975,7 @@ export class NascenteEngine {
     this.req.brk = false;
     this.req.build = false;
     this.req.dodge = false;
+    this.req.lock = false;
     this.prev.clear();
     for (const k of this.down) this.prev.add(k);
 
@@ -989,6 +1059,8 @@ export class NascenteEngine {
     const ox = p.x;
     const oz = p.z;
     const oldYaw = p.yaw;
+    this.updateSprint(dt, inp.len);
+    const foe = this.sprinting ? null : this.lockMob();
     if (p.rollT > 0) {
       const def = p.rollBack ? BACKSTEP : ROLL;
       const before = 1 - p.rollT / p.rollDur;
@@ -1014,9 +1086,22 @@ export class NascenteEngine {
       }
     } else {
       const dir = this.toWorld(inp.x, inp.y);
+      if (foe) {
+        // Andar de lado contorna o alvo em vez de escapar pela tangente.
+        const gx = foe.x - p.x;
+        const gz = foe.z - p.z;
+        const gap = Math.hypot(gx, gz);
+        if (gap > 1.2) {
+          dir.x = (gx * inp.y - gz * inp.x) / gap;
+          dir.z = (gz * inp.y + gx * inp.x) / gap;
+        }
+      }
       // Manche até a metade anda; cheio corre.
       const pace = inp.len === 0 ? 0 : inp.len < 0.55 ? 0.36 : 0.36 + ((inp.len - 0.55) / 0.45) * 0.64;
       let max = RUN_SPEED * race.spd * p.speedMul;
+      if (this.sprinting) max *= SPRINT;
+      // Travado no alvo, recuar e andar de lado é mais lento que avançar.
+      else if (foe) max *= 0.74 + Math.max(0, inp.y) * 0.2 - Math.max(0, -inp.y) * 0.12;
       if (p.poseT > 0) max *= p.poseT < CANCEL_AT ? 0.12 : 0.5;
       if (p.hurt > 0.1) max *= 0.45;
       const n = Math.hypot(dir.x, dir.z) || 1;
@@ -1030,8 +1115,8 @@ export class NascenteEngine {
       const f = dv > rate ? rate / dv : 1;
       this.velX += dvx * f;
       this.velZ += dvz * f;
-      if (inp.len > 0 && (p.poseT <= 0 || p.poseT > CANCEL_AT)) {
-        const wishYaw = Math.atan2(-dir.x, -dir.z);
+      if ((inp.len > 0 || foe) && (p.poseT <= 0 || p.poseT > CANCEL_AT)) {
+        const wishYaw = foe ? Math.atan2(p.x - foe.x, p.z - foe.z) : Math.atan2(-dir.x, -dir.z);
         const diff = wrapAngle(wishYaw - p.yaw);
         const most = (9 + Math.abs(diff) * 3.5) * dt;
         p.yaw += Math.max(-most, Math.min(most, diff));
@@ -1046,7 +1131,7 @@ export class NascenteEngine {
       }
       this.slide(p, mx, mz, HERO_R);
       // Correr de lado faz a câmera acompanhar a curva, de leve.
-      if (this.camFree <= 0 && !this.dragging && p.poseT <= 0) this.camYaw -= inp.x * 0.5 * dt * pace;
+      if (this.prefs.follow && !foe && this.camFree <= 0 && !this.dragging && p.poseT <= 0) this.camYaw -= inp.x * 0.5 * dt * pace;
       if (p.poseT > 0.82 && inp.len > 0.3) p.poseT = 0;
     }
     if (Math.abs(p.pushX) + Math.abs(p.pushZ) > 0.05) {
@@ -1061,7 +1146,11 @@ export class NascenteEngine {
     // Passada pela distância: 1,5 bloco por ciclo andando, 2,9 correndo.
     const stride = 1.15 + this.planar * 0.31;
     const old = p.phase;
-    if (p.grounded && p.rollT <= 0) p.phase = (p.phase + ((this.planar * dt) / stride) * Math.PI * 2) % (Math.PI * 2);
+    // Ângulo entre o corpo e o passo: 0 em frente, ±π de costas.
+    const heading = foe && this.planar > 0.4 && p.rollT <= 0 ? wrapAngle(Math.atan2(ox - p.x, oz - p.z) - p.yaw) : 0;
+    this.strafe = heading;
+    const beat = Math.abs(heading) > 1.9 ? -1 : 1;
+    if (p.grounded && p.rollT <= 0) p.phase = (p.phase + beat * ((this.planar * dt) / stride) * Math.PI * 2) % (Math.PI * 2);
     const side = Math.sin(p.phase) >= 0 ? 1 : -1;
     if (side !== this.stepSide) {
       this.stepSide = side;
@@ -1097,6 +1186,22 @@ export class NascenteEngine {
       this.dust(8);
     }
     if (p.y < -2) this.killPlayer("O chão sumiu.");
+  }
+
+  /** Segurar o botão de rolar com o manche apontado: dispara, gastando fôlego. */
+  private updateSprint(dt: number, push: number) {
+    const p = this.player;
+    const held = this.holdRun || this.held("ShiftLeft") || this.held("ShiftRight");
+    if (!held) {
+      this.runT = 0;
+      this.winded = false;
+    } else this.runT += dt;
+    this.sprinting = held && !this.winded && this.runT > 0.25 && push > 0.5 && p.rollT <= 0 && p.dashT <= 0 && p.poseT <= 0 && p.stamina > 0;
+    if (!this.sprinting) return;
+    p.stamina = Math.max(0, p.stamina - SPRINT_COST * dt);
+    p.stamWait = Math.max(p.stamWait, 0.35);
+    // Zerou: só volta a disparar depois de soltar o botão.
+    if (p.stamina <= 0) this.winded = true;
   }
 
   private dust(n: number) {
@@ -1233,13 +1338,15 @@ export class NascenteEngine {
 
   private facePrey(range: number) {
     const p = this.player;
-    const prey = this.nearestWild(range);
+    const held = this.lockMob();
+    const prey = held ?? this.nearestWild(range);
     if (!prey) return { fx: -Math.sin(p.yaw), fz: -Math.cos(p.yaw), dist: 99, dy: 0 };
     const dx = prey.x - p.x;
     const dz = prey.z - p.z;
     const dist = Math.hypot(dx, dz) || 1;
     const fx = dx / dist;
     const fz = dz / dist;
+    if (held) p.yaw = Math.atan2(-fx, -fz);
     return { fx, fz, dist, dy: (prey.y - p.y) / dist };
   }
 
@@ -2216,7 +2323,7 @@ export class NascenteEngine {
       this.bursts.emit(SPAWN_X + 1.4, 6.6, SPAWN_Z + 0.2, { n: 1, color: 0xffa050, size: 0.07, speed: 0.4, up: 2.6, life: 1.2, spread: 0.2 });
     }
 
-    const targetMob = p.dead ? null : this.nearestWild(6);
+    const targetMob = p.dead ? null : this.focusMob();
     this.ring.visible = targetMob !== null;
     if (targetMob) {
       this.ring.position.set(targetMob.mesh.position.x, targetMob.mesh.position.y + 0.05, targetMob.mesh.position.z);
@@ -2227,6 +2334,7 @@ export class NascenteEngine {
     if (this.reach.visible) this.reach.position.set(x, y + 0.04, z);
 
     this.poseMobs(dt, a);
+    this.clearLens();
 
     for (const b of this.bolts) {
       b.mesh.visible = b.alive;
@@ -2268,6 +2376,7 @@ export class NascenteEngine {
       grounded: p.grounded || p.air < 0.08,
       vy: p.vy,
       hurt: p.hurt > 0.08,
+      strafe: this.strafe,
       roll: rolling ? (p.rollBack ? "back" : "roll") : "none",
       rollU: u,
       posed: p.poseT > 0 && !rolling ? sampleClip(p.clip, p.poseT) : null,
@@ -2335,46 +2444,244 @@ export class NascenteEngine {
     const p = this.player;
     const snap = this.camSnap;
     const ease = (rate: number) => (snap ? 1 : 1 - Math.exp(-dt * rate));
-    const head = y + 1.5 * p.visual;
+    const foe = this.lockMob();
+    this.turnCamera(ease, foe);
+
     this.focus.x += (x - this.focus.x) * ease(14);
     this.focus.z += (z - this.focus.z) * ease(14);
-    this.focus.y += (head - this.focus.y) * ease(8);
-    const c = Math.cos(this.camPitch);
-    const dx = Math.sin(this.camYaw) * c;
-    const dy = Math.sin(this.camPitch);
-    const dz = Math.cos(this.camYaw) * c;
-    const room = this.camRoom(dx, dy, dz, this.camDist);
-    // Encolhe rápido para não entrar na parede, volta devagar.
-    this.camReal += (room - this.camReal) * ease(room < this.camReal ? 26 : 3.5);
-    if (this.camReal > room + 0.4) this.camReal = room + 0.4;
-    this.camera.position.set(this.focus.x + dx * this.camReal, this.focus.y + dy * this.camReal, this.focus.z + dz * this.camReal);
-    this.look.set(this.focus.x, this.focus.y + 0.12, this.focus.z);
+    this.focus.y += (y + 1.5 * p.visual - this.focus.y) * ease(8);
+
+    // Por cima do ombro: quem está bem na frente não some atrás do herói.
+    const rx = Math.cos(this.camYaw);
+    const rz = -Math.sin(this.camYaw);
+    const want = this.camera.aspect < 0.9 ? 0.36 : 0.55;
+    const f = this.focus;
+    let side = 0;
+    while (side < want && !this.nearWall(f.x + rx * (side + 0.1), f.y, f.z + rz * (side + 0.1))) side += 0.1;
+    side = Math.min(want, side);
+    this.camSide += (side - this.camSide) * ease(side < this.camSide ? 20 : 4);
+    this.camSide = Math.min(this.camSide, side + 0.1);
+    this.eye.set(f.x + rx * this.camSide, f.y, f.z + rz * this.camSide);
+
+    // Alvo grande pede mais distância; a queda também se afasta um pouco.
+    const tall = foe ? foe.crown * foe.scale : 0;
+    const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9) + (p.dead ? 1.2 : 0);
+    this.camFar += (far - this.camFar) * ease(3);
+    this.camSlope += (this.slopeAhead(x, y, z) - this.camSlope) * ease(2.2);
+
+    // Costas na parede: em vez de colar na nuca, a câmera sobe e olha de cima.
+    const pitch = (lift: number) => Math.min(1.25, Math.max(-0.2, this.camPitch + this.camSlope + lift));
+    const roomAt = (a: number, off = 0) =>
+      this.camRoom(Math.sin(this.camYaw + off) * Math.cos(a), Math.sin(a), Math.cos(this.camYaw + off) * Math.cos(a), this.camFar);
+    let lift = p.dead ? 0.2 : 0;
+    let best = 0;
+    for (const add of [0, 0.3, 0.6, 0.9]) {
+      const r = roomAt(pitch(add));
+      if (r > best + 0.35) {
+        best = r;
+        lift = Math.max(lift, add);
+      }
+      if (r > this.camFar * 0.62) break;
+    }
+    this.camLift += (lift - this.camLift) * ease(5);
+    const angle = pitch(this.camLift);
+    const room = roomAt(angle);
+    // Parede chegando pelos lados já vai encolhendo a câmera antes de tapar.
+    const aside = Math.min(roomAt(angle, 0.24), roomAt(angle, -0.24));
+    const goal = aside < room ? room * 0.5 + aside * 0.5 : room;
+    // Encolhe em uns 100 ms (parede vista por dentro não é desenhada), volta devagar.
+    this.camReal += (goal - this.camReal) * ease(room < this.camReal ? 24 : goal < this.camReal ? 7 : 3.5);
+
+    const c = Math.cos(angle);
+    this.camera.position.set(
+      this.eye.x + Math.sin(this.camYaw) * c * this.camReal,
+      this.eye.y + Math.sin(angle) * this.camReal,
+      this.eye.z + Math.cos(this.camYaw) * c * this.camReal,
+    );
+    this.look.set(this.eye.x, this.eye.y + 0.12, this.eye.z);
+    this.lockBlend += ((foe ? 1 : 0) - this.lockBlend) * ease(5);
+    if (foe) this.lockAt.set(foe.mesh.position.x, foe.mesh.position.y + tall * 0.55, foe.mesh.position.z);
+    if (this.lockBlend > 0.01) {
+      // Enquadra os dois: o olhar vai um pouco na direção do alvo.
+      const gap = this.lockAt.distanceTo(this.look);
+      this.look.lerp(this.lockAt, this.lockBlend * Math.min(0.3, 1.6 / Math.max(1, gap)));
+    }
     if (this.shake > 0) {
       const s = this.shake * 0.5;
       this.camera.position.x += Math.sin(this.t * 71) * s * 0.4;
       this.camera.position.y += Math.sin(this.t * 93) * s * 0.4;
       this.shake = Math.max(0, this.shake - dt * 1.4);
     }
+    const fov = this.baseFov + (this.sprinting ? 5 : 0);
+    if (Math.abs(fov - this.camera.fov) > 0.02) {
+      this.camera.fov += (fov - this.camera.fov) * ease(5);
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.lookAt(this.look);
     this.camera.updateMatrixWorld(true);
     this.pivot.visible = this.camReal > 1;
     this.heroView.value.set(x, y + 1, z).applyMatrix4(this.camera.matrixWorldInverse);
+
+    this.lockMark.visible = foe !== null;
+    if (foe) {
+      this.lockMark.position.copy(this.lockAt);
+      this.lockMark.quaternion.copy(this.camera.quaternion);
+      this.lockMark.scale.setScalar(Math.max(0.6, this.camera.position.distanceTo(this.lockAt) * 0.13));
+    }
+  }
+
+  /** Gira a câmera: arrasto do dedo, volta para trás do herói ou alvo travado. */
+  private turnCamera(ease: (rate: number) => number, foe: Mob | null) {
+    const p = this.player;
+    if (foe) {
+      this.owedYaw = this.owedPitch = 0;
+      this.recenter = false;
+      const dx = foe.x - p.x;
+      const dz = foe.z - p.z;
+      const gap = Math.hypot(dx, dz);
+      // Colado no alvo o ângulo muda rápido demais: a câmera afrouxa.
+      const firm = Math.min(1, Math.max(0, (gap - 0.7) / 1.5));
+      this.camYaw += wrapAngle(Math.atan2(-dx, -dz) - this.camYaw) * ease(7) * firm;
+      const rise = Math.atan2(foe.y + foe.crown * foe.scale * 0.5 - (p.y + 1.2), Math.max(1.5, gap));
+      const want = Math.min(0.7, Math.max(0.02, 0.34 - rise * 0.6));
+      this.camPitch += (want - this.camPitch) * ease(3.5);
+      return;
+    }
+    if (this.recenter) {
+      const off = wrapAngle(p.yaw - this.camYaw);
+      this.camYaw += off * ease(10);
+      this.camPitch += (CAM_PITCH - this.camPitch) * ease(10);
+      if (Math.abs(off) < 0.02 || Math.abs(this.owedYaw) > 0.02) this.recenter = false;
+    }
+    // O toque chega aos trancos; a câmera consome o que deve em poucos quadros.
+    const k = ease(30);
+    this.camYaw += this.owedYaw * k;
+    this.owedYaw *= 1 - k;
+    this.camPitch = Math.min(0.95, Math.max(-0.12, this.camPitch + this.owedPitch * k));
+    this.owedPitch *= 1 - k;
+  }
+
+  /** Ladeira à frente: subindo a câmera baixa para ver o topo, descendo ela sobe. */
+  private slopeAhead(x: number, y: number, z: number) {
+    if (this.player.rollT > 0 || !this.player.grounded) return this.camSlope;
+    const fx = -Math.sin(this.camYaw);
+    const fz = -Math.cos(this.camYaw);
+    let sum = 0;
+    for (const d of [2, 3.5, 5]) sum += (this.world.floorY(x + fx * d, z + fz * d, y + 3) - y) / d;
+    return Math.min(0.2, Math.max(-0.16, -sum * 0.14));
+  }
+
+  private lockMob(): Mob | null {
+    if (this.lock < 0) return null;
+    return this.mobs.find((m) => m.id === this.lock && m.alive && m.team === "wild") ?? null;
+  }
+
+  /** Quem o HUD e o anel mostram: o alvo travado ou a cria mais perto. */
+  private focusMob(): Mob | null {
+    return this.lockMob() ?? this.nearestWild(6);
+  }
+
+  private inSight(m: Mob) {
+    const p = this.player;
+    const y0 = p.y + 1.5;
+    const y1 = m.y + m.crown * m.scale * 0.7;
+    const n = Math.ceil(Math.hypot(m.x - p.x, m.z - p.z) / 0.4);
+    for (let i = 1; i < n; i++) {
+      const u = i / n;
+      if (this.world.wall(Math.floor(p.x + (m.x - p.x) * u), Math.floor(y0 + (y1 - y0) * u), Math.floor(p.z + (m.z - p.z) * u))) return false;
+    }
+    return true;
+  }
+
+  /** `side`: 0 pega o mais central; -1 ou 1 pega o vizinho daquele lado da tela. */
+  private pickLock(range: number, side: -1 | 0 | 1): Mob | null {
+    const p = this.player;
+    let best: Mob | null = null;
+    let score = 1e9;
+    for (const m of this.mobs) {
+      if (!m.alive || m.team !== "wild" || m.id === this.lock) continue;
+      const dx = m.x - p.x;
+      const dz = m.z - p.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > range) continue;
+      const right = -wrapAngle(Math.atan2(-dx, -dz) - this.camYaw);
+      if (side !== 0 && right * side < 0.03) continue;
+      if (Math.abs(right) > (side === 0 ? 1.25 : 2.2)) continue;
+      const s = Math.abs(right) * (side === 0 ? 7 : 12) + dist;
+      if (s < score && this.inSight(m)) {
+        score = s;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  private toggleLock() {
+    if (this.lock >= 0) {
+      this.lock = -1;
+      return;
+    }
+    const m = this.pickLock(LOCK_RANGE, 0);
+    if (m) {
+      this.lock = m.id;
+      this.hidden = 0;
+      this.audio.lock();
+    } else {
+      this.owedYaw = this.owedPitch = 0;
+      this.recenter = true;
+    }
+  }
+
+  /** Solta quem morreu, fugiu ou ficou atrás de parede; na morte passa ao próximo. */
+  private keepLock(dt: number) {
+    if (this.lock < 0) return;
+    const p = this.player;
+    const m = this.lockMob();
+    if (p.dead || this.build) {
+      this.lock = -1;
+      return;
+    }
+    if (!m) {
+      this.lock = this.pickLock(14, 0)?.id ?? -1;
+      return;
+    }
+    this.hidden = this.inSight(m) ? 0 : this.hidden + dt;
+    if (this.hidden > 2.5 || Math.hypot(m.x - p.x, m.z - p.z) > LOCK_RANGE + 5) this.lock = -1;
+  }
+
+  /** Corpo encostado na lente some, senão tapa a tela inteira. */
+  private clearLens() {
+    const c = this.camera.position;
+    for (const m of this.mobs) {
+      if (!m.mesh.visible || m.id === this.lock) continue;
+      const half = m.crown * m.scale * 0.5;
+      const up = Math.max(0, Math.abs(c.y - (m.mesh.position.y + half)) - half);
+      if (Math.hypot(c.x - m.mesh.position.x, up, c.z - m.mesh.position.z) < 0.5 + m.scale * 0.45) m.mesh.visible = false;
+    }
+  }
+
+  /** Parede a menos de um palmo do ponto, em qualquer eixo. */
+  private nearWall(x: number, y: number, z: number) {
+    const pad = 0.24;
+    const w = this.world;
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const iz = Math.floor(z);
+    return (
+      w.wall(Math.floor(x + pad), iy, iz) ||
+      w.wall(Math.floor(x - pad), iy, iz) ||
+      w.wall(ix, Math.floor(y + pad), iz) ||
+      w.wall(ix, Math.floor(y - pad), iz) ||
+      w.wall(ix, iy, Math.floor(z + pad)) ||
+      w.wall(ix, iy, Math.floor(z - pad))
+    );
   }
 
   /** Distância livre atrás do herói. Só chão e construção empurram a câmera. */
   private camRoom(dx: number, dy: number, dz: number, want: number) {
-    const f = this.focus;
-    const pad = 0.24;
+    const f = this.eye;
     for (let d = 0.3; d <= want; d += 0.12) {
-      const x = f.x + dx * d;
-      const y = f.y + dy * d;
-      const z = f.z + dz * d;
-      for (let i = 0; i < 6; i++) {
-        const sx = i === 0 ? pad : i === 1 ? -pad : 0;
-        const sy = i === 2 ? pad : i === 3 ? -pad : 0;
-        const sz = i === 4 ? pad : i === 5 ? -pad : 0;
-        if (this.world.wall(Math.floor(x + sx), Math.floor(y + sy), Math.floor(z + sz))) return Math.max(0.5, d - 0.12);
-      }
+      if (this.nearWall(f.x + dx * d, f.y + dy * d, f.z + dz * d)) return Math.max(0.5, d - 0.12);
     }
     return want;
   }
@@ -2520,7 +2827,7 @@ export class NascenteEngine {
     const p = this.player;
     const biomeId = this.world.biomeId(p.x, p.z);
     const biome = BIOMES.find((b) => b.id === biomeId) ?? BIOMES[0];
-    const target = p.dead ? null : this.nearestWild(6);
+    const target = p.dead ? null : this.focusMob();
     const skills = this.save.soul.skills.map((s, i) => {
       const def = skillById(s.id);
       return {
@@ -2535,6 +2842,7 @@ export class NascenteEngine {
       hp: Math.max(0, p.hp),
       maxHp: p.maxHp,
       stamina: p.stamina / STAMINA,
+      locked: this.lock >= 0,
       level: p.level,
       xp: p.xp,
       xpNeed: xpNeed(p.level),

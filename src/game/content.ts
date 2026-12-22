@@ -684,6 +684,8 @@ export type HudSnap = {
   maxHp: number;
   /** 0 a 1. */
   stamina: number;
+  /** Câmera travada em `target`. */
+  locked: boolean;
   level: number;
   xp: number;
   xpNeed: number;

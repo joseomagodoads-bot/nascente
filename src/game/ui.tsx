@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import {
   ArrowUp,
+  Crosshair,
   Maximize2,
   Minimize2,
   RotateCw,
@@ -26,6 +27,7 @@ import {
   type HudSnap,
 } from "@/game/content";
 import { NascenteEngine } from "@/game/engine";
+import { LOOK_MAX, LOOK_MIN, savePrefs, type Prefs } from "@/game/prefs";
 import { freshSave, loadSave, type Save } from "@/game/save";
 import { SPAWN_X, SPAWN_Z } from "@/game/world";
 
@@ -219,7 +221,7 @@ function World({ save }: { save: Save }) {
       )}
 
       <header className="safe-t pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 px-3 pt-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 sm:max-w-[34%]">
           <div className="h-2 overflow-hidden rounded-full bg-line">
             <div
               className="h-full bg-danger"
@@ -287,7 +289,7 @@ function World({ save }: { save: Save }) {
       </header>
 
       {hud?.target && (
-        <div className="pointer-events-none absolute top-28 left-1/2 w-44 -translate-x-1/2">
+        <div className="pointer-events-none absolute top-28 left-3 w-44 sm:top-4 sm:left-1/2 sm:-translate-x-1/2">
           <div className="flex items-baseline justify-between gap-2">
             <p className="truncate text-sm font-semibold text-fg">{hud.target.name}</p>
             <p className="font-display text-sm" style={{ color: RANK_COLOR[hud.target.rank] }}>
@@ -325,11 +327,32 @@ function World({ save }: { save: Save }) {
           />
 
           <div className="pointer-events-auto absolute right-3 bottom-3 flex items-end gap-4">
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col items-center gap-3">
               <button
                 type="button"
-                aria-label="Rolar"
-                {...press(() => engineRef.current?.requestDodge())}
+                aria-label={hud?.locked ? "Soltar o alvo" : "Travar no alvo"}
+                aria-pressed={hud?.locked ?? false}
+                {...press(() => engineRef.current?.requestLock())}
+                className={`flex size-12 touch-none items-center justify-center rounded-full border active:scale-95 ${
+                  hud?.locked ? "border-accent bg-accent text-bg" : "border-line bg-bg/85 text-fg"
+                }`}
+              >
+                <Crosshair className="size-5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Rolar. Segurar corre"
+                {...hold(
+                  () => {
+                    const engine = engineRef.current;
+                    if (!engine) return;
+                    engine.requestDodge();
+                    engine.holdRun = true;
+                  },
+                  () => {
+                    if (engineRef.current) engineRef.current.holdRun = false;
+                  },
+                )}
                 className="flex size-14 items-center justify-center touch-none rounded-full border border-line bg-bg/85 text-fg active:scale-95"
               >
                 <RotateCw className="size-6" />
@@ -384,7 +407,7 @@ function World({ save }: { save: Save }) {
       )}
 
       <p className="pointer-events-none absolute bottom-4 left-1/2 hidden -translate-x-1/2 text-xs text-muted lg:block">
-        WASD anda na câmera · toque duplo no manche rola na direção · Shift rola · Q/E gira · 1 2 3 dons · F golpe · espaço pula
+        WASD anda na câmera · toque duplo no manche rola na direção · Shift rola, segurar corre · R trava no alvo · Q/E gira · 1 2 3 dons · F golpe · espaço pula
       </p>
 
       {sheet && <SoulSheet save={save} onClose={() => setSheet(false)} />}
@@ -402,6 +425,7 @@ function World({ save }: { save: Save }) {
       {menu !== "off" && (
         <Menu
           save={save}
+          prefs={engineRef.current?.prefs}
           confirm={menu === "confirm"}
           onClose={() => {
             if (engineRef.current) engineRef.current.paused = false;
@@ -437,6 +461,30 @@ function press(run: () => void) {
       if (e.detail === 0) run();
     },
     onContextMenu: (e: MouseEvent) => e.preventDefault(),
+  };
+}
+
+/** Como `press`, mas avisa quando o dedo sai, onde quer que ele saia. */
+function hold(down: () => void, up: () => void) {
+  const base = press(down);
+  return {
+    ...base,
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      base.onPointerDown(e);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* sem captura, o pointerup no botão ainda solta */
+      }
+    },
+    onPointerUp: up,
+    onPointerCancel: up,
+    onLostPointerCapture: up,
+    onClick: (e: MouseEvent) => {
+      if (e.detail !== 0) return;
+      down();
+      up();
+    },
   };
 }
 
@@ -477,80 +525,172 @@ function SkillButton({
   );
 }
 
+const STICK = 128;
+
+/**
+ * O polegar pode cair em qualquer ponto do canto: perto da base, usa a base;
+ * longe dela, a base vai até o dedo.
+ */
 function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void; onRoll: (x: number, y: number) => void }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const base = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const [shift, setShift] = useState({ x: 0, y: 0 });
   const cur = useRef({ x: 0, y: 0 });
+  const center = useRef({ x: 0, y: 0 });
   const press = useRef({ id: -1, at: 0 });
   const tap = useRef({ at: 0, x: 0, y: 0 });
+  const change = useRef(onChange);
+  change.current = onChange;
 
   function move(clientX: number, clientY: number) {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const cx = r.left + r.width / 2;
-    const cy = r.top + r.height / 2;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
-    const max = r.width * 0.34;
+    let dx = clientX - center.current.x;
+    let dy = clientY - center.current.y;
+    const max = STICK * 0.34;
     const len = Math.hypot(dx, dy) || 1;
     if (len > max) {
       dx = (dx / len) * max;
       dy = (dy / len) * max;
     }
-    const x = dx / max;
-    const y = -dy / max;
-    cur.current = { x, y };
+    cur.current = { x: dx / max, y: -dy / max };
     setKnob({ x: dx, y: dy });
-    onChange(x, y);
+    change.current(cur.current.x, cur.current.y);
   }
 
-  function release() {
-    const now = performance.now();
-    // Só um toque curto conta como o primeiro do toque duplo.
-    tap.current = now - press.current.at < 220 ? { at: now, ...cur.current } : { at: 0, x: 0, y: 0 };
+  function rest() {
     press.current.id = -1;
     cur.current = { x: 0, y: 0 };
     setKnob({ x: 0, y: 0 });
-    onChange(0, 0);
+    setShift({ x: 0, y: 0 });
+    change.current(0, 0);
+  }
+
+  // Trocar de app com o dedo no manche não pode deixar o herói andando sozinho.
+  useEffect(() => {
+    window.addEventListener("blur", rest);
+    document.addEventListener("visibilitychange", rest);
+    return () => {
+      window.removeEventListener("blur", rest);
+      document.removeEventListener("visibilitychange", rest);
+    };
+  }, []);
+
+  function begin(e: PointerEvent<HTMLDivElement>) {
+    e.stopPropagation();
+    if (press.current.id !== -1 || !base.current) return;
+    const now = performance.now();
+    press.current = { id: e.pointerId, at: now };
+    const r = base.current.getBoundingClientRect();
+    const home = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const off = { x: e.clientX - home.x, y: e.clientY - home.y };
+    const far = Math.hypot(off.x, off.y);
+    // No toque duplo a direção é sempre lida da base, mesmo que ela se mova.
+    const aim = { x: off.x / Math.max(1, far), y: -off.y / Math.max(1, far) };
+    const again = now - tap.current.at < 300;
+    const floats = far > STICK * 0.62;
+    center.current = floats ? { x: e.clientX, y: e.clientY } : home;
+    setShift(floats ? off : { x: 0, y: 0 });
+    move(e.clientX, e.clientY);
+    if (again) {
+      const dir = far > STICK * 0.12 ? aim : tap.current;
+      onRoll(dir.x, dir.y);
+      tap.current = { at: 0, x: 0, y: 0 };
+    } else tap.current = { at: 0, x: aim.x, y: aim.y };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* o primeiro toque já vale */
+    }
+  }
+
+  function end(e: PointerEvent<HTMLDivElement>) {
+    if (e.pointerId !== press.current.id) return;
+    const now = performance.now();
+    // Só um toque curto conta como o primeiro do toque duplo.
+    tap.current.at = now - press.current.at < 220 ? now : 0;
+    rest();
   }
 
   return (
     <div
-      ref={ref}
-      className="pointer-events-auto absolute bottom-2 left-2 size-32 touch-none rounded-full border border-line bg-bg/60"
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        if (press.current.id !== -1) return;
-        press.current = { id: e.pointerId, at: performance.now() };
-        move(e.clientX, e.clientY);
-        if (performance.now() - tap.current.at < 300) {
-          const now = cur.current;
-          const aim = Math.hypot(now.x, now.y) > 0.35 ? now : tap.current;
-          onRoll(aim.x, aim.y);
-          tap.current = { at: 0, x: 0, y: 0 };
-        }
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch {
-          /* o primeiro toque já vale */
-        }
-      }}
+      data-stick
+      className="pointer-events-auto absolute bottom-0 left-0 h-64 w-[44%] max-w-72 touch-none"
+      onPointerDown={begin}
       onPointerMove={(e) => {
         if (e.pointerId === press.current.id) move(e.clientX, e.clientY);
       }}
-      onPointerUp={(e) => {
-        if (e.pointerId === press.current.id) release();
-      }}
-      onPointerCancel={(e) => {
-        if (e.pointerId === press.current.id) release();
-      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onContextMenu={(e) => e.preventDefault()}
     >
-      <span
-        className="absolute top-1/2 left-1/2 size-12 rounded-full bg-accent"
-        style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
-      />
+      {/* A base fica parada para medir; o desenho é que anda até o dedo. */}
+      <div ref={base} className="pointer-events-none absolute bottom-2 left-2" style={{ width: STICK, height: STICK }}>
+        <div
+          className="absolute inset-0 rounded-full border border-line bg-bg/60"
+          style={{ transform: `translate(${shift.x}px, ${shift.y}px)` }}
+        >
+          <span
+            className="absolute top-1/2 left-1/2 size-12 rounded-full bg-accent"
+            style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
+          />
+        </div>
+      </div>
     </div>
+  );
+}
+
+function ControlPrefs({ prefs }: { prefs: Prefs }) {
+  const [look, setLook] = useState(prefs.look);
+  const [invertY, setInvertY] = useState(prefs.invertY);
+  const [follow, setFollow] = useState(prefs.follow);
+  function save(next: Partial<Prefs>) {
+    Object.assign(prefs, next);
+    savePrefs(prefs);
+  }
+  return (
+    <section>
+      <h3 className="text-sm font-semibold text-fg">Câmera</h3>
+      <label className="mt-2 flex h-11 items-center justify-between gap-4 text-sm text-fg">
+        Sensibilidade
+        <input
+          type="range"
+          min={LOOK_MIN}
+          max={LOOK_MAX}
+          step={0.1}
+          value={look}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setLook(v);
+            save({ look: v });
+          }}
+          className="w-44 accent-accent"
+        />
+      </label>
+      <Toggle
+        label="Inverter para cima e para baixo"
+        on={invertY}
+        onChange={(v) => {
+          setInvertY(v);
+          save({ invertY: v });
+        }}
+      />
+      <Toggle
+        label="Girar junto ao correr de lado"
+        on={follow}
+        onChange={(v) => {
+          setFollow(v);
+          save({ follow: v });
+        }}
+      />
+    </section>
+  );
+}
+
+function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex h-11 items-center justify-between gap-4 text-sm text-fg">
+      {label}
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="size-5 accent-accent" />
+    </label>
   );
 }
 
@@ -580,7 +720,7 @@ function SoulSheet({ save, onClose }: { save: Save; onClose: () => void }) {
           })}
         </ul>
         <p className="mt-3 text-sm leading-snug text-muted">
-          O manche anda pra qualquer lado. O corpo vira junto. Arrastar o chão gira a câmera. Rolar gasta fôlego e te deixa intocável por um instante.
+          O manche anda pra qualquer lado. O corpo vira junto. Arrastar o chão gira a câmera. Rolar gasta fôlego e te deixa intocável por um instante. Segurar o botão de rolar corre. A mira trava a câmera na cria à frente; deslizar o dedo troca de alvo.
         </p>
       </div>
       <button
@@ -596,12 +736,14 @@ function SoulSheet({ save, onClose }: { save: Save; onClose: () => void }) {
 
 function Menu({
   save,
+  prefs,
   confirm,
   onClose,
   onAsk,
   onReborn,
 }: {
   save: Save;
+  prefs: Prefs | undefined;
   confirm: boolean;
   onClose: () => void;
   onAsk: () => void;
@@ -641,6 +783,8 @@ function Menu({
             })}
           </ul>
         </section>
+
+        {prefs && <ControlPrefs prefs={prefs} />}
 
         <section>
           <h3 className="text-sm font-semibold text-fg">Sangue do mundo</h3>

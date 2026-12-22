@@ -41,6 +41,9 @@ export function createAudio() {
     roll() {
       tone(130, 0.18, "sine", 0.05, -70);
     },
+    lock() {
+      tone(660, 0.05, "triangle", 0.03, 180);
+    },
     hurt() {
       tone(110, 0.14, "sawtooth", 0.04, -60);
     },
