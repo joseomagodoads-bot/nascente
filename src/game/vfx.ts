@@ -1,0 +1,790 @@
+import * as THREE from "three";
+import { Bursts } from "@/game/atmosphere";
+import type { Act, Shape } from "@/game/classes";
+import type { Hero } from "@/game/hero";
+import { Sculpt, makeHeroMaterial, type HeroMaterial, type Surf } from "@/game/sculpt";
+
+/**
+ * Desenho dos golpes: riscos, ondas, círculos de magia, raios, colunas e
+ * projéteis. Só desenha; quem acerta o quê é decidido em `combat.ts`. A tela de
+ * nascimento usa a mesma classe para mostrar os dons.
+ */
+
+const enum Mode {
+  Ring = 0,
+  Sigil = 1,
+  Arc = 2,
+  Column = 3,
+  Field = 4,
+  Crack = 5,
+  Dome = 6,
+  Bolt = 7,
+  Pool = 8,
+}
+
+const VERT = `
+varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+void main() {
+  vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vN = normalize(normalMatrix * normal); vV = -mv.xyz;
+  gl_Position = projectionMatrix * mv;
+}`;
+
+const FRAG = `
+varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+uniform vec3 uC; uniform float uU; uniform float uT; uniform float uA; uniform float uS; uniform float uB; uniform int uM;
+float h21(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+float n2(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+float line(float v, float at, float w) { return smoothstep(w, 0.0, abs(v - at)); }
+void main() {
+  float a = 0.0; float hot = 0.0;
+  vec2 q = vUv * 2.0 - 1.0; float r = length(q); float th = atan(q.y, q.x);
+  if (uM == 0) {
+    float w = 0.05 + 0.16 * (1.0 - uU);
+    float rough = n2(vec2(th * 5.0 + uS, uU * 6.0)) * 0.09;
+    a = line(r + rough, 0.94, w) + smoothstep(0.1, 0.95, r) * step(r, 0.95) * 0.28;
+    hot = line(r + rough, 0.94, w * 0.35); a *= 1.0 - uU;
+  } else if (uM == 1) {
+    float s = th + uT * 0.7; float s2 = th - uT * 1.1;
+    a = line(r, 0.95, 0.02) + line(r, 0.86, 0.012) + line(r, 0.52, 0.014);
+    float cell = fract(s * 16.0 / 6.2832); float id = floor(s * 16.0 / 6.2832);
+    float glyph = step(0.2, cell) * step(cell, 0.8) * step(0.35, h21(floor(vec2(cell * 5.0 + id * 7.0, r * 36.0)) + uS));
+    a += glyph * step(0.885, r) * step(r, 0.93) * 0.0 + glyph * step(0.62, r) * step(r, 0.8) * 0.75;
+    float star = 0.0;
+    for (int i = 0; i < 3; i++) { float k = s2 + float(i) * 2.0944; star = max(star, line(abs(dot(q, vec2(cos(k), sin(k)))), 0.26, 0.012) * step(r, 0.53)); }
+    a += star; a *= smoothstep(0.0, 0.18, uU) * (1.0 - smoothstep(0.72, 1.0, uU)); a += smoothstep(1.0, 0.0, r) * 0.13 * (1.0 - uU);
+  } else if (uM == 2) {
+    float head = uU * 1.55; float tail = head - 0.62;
+    float x = vUv.x; float along = smoothstep(tail, head, x) * step(x, head);
+    float body = smoothstep(0.0, 0.75, vUv.y) * smoothstep(1.0, 0.93, vUv.y);
+    float streak = 0.6 + 0.6 * n2(vec2(vUv.y * 22.0, x * 3.0 + uS));
+    a = along * body * streak * 1.25; hot = along * line(vUv.y, 0.9, 0.12); a += hot; a *= 1.0 - smoothstep(0.75, 1.0, uU);
+  } else if (uM == 3) {
+    float f = n2(vec2(abs(vUv.x * 2.0 - 1.0) * 7.0, vUv.y * 3.0 - uT * 5.0 + uS)); float edge = pow(abs(dot(normalize(vV), vN)), 1.4);
+    a = (0.45 + f) * edge * (1.0 - smoothstep(0.5, 1.0, vUv.y)); hot = pow(edge, 4.0) * 0.55;
+    a *= smoothstep(0.0, 0.08, uU) * (1.0 - smoothstep(0.45, 1.0, uU));
+  } else if (uM == 4) {
+    float f = n2(q * 5.0 + vec2(uT * 0.5, uS)) * n2(q * 9.0 - vec2(uT * 0.7, uS));
+    a = step(r, 1.0) * (0.16 + f * 0.75) * smoothstep(1.0, 0.82, r) + line(r, 0.95, 0.03) * (0.6 + 0.3 * sin(uT * 4.0));
+    a *= smoothstep(0.0, 0.06, uU) * (1.0 - smoothstep(0.88, 1.0, uU)) * 0.8;
+  } else if (uM == 5) {
+    float w = n2(vec2(th * 2.6 + uS, r * 3.0)) * 0.9; float k = abs(fract((th + w) * 9.0 / 6.2832) - 0.5);
+    a = smoothstep(0.5, 0.46 - 0.1 * (1.0 - r), 1.0 - k) ; a = line(k, 0.0, 0.05 * (1.15 - r)) * step(r, 0.96 * min(1.0, uU * 7.0));
+    a += smoothstep(0.4, 0.0, r) * 0.5; a *= 1.0 - smoothstep(0.35, 1.0, uU);
+  } else if (uM == 6) {
+    float edge = 1.0 - abs(dot(normalize(vV), vN)); vec2 g = vUv * vec2(26.0, 14.0); g.x += mod(floor(g.y), 2.0) * 0.5;
+    float hex = smoothstep(0.38, 0.5, max(abs(fract(g.x) - 0.5), abs(fract(g.y) - 0.5)));
+    a = pow(edge, 2.6) * 0.85 + hex * 0.12 * (0.4 + edge); a *= smoothstep(0.0, 0.05, uU) * (1.0 - smoothstep(0.93, 1.0, uU));
+  } else if (uM == 7) {
+    a = line(vUv.y, 0.5, 0.5); a = a * a * 0.7; hot = line(vUv.y, 0.5, 0.16); a += hot; a *= 1.0 - uU * uU;
+  } else {
+    float f = n2(q * 4.0 + uS + uT * 0.35); float rim = 0.86 + 0.12 * n2(vec2(th * 3.0, uS));
+    a = smoothstep(rim, rim - 0.12, r) * (0.42 + f * 0.5) + step(0.8, n2(q * 11.0 + uT)) * step(r, rim) * 0.5;
+    a *= smoothstep(0.0, 0.08, uU) * (1.0 - smoothstep(0.85, 1.0, uU));
+  }
+  // Some perto da lente: dentro de uma coluna de luz não se enxerga nada.
+  a = clamp(a * uA, 0.0, 1.0) * smoothstep(0.7, 2.6, length(vV)); if (a < 0.006) discard;
+  gl_FragColor = vec4(mix(uC, vec3(1.0), clamp(hot, 0.0, 0.7)), 1.0);
+  #include <colorspace_fragment>
+  // Cobre parte do fundo, para a cor não virar branco sobre a grama clara.
+  gl_FragColor = vec4(gl_FragColor.rgb * a, a * uB);
+}`;
+
+type FxMat = THREE.ShaderMaterial;
+type Live = {
+  mesh: THREE.Object3D;
+  t: number;
+  dur: number;
+  tick?: (u: number, dt: number) => void;
+  end?: () => void;
+};
+
+const plane = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+const column = new THREE.CylinderGeometry(1, 1, 1, 28, 1, true).translate(0, 0.5, 0);
+const dome = new THREE.SphereGeometry(1, 28, 16);
+const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+
+/** Setor de anel deitado, de raio 1, aberto para +z. */
+function sector(half: number) {
+  const n = Math.max(12, Math.round(half * 14));
+  const g = new THREE.BufferGeometry();
+  const p: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const a = half - (i / n) * half * 2;
+    for (const k of [0, 1]) {
+      const r = k ? 1 : 0.34;
+      p.push(Math.sin(a) * r, 0, Math.cos(a) * r);
+      uv.push(1 - i / n, k);
+    }
+    if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  }
+  g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+const wide = sector(1.35);
+const full = sector(Math.PI);
+const narrow = sector(0.5);
+
+const GLOW: Surf = [0.3, 0, 1.4, 0];
+const STEEL: Surf = [0.25, 0.5, 0.15, 0];
+
+/** Projéteis esculpidos, voando para +z. A cor vem depois, pelo material. */
+function shapeGeo(shape: Shape): THREE.BufferGeometry {
+  const s = new Sculpt();
+  const W = 0xffffff;
+  const F: [number, number, number] = [Math.PI / 2, 0, 0];
+  switch (shape) {
+    case "arrow":
+      s.cyl([0, 0, 0], 0.014, 0.75, 0xb89a6a, STEEL, 0, F);
+      s.crystal([0, 0, 0.36], 0.04, 0.14, W, GLOW, 0, F);
+      for (let i = 0; i < 3; i++) s.box([Math.sin(i * 2.1) * 0.03, Math.cos(i * 2.1) * 0.03, -0.32], [0.008, 0.06, 0.14], W, GLOW, 0, [0, 0, -i * 2.1]);
+      break;
+    case "shard":
+      s.crystal([0, 0, 0], 0.09, 0.42, W, GLOW, 0, F);
+      s.crystal([0, 0, 0], 0.09, 0.16, W, GLOW, 0, [-Math.PI / 2, 0, 0]);
+      break;
+    case "crescent":
+    case "blood":
+      s.grid(13, 4, (r, c) => {
+        const a = ((r / 12) * 2 - 1) * 1.25;
+        const w = Math.cos(a * 1.2) * (shape === "blood" ? 0.12 : 0.16);
+        const k = [-w, 0, w * 0.5, 0][c];
+        return [Math.sin(a) * (0.75 + k), c === 1 ? 0.03 : c === 3 ? -0.03 : 0, Math.cos(a) * (0.75 + k) - 0.5];
+      }, true, W, GLOW);
+      break;
+    case "axe":
+      s.cyl([0, 0, 0], 0.02, 0.9, 0x6a4a30, STEEL);
+      for (const k of [-1, 1]) s.cone([0, 0.32, k * 0.02], 0.2, 0.24, 0x9a9ca2, STEEL, 0, [k * 1.57, 0, 0], 0.16);
+      break;
+    case "hammer":
+      s.cyl([0, -0.15, 0], 0.03, 0.55, W, GLOW);
+      s.box([0, 0.2, 0], [0.2, 0.22, 0.42], W, GLOW);
+      break;
+    case "star":
+      for (let i = 0; i < 4; i++) s.crystal([0, 0, 0], 0.05, 0.3, W, GLOW, 0, [Math.PI / 2, (i * Math.PI) / 2, 0]);
+      s.ring([0, 0, 0], 0.09, W, GLOW, 0, F);
+      break;
+    case "bullet":
+      s.ball([0, 0, 0], [0.045, 0.045, 0.22], W, GLOW);
+      break;
+    case "bone":
+      s.cyl([0, 0, 0], 0.035, 0.42, 0xe8dfc4, STEEL, 0, F);
+      for (const z of [-1, 1]) for (const x of [-1, 1]) s.ball([x * 0.04, 0, z * 0.21], 0.05, 0xe8dfc4, STEEL, 0, [0, 0, 0], true);
+      break;
+    case "note":
+      s.ball([-0.06, -0.12, 0], [0.09, 0.065, 0.05], W, GLOW, 0, [0, 0, 0.4]);
+      s.box([0.015, 0.06, 0], [0.022, 0.36, 0.022], W, GLOW);
+      s.box([0.065, 0.2, 0], [0.12, 0.05, 0.022], W, GLOW, 0, [0, 0, -0.5]);
+      break;
+    case "flask":
+      s.ball([0, 0, 0], 0.11, W, GLOW);
+      s.cyl([0, 0.12, 0], 0.035, 0.12, 0xd8e8d0, STEEL);
+      s.cyl([0, 0.19, 0], 0.034, 0.04, 0xa8804a, STEEL);
+      break;
+    case "net":
+      for (let i = 0; i < 4; i++) {
+        s.box([0, 0, 0], [1.1, 0.02, 0.02], 0xc8b080, STEEL, 0, [0, 0, (i * Math.PI) / 4]);
+        s.ring([0, 0, 0], 0.16 + i * 0.13, 0xc8b080, STEEL);
+      }
+      break;
+    case "sword":
+      s.cone([0, 0, 0.1], 0.07, 0.75, W, GLOW, 0, F, 0.25);
+      s.box([0, 0, 0.08], [0.26, 0.03, 0.05], W, GLOW);
+      s.cyl([0, 0, -0.06], 0.02, 0.22, W, GLOW, 0, F);
+      break;
+    case "beast":
+      s.ball([0, 0, 0], [0.24, 0.24, 0.42], W, GLOW);
+      s.ball([0, 0.1, 0.42], [0.17, 0.16, 0.22], W, GLOW);
+      for (const x of [-1, 1]) s.cone([x * 0.09, 0.2, 0.38], 0.05, 0.16, W, GLOW);
+      break;
+    case "spirit":
+      s.ball([0, 0, 0], 0.12, W, GLOW);
+      s.cone([0, 0, -0.04], 0.11, 0.5, W, GLOW, 0, [-Math.PI / 2, 0, 0]);
+      break;
+    default:
+      s.ball([0, 0, 0], 0.17, W, GLOW);
+      s.cone([0, 0, -0.05], 0.15, 0.42, W, GLOW, 0, [-Math.PI / 2, 0, 0]);
+  }
+  return s.build(false);
+}
+const SPINNING = new Set<Shape>(["axe", "hammer", "star", "bone", "flask", "net"]);
+
+/** Moita de cristais que brota do chão, para raízes, gelo, lanças e ossos. */
+function spikeGeo() {
+  const s = new Sculpt();
+  for (let i = 0; i < 26; i++) {
+    const r = Math.sqrt((i + 0.5) / 26);
+    const a = i * 2.399;
+    const k = 0.6 + ((i * 7) % 10) / 14;
+    s.crystal([Math.sin(a) * r * 0.92, -0.06, Math.cos(a) * r * 0.92], 0.055 * k, k * (1.15 - r * 0.4), 0xffffff, [0.4, 0, 0.35, 0], 0, [Math.cos(a) * r * 0.5, 0, -Math.sin(a) * r * 0.5]);
+  }
+  return s.build(false);
+}
+
+function glowTex() {
+  const n = 64;
+  const data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const r = Math.hypot(x - 31.5, y - 31.5) / 32;
+    const v = Math.max(0, 1 - r) ** 2.2;
+    data.set([255, 255, 255, Math.round(v * 255)], (y * n + x) * 4);
+  }
+  const t = new THREE.DataTexture(data, n, n);
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+const hsl = { h: 0, s: 0, l: 0 };
+/** A mesma cor, mais viva: a luz já clareia sozinha ao somar. */
+function vivid(c: THREE.Color, hue: number) {
+  c.set(hue).getHSL(hsl);
+  if (hsl.s > 0.15) c.setHSL(hsl.h, Math.min(1, hsl.s * 1.35), Math.min(hsl.l, 0.56));
+}
+
+const v1 = new THREE.Vector3();
+const v2 = new THREE.Vector3();
+
+export type Shot = { mesh: THREE.Group; body: THREE.Mesh; glow: THREE.Sprite; spin: boolean; hue: number; next: number; shape: Shape };
+
+export class Vfx {
+  readonly bursts: Bursts;
+  private live: Live[] = [];
+  private pool: THREE.Mesh<THREE.BufferGeometry, FxMat>[] = [];
+  private shapes = new Map<Shape, THREE.BufferGeometry>();
+  private spikesGeo: THREE.BufferGeometry | null = null;
+  private solids: { mesh: THREE.Mesh; mat: HeroMaterial; busy: boolean }[] = [];
+  private shots: Shot[] = [];
+  private ghosts: { mesh: THREE.SkinnedMesh; mat: THREE.MeshBasicMaterial }[] = [];
+  private tex = glowTex();
+  private light = new THREE.PointLight(0xffffff, 0, 11, 1.6);
+  private t = 0;
+  private seed = 1;
+
+  constructor(private readonly scene: THREE.Scene) {
+    this.bursts = new Bursts(scene, 320);
+    scene.add(this.light);
+  }
+
+  dispose() {
+    for (const l of this.live) l.mesh.removeFromParent();
+    for (const m of this.pool) m.material.dispose();
+    for (const g of this.shapes.values()) g.dispose();
+    for (const s of this.shots) {
+      (s.body.material as THREE.Material).dispose();
+      s.glow.material.dispose();
+    }
+    for (const s of this.solids) s.mat.dispose();
+    for (const g of this.ghosts) {
+      g.mat.dispose();
+      g.mesh.skeleton.dispose();
+    }
+    this.spikesGeo?.dispose();
+    this.tex.dispose();
+    this.bursts.dispose();
+    this.light.removeFromParent();
+    this.live = [];
+  }
+
+  update(dt: number) {
+    this.t += dt;
+    this.light.intensity *= Math.exp(-dt * 9);
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const l = this.live[i];
+      l.t += dt;
+      const u = Math.min(1, l.t / l.dur);
+      if (u >= 1) {
+        l.mesh.removeFromParent();
+        l.end?.();
+        this.live.splice(i, 1);
+        continue;
+      }
+      const m = (l.mesh as THREE.Mesh).material as FxMat | undefined;
+      if (m?.uniforms?.uU) {
+        m.uniforms.uU.value = u;
+        m.uniforms.uT.value = this.t;
+      }
+      l.tick?.(u, dt);
+    }
+    this.bursts.update(dt);
+  }
+
+  /** Clarão que ilumina o chão em volta. */
+  flash(x: number, y: number, z: number, hue: number, k = 1) {
+    this.light.position.set(x, y + 1.1, z);
+    this.light.color.set(hue);
+    this.light.intensity = Math.max(this.light.intensity, 24 * k);
+  }
+
+  private take(geo: THREE.BufferGeometry, mode: Mode, hue: number, dur: number, alpha = 1, tick?: Live["tick"]) {
+    const mesh =
+      this.pool.pop() ??
+      new THREE.Mesh(
+        geo,
+        new THREE.ShaderMaterial({
+          vertexShader: VERT,
+          fragmentShader: FRAG,
+          uniforms: { uC: { value: new THREE.Color() }, uU: { value: 0 }, uT: { value: 0 }, uA: { value: 1 }, uS: { value: 0 }, uB: { value: 0 }, uM: { value: 0 } },
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.CustomBlending,
+          blendSrc: THREE.OneFactor,
+          blendDst: THREE.OneMinusSrcAlphaFactor,
+        }),
+      );
+    mesh.geometry = geo;
+    mesh.position.set(0, 0, 0);
+    mesh.rotation.set(0, 0, 0);
+    mesh.scale.set(1, 1, 1);
+    mesh.frustumCulled = true;
+    mesh.renderOrder = 5;
+    const un = mesh.material.uniforms;
+    vivid(un.uC.value as THREE.Color, hue);
+    un.uU.value = 0;
+    un.uA.value = alpha;
+    un.uM.value = mode;
+    un.uS.value = (this.seed = (this.seed * 7.13 + 3.7) % 97);
+    // Pó e veneno escurecem o chão em vez de acender.
+    un.uB.value = mode === Mode.Pool ? 1 : mode === Mode.Dome ? 0.35 : 0.72;
+    this.scene.add(mesh);
+    const live: Live = { mesh, t: 0, dur, tick, end: () => this.pool.push(mesh) };
+    this.live.push(live);
+    return { mesh, live };
+  }
+
+  /** Encerra antes da hora, com o mesmo sumiço suave. */
+  stop(live: Live) {
+    if (live.t > live.dur * 0.92) return;
+    live.dur = 3;
+    live.t = 2.76;
+  }
+
+  ring(x: number, y: number, z: number, r: number, hue: number, dur = 0.5) {
+    const { mesh } = this.take(plane, Mode.Ring, hue, dur, 1.1, (u) => mesh.scale.setScalar(r * (0.25 + 0.8 * (1 - (1 - u) ** 2.4))));
+    mesh.position.set(x, y + 0.08, z);
+    mesh.scale.setScalar(r * 0.25);
+  }
+  sigil(x: number, y: number, z: number, r: number, hue: number, dur = 1) {
+    const { mesh, live } = this.take(plane, Mode.Sigil, hue, dur, 1, (u) => mesh.scale.setScalar(r * (0.6 + 0.4 * Math.min(1, u * 6))));
+    mesh.position.set(x, y + 0.07, z);
+    return live;
+  }
+  crack(x: number, y: number, z: number, r: number, hue: number) {
+    const { mesh } = this.take(plane, Mode.Crack, hue, 0.95, 1.3);
+    mesh.position.set(x, y + 0.06, z);
+    mesh.scale.setScalar(r);
+  }
+  field(x: number, y: number, z: number, r: number, hue: number, dur: number, liquid = false) {
+    const { mesh, live } = this.take(plane, liquid ? Mode.Pool : Mode.Field, hue, dur, liquid ? 0.8 : 0.9);
+    mesh.position.set(x, y + 0.09, z);
+    mesh.scale.setScalar(r);
+    return live;
+  }
+  pillar(x: number, y: number, z: number, size: number, hue: number, tall = 9, dur = 0.75, glow = 1) {
+    const r = Math.min(size, 1.25);
+    for (const k of [1, 0.55]) {
+      const { mesh } = this.take(column, Mode.Column, hue, dur, (k === 1 ? 0.45 : 0.6) * glow, (u) => mesh.scale.set(r * k * (1 + u * 0.12), tall, r * k * (1 + u * 0.12)));
+      mesh.position.set(x, y, z);
+      mesh.scale.set(r * k, tall, r * k);
+    }
+    this.flash(x, y, z, hue, 1.4);
+    this.bursts.emit(x, y + 0.2, z, { n: 18, color: hue, size: 0.2, speed: r * 1.4, up: 5, life: 0.7, spread: r * 0.7 });
+  }
+  dome(hue: number, r: number, dur: number, follow: () => THREE.Vector3, alpha = 0.85) {
+    const { mesh, live } = this.take(dome, Mode.Dome, hue, dur, alpha, () => mesh.position.copy(follow()));
+    mesh.position.copy(follow());
+    mesh.scale.setScalar(r);
+    return live;
+  }
+  /** Luz no peito, no punho ou no cajado. */
+  spark(x: number, y: number, z: number, hue: number, size = 1, dur = 0.22) {
+    const mat = new THREE.SpriteMaterial({ map: this.tex, color: hue, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false });
+    const mesh = new THREE.Sprite(mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.setScalar(size);
+    this.scene.add(mesh);
+    this.live.push({ mesh, t: 0, dur, tick: (u) => (mat.opacity = 1 - u, mesh.scale.setScalar(size * (0.6 + u * 0.7))), end: () => mat.dispose() });
+  }
+
+  slash(x: number, y: number, z: number, yaw: number, r: number, hue: number, look: Act["look"] = "arc", flip = false, dur = 0.26) {
+    // `yaw` é o do motor: 0 olha para -z.
+    const face = yaw + Math.PI;
+    const add = (geo: THREE.BufferGeometry, tilt: number, size: number, h: number, delay = 0, back = false) => {
+      const { mesh, live } = this.take(geo, Mode.Arc, hue, dur, 1);
+      mesh.rotation.order = "YXZ";
+      mesh.rotation.set(0.06, face, tilt);
+      mesh.position.set(x, y + h, z);
+      mesh.scale.set(back ? -size : size, size, size);
+      live.t = -delay;
+      return mesh;
+    };
+    switch (look) {
+      case "spin":
+        add(full, 0.08, r, 0.95);
+        add(full, -0.1, r * 0.82, 0.8, 0.04);
+        break;
+      case "slam":
+        add(wide, Math.PI / 2, r * 0.9, 0.9);
+        this.crack(x - Math.sin(yaw) * r * 0.6, y, z - Math.cos(yaw) * r * 0.6, r * 0.55, hue);
+        break;
+      case "thrust":
+        add(narrow, 0, r * 1.05, 1.05);
+        add(narrow, Math.PI / 2, r * 1.05, 1.05);
+        break;
+      case "cross":
+        add(wide, 0.7, r, 1);
+        add(wide, -0.7, r, 1, 0.07, true);
+        break;
+      case "claw":
+        for (let i = -1; i <= 1; i++) add(wide, 0.5 + i * 0.06, r * (0.92 + i * 0.07), 1 + i * 0.24, 0, flip);
+        break;
+      default:
+        add(wide, flip ? -0.22 : 0.22, r, 1.02, 0, flip);
+    }
+  }
+
+  beam(from: THREE.Vector3, dir: THREE.Vector3, len: number, r: number, hue: number, dur = 0.34) {
+    for (const k of [1, 0.45]) {
+      const { mesh } = this.take(beamGeo, Mode.Dome, hue, dur, k === 1 ? 1 : 2.2, (u) => mesh.scale.set(r * k * (1 - u * 0.8), r * k * (1 - u * 0.8), len));
+      mesh.position.copy(from);
+      mesh.lookAt(v1.copy(from).add(dir));
+      mesh.scale.set(r * k, r * k, len);
+    }
+    for (let i = 0; i < 6; i++) this.bursts.emit(from.x + dir.x * len * (i / 6), from.y + dir.y * len * (i / 6), from.z + dir.z * len * (i / 6), { n: 2, color: hue, size: 0.13, speed: 1.6, up: 1, life: 0.4, spread: 0.15 });
+    this.flash(from.x, from.y - 0.8, from.z, hue, 0.9);
+  }
+
+  /** Raio quebrado entre dois pontos, que treme enquanto dura. */
+  bolt(a: THREE.Vector3, b: THREE.Vector3, hue: number, width = 0.12, dur = 0.24) {
+    const n = 11;
+    const geo = new THREE.BufferGeometry();
+    const p = new Float32Array(n * 2 * 3);
+    const uv = new Float32Array(n * 2 * 2);
+    const idx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      uv.set([i / n, 0, i / n, 1], i * 4);
+      if (i < n - 1) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    }
+    geo.setAttribute("position", new THREE.BufferAttribute(p, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(p.length), 3));
+    geo.setIndex(idx);
+    const from = a.clone();
+    const to = b.clone();
+    const len = from.distanceTo(to);
+    const jag = Math.min(0.5, len * 0.09);
+    let wait = 0;
+    const shape = () => {
+      v2.subVectors(to, from).normalize();
+      for (let i = 0; i < n; i++) {
+        const u = i / (n - 1);
+        const k = Math.sin(u * Math.PI) * jag;
+        v1.lerpVectors(from, to, u);
+        v1.x += (Math.random() - 0.5) * 2 * k;
+        v1.y += (Math.random() - 0.5) * 2 * k;
+        v1.z += (Math.random() - 0.5) * 2 * k;
+        const wx = -v2.z * width * (1 - Math.abs(v2.y)) + Math.abs(v2.y) * width;
+        const wz = v2.x * width;
+        p.set([v1.x - wx, v1.y - width * 0.5, v1.z - wz, v1.x + wx, v1.y + width * 0.5, v1.z + wz], i * 6);
+      }
+      geo.attributes.position.needsUpdate = true;
+    };
+    shape();
+    const { mesh, live } = this.take(geo, Mode.Bolt, hue, dur, 1.4, (_u, dt) => {
+      wait += dt;
+      if (wait > 0.045) {
+        wait = 0;
+        shape();
+      }
+    });
+    mesh.frustumCulled = false;
+    const end = live.end;
+    live.end = () => {
+      geo.dispose();
+      end?.();
+    };
+    this.flash(to.x, to.y - 1, to.z, hue, 0.8);
+    this.spark(to.x, to.y, to.z, hue, 0.9);
+  }
+
+  spikes(x: number, y: number, z: number, r: number, hue: number, dur = 1.1) {
+    this.spikesGeo ??= spikeGeo();
+    let s = this.solids.find((o) => !o.busy);
+    if (!s) {
+      const mat = makeHeroMaterial();
+      s = { mesh: new THREE.Mesh(this.spikesGeo, mat), mat, busy: false };
+      this.solids.push(s);
+    }
+    s.busy = true;
+    const { mesh, mat } = s;
+    mat.color.set(hue);
+    mat.tint.fade.value = 1;
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = this.seed;
+    this.scene.add(mesh);
+    const h = Math.min(1.5, 0.55 + r * 0.2);
+    mesh.scale.set(r, 0.01, r);
+    const own = s;
+    this.live.push({
+      mesh, t: 0, dur,
+      tick: (u) => {
+        mesh.scale.y = h * Math.min(1, u * 11) * (1 + Math.max(0, 0.18 - u) * 1.4);
+        mat.tint.fade.value = u > 0.65 ? 1 - (u - 0.65) / 0.35 : 1;
+      },
+      end: () => (own.busy = false),
+    });
+    this.crack(x, y, z, r, hue);
+    this.bursts.emit(x, y + 0.1, z, { n: 14, color: hue, size: 0.22, speed: r, up: 2.4, life: 0.6, spread: r * 0.8, fall: 5 });
+  }
+
+  // ---- projéteis: o combate move, o vfx veste
+
+  shot(shape: Shape, hue: number, size = 1): Shot {
+    let s = this.shots.find((o) => !o.mesh.parent && o.shape === shape);
+    if (!s) {
+      let geo = this.shapes.get(shape);
+      if (!geo) this.shapes.set(shape, (geo = shapeGeo(shape)));
+      const mesh = new THREE.Group();
+      const body = new THREE.Mesh(geo, makeHeroMaterial());
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.6 }));
+      mesh.add(body, glow);
+      s = { mesh, body, glow, spin: SPINNING.has(shape), hue, next: 0, shape };
+      this.shots.push(s);
+    }
+    s.hue = hue;
+    (s.body.material as THREE.MeshStandardMaterial).color.set(hue).lerp(WHITE, 0.25);
+    s.glow.material.color.set(hue);
+    s.glow.scale.setScalar(shape === "bullet" ? 0.5 : 0.95);
+    s.mesh.scale.setScalar(size);
+    this.scene.add(s.mesh);
+    return s;
+  }
+  moveShot(s: Shot, x: number, y: number, z: number, vx: number, vy: number, vz: number, dt: number) {
+    s.mesh.position.set(x, y, z);
+    if (s.spin) {
+      s.body.rotation.x += dt * (s.shape === "star" ? 0 : 15);
+      if (s.shape === "star") s.body.rotation.y += dt * 22;
+      s.mesh.rotation.y = Math.atan2(vx, vz);
+    } else s.mesh.lookAt(x + vx, y + vy, z + vz);
+    s.next -= dt;
+    if (s.next <= 0) {
+      s.next = 0.035;
+      this.bursts.emit(x, y, z, { n: 1, color: s.hue, size: 0.16, speed: 0.4, up: 0.2, life: 0.32, spread: 0.08 });
+    }
+  }
+  endShot(s: Shot, burst = true) {
+    const p = s.mesh.position;
+    if (burst) {
+      this.bursts.emit(p.x, p.y, p.z, { n: 9, color: s.hue, size: 0.15, speed: 3, up: 1.6, life: 0.35, spread: 0.1 });
+      this.spark(p.x, p.y, p.z, s.hue, 0.8);
+    }
+    s.mesh.removeFromParent();
+  }
+  /** Projétil que despenca do céu e chega ao chão em `dur`. */
+  fall(shape: Shape, x: number, y: number, z: number, hue: number, dur: number, size = 1) {
+    const s = this.shot(shape, hue, size);
+    s.mesh.position.set(x - 2.4, y + 9, z);
+    this.live.push({
+      mesh: s.mesh, t: 0, dur,
+      tick: (u, dt) => this.moveShot(s, x - 2.4 * (1 - u), y + 9 * (1 - u), z, 2.4, -9, 0, dt),
+    });
+  }
+
+  /** Vulto parado na pose em que o herói estava. */
+  after(hero: Hero, hue: number, dur = 0.34) {
+    const src = hero.mesh;
+    let g = this.ghosts.find((o) => !o.mesh.parent && o.mesh.geometry === src.geometry);
+    if (!g) {
+      const old = this.ghosts.find((o) => !o.mesh.parent);
+      if (old && this.ghosts.length >= 5) {
+        old.mesh.geometry = src.geometry;
+        g = old;
+      } else {
+        const mat = new THREE.MeshBasicMaterial({ transparent: true });
+        const mesh = new THREE.SkinnedMesh(src.geometry, mat);
+        const sk = new THREE.Skeleton(src.skeleton.bones);
+        // Osso congelado: a pose é copiada uma vez e não acompanha mais o herói.
+        sk.update = () => undefined;
+        mesh.bind(sk, new THREE.Matrix4());
+        mesh.matrixAutoUpdate = false;
+        mesh.frustumCulled = false;
+        g = { mesh, mat };
+        this.ghosts.push(g);
+      }
+    }
+    const sk = g.mesh.skeleton;
+    src.skeleton.update();
+    sk.boneInverses = src.skeleton.boneInverses;
+    if (!sk.boneTexture) sk.computeBoneTexture();
+    sk.boneMatrices!.set(src.skeleton.boneMatrices!.subarray(0, src.skeleton.bones.length * 16));
+    sk.boneTexture!.needsUpdate = true;
+    g.mesh.bindMatrix.copy(src.bindMatrix);
+    g.mesh.matrix.copy(src.matrixWorld);
+    this.scene.add(g.mesh);
+    const mat = g.mat;
+    vivid(mat.color, hue);
+    this.live.push({ mesh: g.mesh, t: 0, dur, tick: (u) => (mat.opacity = 0.4 * (1 - u)) });
+    mat.opacity = 0.42;
+  }
+
+  /** Asas de luz nas costas enquanto durar. */
+  wings(hue: number, dur: number, follow: () => { x: number; y: number; z: number; yaw: number; size: number }) {
+    for (const s of [-1, 1]) for (let i = 0; i < 2; i++) {
+      const { mesh } = this.take(narrow, Mode.Dome, hue, dur, 1.5, (u) => {
+        const f = follow();
+        const beat = Math.sin(this.t * 4.5) * 0.18;
+        mesh.position.set(f.x + Math.sin(f.yaw) * 0.16, f.y + (1.15 + i * -0.12) * f.size, f.z + Math.cos(f.yaw) * 0.16);
+        mesh.rotation.set(-0.5 - i * 0.25 + beat, f.yaw + s * (1.25 + beat), s * 1.2);
+        mesh.scale.setScalar((1.9 - i * 0.5) * f.size * Math.min(1, u * 12));
+      });
+      mesh.rotation.order = "YXZ";
+    }
+  }
+
+  /** Projétil de vitrine: voa reto e some. */
+  private toss(shape: Shape, x: number, y: number, z: number, dx: number, dz: number, v: number, hue: number, dur: number) {
+    const s = this.shot(shape, hue);
+    let d = 0.4;
+    this.live.push({
+      mesh: s.mesh, t: 0, dur,
+      tick: (_u, dt) => {
+        d += v * dt;
+        this.moveShot(s, x + dx * d, y, z + dz * d, dx * v, 0, dz * v, dt);
+      },
+    });
+  }
+
+  /**
+   * Desenho de um `Act` com a origem nos pés e `yaw` do motor (0 olha para -z).
+   * `solo` é a vitrine: ali os projéteis também são desenhados aqui.
+   */
+  act(a: Act, o: { x: number; y: number; z: number; yaw: number; hue: number; hero: Hero; ax?: number; az?: number; floor?: (x: number, z: number) => number; flip?: boolean; solo?: boolean }) {
+    const hue = a.hue ?? o.hue;
+    const fx = -Math.sin(o.yaw);
+    const fz = -Math.cos(o.yaw);
+    const { x, y, z, hero } = o;
+    const d = a.d ?? 0;
+    // Centro das áreas: à frente do herói ou no ponto mirado.
+    const cx = o.ax ?? x + fx * d;
+    const cz = o.az ?? z + fz * d;
+    const cy = o.floor ? o.floor(cx, cz) : y;
+    const r = a.r ?? 3;
+    const size = hero.group.scale.y;
+    switch (a.k) {
+      case "cut":
+        this.slash(x, y + (size - 1) * 0.8, z, o.yaw, r, hue, a.look ?? ((a.s ?? 0) <= -0.8 ? "spin" : "arc"), o.flip);
+        break;
+      case "nova":
+        this.ring(cx, cy, cz, r, hue);
+        if (a.look === "slam" || a.st === "stun") this.crack(cx, cy, cz, r * 0.8, hue);
+        this.bursts.emit(cx, cy + 0.3, cz, { n: 22, color: hue, size: 0.26, speed: r * 2, up: 1.8, life: 0.6, spread: 0.6 });
+        this.flash(cx, cy, cz, hue);
+        break;
+      case "bolt":
+        hero.muzzle(v1);
+        this.spark(v1.x, v1.y, v1.z, hue, 0.8, 0.18);
+        if (o.solo) for (let i = 0; i < (a.n ?? 1); i++) {
+          const w = o.yaw + (i - ((a.n ?? 1) - 1) / 2) * (a.s ?? 0.16);
+          this.toss(a.shape ?? "orb", x, y + 1.1, z, -Math.sin(w), -Math.cos(w), a.v ?? 16, hue, 0.6);
+        }
+        break;
+      case "beam":
+        hero.muzzle(v1);
+        v1.y = Math.max(v1.y, y + 0.6);
+        this.beam(v1.clone(), v2.set(fx, 0, fz).clone(), r, 0.26, hue);
+        break;
+      case "dash":
+      case "blink":
+        this.after(hero, hue, 0.45);
+        this.bursts.emit(x, y + 0.7, z, { n: 14, color: hue, size: 0.2, speed: 2.4, up: 1, life: 0.45, spread: 0.4 });
+        break;
+      case "leap":
+        this.ring(x, y, z, 1.4, hue, 0.35);
+        break;
+      case "rain":
+        this.sigil(cx, cy, cz, r, hue, (a.t ?? 2) + 0.5);
+        if (o.solo) for (let i = 0; i < Math.min(12, a.n ?? 8); i++) {
+          const w = i * 2.4;
+          const k = Math.sqrt((i + 0.5) / 12) * r;
+          this.fall(a.shape ?? "orb", cx + Math.sin(w) * k, cy, cz + Math.cos(w) * k, hue, 0.45 + i * 0.09);
+        }
+        break;
+      case "buff":
+        this.ring(x, y, z, 1.7, hue, 0.45);
+        this.pillar(x, y, z, 0.75, hue, 3.4, 0.6, 0.6);
+        if (a.wings) this.wings(hue, a.t ?? 6, () => this.back(hero));
+        break;
+      case "heal":
+        this.pillar(x, y, z, 0.85, 0xb8f0a0, 3.2, 0.7, 0.6);
+        this.sigil(x, y, z, 1.4, 0xb8f0a0, 0.8);
+        break;
+      case "shield":
+        this.ring(x, y, z, 1.5, hue, 0.4);
+        break;
+      case "pull":
+        for (let i = 0; i < 3; i++) this.ring(cx, cy + i * 0.5, cz, r * (1 - i * 0.25), hue, 0.4);
+        if ((a.s ?? 0) > 0) this.beam(v1.set(x, y + 1, z).clone(), v2.set(fx, 0, fz).clone(), r, 0.1, hue, 0.4);
+        break;
+      case "summon":
+        this.sigil(x + fx * 1.6, y, z + fz * 1.6, 1.7, hue, 1);
+        this.pillar(x + fx * 1.6, y, z + fz * 1.6, 0.7, hue, 3.5, 0.6);
+        break;
+      case "execute":
+        this.slash(x, y, z, o.yaw, Math.min(r, 5), hue, a.look ?? "cross");
+        this.flash(x, y, z, hue, 1.4);
+        break;
+      case "rewind":
+        this.after(hero, hue, 0.8);
+        this.sigil(x, y, z, 1.8, hue, 0.9);
+        break;
+      case "freeze":
+        this.dome(hue, r, 0.7, () => v2.set(x, y, z));
+        this.ring(x, y, z, r, hue, 0.8);
+        this.sigil(x, y, z, r * 0.8, hue, a.t ?? 3);
+        break;
+      case "vanish":
+        this.after(hero, hue, 0.6);
+        this.bursts.emit(x, y + 0.6, z, { n: 24, color: 0x6a6470, size: 0.5, speed: 1.6, up: 0.9, life: 0.8, spread: 0.6 });
+        if (a.wings) this.wings(hue, a.t ?? 2, () => this.back(hero));
+        break;
+      case "pillar":
+        this.pillar(cx, cy, cz, r * 0.62, hue, 10, 0.8);
+        this.ring(cx, cy, cz, r, hue, 0.45);
+        this.crack(cx, cy, cz, r * 0.8, hue);
+        break;
+      case "spikes":
+        this.spikes(cx, cy, cz, r, hue);
+        break;
+      case "chain":
+        if (o.solo) {
+          hero.muzzle(v1);
+          const p = v1.clone();
+          for (let i = 0; i < 3; i++) {
+            const q = new THREE.Vector3(x + fx * (i + 1) * 1.6 + (i % 2 ? 0.8 : -0.6), y + 0.9, z + fz * (i + 1) * 1.6);
+            this.bolt(p, q, hue);
+            p.copy(q);
+          }
+        }
+        break;
+      case "zone":
+        if (o.solo) this.field(cx, cy, cz, r, hue, Math.min(2, a.t ?? 3));
+        break;
+      default:
+        this.ring(x, y, z, 1.1, hue, 0.35);
+    }
+  }
+
+  private back(hero: Hero) {
+    const p = hero.group.position;
+    return { x: p.x, y: p.y, z: p.z, yaw: hero.group.rotation.y + Math.PI, size: hero.group.scale.y };
+  }
+}
+
+const WHITE = new THREE.Color(1, 1, 1);

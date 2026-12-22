@@ -1,0 +1,482 @@
+import type * as THREE from "three";
+import type { ClassDef, Offhand, Weapon } from "@/game/classes";
+import { PAT } from "@/game/races";
+import { Sculpt, type Paint, type Surf, type Vec3 } from "@/game/sculpt";
+
+/**
+ * Armas esculpidas. A mão fecha em (0, 0, 0), a lâmina sobe por +y e o fio
+ * corre em z. `tip` e `root` dizem onde o rastro do golpe começa e termina.
+ */
+export type WeaponModel = {
+  main: THREE.BufferGeometry;
+  /** Cópia ou peça da outra mão. */
+  off: THREE.BufferGeometry | null;
+  tip: number;
+  root: number;
+  /** Onde a mão esquerda segura, em armas de duas mãos. */
+  grip2: number | null;
+  /** A arma principal fica na mão esquerda (arco) ou presa ao peito (alaúde). */
+  hold: "right" | "left" | "chest";
+};
+
+const STEEL: Surf = [0.24, 0.55, 0, PAT.metal];
+const EDGE: Surf = [0.12, 0.6, 0.06, 0];
+const DARK: Surf = [0.45, 0.35, 0, PAT.metal];
+const GOLD: Surf = [0.28, 0.55, 0, PAT.metal];
+const GRIP: Surf = [0.85, 0, 0, PAT.leather];
+const WOOD: Surf = [0.85, 0, 0, PAT.bark];
+const BONE: Surf = [0.7, 0, 0, PAT.leather];
+const CLOTH: Surf = [0.95, 0, 0, PAT.cloth];
+const GLOW: Surf = [0.3, 0, 1.5, 0];
+const GEM: Surf = [0.08, 0.1, 0.9, 0];
+const GLASS: Surf = [0.06, 0.05, 0.4, 0];
+
+const C = { steel: 0xc8ccd2, edge: 0xf0f3f6, iron: 0x74777e, dark: 0x34363e, gold: 0xd8ac48, grip: 0x4a3222, wood: 0x6a4a30, bone: 0xe0d6b8 };
+
+/** Lâmina com vinco no meio e ponta. `curve` dobra para trás, como numa katana. */
+function blade(s: Sculpt, y0: number, y1: number, w: number, thick: number, body: number, edge: number, o: { curve?: number; one?: boolean; tip?: number; taper?: number; rune?: number } = {}) {
+  const n = 12;
+  const tip = o.tip ?? 0.14;
+  const mid: Paint = (x, _y, _z, out) => out.set(Math.abs(x) > thick * 0.34 ? body : edge);
+  s.grid(
+    n + 1,
+    6,
+    (r, c) => {
+      const t = r / n;
+      const y = y0 + (y1 - y0) * t;
+      const near = Math.min(1, (1 - t) / tip);
+      const half = (w / 2) * (1 - (o.taper ?? 0.18) * t) * Math.max(0.01, near ** 0.6);
+      const bend = (o.curve ?? 0) * t * t;
+      const side: [number, number][] = o.one
+        ? [[0, 1], [0.5, 0.35], [0.5, -0.9], [0, -1], [-0.5, -0.9], [-0.5, 0.35]]
+        : [[0, 1], [0.5, 0.16], [0.5, -0.16], [0, -1], [-0.5, -0.16], [-0.5, 0.16]];
+      const [x, z] = side[c];
+      const point = o.one ? half * (1 - near) * -0.8 : 0;
+      return [x * thick * Math.max(0.15, near), y, z * half - bend + point];
+    },
+    true,
+    mid,
+    EDGE,
+  );
+  if (o.rune) for (let i = 0; i < 5; i++) {
+    const t = 0.16 + i * 0.13;
+    s.box([0, y0 + (y1 - y0) * t, -(o.curve ?? 0) * t * t], [thick * 1.18, 0.03, 0.013], o.rune, GLOW, 0, [i % 2 ? 0.7 : -0.7, 0, 0]);
+  }
+}
+
+function hilt(s: Sculpt, len: number, down: number, color: number, metal: number, guard: number) {
+  s.cyl([0, down + len / 2, 0], 0.0155, len, color, GRIP);
+  for (let i = 0; i < Math.round(len / 0.028); i++) s.ring([0, down + 0.014 + i * 0.028, 0], [0.0165, 0.0165, 0.022], color === C.grip ? 0x2e2018 : 0xe8e0d0, GRIP, 0, [Math.PI / 2 + 0.3, 0, 0]);
+  s.ball([0, down - 0.012, 0], [0.023, 0.021, 0.023], metal, GOLD);
+  if (guard) {
+    s.tube([[0, down + len + 0.022, -guard], [0, down + len + 0.002, 0], [0, down + len + 0.022, guard]], [0.011, 0.018, 0.011], metal, GOLD);
+    for (const z of [-guard, guard]) s.ball([0, down + len + 0.023, z], 0.016, metal, GOLD, 0, [0, 0, 0], true);
+  }
+}
+
+function shaft(s: Sculpt, y0: number, y1: number, r: number, color: number, surf: Surf, bands: number, bandColor: number) {
+  const pts: Vec3[] = surf === WOOD ? [[0, y0, 0], [0.008, y0 * 0.4, -0.006], [-0.006, y1 * 0.45, 0.007], [0, y1, 0]] : [[0, y0, 0], [0, 0, 0], [0, y1, 0]];
+  s.tube(pts, [r * 0.85, r, r, r * 1.05], color, surf, 0, { segs: 9, steps: 4 });
+  for (let i = 0; i < bands; i++) s.cyl([0, y0 + ((y1 - y0) * (i + 0.5)) / bands, 0], r * 1.28, 0.022, bandColor, GOLD);
+  s.cyl([0, 0, 0], r * 1.18, 0.16, C.grip, GRIP);
+}
+
+/** Folha de machado: meia-lua para um dos lados de z. */
+function axeBlade(s: Sculpt, y: number, side: number, size: number, body: number) {
+  s.grid(
+    9,
+    8,
+    (r, c) => {
+      const t = r / 8;
+      const [k, th] = [[0, 0.016], [0.45, 0.011], [0.86, 0.007], [1, 0], [1, 0], [0.86, -0.007], [0.45, -0.011], [0, -0.016]][c];
+      const open = (t - 0.5) * 2;
+      const h = 0.055 + k ** 1.6 * size * 0.78;
+      return [th, y + open * h - k * 0.02, side * (0.014 + k * size * (1 - open * open * 0.28))];
+    },
+    true,
+    (_x, _y, z, o) => o.set(Math.abs(z) > size * 0.82 ? C.edge : body),
+    STEEL,
+  );
+}
+
+export function buildWeapon(cls: ClassDef): WeaponModel {
+  const s = new Sculpt();
+  const hue = cls.hue;
+  let tip = 0.95;
+  let root = 0.2;
+  let grip2: number | null = null;
+  let hold: WeaponModel["hold"] = "right";
+  let off: THREE.BufferGeometry | null = null;
+  const w: Weapon = cls.weapon;
+  switch (w) {
+    case "sword":
+      hilt(s, 0.15, -0.075, C.grip, C.gold, 0.105);
+      blade(s, 0.09, 0.98, 0.075, 0.02, C.steel, C.edge);
+      s.ball([0, 0.085, 0], [0.014, 0.018, 0.018], cls.outfit.main, GEM);
+      break;
+    case "greatsword":
+      hilt(s, 0.34, -0.26, 0x2a2a34, C.iron, 0.17);
+      blade(s, 0.1, 1.38, 0.15, 0.03, 0x5c6672, 0xb8d8d4, { rune: hue, taper: 0.3, tip: 0.18 });
+      for (const z of [-1, 1]) s.crystal([0, 0.12, z * 0.075], 0.022, 0.12, C.iron, DARK, 0, [z * 1.0, 0, 0]);
+      s.ball([0, 0.085, 0], 0.034, C.bone, BONE);
+      for (const x of [-1, 1]) for (const z of [-1, 1]) s.ball([x * 0.026, 0.088, z * 0.012], 0.0085, hue, GLOW, 0, [0, 0, 0], true);
+      tip = 1.38;
+      root = 0.3;
+      grip2 = -0.2;
+      break;
+    case "katana":
+      hilt(s, 0.26, -0.17, 0x2a2030, C.gold, 0);
+      s.cyl([0, 0.1, 0], 0.046, 0.01, 0x2a2420, GOLD);
+      blade(s, 0.105, 1.0, 0.04, 0.012, 0xb4bac4, 0xffffff, { curve: 0.1, one: true, taper: 0.1, tip: 0.07 });
+      s.tube([[0.012, -0.17, 0], [0.03, -0.24, 0.02], [0.02, -0.32, 0.01]], [0.008, 0.007, 0.012], 0xc03040, CLOTH);
+      tip = 1;
+      grip2 = -0.13;
+      break;
+    case "ninjato":
+      hilt(s, 0.15, -0.075, 0x1c1c22, C.iron, 0);
+      s.box([0, 0.085, 0], [0.034, 0.012, 0.07], C.dark, DARK);
+      blade(s, 0.09, 0.66, 0.04, 0.012, 0x8a929c, 0xf0f6ff, { one: true, taper: 0.05, tip: 0.1 });
+      tip = 0.66;
+      root = 0.12;
+      break;
+    case "dagger":
+      hilt(s, 0.12, -0.06, 0x2c2028, C.gold, 0.055);
+      blade(s, 0.07, 0.45, 0.056, 0.014, 0x9aa0a8, 0xf4f6f0, { curve: -0.05, one: true, taper: 0.1, tip: 0.35 });
+      s.box([0, 0.2, 0], [0.017, 0.18, 0.008], hue, GLOW);
+      tip = 0.45;
+      root = 0.08;
+      break;
+    case "fist":
+      // Faixas com nós de ferro: a arma é a mão.
+      for (let i = 0; i < 4; i++) s.ring([0, 0.05 - i * 0.018, 0.0], [0.034, 0.044, 0.05], i % 2 ? 0xe8dcc0 : cls.outfit.main, CLOTH, 0, [Math.PI / 2 + 0.1 * (i % 2 ? 1 : -1), 0, 0]);
+      for (let i = -1; i <= 1; i++) s.crystal([0, -0.046, i * 0.022], 0.012, 0.03, hue, GEM, 0, [Math.PI, 0, 0]);
+      tip = -0.08;
+      root = 0.1;
+      break;
+    case "hammer":
+      shaft(s, -0.12, 0.62, 0.0165, C.wood, WOOD, 2, C.gold);
+      s.box([0, 0.66, 0], [0.12, 0.14, 0.27], C.steel, STEEL);
+      for (const z of [-1, 1]) {
+        s.box([0, 0.66, z * 0.13], [0.145, 0.165, 0.045], C.gold, GOLD);
+        s.ball([z * 0.062, 0.66, 0], [0.012, 0.036, 0.036], hue, GLOW);
+      }
+      s.cone([0, 0.73, 0], 0.03, 0.09, C.gold, GOLD);
+      tip = 0.74;
+      root = 0.4;
+      break;
+    case "greataxe":
+      shaft(s, -0.42, 0.88, 0.0195, C.wood, WOOD, 3, C.iron);
+      for (const z of [-1, 1]) axeBlade(s, 0.72, z, 0.25, 0x8a8c92);
+      s.cone([0, 0.86, 0], 0.026, 0.13, C.steel, STEEL);
+      for (let i = 0; i < 3; i++) s.tube([[0, 0.55, 0], [0.02, 0.48 - i * 0.02, 0.03 * (i - 1)], [0.015, 0.4 - i * 0.03, 0.035 * (i - 1)]], [0.006, 0.01, 0.002], 0xa03a2a, CLOTH);
+      tip = 0.95;
+      root = 0.5;
+      grip2 = -0.32;
+      break;
+    case "lance":
+      shaft(s, -0.72, 1.16, 0.0165, cls.outfit.second, WOOD, 4, C.gold);
+      blade(s, 1.14, 1.56, 0.1, 0.022, C.steel, C.edge, { tip: 0.6 });
+      for (const z of [-1, 1]) s.crystal([0, 1.13, z * 0.02], 0.016, 0.13, C.steel, STEEL, 0, [z * 0.9, 0, 0]);
+      for (let i = 0; i < 6; i++) s.tube([[0, 1.1, 0], [Math.sin(i) * 0.05, 1.03, Math.cos(i) * 0.05], [Math.sin(i) * 0.04, 0.93, Math.cos(i) * 0.04]], [0.008, 0.013, 0.002], hue, CLOTH, 0, { segs: 5 });
+      s.cone([0, -0.72, 0], 0.017, 0.1, C.iron, STEEL, 0, [Math.PI, 0, 0]);
+      tip = 1.56;
+      root = 0.9;
+      grip2 = 0.42;
+      break;
+    case "trident":
+      shaft(s, -0.7, 1.05, 0.0165, C.wood, WOOD, 3, C.gold);
+      s.tube([[0, 1.24, -0.12], [0, 1.1, -0.1], [0, 1.04, 0], [0, 1.1, 0.1], [0, 1.24, 0.12]], [0.012, 0.015, 0.02, 0.015, 0.012], C.gold, GOLD);
+      blade(s, 1.05, 1.5, 0.036, 0.014, C.steel, C.edge, { tip: 0.5 });
+      for (const z of [-0.12, 0.12]) s.cone([0, 1.22, z], 0.02, 0.2, C.edge, STEEL, 0, [0, 0, 0], 1.4);
+      tip = 1.48;
+      root = 0.9;
+      grip2 = 0.38;
+      break;
+    case "rapier":
+      hilt(s, 0.12, -0.06, 0x2a2030, C.gold, 0.08);
+      s.ball([0, 0.07, 0], [0.056, 0.022, 0.056], C.gold, GOLD);
+      s.tube([[0, 0.06, 0.054], [0, 0, 0.074], [0, -0.06, 0.02]], [0.006, 0.006, 0.006], C.gold, GOLD);
+      blade(s, 0.08, 1.06, 0.022, 0.012, C.steel, 0xffffff, { taper: 0.6, tip: 0.05 });
+      tip = 1.06;
+      break;
+    case "bow": {
+      hold = "left";
+      const limb = (k: number): Vec3[] => [[0, k * 0.08, 0.02], [0, k * 0.34, 0.075], [0, k * 0.58, -0.02], [0, k * 0.68, -0.115], [0, k * 0.74, -0.09]];
+      for (const k of [-1, 1]) {
+        s.tube(limb(k), [0.02, 0.019, 0.014, 0.01, 0.005], C.wood, WOOD, 0, { segs: 8, steps: 4, flat: 0.75 });
+        s.tube([[0, k * 0.12, 0.045], [0, k * 0.33, 0.092], [0, k * 0.5, 0.034]], [0.006, 0.007, 0.004], C.gold, GOLD);
+        for (let i = 0; i < 3; i++) s.ring([0, k * (0.2 + i * 0.13), [0.052, 0.076, 0.022][i]], 0.021 - i * 0.002, hue, CLOTH, 0, [Math.PI / 2, 0, 0]);
+      }
+      s.cyl([0, 0, 0.012], 0.02, 0.18, C.grip, GRIP);
+      tip = 0.7;
+      root = -0.7;
+      const a = new Sculpt();
+      arrow(a, hue);
+      off = a.build(false);
+      break;
+    }
+    case "pistol":
+      s.cyl([0, 0.17, 0], 0.0195, 0.3, 0x5a5e68, STEEL);
+      s.cyl([0, 0.31, 0], 0.024, 0.03, C.gold, GOLD);
+      s.cyl([0, 0.326, 0], 0.013, 0.008, 0x08080a, DARK);
+      s.box([0, 0.1, 0.018], [0.034, 0.17, 0.045], C.wood, WOOD);
+      s.cyl([0, 0.075, 0.004], 0.032, 0.062, C.gold, GOLD);
+      s.tube([[0, 0.05, 0.01], [0, 0.005, 0.03], [0, -0.03, 0.085]], [0.02, 0.018, 0.022], C.wood, WOOD, 0, { flat: 0.8 });
+      s.box([0, 0.035, -0.022], [0.012, 0.03, 0.03], C.iron, DARK, 0, [0.4, 0, 0]);
+      s.ring([0, 0.04, 0.045], [0.022, 0.022, 0.02], C.gold, GOLD, 0, [0, Math.PI / 2, 0]);
+      tip = 0.34;
+      root = 0.1;
+      break;
+    case "wrench":
+      shaft(s, -0.1, 0.52, 0.02, 0x8a5a32, STEEL, 2, C.iron);
+      s.box([0, 0.6, 0], [0.05, 0.13, 0.13], 0xb87a3a, STEEL);
+      for (const z of [-1, 1]) s.box([0, 0.71, z * 0.058], [0.048, 0.13, 0.044], C.steel, STEEL, 0, [z * 0.14, 0, 0]);
+      s.cyl([0.03, 0.6, 0], 0.03, 0.02, hue, GEM, 0, [0, 0, Math.PI / 2]);
+      s.tube([[0, 0.1, 0.02], [0, 0.32, 0.05], [0, 0.54, 0.03]], [0.008, 0.008, 0.008], 0xc87a42, STEEL);
+      tip = 0.76;
+      root = 0.4;
+      break;
+    case "whip":
+      hilt(s, 0.18, -0.09, C.grip, C.gold, 0);
+      s.ring([0, 0.09, 0], 0.024, C.gold, GOLD, 0, [Math.PI / 2, 0, 0]);
+      tip = 0.12;
+      root = 0;
+      break;
+    case "staffFire":
+      shaft(s, -0.72, 0.72, 0.019, 0x4a2a20, WOOD, 3, C.gold);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        s.tube([[0, 0.68, 0], [Math.sin(a) * 0.085, 0.78, Math.cos(a) * 0.085], [Math.sin(a) * 0.07, 0.92, Math.cos(a) * 0.07], [Math.sin(a) * 0.022, 1.0, Math.cos(a) * 0.022]], [0.014, 0.015, 0.01, 0.001], C.gold, GOLD, 0, { segs: 6 });
+      }
+      s.ball([0, 0.83, 0], 0.055, 0xff7a2a, GLOW);
+      s.cone([0, 0.85, 0], 0.036, 0.13, 0xffc04a, GLOW);
+      tip = 0.86;
+      root = 0.5;
+      break;
+    case "staffIce":
+      shaft(s, -0.72, 0.7, 0.018, 0xa8c4d8, STEEL, 3, 0x5a7a9a);
+      s.crystal([0, 0.7, 0], 0.06, 0.32, 0x9ae4ff, GEM);
+      s.crystal([0, 0.76, 0], 0.06, 0.13, 0x9ae4ff, GEM, 0, [Math.PI, 0, 0]);
+      for (let i = 0; i < 5; i++) s.crystal([0, 0.7, 0], 0.026, 0.19, 0xc8f2ff, GEM, 0, [Math.cos(i * 1.256) * 0.8, 0, Math.sin(i * 1.256) * 0.8]);
+      tip = 0.95;
+      root = 0.5;
+      break;
+    case "staffBolt":
+      shaft(s, -0.72, 0.7, 0.018, 0x3a3f5a, STEEL, 3, C.gold);
+      for (const z of [-1, 1]) s.tube([[0, 0.68, 0], [0, 0.78, z * 0.11], [0, 0.9, z * 0.09], [0, 1.0, z * 0.12]], [0.016, 0.015, 0.012, 0.002], C.gold, GOLD);
+      s.ball([0, 0.86, 0], 0.044, hue, GLOW);
+      s.ring([0, 0.86, 0], 0.066, C.gold, GOLD);
+      tip = 0.9;
+      root = 0.5;
+      break;
+    case "staffBone":
+      shaft(s, -0.72, 0.68, 0.018, 0xb8ac8c, BONE, 4, 0x4a4438);
+      s.ball([0, 0.8, 0], [0.066, 0.076, 0.078], C.bone, BONE);
+      s.box([0, 0.725, 0.03], [0.07, 0.045, 0.07], 0xcabf9e, BONE);
+      for (const x of [-1, 1]) {
+        s.ball([x * 0.026, 0.8, 0.066], 0.017, 0x0c0c0c, CLOTH);
+        s.ball([x * 0.026, 0.8, 0.078], 0.0085, hue, GLOW, 0, [0, 0, 0], true);
+        s.tube([[x * 0.05, 0.84, 0], [x * 0.12, 0.9, -0.02], [x * 0.13, 1.0, 0.02]], [0.016, 0.013, 0.001], 0x6a5a48, BONE);
+      }
+      tip = 0.84;
+      root = 0.5;
+      break;
+    case "staffRoot":
+      shaft(s, -0.74, 0.66, 0.021, 0x6a4a2c, WOOD, 0, 0);
+      for (let i = 0; i < 4; i++) {
+        const a = i * 1.57 + 0.4;
+        s.tube([[0, 0.62, 0], [Math.sin(a) * 0.09, 0.74, Math.cos(a) * 0.09], [Math.sin(a + 0.8) * 0.085, 0.88, Math.cos(a + 0.8) * 0.085], [Math.sin(a + 1.6) * 0.03, 0.97, Math.cos(a + 1.6) * 0.03]], [0.018, 0.016, 0.011, 0.002], 0x6a4a2c, WOOD);
+      }
+      s.ball([0, 0.8, 0], 0.045, hue, GLOW);
+      for (let i = 0; i < 8; i++) s.ball([Math.sin(i * 2.4) * 0.06, 0.5 + i * 0.05, Math.cos(i * 2.4) * 0.06], [0.03, 0.009, 0.018], i % 2 ? 0x6fa84a : 0x9ad05a, CLOTH, 0, [0.5, i * 2.4, 0.3], true);
+      tip = 0.86;
+      root = 0.5;
+      break;
+    case "staffClock":
+      shaft(s, -0.72, 0.66, 0.0175, 0x3a4a5a, STEEL, 3, C.gold);
+      s.ring([0, 0.84, 0], [0.13, 0.13, 0.1], C.gold, GOLD, 0, [0, Math.PI / 2, 0]);
+      for (let i = 0; i < 12; i++) s.box([0, 0.84 + Math.cos(i * 0.5236) * 0.105, Math.sin(i * 0.5236) * 0.105], [0.012, 0.024, 0.008], i % 3 ? C.gold : 0xfff4d0, i % 3 ? GOLD : GLOW, 0, [i * 0.5236, 0, 0]);
+      s.box([0, 0.878, 0], [0.014, 0.08, 0.01], hue, GLOW);
+      s.box([0, 0.84, 0.026], [0.014, 0.01, 0.056], hue, GLOW);
+      s.ball([0, 0.84, 0], 0.018, C.gold, GOLD);
+      tip = 0.88;
+      root = 0.5;
+      break;
+    case "wand":
+      s.tube([[0, -0.08, 0], [0, 0.1, 0.004], [0, 0.4, 0]], [0.016, 0.014, 0.007], 0x3a2a5a, WOOD, 0, { segs: 8 });
+      s.cyl([0, 0.1, 0], 0.021, 0.02, C.gold, GOLD);
+      s.crystal([0, 0.4, 0], 0.024, 0.09, hue, GLOW);
+      s.crystal([0, 0.41, 0], 0.024, 0.035, hue, GLOW, 0, [Math.PI, 0, 0]);
+      tip = 0.47;
+      root = 0.15;
+      break;
+    case "hexblade":
+      hilt(s, 0.13, -0.065, 0x241830, 0x7a4aa0, 0.06);
+      blade(s, 0.07, 0.62, 0.06, 0.016, 0x3a2a4a, hue, { curve: 0.12, tip: 0.35, rune: hue });
+      tip = 0.62;
+      root = 0.12;
+      break;
+    case "ritual":
+      hilt(s, 0.13, -0.065, 0x3a1218, C.gold, 0.05);
+      for (const k of [-1, 1]) blade(s, 0.07, 0.42, 0.05, 0.013, 0x8a2a34, 0xf0c0c0, { curve: 0.05 * k, tip: 0.4 });
+      s.ball([0, 0.08, 0], [0.02, 0.026, 0.026], 0xe02a3a, GLOW);
+      tip = 0.42;
+      root = 0.1;
+      break;
+    case "scepter":
+      shaft(s, -0.14, 0.5, 0.016, 0xe8dcc0, STEEL, 2, C.gold);
+      s.ball([0, 0.6, 0], 0.048, hue, GLOW);
+      for (let i = 0; i < 8; i++) s.crystal([0, 0.6 + Math.cos(i * 0.785) * 0.055, Math.sin(i * 0.785) * 0.055], 0.012, i % 2 ? 0.05 : 0.085, C.gold, GOLD, 0, [i * 0.785, 0, 0]);
+      s.ring([0, 0.6, 0], 0.06, C.gold, GOLD, 0, [0, Math.PI / 2, 0]);
+      tip = 0.66;
+      root = 0.3;
+      break;
+    case "totem":
+      shaft(s, -0.12, 0.42, 0.024, C.wood, WOOD, 0, 0);
+      for (let i = 0; i < 3; i++) {
+        const y = 0.46 + i * 0.14;
+        s.box([0, y, 0], [0.13 - i * 0.012, 0.125, 0.125 - i * 0.01], [0x8a5a34, 0x4a7a7a, 0xa8482e][i], WOOD);
+        for (const x of [-1, 1]) s.ball([x * 0.03, y + 0.015, 0.06], [0.018, 0.013, 0.012], hue, GLOW, 0, [0, 0, 0], true);
+        s.box([0, y - 0.03, 0.062], [0.066, 0.016, 0.012], 0xf0e6d0, BONE);
+      }
+      for (const x of [-1, 1]) for (let i = 0; i < 3; i++) s.cone([x * 0.05, 0.74, 0], 0.015, 0.15, i % 2 ? 0xf0e6d0 : 0xb03a2a, CLOTH, 0, [(i - 1) * 0.5, 0, -x * 0.9], 0.3);
+      tip = 0.85;
+      root = 0.4;
+      break;
+    case "lute":
+      hold = "chest";
+      s.loft([[-0.2, 0.02, 0.02], [-0.17, 0.12, 0.06], [-0.06, 0.155, 0.085], [0.06, 0.115, 0.066], [0.15, 0.03, 0.03]], 0x8a4a24, WOOD, 0, { segs: 20 });
+      s.loft([[-0.19, 0.05, 0.01], [-0.16, 0.112, 0.012], [-0.06, 0.148, 0.012], [0.06, 0.108, 0.012], [0.14, 0.03, 0.01]], 0xd8a868, WOOD, 0, { segs: 20, at: [0, 0, 0.066] });
+      s.cyl([0, -0.03, 0.08], 0.036, 0.006, 0x1a100a, WOOD, 0, [Math.PI / 2, 0, 0]);
+      s.ring([0, -0.03, 0.082], 0.04, C.gold, GOLD);
+      s.box([0, 0.33, 0.062], [0.036, 0.42, 0.024], 0x3a2418, WOOD);
+      s.box([0, 0.57, 0.04], [0.05, 0.12, 0.02], 0x3a2418, WOOD, 0, [-0.7, 0, 0]);
+      for (let i = -1; i <= 1; i++) {
+        s.box([i * 0.009, 0.19, 0.082], [0.0018, 0.66, 0.0018], 0xfff0c0, GLOW);
+        for (const x of [-1, 1]) s.ball([x * 0.034, 0.57 + i * 0.03, 0.036], 0.009, C.gold, GOLD, 0, [0, 0, 0], true);
+      }
+      s.box([0, -0.13, 0.082], [0.07, 0.014, 0.012], 0x3a2418, WOOD);
+      tip = 0.5;
+      root = 0;
+      break;
+    case "scythe": {
+      shaft(s, -0.72, 1.0, 0.018, 0x2a2a2e, WOOD, 3, C.iron);
+      const arcPts = 14;
+      s.grid(arcPts, 4, (r, c) => {
+        const t = r / (arcPts - 1);
+        const a = t * 1.75;
+        const wide = 0.075 * (1 - t) ** 0.75 + 0.001;
+        const R = 0.52;
+        const [k, th] = [[-1, 0], [0, 0.012 * (1 - t)], [1, 0.006 * (1 - t)], [0, -0.012 * (1 - t)]][c];
+        const rad = R + k * wide;
+        return [th, 1.0 + 0.06 + Math.cos(a) * rad - R, Math.sin(a) * rad * 1.35];
+      }, true, (_x, y, z, o) => o.set(Math.hypot(y - 0.54, z / 1.35) < 0.5 ? C.edge : 0x5a6268), EDGE);
+      s.ball([0, 1.02, 0], 0.045, C.bone, BONE);
+      for (const x of [-1, 1]) s.ball([x * 0.035, 1.03, 0.022], 0.011, hue, GLOW, 0, [0, 0, 0], true);
+      tip = 1.05;
+      root = 0.6;
+      grip2 = -0.42;
+      break;
+    }
+    case "runeblade":
+      hilt(s, 0.24, -0.15, 0x2a3048, C.iron, 0.11);
+      blade(s, 0.1, 1.1, 0.088, 0.022, 0x7a90aa, 0xd8f0ff, { rune: hue, taper: 0.1, tip: 0.16 });
+      s.crystal([0, 0.075, 0], 0.024, 0.08, hue, GLOW);
+      tip = 1.1;
+      grip2 = -0.11;
+      break;
+    case "flask":
+      s.ball([0, 0.03, 0], [0.05, 0.052, 0.05], hue, GLASS);
+      s.cyl([0, 0.092, 0], 0.018, 0.05, 0xd8e8d0, GLASS);
+      s.cyl([0, 0.123, 0], 0.017, 0.024, 0xa8804a, BONE);
+      s.ring([0, 0.075, 0], 0.021, C.gold, GOLD, 0, [Math.PI / 2, 0, 0]);
+      tip = 0.12;
+      root = 0;
+      break;
+  }
+  if (cls.off === "twin") off = null;
+  else if (cls.off !== "none") off = buildOff(cls.off, cls);
+  return { main: s.build(false), off, tip, root, grip2, hold };
+}
+
+function arrow(s: Sculpt, hue: number) {
+  s.cyl([0, 0.3, 0], 0.0055, 0.62, 0xb89a6a, WOOD);
+  s.crystal([0, 0.6, 0], 0.016, 0.07, C.steel, STEEL);
+  for (let i = 0; i < 3; i++) s.box([Math.sin(i * 2.1) * 0.014, 0.05, Math.cos(i * 2.1) * 0.014], [0.004, 0.09, 0.024], hue, CLOTH, 0, [0, i * 2.1, 0]);
+}
+
+function buildOff(kind: Offhand, cls: ClassDef): THREE.BufferGeometry {
+  const s = new Sculpt();
+  const hue = cls.hue;
+  const o = cls.outfit;
+  switch (kind) {
+    // O escudo olha para +z e a mão fica atrás dele.
+    case "shield":
+    case "tower": {
+      const tall = kind === "tower" ? 0.4 : 0.29;
+      const wide = kind === "tower" ? 0.25 : 0.27;
+      const rows = 15;
+      const cols = 15;
+      const edge = (u: number, v: number) => Math.max(Math.abs(u), Math.abs(v));
+      s.grid(
+        rows,
+        cols,
+        (r, c) => {
+          const v = (r / (rows - 1)) * 2 - 1;
+          const u = (c / (cols - 1)) * 2 - 1;
+          const narrow = kind === "tower" ? 1 - Math.max(0, v) ** 3 * 0.35 : Math.sqrt(1 - v * v * 0.93);
+          return [u * wide * narrow, -v * tall, 0.05 * (1 - u * u) - 0.02 * v * v];
+        },
+        false,
+        (x, y, _z, out) => {
+          const v = -y / tall;
+          const narrow = kind === "tower" ? 1 - Math.max(0, v) ** 3 * 0.35 : Math.sqrt(Math.max(0.05, 1 - v * v * 0.93));
+          const u = x / (wide * narrow);
+          const cross = Math.abs(x) < 0.03 || Math.abs(y - tall * 0.2) < 0.03;
+          out.set(edge(u, v) > 0.84 ? o.trim : kind === "tower" ? (cross ? o.trim : o.main) : Math.abs(u) + Math.abs(v) < 0.5 ? o.trim : o.main);
+        },
+        STEEL,
+        0,
+        true,
+      );
+      s.ball([0, kind === "tower" ? tall * 0.2 : 0, 0.052], [0.05, 0.05, 0.032], kind === "tower" ? hue : C.steel, kind === "tower" ? GEM : STEEL);
+      s.box([0, 0, -0.012], [0.05, 0.2, 0.02], C.grip, GRIP);
+      break;
+    }
+    case "tome": {
+      for (const x of [-1, 1]) {
+        s.box([x * 0.07, 0, 0], [0.135, 0.012, 0.19], o.second, GRIP, 0, [0, 0, x * 0.22]);
+        s.box([x * 0.066, 0.017, 0], [0.12, 0.024, 0.17], 0xf0e6cc, CLOTH, 0, [0, 0, x * 0.22]);
+        for (let i = 0; i < 4; i++) s.box([x * 0.066, 0.03, -0.05 + i * 0.032], [0.08, 0.003, 0.008], i === 1 ? hue : 0x5a4a3a, i === 1 ? GLOW : CLOTH, 0, [0, 0, x * 0.22]);
+        for (const z of [-1, 1]) s.box([x * 0.13, 0.012, z * 0.086], [0.03, 0.018, 0.03], C.gold, GOLD, 0, [0, 0, x * 0.22]);
+      }
+      s.tube([[0, 0.012, 0.09], [0.01, -0.03, 0.14], [0, -0.09, 0.15]], [0.008, 0.008, 0.004], hue, CLOTH);
+      break;
+    }
+    case "orb":
+      s.ball([0, 0, 0], 0.058, hue, GLOW);
+      s.ring([0, 0, 0], [0.09, 0.09, 0.05], C.gold, GOLD, 0, [Math.PI / 2 + 0.4, 0, 0]);
+      s.ring([0, 0, 0], [0.105, 0.105, 0.04], C.gold, GOLD, 0, [0.4, 0.6, 0]);
+      break;
+    case "skull":
+      s.ball([0, 0.01, 0], [0.066, 0.074, 0.076], C.bone, BONE);
+      s.box([0, -0.062, 0.026], [0.07, 0.042, 0.07], 0xcabf9e, BONE);
+      for (const x of [-1, 1]) {
+        s.ball([x * 0.026, 0.006, 0.064], 0.018, 0x0c0c0c, CLOTH);
+        s.ball([x * 0.026, 0.006, 0.076], 0.0095, hue, GLOW, 0, [0, 0, 0], true);
+      }
+      for (let i = 0; i < 5; i++) s.cone([(i - 2) * 0.022, 0.05, -0.03], 0.02, 0.13, hue, GLOW, 0, [-0.7, 0, -(i - 2) * 0.12]);
+      break;
+    case "net":
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2;
+        s.tube([[0, 0, 0], [Math.sin(a) * 0.06, -0.16, Math.cos(a) * 0.06], [Math.sin(a) * 0.1, -0.38, Math.cos(a) * 0.1]], [0.006, 0.005, 0.005], 0xb8a070, CLOTH, 0, { segs: 4 });
+        s.ball([Math.sin(a) * 0.1, -0.39, Math.cos(a) * 0.1], 0.016, C.iron, DARK, 0, [0, 0, 0], true);
+      }
+      for (let i = 1; i < 6; i++) s.ring([0, -i * 0.066, 0], [0.024 + i * 0.0135, 0.024 + i * 0.0135, 0.022], 0xb8a070, CLOTH, 0, [Math.PI / 2, 0, 0]);
+      break;
+    default:
+      break;
+  }
+  return s.build(false);
+}
