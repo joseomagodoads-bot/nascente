@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CROWD_SHADOW } from "@/game/sculpt";
 import { BLOCKS } from "@/game/content";
 import { DEFS } from "@/game/blocks";
 import type { Weapon as ClassWeapon } from "@/game/classes";
@@ -140,6 +141,7 @@ export class Works {
     const mesh = new THREE.InstancedMesh(geo, m, MAX_VEINS);
     mesh.count = 0;
     mesh.castShadow = true;
+    mesh.customDepthMaterial = CROWD_SHADOW;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     this.host.scene.add(mesh);

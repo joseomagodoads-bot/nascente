@@ -10,9 +10,11 @@ import {
 } from "@/game/content";
 import { createAudio, type AudioBus } from "@/game/audio";
 import { itemDef, countOf, give, type Arm, type ItemId } from "@/game/gear";
+import { Pace, SCALES } from "@/game/pace";
 import { loadPrefs, type Prefs } from "@/game/prefs";
 import { writeSave, type Save } from "@/game/save";
 import { Atmosphere, Bursts } from "@/game/atmosphere";
+import { Rehearsal } from "@/game/rehearse";
 import { SURVEY, Terrain } from "@/game/terrain";
 import { SITES } from "@/game/structures";
 import { MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, WORLD, World } from "@/game/world";
@@ -177,9 +179,18 @@ export class NascenteEngine {
   private swingAt = 0;
   private hitStop = 0;
   private place = "";
-  private slow = 0;
-  private watch = 0;
-  private quality = 0;
+  private readonly pace = new Pace();
+  /** Celular começa com menos alcance que o PC. */
+  private readonly touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+  private lean = false;
+  private readonly rehearsal: Rehearsal;
+  private rehearsed = false;
+  private odd = false;
+  private readonly pingOn: boolean[] = [];
+  private readonly sight = { x: 0, z: 0, fx: 0, fz: -1, cos: 0 };
+  /** Tamanho da tela em pontos, guardado: perguntar ao navegador a cada quadro refaz o layout. */
+  private viewW = 1;
+  private viewH = 1;
   private dpr = 1;
   private fireT = 0;
   private stepSide = 1;
@@ -387,12 +398,13 @@ export class NascenteEngine {
     this.mobs = this.horde.mobs;
 
     this.terrain = new Terrain(this.world, this.scene, this.renderer, this.air.sky, this.heroView);
-    if (window.matchMedia?.("(pointer: coarse)").matches) {
+    if (this.touch) {
       this.terrain.setLevel(1);
+      this.terrain.allowance = 2;
       this.air.setShadow(1536);
     }
 
-    this.vfx = new Vfx(this.scene);
+    this.vfx = new Vfx(this.scene, false);
     this.hero = new Hero(save.soul);
     this.scene.add(this.hero.group);
     this.player.visual = 1.08 * this.hero.height;
@@ -415,6 +427,7 @@ export class NascenteEngine {
         opacity: 0.55,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
+        forceSinglePass: true,
         depthWrite: false,
       }),
     );
@@ -424,7 +437,7 @@ export class NascenteEngine {
 
     this.ring = new THREE.Mesh(
       new THREE.RingGeometry(0.7, 0.77, 36),
-      new THREE.MeshBasicMaterial({ color: 0xd06a32, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
+      new THREE.MeshBasicMaterial({ color: 0xd06a32, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.9 }),
     );
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.visible = false;
@@ -435,6 +448,7 @@ export class NascenteEngine {
       new THREE.MeshBasicMaterial({
         color: 0xf3ead7,
         side: THREE.DoubleSide,
+        forceSinglePass: true,
         transparent: true,
         opacity: 0.2,
         depthWrite: false,
@@ -547,6 +561,8 @@ export class NascenteEngine {
     }
 
     this.putPlayer(this.player.x, this.player.z);
+    this.horde.bakeAll();
+    this.rehearsal = new Rehearsal(this.scene, [defOf("lobo").look, defOf("fantasma").look]);
 
     this.onKeyDown = (e) => {
       if (e.code === "Space" || e.code.startsWith("Arrow") || e.code === "KeyB") e.preventDefault();
@@ -932,6 +948,7 @@ export class NascenteEngine {
     this.horde.dispose();
     this.combat.dispose();
     this.vfx.dispose();
+    this.rehearsal.dispose();
     this.hero.dispose();
     for (const ping of this.pings) ping.remove();
     for (const f of this.floaters) f.el.remove();
@@ -959,8 +976,11 @@ export class NascenteEngine {
     const parent = this.canvas.parentElement ?? this.canvas;
     const w = parent.clientWidth || 1;
     const h = parent.clientHeight || 1;
+    this.viewW = w;
+    this.viewH = h;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.renderer.setPixelRatio(this.quality > 0 ? Math.min(1.25, this.dpr) : this.dpr);
+    // Tela comum já tem poucos pontos: abaixo de 0,8 vira borrão.
+    this.renderer.setPixelRatio(Math.max(this.dpr * SCALES[this.pace.load.step], Math.min(0.8, this.dpr)));
     this.renderer.setSize(w, h, false);
     const aspect = w / Math.max(1, h);
     this.camera.aspect = aspect;
@@ -1016,22 +1036,20 @@ export class NascenteEngine {
     this.renderWorld(this.paused ? 0 : delta);
   }
 
-  /** Aparelho que não segura 40 quadros perde resolução, depois alcance, depois sombra. */
+  /** Resolução e alcance seguem o que o aparelho aguenta, para baixo e para cima. */
   private tuneQuality(delta: number) {
-    if (delta > 0.25 || this.quality >= 3 || this.paused) return;
-    this.watch += delta;
-    if (this.watch < 2) return;
-    this.slow += (delta - this.slow) * 0.03;
-    if (this.watch < 5 || this.slow < 1 / 40) return;
-    this.quality += 1;
-    this.watch = 0;
-    this.slow = 0;
-    if (this.quality === 1 && this.dpr > 1) this.resize();
-    else if (this.quality <= 2) {
-      this.quality = 2;
-      this.terrain.setLevel(2);
-      this.air.setShadow(1024);
-    } else this.air.sun.castShadow = false;
+    if (this.paused || this.veiled) {
+      this.pace.hush();
+      return;
+    }
+    if (!this.pace.feed(delta)) return;
+    const { lean } = this.pace.load;
+    if (lean !== this.lean) {
+      this.lean = lean;
+      this.terrain.setLevel(lean ? 2 : this.touch ? 1 : 0);
+      this.air.setShadow(lean ? 1024 : this.touch ? 1536 : 2048);
+    }
+    this.resize();
   }
 
   private putPlayer(x: number, z: number) {
@@ -2007,7 +2025,7 @@ export class NascenteEngine {
 
     this.flame.scale.set(1 + Math.sin(this.t * 11) * 0.08, 0.9 + Math.sin(this.t * 14) * 0.16, 1 + Math.cos(this.t * 9) * 0.08);
     this.flame.rotation.y = this.t * 2;
-const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
+    const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     // Embaixo da terra a mesma luz vira a tocha do herói.
     const below = this.air.under > 0.35;
     if (below) this.fireLight.position.set(x, y + 2.3, z);
@@ -2015,6 +2033,16 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     this.fireLight.distance = below ? 24 : 9;
     this.fireLight.decay = below ? 1.3 : 1.8;
     this.fireLight.intensity = below ? (this.air.under - 0.35) * 34 * (1 + flick * 0.5) : 8 * (1 + flick);
+    this.fireLight.color.set(0xff9a4a);
+    const flash = this.vfx.light;
+    if (flash.intensity > 0.4) {
+      // O clarão toma a lâmpada emprestada e a devolve enquanto apaga.
+      const k = Math.min(1, flash.intensity / 6);
+      this.fireLight.position.lerp(flash.position, k);
+      this.fireLight.color.lerp(flash.color, k);
+      this.fireLight.intensity = this.fireLight.intensity * (1 - k) + flash.intensity;
+      this.fireLight.distance += (Math.max(11, below ? 24 : 0) - this.fireLight.distance) * k;
+    }
     this.fireT -= dt;
     if (this.fireT <= 0 && Math.hypot(x - SPAWN_X, z - SPAWN_Z) < 30) {
       this.fireT = 0.16;
@@ -2037,7 +2065,14 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     }
 
     const hide = Math.min(MOB_SIGHT, this.air.fog.far * 0.6) + this.camReal;
-    this.horde.pose(dt, a, hide);
+    const half = Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect);
+    const eye = this.sight;
+    eye.x = this.camera.position.x;
+    eye.z = this.camera.position.z;
+    eye.fx = -Math.sin(this.camYaw);
+    eye.fz = -Math.cos(this.camYaw);
+    eye.cos = Math.cos(Math.min(2.6, half + 0.4));
+    this.horde.pose(dt, a, hide, eye);
     this.clearLens();
 
     for (const b of this.bolts) {
@@ -2054,6 +2089,17 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
       (this.ghost.material as THREE.MeshBasicMaterial).color.set(this.denied ? 0xe04a38 : (BLOCKS[this.block]?.color ?? 0xf3ead7));
     }
 
+    // No celular a sombra anda em quadros alternados, se eles forem rápidos o bastante para ninguém notar.
+    const shadow = this.air.sun.shadow;
+    this.odd = !this.odd;
+    shadow.autoUpdate = !this.touch || dt > 1 / 45 || this.odd || !this.rehearsed;
+    if (!this.rehearsed) {
+      this.rehearsed = true;
+      this.vfx.rehearse(this.hero, x, y, z);
+      this.horde.fx.rehearse(true);
+      this.rehearsal.play(this.renderer, this.camera, x, y, z);
+      this.horde.fx.rehearse(false);
+    }
     this.renderer.render(this.scene, this.camera);
     this.placeFloaters(dt);
     this.placePings();
@@ -2415,8 +2461,8 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
   }
 
   private placeFloaters(dt: number) {
-    const w = this.canvas.clientWidth || 1;
-    const h = this.canvas.clientHeight || 1;
+    const w = this.viewW;
+    const h = this.viewH;
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       f.life -= dt;
@@ -2439,8 +2485,8 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
   }
 
   private placePings() {
-    const w = this.canvas.clientWidth || 1;
-    const h = this.canvas.clientHeight || 1;
+    const w = this.viewW;
+    const h = this.viewH;
     const padX = 22;
     const top = 78;
     const bottom = Math.min(h - 36, h * 0.72);
@@ -2473,11 +2519,14 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
       const t = Math.min(maxX / Math.max(0.001, Math.abs(dx)), maxY / Math.max(0.001, Math.abs(dy)));
       const el = this.pings[n];
       n += 1;
-      el.style.display = "block";
       el.style.background = RANK_COLOR[m.rank];
       el.style.transform = `translate(${cx + dx * t}px, ${cy + dy * t}px) translate(-50%, -50%)`;
     }
-    for (let i = n; i < this.pings.length; i++) this.pings[i].style.display = "none";
+    for (let i = 0; i < this.pings.length; i++) {
+      if (this.pingOn[i] === i < n) continue;
+      this.pingOn[i] = i < n;
+      this.pings[i].style.display = i < n ? "block" : "none";
+    }
   }
 
   private drawMinimap() {
@@ -2570,6 +2619,8 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     }
     this.terrain.warm(x, z);
     this.putPlayer(x, z);
+    this.horde.bakeAll();
+    this.pace.hush(3);
     this.player.yaw = this.player.face = yaw;
     this.camYaw = yaw;
     this.player.invuln = Math.max(this.player.invuln, 2);

@@ -16,11 +16,11 @@ const ROLES: ClassDef["role"][] = ["Linha de frente", "Lâmina", "Distância", "
 const ORDERED = ROLES.flatMap((role) => CLASSES.filter((c) => c.role === role));
 
 /** Nascimento: a sorte escolhe tudo, e a pessoa pode sortear de novo ou ajustar. */
-export function Birth({ onBorn, onBack }: { onBorn: (soul: Soul) => void; onBack: () => void }) {
+export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => void; onBack: () => void; from?: Soul; note?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stage = useRef<Stage | null>(null);
-  const [soul, setSoul] = useState<Soul>(() => rollSoul());
-  const [tab, setTab] = useState<Tab>("raca");
+  const [soul, setSoul] = useState<Soul>(() => from ?? rollSoul());
+  const [tab, setTab] = useState<Tab>(from ? "classe" : "raca");
   const [fail, setFail] = useState(false);
   const race = raceById(soul.race);
   const cls = classById(soul.cls);
@@ -57,6 +57,7 @@ export function Birth({ onBorn, onBack }: { onBorn: (soul: Soul) => void; onBack
           <div>
             <h1 className="font-display text-2xl leading-tight text-fg">{race.name}</h1>
             <p className="text-sm text-accent">{cls.name}</p>
+            {note && <p className="mt-1 max-w-56 text-xs leading-snug text-muted">{note}</p>}
           </div>
           <button type="button" onClick={onBack} className="pointer-events-auto h-11 px-2 text-sm text-muted">
             Voltar
@@ -117,7 +118,7 @@ export function Birth({ onBorn, onBack }: { onBorn: (soul: Soul) => void; onBack
         </div>
         <div className="safe-b shrink-0 border-t border-line px-4 pt-3">
           <button type="button" onClick={() => onBorn(soul)} className="mb-3 h-14 w-full rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.99]">
-            Nascer
+            {from ? "Continuar" : "Nascer"}
           </button>
         </div>
       </section>

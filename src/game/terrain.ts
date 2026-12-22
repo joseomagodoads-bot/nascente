@@ -83,6 +83,9 @@ export class Terrain {
   private readonly depth: THREE.DataTexture;
   private readonly heights = new Uint8Array(SURVEY * SURVEY);
   private row = 0;
+  /** Milissegundos por quadro para montar o mundo, e o que já foi gasto adiantado. */
+  allowance = 3;
+  private debt = 0;
   private want: number[] = [];
   private wantFar: number[] = [];
   private at = "";
@@ -125,6 +128,7 @@ export class Terrain {
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
+        forceSinglePass: true,
         blending: THREE.AdditiveBlending,
         uniforms: { uTime: sky.uTime },
         vertexShader: "varying vec2 vU; varying float vF; void main() { vU = uv; vec4 p = modelViewMatrix * vec4(position, 1.0); vF = abs(normalize(normalMatrix * normal).z); gl_Position = projectionMatrix * p; }",
@@ -181,7 +185,13 @@ export class Terrain {
   update(x: number, z: number, camera: THREE.Vector3, y = 99) {
     this.plan(x, z);
     this.planCaves(x, y, z);
-    this.budget(x, z, 5);
+    // Cada obra custa vários ms de uma vez: paga em prestações para o quadro não engasgar.
+    this.debt = Math.max(0, this.debt - this.allowance);
+    if (this.debt <= 0 || this.dirty.size) {
+      const from = performance.now();
+      this.budget(x, z, this.allowance);
+      this.debt += performance.now() - from;
+    }
     this.water.position.set(Math.round(camera.x / 50) * 50, WATER - 0.14, Math.round(camera.z / 50) * 50);
   }
 

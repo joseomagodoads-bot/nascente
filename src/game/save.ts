@@ -1,5 +1,6 @@
 import { MONSTER_KINDS, OLD_KINDS } from "@/game/bestiary";
 import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
+import { CLASSES } from "@/game/classes";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION } from "@/game/world";
 import { BLOCKS, mendSoul, type BlockId, type Soul } from "@/game/content";
 
@@ -28,6 +29,8 @@ export type Save = {
   /** Bosses vencidos: quantas vezes e quando foi a última. */
   bosses?: Record<string, { n: number; at: number }>;
   gear: Gear;
+  /** Save de antes das classes: a pessoa ainda não escolheu a dela. Não vai para o disco. */
+  unborn?: boolean;
 };
 
 export function emptyBag(): number[] {
@@ -50,6 +53,7 @@ export function loadSave(): Save | null {
     if (!data || data.v !== 1 || !data.soul) return null;
     const soul = mendSoul(data.soul);
     if (!soul) return null;
+    data.unborn = !CLASSES.some((c) => c.id === (data.soul as Partial<Soul>).cls);
     data.soul = soul;
     if (data.bag.length !== BLOCKS.length) data.bag = emptyBag();
     if (data.threat.length !== MONSTER_KINDS.length) {
@@ -60,6 +64,8 @@ export function loadSave(): Save | null {
       if (old.length >= 56) data.threat.forEach((_, i) => (data.threat[i] = old[i] ?? 0));
       else if (old.length === OLD_KINDS.length) OLD_KINDS.forEach((k, i) => (data.threat[MONSTER_KINDS.indexOf(k)] = old[i]));
     }
+    // Quem jogava antes da mineração recebe o material da primeira picareta, como quem nasce agora.
+    if (!data.gear) emptyBag().forEach((n, i) => (data.bag[i] = Math.max(data.bag[i], n)));
     data.gear = readGear(data.gear);
     if (data.map !== WORLD_VERSION) {
       // O mapa cresceu: a alma continua, as obras antigas voltam para a mochila.
@@ -80,7 +86,7 @@ export function loadSave(): Save | null {
 
 export function writeSave(save: Save) {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ ...save, unborn: undefined }));
   } catch {
     /* quota — the world still runs */
   }

@@ -279,6 +279,14 @@ export type HeroMaterial = THREE.MeshStandardMaterial & {
 };
 
 /**
+ * Material de sombra de quem tem ossos. O three usa um só para a cena toda e
+ * refaz a escolha do programa a cada troca entre osso e bloco; este evita a troca.
+ */
+export const BONE_SHADOW = new THREE.MeshDepthMaterial();
+/** O mesmo para peças repetidas (veios, espinhos). */
+export const CROWD_SHADOW = new THREE.MeshDepthMaterial();
+
+/**
  * Material do herói. O desenho da pele e do tecido (escama, pelo, casca, malha,
  * couro, placa) é calculado por pixel a partir da posição parada do corpo:
  * detalhe fino em qualquer distância, sem baixar textura.

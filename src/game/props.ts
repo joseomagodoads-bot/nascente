@@ -195,7 +195,7 @@ export function makeFence(): THREE.Mesh {
   const col = new Float32Array(uv.count * 4);
   for (let i = 0; i < uv.count; i++) col.set([1, 1, 1, uv.getY(i) > 0.5 ? 0 : 0.95], i * 4);
   g.setAttribute("color", new THREE.BufferAttribute(col, 4));
-  const m = new THREE.MeshBasicMaterial({ color: 0xffc26a, vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+  const m = new THREE.MeshBasicMaterial({ color: 0xffc26a, vertexColors: true, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false });
   return new THREE.Mesh(g, m);
 }
 

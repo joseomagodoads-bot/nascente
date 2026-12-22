@@ -6,7 +6,7 @@ import {
 } from "@/game/bestiary";
 import type { MobFx } from "@/game/combat";
 import { HordeFx, Mark } from "@/game/horde-fx";
-import { clearKit, makeMonster, type MonsterRig } from "@/game/monster-kit";
+import { bake, clearKit, makeMonster, type MonsterRig } from "@/game/monster-kit";
 import { findPath, lineOfSight, temperOf, type Temper } from "@/game/monster-mind";
 import { poseMonster, type Anim } from "@/game/monster-pose";
 import { ELEMENTS, type Ail, type Element, type Fx, type Move } from "@/game/moves";
@@ -267,6 +267,8 @@ const PACKS: Record<string, number> = {
 export class Horde {
   readonly mobs: Mob[] = [];
   readonly fx: HordeFx;
+  private bakeT = 0;
+  private tick = 0;
   banner: Banner | null = null;
 
   private readonly zones: Zone[] = [];
@@ -700,6 +702,34 @@ export class Horde {
     this.stepZones(dt);
     this.stepShots(dt);
     this.stepAil(dt);
+    this.bakeT -= dt;
+    if (this.bakeT <= 0) {
+      this.bakeT = 0.2;
+      this.bakeNext();
+    }
+  }
+
+  /** Molda aos poucos quem pode aparecer por aqui. Devolve false quando está tudo pronto. */
+  private bakeNext(): boolean {
+    const p = this.on.hero;
+    const w = this.on.world;
+    const kinds: string[] = [];
+    const deep = w.caveAt(p.x, p.y + 0.5, p.z);
+    if (deep) for (const r of CAVE_SPAWNS[deep]) kinds.push(r.kind);
+    else {
+      for (const [dx, dz] of AROUND) for (const r of SPAWNS[w.biomeId(p.x + dx, p.z + dz)]) kinds.push(r.kind);
+      if (w.mouths(p.x, p.z, 30).length) for (const r of CAVE_SPAWNS[1]) kinds.push(r.kind);
+    }
+    for (const l of this.dens()) if (Math.hypot(l.x - p.x, l.z - p.z) < 110) kinds.push(l.boss.kind);
+    return kinds.some((k) => {
+      const def = defOf(k);
+      return bake(def.kind, def.look);
+    });
+  }
+
+  /** Tudo de uma vez, atrás da tela de abertura ou da viagem. */
+  bakeAll() {
+    for (let i = 0; i < 80 && this.bakeNext(); i++);
   }
 
   private stepMob(m: Mob, dt: number) {
@@ -2110,8 +2140,19 @@ export class Horde {
   /* ---------- desenho ---------- */
 
   /** `hide`: além desta distância nada é desenhado. */
-  pose(dt: number, a: number, hide: number) {
-    for (const m of this.mobs) this.poseOne(m, dt, a, hide);
+  pose(dt: number, a: number, hide: number, eye?: Eye) {
+    this.tick += 1;
+    for (const m of this.mobs) {
+      const g = m.mesh;
+      g.visible = this.inView(m, hide, eye);
+      // Fora da cena quem ninguém vê: escondido, ainda custaria a conta de cada osso.
+      if (!g.visible) {
+        if (g.parent) g.removeFromParent();
+        continue;
+      }
+      if (!g.parent) this.on.scene.add(g);
+      this.poseOne(m, dt, a, hide);
+    }
     this.fx.begin();
     for (const z of this.zones) this.drawZone(z);
     for (const m of this.mobs) {
@@ -2156,14 +2197,23 @@ export class Horde {
     else this.fx.mark(Mark.Line, z.x - Math.sin(z.yaw) * z.r * 0.5, z.y, z.z - Math.cos(z.yaw) * z.r * 0.5, z.yaw, z.w / 2, z.r / 2, u, 0, hex, alpha);
   }
 
+  private inView(m: Mob, hide: number, eye?: Eye) {
+    const p = this.on.hero;
+    const away = Math.hypot(m.x - p.x, m.z - p.z);
+    if (!(m.alive || m.dying > 0) || away >= hide || m.under >= 0.97) return false;
+    if (!eye || m.boss || away < 12) return true;
+    const dx = m.x - eye.x;
+    const dz = m.z - eye.z;
+    return (dx * eye.fx + dz * eye.fz) / (Math.hypot(dx, dz) || 1) > eye.cos;
+  }
+
   private poseOne(m: Mob, dt: number, a: number, hide: number) {
     const p = this.on.hero;
     const away = Math.hypot(m.x - p.x, m.z - p.z);
     const g = m.mesh;
-    g.visible = (m.alive || m.dying > 0) && away < hide && m.under < 0.97;
-    if (!g.visible) return;
     m.rig.veil(Math.min(1, (hide - away) / 10));
     m.rig.shade(away < 30 || !!m.boss);
+    m.rig.near(away < 13 || !!m.boss);
     const full = m.boss ? 3.2 : DYING;
     const dead = m.alive ? 0 : 1 - Math.max(0, m.dying) / full;
     const bob = m.def.fly && m.alive ? Math.sin(this.t * 1.7 + m.id) * 0.1 : 0;
@@ -2199,8 +2249,10 @@ export class Horde {
         hit = snap * ease(back);
       }
     }
-    poseMonster(m.rig, {
-      t: this.t, dt, id: m.id, phase: m.phase, speed: m.alive ? m.speed : 0,
+    // Longe, o corpo mexe em quadros alternados; o passo e a posição seguem lisos.
+    const every = away < 24 || m.boss ? 1 : 2;
+    if ((this.tick + m.id) % every === 0) poseMonster(m.rig, {
+      t: this.t, dt: dt * every, id: m.id, phase: m.phase, speed: m.alive ? m.speed : 0,
       flying: m.alive && (m.alt > 0.45 || m.leap !== null) && (!!m.def.fly || !!m.def.look.wings || m.def.look.a === "dragao"),
       alert: m.aggro || m.team === "ally", anim, wind, hit, since,
       hurt: m.hurt, daze: Math.min(1, Math.max(m.daze, m.stun * 1.5)), dead, asleep: m.asleep, bank: m.bank,
@@ -2230,6 +2282,11 @@ export class Horde {
 /** Abertura entre as linhas de espinhos de um golpe em leque. */
 const FAN = 0.42;
 
+/** De onde e para onde a câmera olha no plano, e o cosseno da abertura. */
+export type Eye = { x: number; z: number; fx: number; fz: number; cos: number };
+
+/** Onde o herói está e o que ele alcança em alguns segundos. */
+const AROUND = [[0, 0], [70, 0], [-70, 0], [0, 70], [0, -70]];
 const SHOUT: Move = { name: "", anim: "urro", wind: 0.5, act: 0.9, rest: 0.3, min: 0, max: 99, cd: 0, fx: [] };
 const RISE: Move = { name: "Segunda Vida", anim: "urro", wind: 0.7, act: 0.7, rest: 0.3, min: 0, max: 99, cd: 0, fx: [[0, { k: "wave", r: 7, m: 1 }]] };
 const FORM: Move = { name: "", anim: "urro", wind: 1, act: 1, rest: 0.4, min: 0, max: 99, cd: 0, fx: [[0, { k: "wave", r: 10, m: 0.6 }]] };

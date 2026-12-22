@@ -3,7 +3,7 @@ import { classById, type Stance } from "@/game/classes";
 import { CH, CHANNELS, applyKey, sampleClip, type Key, type Pose } from "@/game/clips";
 import { BONES, buildBody, buildSkeleton, dimsOf, heightOf, type BoneId, type Dims, type Soulful } from "@/game/hero-body";
 import { rollSpin, rollTuck } from "@/game/motion";
-import { makeHeroMaterial, type HeroMaterial } from "@/game/sculpt";
+import { BONE_SHADOW, makeHeroMaterial, type HeroMaterial } from "@/game/sculpt";
 import { buildWeapon, type WeaponModel } from "@/game/weapons";
 
 const TAU = Math.PI * 2;
@@ -216,6 +216,7 @@ export class Hero {
     this.mesh = new THREE.SkinnedMesh(got.body, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = o.shadow !== false;
+    this.mesh.customDepthMaterial = BONE_SHADOW;
     this.mesh.add(bones.hips);
     this.mesh.updateMatrixWorld(true);
     this.mesh.bind(new THREE.Skeleton(BONES.map((b) => bones[b])));

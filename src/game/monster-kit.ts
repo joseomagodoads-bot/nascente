@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { BONE_SHADOW } from "@/game/sculpt";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 /**
@@ -66,7 +67,9 @@ export type MonsterRig = {
   aura: THREE.Mesh;
   /** Esmaece quem está no limite do que se enxerga: 0 sumido, 1 inteiro. */
   veil(alpha: number): void;
-  /** Liga a sombra só de quem está perto: cada junta custa um desenho a mais. */
+  /** Troca entre a malha de perto e a de longe. */
+  near(on: boolean): void;
+  /** Liga a sombra só de quem está perto. */
   shade(on: boolean): void;
   dispose(): void;
 };
@@ -96,6 +99,16 @@ const SHAPES = {
 } as const;
 
 type Shape = keyof typeof SHAPES;
+
+/** As mesmas formas com menos lados, para quem está longe. */
+const ROUGH: Partial<Record<Shape, THREE.BufferGeometry>> = {
+  ball: indexed(new THREE.SphereGeometry(0.51, 7, 5)),
+  cone: indexed(new THREE.ConeGeometry(0.5, 1, 5).translate(0, 0.5, 0)),
+  cyl: indexed(new THREE.CylinderGeometry(0.5, 0.5, 1, 6)),
+  ring: indexed(new THREE.TorusGeometry(0.5, 0.06, 4, 12)),
+  skirt: indexed(new THREE.CylinderGeometry(0.3, 0.5, 1, 9, 2, true)),
+  hood: indexed(new THREE.SphereGeometry(0.5, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.64)),
+};
 type V3 = [number, number, number];
 
 type JointPlan = { name: string; parent: string | null; pos: V3; rot: V3; tags: string[]; solid: THREE.BufferGeometry[]; glow: THREE.BufferGeometry[] };
@@ -128,6 +141,8 @@ class Kit {
   crestOn = "body";
   height = 1.8;
 
+  constructor(private readonly rough = false) {}
+
   j(name: string, parent: string | null, x: number, y: number, z: number, rot: V3 = [0, 0, 0], ...tags: string[]) {
     this.plan.push({ name, parent, pos: [x, y, z], rot, tags: [name, ...tags], solid: [], glow: [] });
     return name;
@@ -140,7 +155,7 @@ class Kit {
   }
 
   private form(shape: Shape | THREE.BufferGeometry, s: V3, p: V3, r: V3) {
-    const g = (typeof shape === "string" ? SHAPES[shape] : shape).clone();
+    const g = (typeof shape === "string" ? ((this.rough && ROUGH[shape]) || SHAPES[shape]) : shape).clone();
     tmpM.compose(new THREE.Vector3(...p), tmpQ.setFromEuler(tmpE.set(...r)), new THREE.Vector3(...s));
     g.applyMatrix4(tmpM);
     return g;
@@ -156,7 +171,7 @@ class Kit {
 
   /** Osso com carne: desce de y=0 até -len, com uma bola na articulação. */
   limb(joint: string, len: number, r0: number, r1: number, color: number) {
-    const g = indexed(new THREE.CylinderGeometry(r0, r1, len, 9));
+    const g = indexed(new THREE.CylinderGeometry(r0, r1, len, this.rough ? 6 : 9));
     this.put(joint, g, color, [1, 1, 1], [0, -len / 2, 0]);
     this.put(joint, "ball", color, [r0 * 2.1, r0 * 2.1, r0 * 2.1]);
     this.put(joint, "ball", color, [r1 * 2, r1 * 2, r1 * 2], [0, -len, 0]);
@@ -1490,7 +1505,16 @@ const BODIES: Record<Body, (k: Kit, l: Look) => void> = {
 
 /* ---------- montagem ---------- */
 
-type Cut = { plan: { name: string; parent: string | null; pos: V3; rot: V3; tags: string[]; solid: THREE.BufferGeometry | null; glow: THREE.BufferGeometry | null }[]; crest: (THREE.BufferGeometry | null)[]; crestOn: string; height: number };
+type Cut = {
+  plan: { name: string; parent: string | null; pos: V3; rot: V3; tags: string[] }[];
+  /** Todas as juntas numa malha só: cada vértice guarda a junta que o move. */
+  solid: THREE.BufferGeometry | null;
+  /** A malha de longe, com um terço dos lados. */
+  rough: THREE.BufferGeometry | null;
+  glow: THREE.BufferGeometry | null;
+  crest: (THREE.BufferGeometry | null)[];
+  height: number;
+};
 
 const cuts = new Map<string, Cut>();
 
@@ -1498,8 +1522,23 @@ function weld(list: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
   if (!list.length) return null;
   const g = mergeGeometries(list, false);
   for (const old of list) old.dispose();
-  g?.computeBoundingSphere();
   return g;
+}
+
+/** Prende cada peça à sua junta. */
+function tie(list: THREE.BufferGeometry[], joint: number) {
+  for (const g of list) {
+    const n = g.getAttribute("position").count;
+    const index = new Uint8Array(n * 4);
+    const weight = new Uint8Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      index[i * 4] = joint;
+      weight[i * 4] = 255;
+    }
+    g.setAttribute("skinIndex", new THREE.BufferAttribute(index, 4));
+    g.setAttribute("skinWeight", new THREE.BufferAttribute(weight, 4, true));
+  }
+  return list;
 }
 
 function cutOf(kind: string, look: Look): Cut {
@@ -1508,22 +1547,41 @@ function cutOf(kind: string, look: Look): Cut {
   const k = new Kit();
   BODIES[look.a](k, look);
   const cut: Cut = {
-    plan: k.plan.map((p) => ({ name: p.name, parent: p.parent, pos: p.pos, rot: p.rot, tags: p.tags, solid: weld(p.solid), glow: weld(p.glow) })),
-    crest: k.crests.map(weld),
-    crestOn: k.crestOn,
+    plan: k.plan.map((p) => ({ name: p.name, parent: p.parent, pos: p.pos, rot: p.rot, tags: p.tags })),
+    solid: weld(k.plan.flatMap((p, i) => tie(p.solid, i))),
+    rough: null,
+    glow: weld(k.plan.flatMap((p, i) => tie(p.glow, i))),
+    crest: k.crests.map((list) => weld(tie(list, Math.max(0, k.plan.findIndex((p) => p.name === k.crestOn))))),
     height: k.height,
   };
   cuts.set(kind, cut);
   return cut;
 }
 
+/**
+ * Molda a espécie antes de ela nascer, uma malha por chamada: fazer tudo na hora
+ * do nascimento trava o quadro. Devolve false quando não falta nada.
+ */
+export function bake(kind: string, look: Look): boolean {
+  const cut = cuts.get(kind);
+  if (!cut) {
+    cutOf(kind, look);
+    return true;
+  }
+  if (cut.rough) return false;
+  const k = new Kit(true);
+  BODIES[look.a](k, look);
+  for (const g of [...k.plan.flatMap((p) => p.glow), ...k.crests.flat()]) g.dispose();
+  cut.rough = weld(k.plan.flatMap((p, i) => tie(p.solid, i))) ?? cut.solid;
+  return true;
+}
+
 /** Joga fora as formas guardadas. Só quando o jogo fecha. */
 export function clearKit() {
   for (const c of cuts.values()) {
-    for (const p of c.plan) {
-      p.solid?.dispose();
-      p.glow?.dispose();
-    }
+    c.solid?.dispose();
+    c.rough?.dispose();
+    c.glow?.dispose();
     for (const g of c.crest) g?.dispose();
   }
   cuts.clear();
@@ -1541,31 +1599,43 @@ const auraGeo = new THREE.RingGeometry(0.15, 1, 28, 3).rotateX(-Math.PI / 2);
   auraGeo.setAttribute("color", new THREE.BufferAttribute(col, 3));
 }
 
+const FADE_HEAD = "#include <common>\nuniform float uFade;";
+/** Some em pontilhado: não troca de material, então não recompila nada no meio da luta. */
+const FADE = `#include <clipping_planes_fragment>
+  if (uFade < 0.99) {
+    ivec2 g = ivec2(mod(gl_FragCoord.xy, 4.0)); int bx = g.x ^ g.y;
+    float grain = (float(((bx & 1) << 3) | ((g.y & 1) << 2) | (bx & 2) | ((g.y & 2) >> 1)) + 0.5) / 16.0;
+    if (uFade < grain) discard;
+  }`;
+
+function fading<T extends THREE.Material>(mat: T, name: string, fade: { value: number }): T {
+  mat.customProgramCacheKey = () => `cria-${name}`;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uFade = fade;
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", FADE_HEAD).replace("#include <clipping_planes_fragment>", FADE);
+  };
+  return mat;
+}
+
+const STILL = new THREE.Matrix4();
+
 export function makeMonster(kind: string, look: Look): MonsterRig {
   const cut = cutOf(kind, look);
   const group = new THREE.Group();
   const misty = look.a === "alma" && !look.scythe;
-  const solid = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: misty, opacity: misty ? 0.82 : 1 });
-  const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const fade = { value: 1 };
+  const solid = fading(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true, transparent: misty, opacity: misty ? 0.82 : 1 }), "corpo", fade);
+  const glow = fading(new THREE.MeshBasicMaterial({ vertexColors: true }), "brilho", fade);
   const joints: Joint[] = [];
   const tags = new Map<string, Joint[]>();
-  const by = new Map<string, THREE.Object3D>();
+  const by = new Map<string, THREE.Bone>();
   const casters: THREE.Mesh[] = [];
-  const mesh = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D, casts: boolean) => {
-    const it = new THREE.Mesh(g, m);
-    it.castShadow = casts;
-    if (casts) casters.push(it);
-    parent.add(it);
-    return it;
-  };
   for (const p of cut.plan) {
-    const o = new THREE.Group();
+    const o = new THREE.Bone();
     o.position.set(...p.pos);
     o.rotation.set(...p.rot);
     (p.parent ? by.get(p.parent)! : group).add(o);
     by.set(p.name, o);
-    if (p.solid) mesh(p.solid, solid, o, !misty);
-    if (p.glow) mesh(p.glow, glow, o, false);
     const j: Joint = {
       name: p.name, o,
       rx: p.rot[0], ry: p.rot[1], rz: p.rot[2], px: p.pos[0], py: p.pos[1], pz: p.pos[2],
@@ -1578,29 +1648,31 @@ export function makeMonster(kind: string, look: Look): MonsterRig {
       else tags.set(t, [j]);
     }
   }
+  // As peças já nascem no espaço da junta: o osso é a própria matriz dela.
+  const skeleton = new THREE.Skeleton(joints.map((j) => j.o as THREE.Bone), joints.map(() => STILL));
+  const bounds = new THREE.Sphere(new THREE.Vector3(0, cut.height * 0.5, 0), cut.height * 2.4 + 1.5);
+  const mesh = (g: THREE.BufferGeometry, m: THREE.Material, casts: boolean) => {
+    const it = new THREE.SkinnedMesh(g, m);
+    it.bind(skeleton, STILL);
+    it.boundingSphere = bounds;
+    it.customDepthMaterial = BONE_SHADOW;
+    it.castShadow = casts;
+    if (casts) casters.push(it);
+    group.add(it);
+    return it;
+  };
+  const flesh = cut.solid ? mesh(cut.solid, solid, !misty) : null;
+  if (cut.glow) mesh(cut.glow, glow, false);
   const crest = cut.crest.map((g) => {
-    const it = g ? mesh(g, solid, by.get(cut.crestOn) ?? group, true) : new THREE.Object3D();
+    const it = g ? mesh(g, solid, true) : new THREE.Object3D();
     it.visible = false;
     return it;
   });
-  const auraMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const auraMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   const aura = new THREE.Mesh(auraGeo, auraMat);
   aura.position.y = 0.06;
   aura.visible = false;
   group.add(aura);
-  const full = misty ? 0.82 : 1;
-  let shown = 1;
-  const veil = (alpha: number) => {
-    if (alpha === shown) return;
-    if (alpha < 1 !== shown < 1) {
-      solid.transparent = misty || alpha < 1;
-      glow.transparent = alpha < 1;
-      solid.needsUpdate = glow.needsUpdate = true;
-    }
-    shown = alpha;
-    solid.opacity = full * alpha;
-    glow.opacity = alpha;
-  };
   let shaded = true;
   const shade = (on: boolean) => {
     if (on === shaded) return;
@@ -1608,10 +1680,14 @@ export function makeMonster(kind: string, look: Look): MonsterRig {
     for (const c of casters) c.castShadow = on;
   };
   return {
-    veil, shade,
+    veil: (alpha) => (fade.value = alpha), shade,
+    near(on) {
+      if (flesh && cut.solid && cut.rough) flesh.geometry = on ? cut.solid : cut.rough;
+    },
     group, look, joints, tags, height: cut.height, crest, solid, glow, glowColor: new THREE.Color(1, 1, 1), aura,
     dispose() {
       group.removeFromParent();
+      skeleton.dispose();
       solid.dispose();
       glow.dispose();
       auraMat.dispose();

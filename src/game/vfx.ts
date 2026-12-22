@@ -263,13 +263,14 @@ export class Vfx {
   private shots: Shot[] = [];
   private ghosts: { mesh: THREE.SkinnedMesh; mat: THREE.MeshBasicMaterial }[] = [];
   private tex = glowTex();
-  private light = new THREE.PointLight(0xffffff, 0, 11, 1.6);
+  /** Clarão dos dons. No jogo é a mesma lâmpada da fogueira: cada luz a mais pesa em todo pixel da tela. */
+  readonly light = new THREE.PointLight(0xffffff, 0, 11, 1.6);
   private t = 0;
   private seed = 1;
 
-  constructor(private readonly scene: THREE.Scene) {
+  constructor(private readonly scene: THREE.Scene, ownLight = true) {
     this.bursts = new Bursts(scene, 320);
-    scene.add(this.light);
+    if (ownLight) scene.add(this.light);
   }
 
   dispose() {
@@ -290,6 +291,14 @@ export class Vfx {
     this.bursts.dispose();
     this.light.removeFromParent();
     this.live = [];
+  }
+
+  /** Um efeito de cada família em cena, para o ensaio da abertura. */
+  rehearse(hero: Hero, x: number, y: number, z: number) {
+    this.ring(x, y, z, 0.01, 0xffffff, 0.05);
+    this.spark(x, y, z, 0xffffff, 0.01, 0.05);
+    this.after(hero, 0xffffff, 0.05);
+    this.light.intensity = 0;
   }
 
   update(dt: number) {
@@ -334,6 +343,7 @@ export class Vfx {
           transparent: true,
           depthWrite: false,
           side: THREE.DoubleSide,
+          forceSinglePass: true,
           blending: THREE.CustomBlending,
           blendSrc: THREE.OneFactor,
           blendDst: THREE.OneMinusSrcAlphaFactor,

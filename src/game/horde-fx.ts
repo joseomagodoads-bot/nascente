@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CROWD_SHADOW } from "@/game/sculpt";
 import { Bursts } from "@/game/atmosphere";
 
 /** Formas do aviso no chão, na ordem em que o shader as conhece. */
@@ -110,10 +111,11 @@ export class HordeFx {
     const cone = new THREE.ConeGeometry(0.5, 1, 5).translate(0, 0.5, 0);
     this.spikes = this.mesh(cone, new THREE.MeshLambertMaterial({ flatShading: true }), SPIKES, 0);
     this.spikes.castShadow = true;
+    this.spikes.customDepthMaterial = CROWD_SHADOW;
     for (let i = 0; i < SPIKES; i++) this.spikes.setColorAt(i, this.c.set(0xffffff));
 
     const tube = new THREE.CylinderGeometry(0.5, 0.5, 1, 14, 1, true).translate(0, 0.5, 0);
-    this.pillars = this.mesh(tube, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), PILLARS, 5);
+    this.pillars = this.mesh(tube, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), PILLARS, 5);
     for (let i = 0; i < PILLARS; i++) this.pillars.setColorAt(i, this.c.set(0));
 
     const orb = new THREE.IcosahedronGeometry(0.5, 1);
@@ -129,6 +131,7 @@ export class HordeFx {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color() }, uA: { value: 0 } },
       vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `
@@ -156,6 +159,17 @@ export class HordeFx {
     it.renderOrder = order;
     this.scene.add(it);
     return it;
+  }
+
+  /** Liga e desliga uma peça invisível de cada tipo, para o ensaio da abertura. */
+  rehearse(on: boolean) {
+    for (const it of [this.marks, this.spikes, this.pillars, this.shots, this.halos]) {
+      if (on) it.setMatrixAt(0, ZERO);
+      it.count = on ? 1 : 0;
+      it.instanceMatrix.needsUpdate = true;
+    }
+    this.wallMat.uniforms.uA.value = 0;
+    this.wall.visible = on;
   }
 
   begin() {

@@ -58,7 +58,7 @@ import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
 import { WorldMap } from "@/game/worldmap";
 
-type Phase = "gate" | "birth" | "world";
+type Phase = "gate" | "birth" | "choose" | "world";
 
 /** Painéis que pausam o jogo e soltam o mouse. */
 type Panel = "none" | "menu" | "map" | "mochila" | "fabricar";
@@ -100,9 +100,16 @@ export function NascenteApp() {
   return (
     <div className="fixed inset-0 overflow-y-auto bg-bg text-fg">
       {phase === "gate" ? (
-        <Gate existing={existing} onContinue={() => existing && enter(existing)} onBorn={() => setPhase("birth")} />
+        <Gate existing={existing} onContinue={() => existing && (existing.unborn ? setPhase("choose") : enter(existing))} onBorn={() => setPhase("birth")} />
       ) : phase === "birth" ? (
         <Birth onBorn={born} onBack={() => setPhase("gate")} />
+      ) : phase === "choose" && existing ? (
+        <Birth
+          from={existing.soul}
+          note={`Agora existem classes. Escolha a sua: o nível ${existing.level} continua.`}
+          onBorn={(soul) => enter({ ...existing, soul, unborn: false })}
+          onBack={() => setPhase("gate")}
+        />
       ) : (
         <World save={saveRef.current!} />
       )}
@@ -119,7 +126,7 @@ function Gate({
   onBorn: () => void;
   onContinue: () => void;
 }) {
-  const who = existing ? `${classById(existing.soul.cls).name}, ${raceById(existing.soul.race).name}` : null;
+  const who = existing?.unborn ? "Escolher a classe" : existing ? `${classById(existing.soul.cls).name}, ${raceById(existing.soul.race).name}` : null;
   const desk = useDevice() === "desk";
   return (
     <main className={`safe-t safe-b mx-auto flex min-h-full w-full max-w-xl flex-col px-5 pt-6 pb-4 ${desk ? "justify-center" : ""}`}>
@@ -580,7 +587,7 @@ function World({ save }: { save: Save }) {
       )}
 
       {!desk && hud?.build && (
-        <div className="absolute top-48 right-2 left-2 flex gap-1 overflow-x-auto sm:justify-center">
+        <div className="absolute top-48 right-2 left-2 flex gap-1 overflow-x-auto sm:justify-center [@media(max-height:440px)]:top-28 [@media(max-height:440px)]:right-60 [@media(max-height:440px)]:justify-start">
           {BLOCKS.map((b, i) => (
             <button
               key={b.id}
