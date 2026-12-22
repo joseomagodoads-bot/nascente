@@ -10,6 +10,25 @@ import {
   Mountain,
   RotateCcw,
   Sparkles,
+  ArrowDown,
+  ChevronsRight,
+  CloudHail,
+  EyeOff,
+  Flame,
+  Ghost,
+  Heart,
+  Magnet,
+  Minus,
+  PawPrint,
+  Send,
+  Shield,
+  Skull,
+  Snowflake,
+  Sun,
+  Target,
+  Wind,
+  Zap,
+  type LucideIcon,
   Sword,
   Swords,
   Trees,
@@ -21,17 +40,18 @@ import {
   MONSTER_KINDS,
   MONSTERS,
   RANK_COLOR,
-  raceById,
-  rollSoul,
-  skillById,
   type HudSnap,
+  type Soul,
 } from "@/game/content";
+import { Birth } from "@/game/birth";
+import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
 import { LOOK_MAX, LOOK_MIN, savePrefs, type Prefs } from "@/game/prefs";
+import { raceById } from "@/game/races";
 import { freshSave, loadSave, type Save } from "@/game/save";
 import { SPAWN_X, SPAWN_Z } from "@/game/world";
 
-type Phase = "gate" | "world";
+type Phase = "gate" | "birth" | "world";
 
 export function NascenteApp() {
   const [phase, setPhase] = useState<Phase>("gate");
@@ -47,14 +67,9 @@ export function NascenteApp() {
     setPhase("world");
   }
 
-  function bornFresh() {
-    const soul = rollSoul();
-    enter(freshSave(Math.floor(Math.random() * 1_000_000_000), soul, SPAWN_X, 6, SPAWN_Z));
-  }
-
-  function bornAgain() {
+  /** Alma nova no mundo que já existe, ou num mundo novo. */
+  function born(soul: Soul) {
     const prev = loadSave();
-    const soul = rollSoul();
     if (!prev) {
       enter(freshSave(Math.floor(Math.random() * 1_000_000_000), soul, SPAWN_X, 6, SPAWN_Z));
       return;
@@ -74,7 +89,9 @@ export function NascenteApp() {
   return (
     <div className="fixed inset-0 overflow-y-auto bg-bg text-fg">
       {phase === "gate" ? (
-        <Gate existing={existing} onBorn={bornFresh} onContinue={() => existing && enter(existing)} onAgain={bornAgain} />
+        <Gate existing={existing} onContinue={() => existing && enter(existing)} onBorn={() => setPhase("birth")} />
+      ) : phase === "birth" ? (
+        <Birth onBorn={born} onBack={() => setPhase("gate")} />
       ) : (
         <World save={saveRef.current!} />
       )}
@@ -86,21 +103,19 @@ function Gate({
   existing,
   onBorn,
   onContinue,
-  onAgain,
 }: {
   existing: Save | null;
   onBorn: () => void;
   onContinue: () => void;
-  onAgain: () => void;
 }) {
-  const race = existing ? raceById(existing.soul.race).name : null;
+  const who = existing ? `${classById(existing.soul.cls).name}, ${raceById(existing.soul.race).name}` : null;
   return (
     <main className="safe-t safe-b flex min-h-full flex-col px-5 pt-6 pb-4">
       <div>
         <p className="text-xs font-medium tracking-widest text-accent uppercase">Mundo aberto</p>
         <h1 className="mt-2 font-display text-5xl leading-none font-medium text-fg">Nascente</h1>
         <p className="mt-3 max-w-sm text-base leading-relaxed text-muted">
-          Você nasce com uma raça e três dons. Um deles é a ult. Ninguém recebe a mesma alma.
+          A sorte dá sua raça, sua classe, seu rosto e um dom só seu. Ninguém nasce igual.
         </p>
       </div>
 
@@ -114,12 +129,12 @@ function Gate({
             >
               Continuar
               <span className="mt-0.5 block text-xs font-medium opacity-80">
-                {race} · nível {existing.level}
+                {who} · nível {existing.level}
               </span>
             </button>
             <button
               type="button"
-              onClick={onAgain}
+              onClick={onBorn}
               className="h-12 rounded-lg border border-line px-5 text-sm font-medium text-fg"
             >
               Nova alma no mesmo mundo
@@ -133,7 +148,7 @@ function Gate({
       </div>
 
       <ul className="mt-2 flex flex-col gap-3">
-        <Fact icon={<Trees className="size-5" />} title="Sete biomas" text="Floresta, pântano, deserto, gelo, trevas, sagrado e vulcão." />
+        <Fact icon={<Trees className="size-5" />} title="20 raças, 30 classes" text="Cada uma com corpo, arma, golpes, recurso e mecânica próprios." />
         <Fact icon={<Swords className="size-5" />} title="Ranks até SSS+" text="Matar aventureiros deixa a cria mais forte — ou a promove na hora." />
         <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text="A luta é de perto. O martelo, lá em cima, é só para o chão." />
       </ul>
@@ -161,6 +176,7 @@ function World({ save }: { save: Save }) {
   const [hud, setHud] = useState<HudSnap | null>(null);
   const [fail, setFail] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
+  const [birth, setBirth] = useState(false);
   const [menu, setMenu] = useState<"off" | "open" | "confirm">("off");
   const [full, setFull] = useState(false);
 
@@ -196,6 +212,7 @@ function World({ save }: { save: Save }) {
     void root.requestFullscreen?.().catch(() => undefined);
   }
 
+  const doms = domsOf(save.soul.cls, save.soul.dom);
   const biome = BIOMES.find((b) => b.id === hud?.biomeId);
   const vignette =
     hud?.biomeId === "trevas"
@@ -222,11 +239,15 @@ function World({ save }: { save: Save }) {
 
       <header className="safe-t pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 px-3 pt-3">
         <div className="min-w-0 flex-1 sm:max-w-[34%]">
-          <div className="h-2 overflow-hidden rounded-full bg-line">
+          <div className="relative h-2.5 overflow-hidden rounded-full bg-line" role="meter" aria-label="Vida" aria-valuenow={Math.round(hud?.hp ?? 0)}>
             <div
               className="h-full bg-danger"
               style={{ width: hud ? `${Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100))}%` : "0%" }}
             />
+            {hud && hud.shield > 0 && <div className="absolute inset-y-0 left-0 border-r-2 border-fg bg-fg/45" style={{ width: `${hud.shield * 100}%` }} />}
+          </div>
+          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-line" role="meter" aria-label={hud?.res.name ?? "Recurso"} aria-valuenow={hud?.res.amount ?? 0}>
+            <div className="h-full transition-[width] duration-100" style={{ width: `${(hud?.res.value ?? 0) * 100}%`, background: hud?.res.color }} />
           </div>
           <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-line">
             <div
@@ -242,6 +263,16 @@ function World({ save }: { save: Save }) {
             <span className="ml-2 font-sans text-xs text-muted">nv {hud?.level ?? 1}</span>
           </p>
           <p className="truncate text-xs text-fg/80">{biome?.line ?? "Abrindo o mundo"}</p>
+          {hud && hud.mech.max > 0 && (
+            <p className="mt-1.5 flex items-center gap-1.5 text-xs text-fg/90">
+              {hud.mech.name}
+              <span className="flex gap-1" aria-label={`${hud.mech.now} de ${hud.mech.max}`}>
+                {Array.from({ length: hud.mech.max }, (_, i) => (
+                  <span key={i} className="size-2 rotate-45 border" style={{ borderColor: hud.res.color, background: i < hud.mech.now ? hud.res.color : "transparent" }} />
+                ))}
+              </span>
+            </p>
+          )}
           {hud?.buff && <p className="mt-1 text-xs text-accent">{hud.buff}</p>}
         </div>
         <div className="pointer-events-auto flex flex-col items-end gap-2">
@@ -326,50 +357,8 @@ function World({ save }: { save: Save }) {
             onRoll={(x, y) => engineRef.current?.requestDodge(x, y)}
           />
 
-          <div className="pointer-events-auto absolute right-3 bottom-3 flex items-end gap-4">
-            <div className="flex flex-col items-center gap-3">
-              <button
-                type="button"
-                aria-label={hud?.locked ? "Soltar o alvo" : "Travar no alvo"}
-                aria-pressed={hud?.locked ?? false}
-                {...press(() => engineRef.current?.requestLock())}
-                className={`flex size-12 touch-none items-center justify-center rounded-full border active:scale-95 ${
-                  hud?.locked ? "border-accent bg-accent text-bg" : "border-line bg-bg/85 text-fg"
-                }`}
-              >
-                <Crosshair className="size-5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Rolar. Segurar corre"
-                {...hold(
-                  () => {
-                    const engine = engineRef.current;
-                    if (!engine) return;
-                    engine.requestDodge();
-                    engine.holdRun = true;
-                  },
-                  () => {
-                    if (engineRef.current) engineRef.current.holdRun = false;
-                  },
-                )}
-                className="flex size-14 items-center justify-center touch-none rounded-full border border-line bg-bg/85 text-fg active:scale-95"
-              >
-                <RotateCw className="size-6" />
-              </button>
-              <button
-                type="button"
-                aria-label="Pular"
-                {...press(() => engineRef.current?.requestJump())}
-                className="flex size-12 items-center justify-center touch-none rounded-full border border-line bg-bg/85 text-fg active:scale-95"
-              >
-                <ArrowUp className="size-5" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-            <SkillButton slot="1" skill={hud?.skills[0]} onPress={() => engineRef.current?.requestSkill(0)} />
-            <SkillButton slot="ult" skill={hud?.skills[2]} ult onPress={() => engineRef.current?.requestSkill(2)} />
-            <SkillButton slot="2" skill={hud?.skills[1]} onPress={() => engineRef.current?.requestSkill(1)} />
+          {/* Botões em dois arcos em volta do golpe, ao alcance do polegar direito. */}
+          <Pad x={46} y={46} size={68}>
             <button
               type="button"
               aria-label={hud?.build ? "Colocar bloco" : "Atacar"}
@@ -378,12 +367,59 @@ function World({ save }: { save: Save }) {
                 if (hud?.build) engineRef.current?.requestPlace();
                 else engineRef.current?.requestAttack();
               })}
-              className="flex size-16 items-center justify-center touch-none rounded-full bg-accent text-bg active:scale-95"
+              className="flex size-full touch-none items-center justify-center rounded-full bg-accent text-bg active:scale-95"
             >
               {hud?.build ? <Hammer className="size-7" /> : <Sword className="size-7" />}
             </button>
-            </div>
-          </div>
+          </Pad>
+          <Pad x={129} y={42} size={50}>
+            <button
+              type="button"
+              aria-label="Rolar. Segurar corre"
+              {...hold(
+                () => {
+                  const engine = engineRef.current;
+                  if (!engine) return;
+                  engine.requestDodge();
+                  engine.holdRun = true;
+                },
+                () => {
+                  if (engineRef.current) engineRef.current.holdRun = false;
+                },
+              )}
+              className="flex size-full touch-none items-center justify-center rounded-full border border-line bg-bg/85 text-fg active:scale-95"
+            >
+              <RotateCw className="size-6" />
+            </button>
+          </Pad>
+          <Pad x={180} y={52} size={46}>
+            <button
+              type="button"
+              aria-label="Pular"
+              {...press(() => engineRef.current?.requestJump())}
+              className="flex size-full touch-none items-center justify-center rounded-full border border-line bg-bg/85 text-fg active:scale-95"
+            >
+              <ArrowUp className="size-5" />
+            </button>
+          </Pad>
+          <Pad x={44} y={186} size={46}>
+            <button
+              type="button"
+              aria-label={hud?.locked ? "Soltar o alvo" : "Travar no alvo"}
+              aria-pressed={hud?.locked ?? false}
+              {...press(() => engineRef.current?.requestLock())}
+              className={`flex size-full touch-none items-center justify-center rounded-full border active:scale-95 ${
+                hud?.locked ? "border-accent bg-accent text-bg" : "border-line bg-bg/85 text-fg"
+              }`}
+            >
+              <Crosshair className="size-5" />
+            </button>
+          </Pad>
+          {SLOTS.map((slot, i) => (
+            <Pad key={i} {...slot}>
+              <SkillButton slot={i} dom={doms[i]} skill={hud?.skills[i]} color={hud?.res.color} onPress={() => engineRef.current?.requestSkill(i)} />
+            </Pad>
+          ))}
         </div>
       </div>
 
@@ -407,7 +443,7 @@ function World({ save }: { save: Save }) {
       )}
 
       <p className="pointer-events-none absolute bottom-4 left-1/2 hidden -translate-x-1/2 text-xs text-muted lg:block">
-        WASD anda na câmera · toque duplo no manche rola na direção · Shift rola, segurar corre · R trava no alvo · Q/E gira · 1 2 3 dons · F golpe · espaço pula
+        WASD anda na câmera · toque duplo no manche rola na direção · Shift rola, segurar corre · R trava no alvo · Q/E gira · 1 2 3 dons, 4 ult · F golpe · espaço pula
       </p>
 
       {sheet && <SoulSheet save={save} onClose={() => setSheet(false)} />}
@@ -433,16 +469,57 @@ function World({ save }: { save: Save }) {
           }}
           onAsk={() => setMenu("confirm")}
           onReborn={() => {
-            const soul = rollSoul();
-            engineRef.current?.reborn(soul);
-            if (engineRef.current) engineRef.current.paused = false;
             setMenu("off");
-            setSheet(true);
+            setBirth(true);
           }}
         />
       )}
+      {birth && (
+        <div className="absolute inset-0 z-50">
+          <Birth
+            onBack={() => {
+              if (engineRef.current) engineRef.current.paused = false;
+              setBirth(false);
+            }}
+            onBorn={(soul) => {
+              engineRef.current?.reborn(soul);
+              if (engineRef.current) engineRef.current.paused = false;
+              setBirth(false);
+              setSheet(true);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
+}
+
+/** Onde ficam os dons, em pixels a partir do canto de baixo à direita. */
+const SLOTS = [
+  { x: 104, y: 103, size: 52 },
+  { x: 43, y: 130, size: 52 },
+  { x: 157, y: 118, size: 52 },
+  { x: 106, y: 166, size: 58 },
+];
+
+function Pad({ x, y, size, children }: { x: number; y: number; size: number; children: ReactNode }) {
+  return (
+    <div className="pointer-events-auto absolute" style={{ right: x - size / 2, bottom: y - size / 2, width: size, height: size }}>
+      {children}
+    </div>
+  );
+}
+
+const ICONS: Partial<Record<ActKind, LucideIcon>> = {
+  cut: Sword, nova: Sun, bolt: Send, beam: Minus, dash: ChevronsRight, blink: Wind, leap: ArrowUp, rain: CloudHail, zone: Target,
+  buff: Flame, heal: Heart, shield: Shield, pull: Magnet, summon: Ghost, execute: Skull, chain: Zap, rewind: RotateCcw, freeze: Snowflake,
+  vanish: EyeOff, pillar: ArrowDown, spikes: Mountain, command: PawPrint, reload: RotateCw,
+};
+/** O ícone vem do efeito que mais define o dom. */
+function iconOf(dom: Dom): LucideIcon {
+  const order: ActKind[] = ["freeze", "rewind", "summon", "command", "rain", "chain", "execute", "pillar", "shield", "pull", "leap", "dash", "blink", "vanish", "beam", "bolt", "spikes", "zone", "heal", "nova", "cut", "buff"];
+  const k = order.find((o) => dom.acts.some((a) => a.k === o)) ?? "cut";
+  return ICONS[k] ?? Sparkles;
 }
 
 /**
@@ -490,37 +567,42 @@ function hold(down: () => void, up: () => void) {
 
 function SkillButton({
   skill,
+  dom,
   slot,
-  ult,
+  color,
   onPress,
 }: {
   skill: HudSnap["skills"][number] | undefined;
-  slot: "1" | "2" | "ult";
-  ult?: boolean;
+  dom: Dom;
+  slot: number;
+  color: string | undefined;
   onPress: () => void;
 }) {
+  const ult = slot === 3;
   const ready = !skill || skill.cd <= 0.05;
+  const paid = skill?.paid ?? true;
   const pct = skill && skill.maxCd > 0 ? Math.min(1, skill.cd / skill.maxCd) : 0;
-  const short = skill?.name.split(" ")[0] ?? "";
+  const Icon = iconOf(dom);
   return (
     <button
       type="button"
       disabled={!skill}
-      aria-label={skill ? `${skill.name} ${skill.rank}` : "Dom"}
+      aria-label={skill ? `${skill.name}, rank ${skill.rank}, custa ${skill.cost}` : "Dom"}
       {...press(onPress)}
-      className={`relative flex size-14 flex-col items-center justify-center touch-none rounded-full border bg-bg/85 px-1 active:scale-95 ${
-        ult ? "border-accent" : "border-line"
-      } ${ready ? "text-fg" : "text-muted"}`}
+      className={`relative flex size-full touch-none items-center justify-center rounded-full border-2 bg-bg/85 active:scale-95 ${ready && paid ? "text-fg" : "text-muted"}`}
+      style={{ borderColor: ready && paid ? (ult ? "var(--color-accent)" : color) : "var(--color-line)" }}
     >
+      <Icon className={`pointer-events-none ${ult ? "size-7" : "size-6"} ${ready && !paid ? "opacity-50" : ""}`} />
       {!ready && (
-        <span
-          className="pointer-events-none absolute inset-0 rounded-full"
-          style={{ background: `conic-gradient(rgba(20,18,14,0.72) ${pct * 360}deg, transparent 0)` }}
-        />
+        <>
+          <span
+            className="pointer-events-none absolute inset-0 rounded-full"
+            style={{ background: `conic-gradient(rgba(20,18,14,0.78) ${pct * 360}deg, transparent 0)` }}
+          />
+          <span className="pointer-events-none absolute font-display text-lg leading-none text-fg">{Math.ceil(skill?.cd ?? 0)}</span>
+        </>
       )}
-      <span className="pointer-events-none font-display text-base leading-none">{slot === "ult" ? "Ult" : slot}</span>
-      <span className="pointer-events-none mt-0.5 w-full truncate text-center text-xs leading-none">{short}</span>
-      {ult && <Sparkles className="pointer-events-none absolute top-1 right-1 size-3 text-accent" />}
+      {ult && <Sparkles className="pointer-events-none absolute top-0.5 right-0.5 size-3 text-accent" />}
     </button>
   );
 }
@@ -696,25 +778,34 @@ function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange:
 
 function SoulSheet({ save, onClose }: { save: Save; onClose: () => void }) {
   const race = raceById(save.soul.race);
+  const cls = classById(save.soul.cls);
+  const doms = domsOf(save.soul.cls, save.soul.dom);
   return (
     <div className="safe-t absolute inset-0 z-30 flex flex-col bg-bg/90 px-3 pt-4 pb-3">
       <div className="sheet-scroll w-full max-w-md flex-1 self-center overflow-y-auto rounded-lg border border-line bg-bg px-4 py-4">
         <p className="text-xs tracking-widest text-accent uppercase">Sua alma</p>
-        <h2 className="mt-1 font-display text-2xl text-fg">{race.name}</h2>
-        <p className="mt-1 text-sm leading-snug text-muted">{race.blurb}</p>
+        <h2 className="mt-1 font-display text-2xl text-fg">
+          {cls.name}, {race.name}
+        </h2>
+        <p className="mt-1 text-sm leading-snug text-muted">{cls.blurb}</p>
+        <p className="mt-2 text-sm leading-snug text-fg">
+          <b className="text-accent">{cls.mech.name}.</b> {cls.mech.text}
+        </p>
+        <p className="mt-2 text-sm leading-snug text-fg">
+          <b className="text-accent">{race.trait.name}.</b> {race.trait.text}
+        </p>
         <ul className="mt-3 flex flex-col gap-2">
-          {save.soul.skills.map((s) => {
-            const def = skillById(s.id);
+          {doms.map((def, i) => {
             return (
-              <li key={s.id} className="flex items-start justify-between gap-3">
+              <li key={i} className="flex items-start justify-between gap-3">
                 <span>
                   <span className="block text-sm font-semibold text-fg">
                     {def.name}
-                    {def.ult ? " · ult" : ""}
+                    {i === 3 ? " · ult" : i === 2 ? " · da alma" : ""}
                   </span>
                   <span className="block text-xs leading-snug text-muted">{def.blurb}</span>
                 </span>
-                <span className="font-display text-lg text-accent">{s.rank}</span>
+                <span className="font-display text-lg text-accent">{save.soul.ranks[i]}</span>
               </li>
             );
           })}
@@ -750,13 +841,16 @@ function Menu({
   onReborn: () => void;
 }) {
   const race = raceById(save.soul.race);
+  const cls = classById(save.soul.cls);
+  const doms = domsOf(save.soul.cls, save.soul.dom);
   return (
     <div className="absolute inset-0 z-40 overflow-y-auto bg-bg px-4 py-5">
       <div className="mx-auto flex max-w-md flex-col gap-5">
         <div className="flex items-start justify-between">
           <div>
             <p className="text-xs tracking-widest text-accent uppercase">Nascente</p>
-            <h2 className="font-display text-3xl text-fg">{race.name}</h2>
+            <h2 className="font-display text-3xl text-fg">{cls.name}</h2>
+            <p className="text-sm text-fg">{race.name}</p>
             <p className="text-sm text-muted">
               Nível {save.level} · {save.kills} abates · {save.deaths} quedas
             </p>
@@ -767,15 +861,24 @@ function Menu({
         </div>
 
         <section>
+          <h3 className="text-sm font-semibold text-fg">Mecânica</h3>
+          <p className="mt-1 text-sm leading-snug text-muted">
+            <b className="text-fg">{cls.mech.name}.</b> {cls.mech.text}
+          </p>
+          <p className="mt-1 text-sm leading-snug text-muted">
+            <b className="text-fg">{race.trait.name}.</b> {race.trait.text}
+          </p>
+        </section>
+
+        <section>
           <h3 className="text-sm font-semibold text-fg">Dons</h3>
           <ul className="mt-2 flex flex-col gap-2">
-            {save.soul.skills.map((s) => {
-              const def = skillById(s.id);
+            {doms.map((def, i) => {
               return (
-                <li key={s.id} className="rounded-lg border border-line px-3 py-2">
+                <li key={i} className="rounded-lg border border-line px-3 py-2">
                   <p className="text-sm font-semibold text-fg">
-                    {def.name} <span className="text-accent">{s.rank}</span>
-                    {def.ult ? " · ult" : ""}
+                    {def.name} <span className="text-accent">{save.soul.ranks[i]}</span>
+                    {i === 3 ? " · ult" : i === 2 ? " · da alma" : ""}
                   </p>
                   <p className="text-xs leading-snug text-muted">{def.blurb}</p>
                 </li>

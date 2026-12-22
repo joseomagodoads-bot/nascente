@@ -1,3 +1,7 @@
+import { CLASSES, SOUL_DOMS, type ClassId } from "@/game/classes";
+import { fitLook, rollLook, type Look } from "@/game/looks";
+import { RACES, type RaceId } from "@/game/races";
+
 export const RANKS = ["F", "D", "C", "B", "A", "S", "SS", "SSS", "SSS+"] as const;
 export type Rank = (typeof RANKS)[number];
 
@@ -424,204 +428,16 @@ export function biomeDrop(id: BiomeId): BlockId {
   }
 }
 
-export type RaceId =
-  | "humano"
-  | "elfo"
-  | "anao"
-  | "orc"
-  | "draconato"
-  | "sombrio"
-  | "acolito"
-  | "pantano"
-  | "gelo"
-  | "espirito";
-
-export type RaceDef = {
-  id: RaceId;
-  name: string;
-  blurb: string;
-  hp: number;
-  dmg: number;
-  spd: number;
-  cdr: number;
-  cloth: number;
-  skin: number;
-};
-
-export const RACES: RaceDef[] = [
-  {
-    id: "humano",
-    name: "Humano Errante",
-    blurb: "Nada de especial — e por isso segura qualquer dom.",
-    hp: 1,
-    dmg: 1,
-    spd: 1,
-    cdr: 1,
-    cloth: 0x8c4e32,
-    skin: 0xc4926e,
-  },
-  {
-    id: "elfo",
-    name: "Elfo da Clareira",
-    blurb: "Passo longo. Enxerga a presa antes dela.",
-    hp: 0.9,
-    dmg: 1.05,
-    spd: 1.18,
-    cdr: 0.9,
-    cloth: 0x3e6b45,
-    skin: 0xe0c2a2,
-  },
-  {
-    id: "anao",
-    name: "Anão da Forja",
-    blurb: "Baixo, largo, teimoso. A pedra obedece.",
-    hp: 1.28,
-    dmg: 1.06,
-    spd: 0.9,
-    cdr: 1,
-    cloth: 0x6a5344,
-    skin: 0xd2a07a,
-  },
-  {
-    id: "orc",
-    name: "Orc do Sangue",
-    blurb: "O golpe chega antes do pensamento.",
-    hp: 1.12,
-    dmg: 1.28,
-    spd: 1.02,
-    cdr: 1.06,
-    cloth: 0x5a2e28,
-    skin: 0x6e8a48,
-  },
-  {
-    id: "draconato",
-    name: "Draconato",
-    blurb: "Escama quente. O fogo reconhece os seus.",
-    hp: 1.16,
-    dmg: 1.12,
-    spd: 0.98,
-    cdr: 0.94,
-    cloth: 0x7a3020,
-    skin: 0xc45a32,
-  },
-  {
-    id: "sombrio",
-    name: "Filho das Trevas",
-    blurb: "Nasce onde a luz desiste. O corte é frio.",
-    hp: 0.92,
-    dmg: 1.22,
-    spd: 1.08,
-    cdr: 0.92,
-    cloth: 0x2a2430,
-    skin: 0xb7a8c4,
-  },
-  {
-    id: "acolito",
-    name: "Acólito Sagrado",
-    blurb: "Uma ferida nele é um pedido, não uma sentença.",
-    hp: 1.05,
-    dmg: 0.94,
-    spd: 1,
-    cdr: 0.86,
-    cloth: 0xe6dcc4,
-    skin: 0xe8c8a8,
-  },
-  {
-    id: "pantano",
-    name: "Povo do Lodo",
-    blurb: "Regenera no úmido. Cheira a musgo e ferro.",
-    hp: 1.18,
-    dmg: 0.96,
-    spd: 0.96,
-    cdr: 1,
-    cloth: 0x3e4a32,
-    skin: 0x7a8a58,
-  },
-  {
-    id: "gelo",
-    name: "Gigante do Gelo",
-    blurb: "Cada passo é um inverno curto.",
-    hp: 1.32,
-    dmg: 1.08,
-    spd: 0.86,
-    cdr: 1.08,
-    cloth: 0x8aa4b8,
-    skin: 0xd5e4ee,
-  },
-  {
-    id: "espirito",
-    name: "Espírito Livre",
-    blurb: "Quase não toca o chão. Os dons voltam cedo.",
-    hp: 0.86,
-    dmg: 1,
-    spd: 1.22,
-    cdr: 0.76,
-    cloth: 0xd7c4a4,
-    skin: 0xf3ead7,
-  },
-];
-
-export type SkillFx =
-  | "dash"
-  | "cone"
-  | "bolt"
-  | "nova"
-  | "buff"
-  | "heal"
-  | "root"
-  | "execute"
-  | "storm"
-  | "summon";
-
-export type SkillDef = {
-  id: string;
-  name: string;
-  blurb: string;
-  ult: boolean;
-  fx: SkillFx;
-  cd: number;
-  tag: string;
-};
-
-export const SKILLS: SkillDef[] = [
-  { id: "investida", name: "Investida", blurb: "Atravessa em linha e corta quem estiver no caminho.", ult: false, fx: "dash", cd: 6.5, tag: "corpo" },
-  { id: "arco", name: "Arco de Ferro", blurb: "Meia-lua à frente. Curta e honesta.", ult: false, fx: "cone", cd: 5, tag: "corpo" },
-  { id: "orbe", name: "Orbe Errante", blurb: "Um projétil que não erra de perto.", ult: false, fx: "bolt", cd: 4.2, tag: "tiro" },
-  { id: "raizes", name: "Raízes", blurb: "O chão segura as pernas ao redor.", ult: false, fx: "root", cd: 8, tag: "controle" },
-  { id: "sismo", name: "Salto Sísmico", blurb: "Sobe pouco e desce em área.", ult: false, fx: "nova", cd: 7, tag: "sismo" },
-  { id: "lamina", name: "Lâmina de Vento", blurb: "Corte longo, fino, rápido.", ult: false, fx: "bolt", cd: 4.8, tag: "fino" },
-  { id: "furia", name: "Fúria Curta", blurb: "Por uns segundos, tudo dói mais e anda mais.", ult: false, fx: "buff", cd: 9, tag: "furia" },
-  { id: "muralha", name: "Muralha", blurb: "A pele vira pedra por um instante.", ult: false, fx: "buff", cd: 10, tag: "guarda" },
-  { id: "dreno", name: "Dreno", blurb: "Corta e toma um pouco de volta.", ult: false, fx: "cone", cd: 7, tag: "vida" },
-  { id: "pulso", name: "Pulso", blurb: "Onda curta em volta do corpo.", ult: false, fx: "nova", cd: 6.2, tag: "area" },
-  { id: "gancho", name: "Gancho de Cinza", blurb: "Tiro pesado. Empurra.", ult: false, fx: "bolt", cd: 6, tag: "pesado" },
-  { id: "bencao", name: "Bênção Menor", blurb: "Fecha ferida. Não faz milagre.", ult: false, fx: "heal", cd: 8, tag: "vida" },
-  { id: "apocalipse", name: "Apocalipse Local", blurb: "Um círculo de ruína onde você pisa.", ult: true, fx: "nova", cd: 22, tag: "ruina" },
-  { id: "ancestral", name: "Fúria Ancestral", blurb: "O corpo lembra de uma guerra que não viveu.", ult: true, fx: "buff", cd: 20, tag: "furia" },
-  { id: "invocacao", name: "Invocação", blurb: "Chama um lobo que luta por você e depois some.", ult: true, fx: "summon", cd: 24, tag: "servo" },
-  { id: "execucao", name: "Execução", blurb: "Quem já está caindo, cai de vez.", ult: true, fx: "execute", cd: 16, tag: "corpo" },
-  { id: "tempestade", name: "Tempestade", blurb: "Cinco cortes saem ao mesmo tempo.", ult: true, fx: "storm", cd: 20, tag: "tiro" },
-  { id: "dominio", name: "Domínio", blurb: "Tudo perto perde o passo e sangra.", ult: true, fx: "root", cd: 21, tag: "controle" },
-  { id: "sopro", name: "Segundo Sopro", blurb: "Levanta, enche o peito, fica intocável um segundo.", ult: true, fx: "heal", cd: 28, tag: "sopro" },
-  { id: "colosso", name: "Colosso", blurb: "Cresce. Aguenta. Esmaga o que encostar.", ult: true, fx: "buff", cd: 23, tag: "colosso" },
-];
-
-export type SoulSkill = { id: string; rank: SkillRank };
-
+/** Os quatro botões: dois dons da classe, o dom da alma e a ult. */
 export type Soul = {
   race: RaceId;
-  skills: SoulSkill[];
+  cls: ClassId;
+  dom: string;
+  ranks: [SkillRank, SkillRank, SkillRank, SkillRank];
+  look: Look;
 };
 
-export function raceById(id: RaceId): RaceDef {
-  return RACES.find((r) => r.id === id) ?? RACES[0];
-}
-
-export function skillById(id: string): SkillDef {
-  return SKILLS.find((s) => s.id === id) ?? SKILLS[0];
-}
-
-function pickRank(rng: () => number): SkillRank {
+function rollSkillRank(rng: () => number): SkillRank {
   const w = [22, 22, 20, 18, 12, 6];
   let t = rng() * w.reduce((a, b) => a + b, 0);
   for (let i = 0; i < w.length; i++) {
@@ -631,18 +447,31 @@ function pickRank(rng: () => number): SkillRank {
   return "C";
 }
 
+/** Tudo sorteado: raça, classe, dom da alma, rank de cada dom e aparência. */
 export function rollSoul(rng: () => number = Math.random): Soul {
-  const race = RACES[Math.floor(rng() * RACES.length)].id;
-  const normals = SKILLS.filter((s) => !s.ult);
-  const ults = SKILLS.filter((s) => s.ult);
-  const a = Math.floor(rng() * normals.length);
-  let b = Math.floor(rng() * (normals.length - 1));
-  if (b >= a) b += 1;
-  const u = ults[Math.floor(rng() * ults.length)];
-  const chosen = [normals[a], normals[b], u];
+  const pick = <T,>(list: readonly T[]) => list[Math.min(list.length - 1, Math.floor(rng() * list.length))];
+  const race = pick(RACES).id;
+  const rank = () => rollSkillRank(rng);
+  return { race, cls: pick(CLASSES).id, dom: pick(SOUL_DOMS).id, ranks: [rank(), rank(), rank(), rank()], look: rollLook(race, rng) };
+}
+
+/** Aceita a alma de um save antigo (raça e três dons soltos) e completa o que falta. */
+export function mendSoul(raw: unknown): Soul | null {
+  if (!raw || typeof raw !== "object") return null;
+  const old = raw as Partial<Soul> & { skills?: { id: string; rank: SkillRank }[] };
+  const race = RACES.find((r) => r.id === old.race)?.id;
+  if (!race) return null;
+  const base = rollSoul();
+  const isRank = (r: unknown): r is SkillRank => SKILL_RANKS.includes(r as SkillRank);
+  const oldDom = old.skills?.find((k) => SOUL_DOMS.some((d) => d.id === k.id));
+  const ranks = base.ranks.map((r, i) => (isRank(old.ranks?.[i]) ? old.ranks![i] : r)) as Soul["ranks"];
+  if (!old.ranks && isRank(oldDom?.rank)) ranks[2] = oldDom!.rank;
   return {
     race,
-    skills: chosen.map((s) => ({ id: s.id, rank: pickRank(rng) })),
+    cls: CLASSES.find((c) => c.id === old.cls)?.id ?? base.cls,
+    dom: SOUL_DOMS.find((d) => d.id === old.dom)?.id ?? oldDom?.id ?? base.dom,
+    ranks,
+    look: fitLook({ ...rollLook(race), ...(old.look ?? {}) }, race),
   };
 }
 
@@ -669,6 +498,10 @@ export type HudSkill = {
   ult: boolean;
   cd: number;
   maxCd: number;
+  /** Custo no recurso da classe, já com os descontos do momento. */
+  cost: number;
+  /** Tem recurso para usar agora. */
+  paid: boolean;
 };
 
 export type HudTarget = {
@@ -692,6 +525,13 @@ export type HudSnap = {
   biome: string;
   biomeId: BiomeId;
   race: string;
+  cls: string;
+  /** Mana, fúria, foco... `value` de 0 a 1. */
+  res: { name: string; color: string; value: number; amount: number };
+  /** Escudo como fração da vida máxima. */
+  shield: number;
+  /** Cargas da mecânica da classe. `max` 0 não mostra nada. */
+  mech: { name: string; now: number; max: number };
   skills: HudSkill[];
   target: HudTarget | null;
   build: boolean;
