@@ -1,0 +1,309 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Dices, Play, Swords } from "lucide-react";
+import { CLASSES, classById, domsOf, type ClassDef } from "@/game/classes";
+import { rollSoul, type Soul } from "@/game/content";
+import { BEARDS, BULKS, CAPES, DYES, FRAMES, HAIR_STYLES, HEADS, MANE_STYLES, MARKS, MARK_COLORS, TALLS, fitLook, lookSizes, rollLook, type Look } from "@/game/looks";
+import { RACES, raceById } from "@/game/races";
+import { Stage } from "@/game/stage";
+
+type Tab = "raca" | "classe" | "visual";
+const TABS: { id: Tab; name: string }[] = [
+  { id: "raca", name: "Raça" },
+  { id: "classe", name: "Classe" },
+  { id: "visual", name: "Aparência" },
+];
+const ROLES: ClassDef["role"][] = ["Linha de frente", "Lâmina", "Distância", "Magia", "Apoio"];
+const ORDERED = ROLES.flatMap((role) => CLASSES.filter((c) => c.role === role));
+
+/** Nascimento: a sorte escolhe tudo, e a pessoa pode sortear de novo ou ajustar. */
+export function Birth({ onBorn, onBack }: { onBorn: (soul: Soul) => void; onBack: () => void }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<Stage | null>(null);
+  const [soul, setSoul] = useState<Soul>(() => rollSoul());
+  const [tab, setTab] = useState<Tab>("raca");
+  const [fail, setFail] = useState(false);
+  const race = raceById(soul.race);
+  const cls = classById(soul.cls);
+
+  useEffect(() => {
+    if (!canvasRef.current) return;
+    try {
+      const s = new Stage(canvasRef.current);
+      stage.current = s;
+      return () => {
+        s.dispose();
+        stage.current = null;
+      };
+    } catch {
+      setFail(true);
+    }
+  }, []);
+  useEffect(() => stage.current?.set(soul), [soul]);
+
+  function put(next: Partial<Soul>) {
+    setSoul((s) => ({ ...s, ...next }));
+  }
+  function open(next: Tab) {
+    setTab(next);
+    stage.current?.face(false);
+  }
+
+  return (
+    <main className="game-lock absolute inset-0 flex flex-col bg-bg landscape:flex-row">
+      <div className="relative min-h-0 flex-[1.05] landscape:flex-1">
+        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none" />
+        {fail && <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-muted">Este aparelho não abriu o 3D.</p>}
+        <header className="safe-t pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 px-4">
+          <div>
+            <h1 className="font-display text-2xl leading-tight text-fg">{race.name}</h1>
+            <p className="text-sm text-accent">{cls.name}</p>
+          </div>
+          <button type="button" onClick={onBack} className="pointer-events-auto h-11 px-2 text-sm text-muted">
+            Voltar
+          </button>
+        </header>
+        <button
+          type="button"
+          onClick={() => {
+            setSoul(rollSoul());
+            stage.current?.face(false);
+          }}
+          className="absolute right-3 bottom-3 flex h-12 items-center gap-2 rounded-full border border-line bg-bg/85 px-4 text-sm font-medium text-fg active:scale-95"
+        >
+          <Dices className="size-5 text-accent" /> Sortear
+        </button>
+      </div>
+
+      <section className="flex min-h-0 flex-1 flex-col border-t border-line landscape:max-w-md landscape:border-t-0 landscape:border-l">
+        <div role="tablist" className="flex shrink-0 border-b border-line">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => open(t.id)}
+              className={`h-12 flex-1 border-b-2 text-sm font-medium ${tab === t.id ? "border-accent text-fg" : "border-transparent text-muted"}`}
+            >
+              {t.name}
+            </button>
+          ))}
+        </div>
+        <div key={tab} className="sheet-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          {tab === "raca" && (
+            <>
+              <Chips items={RACES} value={soul.race} onPick={(id) => put({ race: id, look: fitLook(soul.look, id) })} />
+              <p className="mt-3 text-sm leading-snug text-muted">{race.blurb}</p>
+              <p className="mt-2 text-sm leading-snug text-fg">
+                <b className="text-accent">{race.trait.name}.</b> {race.trait.text}
+              </p>
+              <dl className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2">
+                <Stat name="Vida" v={race.hp} />
+                <Stat name="Força" v={race.force} />
+                <Stat name="Magia" v={race.magic} />
+                <Stat name="Passo" v={race.spd} />
+                <Stat name="Recurso" v={race.mana} />
+                <Stat name="Recarga" v={2 - race.cdr} />
+              </dl>
+            </>
+          )}
+          {tab === "classe" && (
+            <>
+              <Chips items={ORDERED} value={soul.cls} onPick={(id) => put({ cls: id })} />
+              <Kit key={cls.id} soul={soul} onPlay={(i) => (i < 0 ? stage.current?.combo() : stage.current?.play(i))} />
+            </>
+          )}
+          {tab === "visual" && <Looks soul={soul} onLook={(look) => put({ look })} onFace={(on) => stage.current?.face(on)} />}
+        </div>
+        <div className="safe-b shrink-0 border-t border-line px-4 pt-3">
+          <button type="button" onClick={() => onBorn(soul)} className="mb-3 h-14 w-full rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.99]">
+            Nascer
+          </button>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function Chips<T extends string>({ items, value, onPick }: { items: { id: T; name: string }[]; value: T; onPick: (id: T) => void }) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = row.current;
+    const on = el?.querySelector<HTMLElement>("[aria-pressed=true]");
+    if (el && on) el.scrollTo({ left: on.offsetLeft - el.clientWidth / 2 + on.clientWidth / 2, behavior: "smooth" });
+  }, [value]);
+  return (
+    <div ref={row} className="sheet-scroll relative -mx-4 grid snap-x auto-cols-max grid-flow-col grid-rows-2 gap-1.5 overflow-x-auto px-4 pb-1">
+      {items.map((r) => (
+        <button
+          key={r.id}
+          type="button"
+          aria-pressed={value === r.id}
+          onClick={() => onPick(r.id)}
+          className={`h-11 rounded-full border px-3.5 text-sm ${value === r.id ? "border-accent bg-accent font-semibold text-bg" : "border-line text-fg"}`}
+        >
+          {r.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Barra em torno de 1: metade é o valor comum. */
+function Stat({ name, v }: { name: string; v: number }) {
+  return (
+    <div>
+      <dt className="flex justify-between text-xs text-muted">
+        {name}
+        <span className="text-fg">{Math.round(v * 100)}</span>
+      </dt>
+      <dd className="mt-1 h-1.5 overflow-hidden rounded-full bg-line">
+        <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(6, Math.min(100, (v - 0.5) * 100))}%` }} />
+      </dd>
+    </div>
+  );
+}
+
+/** Mecânica e dons da classe. Tocar num deles mostra no palco. */
+function Kit({ soul, onPlay }: { soul: Soul; onPlay: (i: number) => void }) {
+  const cls = classById(soul.cls);
+  const doms = domsOf(soul.cls, soul.dom);
+  const [open, setOpen] = useState(-1);
+  const at = open >= 0 ? doms[open] : null;
+  return (
+    <div className="mt-3">
+      <div className="grid grid-cols-5 gap-1.5">
+        <KitButton
+          name="Golpes"
+          icon={<Swords className="size-4" />}
+          on={open === -1}
+          onClick={() => {
+            setOpen(-1);
+            onPlay(-1);
+          }}
+        />
+        {doms.map((d, i) => (
+          <KitButton
+            key={i}
+            name={i === 3 ? "Ult" : i === 2 ? "Alma" : `Dom ${i + 1}`}
+            icon={<Play className="size-4" />}
+            on={open === i}
+            onClick={() => {
+              setOpen(i);
+              onPlay(i);
+            }}
+          />
+        ))}
+      </div>
+      <p className="mt-2 min-h-14 text-sm leading-snug text-muted">
+        {at ? (
+          <>
+            <b className="text-fg">{at.name}</b> <span className="font-display text-accent">{soul.ranks[open]}</span>
+            <span className="text-xs">
+              {" "}
+              · {at.cost} {cls.res.name.toLowerCase()} · {at.cd} s{open === 2 ? " · da alma" : ""}
+            </span>
+            <br />
+            {at.blurb}
+          </>
+        ) : (
+          <>
+            {cls.role}. {cls.blurb}
+            <br />
+            <b className="text-fg">{cls.mech.name}.</b> {cls.mech.text}
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function KitButton({ name, icon, on, onClick }: { name: string; icon: ReactNode; on: boolean; onClick: () => void }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} className={`flex h-12 flex-col items-center justify-center gap-0.5 rounded-lg border text-xs active:scale-95 ${on ? "border-accent text-fg" : "border-line text-muted"}`}>
+      {icon}
+      {name}
+    </button>
+  );
+}
+
+const css = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
+
+function Looks({ soul, onLook, onFace }: { soul: Soul; onLook: (l: Look) => void; onFace: (on: boolean) => void }) {
+  const { look } = soul;
+  const race = raceById(soul.race);
+  const b = race.body;
+  const n = lookSizes(soul.race);
+  const put = (k: keyof Look, v: number, face: boolean) => {
+    onFace(face);
+    onLook({ ...look, [k]: ((v % n[k]) + n[k]) % n[k] });
+  };
+  const mane = { hair: "Cabelo", leaf: "Folhagem", feather: "Penacho", fin: "Crista", spikes: "Espinhos", none: "" }[b.mane];
+  const words: [keyof Look, string, readonly string[], boolean][] = [
+    ["hair", mane, b.mane === "hair" ? HAIR_STYLES : MANE_STYLES, true],
+    ["beard", "Barba", BEARDS, true],
+    ["mark", "Marca", MARKS, true],
+    ["head", "Cabeça", HEADS, true],
+    ["frame", "Corpo", FRAMES, false],
+    ["tall", "Altura", TALLS, false],
+    ["bulk", "Porte", BULKS, false],
+    ["cape", "Capa", CAPES, false],
+    ["dye", "Tinta da roupa", DYES.map((d) => d.name), false],
+  ];
+  const colors: [keyof Look, string, number[], boolean][] = [
+    ["skin", "Pele", b.skins, false],
+    ["hairColor", `Cor: ${mane.toLowerCase()}`, b.hairs, true],
+    ["eyes", "Olhos", b.eyes, true],
+    ["markColor", "Cor da marca", MARK_COLORS, true],
+  ];
+  return (
+    <div className="flex flex-col">
+      <button
+        type="button"
+        onClick={() => {
+          onFace(false);
+          onLook(rollLook(soul.race));
+        }}
+        className="mb-1 flex h-11 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg active:scale-[0.99]"
+      >
+        <Dices className="size-4 text-accent" /> Sortear só a aparência
+      </button>
+      {colors
+        .filter(([k]) => n[k] > 1 && (k !== "markColor" || look.mark > 0))
+        .map(([k, name, list, face]) => (
+          <div key={k} className="flex items-center gap-3 border-b border-line py-2">
+            <span className="w-24 shrink-0 text-sm text-muted">{name}</span>
+            <div className="flex flex-wrap gap-1.5">
+              {list.map((c, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  aria-label={`${name} ${i + 1}`}
+                  aria-pressed={look[k] === i}
+                  onClick={() => put(k, i, face)}
+                  className={`size-8 rounded-full border-2 ${look[k] === i ? "border-fg" : "border-line"}`}
+                  style={{ background: css(c) }}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+      {words
+        .filter(([k]) => n[k] > 1)
+        .map(([k, name, list, face]) => (
+          <div key={k} className="flex h-12 items-center justify-between border-b border-line">
+            <span className="text-sm text-muted">{name}</span>
+            <div className="flex items-center">
+              <button type="button" aria-label={`${name}: anterior`} onClick={() => put(k, look[k] - 1, face)} className="flex size-11 items-center justify-center text-fg">
+                <ChevronLeft className="size-5" />
+              </button>
+              <span className="w-32 text-center text-sm text-fg">{list[look[k]]}</span>
+              <button type="button" aria-label={`${name}: próximo`} onClick={() => put(k, look[k] + 1, face)} className="flex size-11 items-center justify-center text-fg">
+                <ChevronRight className="size-5" />
+              </button>
+            </div>
+          </div>
+        ))}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION } from "@/game/world";
-import { BLOCKS, MONSTER_KINDS, type BlockId, type Soul } from "@/game/content";
+import { BLOCKS, MONSTER_KINDS, mendSoul, type BlockId, type Soul } from "@/game/content";
 
 export const SAVE_KEY = "nascente-save-v1";
 
@@ -44,7 +44,10 @@ export function loadSave(): Save | null {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw) as Save;
-    if (!data || data.v !== 1 || !data.soul || !Array.isArray(data.soul.skills)) return null;
+    if (!data || data.v !== 1 || !data.soul) return null;
+    const soul = mendSoul(data.soul);
+    if (!soul) return null;
+    data.soul = soul;
     if (data.bag.length !== BLOCKS.length) data.bag = emptyBag();
     if (data.threat.length !== MONSTER_KINDS.length) data.threat = emptyThreat();
     data.gear = readGear(data.gear);

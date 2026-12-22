@@ -1,3 +1,4 @@
+import type { Weapon as ClassWeapon } from "@/game/classes";
 import { BLOCKS, blockIndex, type BlockId } from "@/game/content";
 import { ORE_IDS, ORES, type OreId } from "@/game/ores";
 import type { Plot } from "@/game/rules";
@@ -82,6 +83,40 @@ export const FAMILY_NAME: Record<Family, string> = {
   oficio: "Arma de ofício",
 };
 
+/** Cada classe forja a sua arma. Classes da mesma família trocam armas entre si. */
+export const ARMS: Record<ClassWeapon, { family: Family; name: string }> = {
+  sword: { family: "espada", name: "Espada" },
+  greatsword: { family: "espada", name: "Montante" },
+  katana: { family: "espada", name: "Katana" },
+  ninjato: { family: "espada", name: "Ninjato" },
+  rapier: { family: "espada", name: "Rapieira" },
+  runeblade: { family: "espada", name: "Lâmina rúnica" },
+  hexblade: { family: "espada", name: "Lâmina maldita" },
+  dagger: { family: "adaga", name: "Adaga" },
+  ritual: { family: "adaga", name: "Punhal ritual" },
+  greataxe: { family: "machado", name: "Machado de guerra" },
+  hammer: { family: "martelo", name: "Martelo de guerra" },
+  wrench: { family: "martelo", name: "Chave de guerra" },
+  totem: { family: "martelo", name: "Totem" },
+  lance: { family: "lanca", name: "Lança" },
+  trident: { family: "lanca", name: "Tridente" },
+  scythe: { family: "foice", name: "Foice" },
+  bow: { family: "arco", name: "Arco" },
+  staffFire: { family: "cajado", name: "Cajado de fogo" },
+  staffIce: { family: "cajado", name: "Cajado de gelo" },
+  staffBolt: { family: "cajado", name: "Cajado de raio" },
+  staffBone: { family: "cajado", name: "Cajado de osso" },
+  staffRoot: { family: "cajado", name: "Cajado de raiz" },
+  staffClock: { family: "cajado", name: "Cajado do tempo" },
+  wand: { family: "cajado", name: "Varinha" },
+  scepter: { family: "cajado", name: "Cetro" },
+  fist: { family: "oficio", name: "Manoplas" },
+  pistol: { family: "oficio", name: "Pistolas" },
+  whip: { family: "oficio", name: "Chicote" },
+  lute: { family: "oficio", name: "Alaúde" },
+  flask: { family: "oficio", name: "Frasco" },
+};
+
 export const QUALITY = [
   { name: "Tosca", mul: 0.94, color: "#a89880" },
   { name: "Comum", mul: 1, color: "#f3ead7" },
@@ -132,8 +167,10 @@ export function weaponStats(w: Weapon): Arm {
   };
 }
 
-export function weaponName(w: Weapon): string {
-  return `${FAMILY_NAME[w.family]} de ${metalName(w.metal).toLowerCase()}${w.plus ? ` +${w.plus}` : ""}`;
+/** `held` é a arma da classe de quem olha: na mão certa, a peça leva o nome dela. */
+export function weaponName(w: Weapon, held: ClassWeapon): string {
+  const name = ARMS[held].family === w.family ? ARMS[held].name : FAMILY_NAME[w.family];
+  return `${name} de ${metalName(w.metal).toLowerCase()}${w.plus ? ` +${w.plus}` : ""}`;
 }
 
 /* ------------------------------- receitas ------------------------------ */

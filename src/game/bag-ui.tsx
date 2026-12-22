@@ -5,7 +5,7 @@ import {
   canPay,
   countOf,
   EDGE,
-  FAMILY_NAME,
+  ARMS,
   itemDef,
   ITEMS,
   metalColor,
@@ -23,6 +23,7 @@ import {
   weaponName,
   weaponStats,
   type Cost,
+  type Family,
   type ItemDef,
   type ItemId,
   type Recipe,
@@ -116,7 +117,7 @@ const GROUPS: { id: ItemDef["group"] | "tudo" | "arma"; name: string }[] = [
 type Pick = { kind: "item"; id: ItemId } | { kind: "weapon"; id: number } | { kind: "tool"; id: ToolKind };
 
 function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
-  const { save } = engine;
+  const { save, works } = engine;
   const { gear } = save;
   const [group, setGroup] = useState<(typeof GROUPS)[number]["id"]>("tudo");
   const [pick, setPick] = useState<Pick | null>(null);
@@ -178,8 +179,8 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
             slot(
               { kind: "weapon", id: w.id },
               `w${w.id}`,
-              weaponName(w),
-              <WeaponIcon color={hex(metalColor(w.metal))} />,
+              weaponName(w, works.held()),
+              <WeaponIcon family={w.family} color={hex(metalColor(w.metal))} />,
               <span style={{ color: QUALITY[w.quality].color }}>{w.plus ? `+${w.plus}` : "◆"}</span>,
               gear.equipped === w.id,
             ),
@@ -196,7 +197,7 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
 }
 
 function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | null; tell: Tell }) {
-  const { save } = engine;
+  const { save, works } = engine;
   if (!pick) return <p className="text-sm text-muted">Escolha um item para ver o que ele faz.</p>;
   if (pick.kind === "tool") {
     const m = TOOL_METALS[save.gear.tools[pick.id]];
@@ -216,7 +217,7 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
     const cost = plusCost(w);
     return (
       <>
-        <p className="font-display text-lg leading-tight text-fg">{weaponName(w)}</p>
+        <p className="font-display text-lg leading-tight text-fg">{weaponName(w, works.held())}</p>
         <p className="text-sm" style={{ color: QUALITY[w.quality].color }}>
           {QUALITY[w.quality].name}
         </p>
@@ -277,7 +278,7 @@ function Craft({ engine, tell, onForge }: { engine: NascenteEngine; tell: Tell; 
   const near = works.nearStations();
   const [tab, setTab] = useState<Recipe["tab"]>(() => (near.includes("forja") && !near.includes("bancada") ? "fundir" : "ferramentas"));
   const list = RECIPES.filter((r) => r.tab === tab && !(r.make.kind === "tool" && save.gear.tools[r.make.tool] >= r.make.level));
-  const family = FAMILY_NAME[works.family()];
+  const family = ARMS[works.held()].name;
   return (
     <>
       <div className="flex shrink-0 gap-1 overflow-x-auto px-4">
@@ -303,7 +304,7 @@ function Craft({ engine, tell, onForge }: { engine: NascenteEngine; tell: Tell; 
             name = `${TOOL_NAME[m.tool]} de ${metalName(metal).toLowerCase()}`;
             text = `Nível ${m.level}. ${TOOL_TEXT[m.tool]}`;
           } else if (m.kind === "weapon") {
-            icon = <WeaponIcon color={hex(metalColor(m.metal))} />;
+            icon = <WeaponIcon family={works.family()} color={hex(metalColor(m.metal))} />;
             name = `${family} de ${metalName(m.metal).toLowerCase()}`;
             text = `Dano +${Math.round((EDGE[m.metal].dmg - 1) * 100)}%. ${EDGE[m.metal].text}`;
           } else if (m.kind === "item") {
@@ -601,13 +602,72 @@ function ToolIcon({ kind, color }: { kind: ToolKind; color: string }) {
   );
 }
 
-function WeaponIcon({ color }: { color: string }) {
-  return (
-    <Svg>
-      <path d="M27 4 25 11 13 23l-4-4L21 7z" fill={color} stroke={INK} />
-      <path d="M27 4 11 21" stroke="rgba(255,255,255,.5)" />
+/** Desenho da arma por família: o cabo sobe da esquerda para a direita. */
+function WeaponIcon({ color, family }: { color: string; family: Family }) {
+  const pole = <path d="M5 27 22 10" stroke="#8a5a32" strokeWidth="2.6" strokeLinecap="round" />;
+  const guard = (
+    <>
       <path d="m7 17 8 8" stroke="#d6a24a" strokeWidth="3" strokeLinecap="round" />
       <path d="m10 22-5 5" stroke="#8a5a32" strokeWidth="3" strokeLinecap="round" />
+    </>
+  );
+  return (
+    <Svg>
+      {family === "espada" && (
+        <>
+          <path d="M27 4 25 11 13 23l-4-4L21 7z" fill={color} stroke={INK} />
+          <path d="M27 4 11 21" stroke="rgba(255,255,255,.5)" />
+          {guard}
+        </>
+      )}
+      {family === "adaga" && (
+        <>
+          <path d="M23 9 21 16l-8 7-4-4 7-8z" fill={color} stroke={INK} />
+          {guard}
+        </>
+      )}
+      {family === "machado" && (
+        <>
+          {pole}
+          <path d="M13 9c2-5 7-7 12-5-2 3-2 4-2 6 2 0 3 0 6-2 2 5 0 10-5 12z" fill={color} stroke={INK} />
+        </>
+      )}
+      {family === "martelo" && (
+        <>
+          {pole}
+          <path d="m13 9 6-6 10 10-6 6z" fill={color} stroke={INK} />
+        </>
+      )}
+      {family === "lanca" && (
+        <>
+          {pole}
+          <path d="m28 4-2 9-4-1-2-2-1-4z" fill={color} stroke={INK} />
+        </>
+      )}
+      {family === "foice" && (
+        <>
+          {pole}
+          <path d="M23 11C18 4 10 3 3 8c7-1 12 1 17 6z" fill={color} stroke={INK} />
+        </>
+      )}
+      {family === "arco" && (
+        <>
+          <path d="M6 5c13 0 21 8 21 21" fill="none" stroke={color} strokeWidth="3.2" strokeLinecap="round" />
+          <path d="m6 5 21 21" stroke="#e9dfc6" />
+        </>
+      )}
+      {family === "cajado" && (
+        <>
+          {pole}
+          <circle cx="23" cy="9" r="5" fill={color} stroke={INK} />
+        </>
+      )}
+      {family === "oficio" && (
+        <>
+          <path d="M9 8h12l4 6v9l-5 5h-9l-5-6v-9z" fill={color} stroke={INK} />
+          <path d="M11 9v7m5-7v7m5-6v6" stroke={INK} />
+        </>
+      )}
     </Svg>
   );
 }

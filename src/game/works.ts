@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { BLOCKS } from "@/game/content";
 import { DEFS } from "@/game/blocks";
+import type { Weapon as ClassWeapon } from "@/game/classes";
 import {
+  ARMS,
   canPay,
   countOf,
   diggerFor,
@@ -45,8 +47,8 @@ export type WorksHost = {
   float: (x: number, y: number, z: number, text: string, color: string) => void;
   chips: (x: number, y: number, z: number, color: number, n: number) => void;
   gainXp: (n: number) => void;
-  /** Família de arma da classe do jogador. */
-  family: () => Family;
+  /** Arma da classe do jogador. */
+  held: () => ClassWeapon;
   /** Algum corpo ocupa esta coluna? Nada renasce em cima de ninguém. */
   busy: (x: number, z: number, r: number) => boolean;
 };
@@ -617,20 +619,24 @@ export class Works {
       return done(`${TOOL_NAME[m.tool]} de nível ${m.level} pronta.`);
     }
     if (m.kind === "station") return done(`${STATION_NAME[m.station]} montada.`);
-    const w = { id: this.gear.nextWeapon++, family: this.host.family(), metal: m.metal, quality: qualityOf(score), plus: 0 };
+    const w = { id: this.gear.nextWeapon++, family: this.family(), metal: m.metal, quality: qualityOf(score), plus: 0 };
     this.gear.weapons.push(w);
     const held = this.equipped();
     if (!held || weaponStats(w).dmg > weaponStats(held).dmg) this.gear.equipped = w.id;
-    return done(`${weaponName(w)} pronta.`);
+    return done(`Pronto: ${weaponName(w, this.held())}.`);
+  }
+
+  held(): ClassWeapon {
+    return this.host.held();
   }
 
   family(): Family {
-    return this.host.family();
+    return ARMS[this.held()].family;
   }
 
   equipped() {
     const w = this.gear.weapons.find((q) => q.id === this.gear.equipped);
-    return w && w.family === this.host.family() ? w : null;
+    return w && w.family === this.family() ? w : null;
   }
 
   arm(): Arm | null {
@@ -641,9 +647,9 @@ export class Works {
   equip(id: number): Done {
     const w = this.gear.weapons.find((q) => q.id === id);
     if (!w) return fail("Arma não encontrada.");
-    if (w.family !== this.host.family()) return fail("Sua classe não luta com esta arma.");
+    if (w.family !== this.family()) return fail("Sua classe não luta com esta arma.");
     this.gear.equipped = this.gear.equipped === id ? -1 : id;
-    return done(this.gear.equipped === id ? `${weaponName(w)} na mão.` : "Arma guardada.");
+    return done(this.gear.equipped === id ? `${weaponName(w, this.held())} na mão.` : "Arma guardada.");
   }
 
   reinforce(id: number): Done {
@@ -653,7 +659,7 @@ export class Works {
     if (!this.nearStations().includes("bigorna")) return fail("Chegue perto de uma bigorna.");
     if (!pay(this.host.save, plusCost(w))) return fail("Falta material.");
     w.plus += 1;
-    return done(`${weaponName(w)}.`);
+    return done(`${weaponName(w, this.held())}.`);
   }
 
   /** Derrete e devolve metade do metal. */
