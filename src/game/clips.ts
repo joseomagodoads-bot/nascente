@@ -1,4 +1,5 @@
 import { ARTS } from "./clips-arts.ts";
+import { MOVES } from "./clips-move.ts";
 
 /**
  * Biblioteca de animações do herói.
@@ -1213,9 +1214,9 @@ export const CLIPS = {
 } satisfies Record<string, Clip>;
 
 export type ClipId = keyof typeof CLIPS;
-const ALL: Record<string, Clip> = { ...CLIPS, ...ARTS };
+const ALL: Record<string, Clip> = { ...CLIPS, ...ARTS, ...MOVES };
 /** Versão canhota: metade dos golpes de uma mão alterna o lado de vez em quando. */
-export const LEFT: Record<string, Clip> = { jab: mirror(CLIPS.cross), cross: mirror(CLIPS.jab), roundhouse: mirror(CLIPS.roundhouse) };
+export const LEFT: Record<string, Clip> = { jab: mirror(CLIPS.cross), cross: mirror(CLIPS.jab), roundhouse: mirror(CLIPS.roundhouse), rolOmbro: mirror(MOVES.rolOmbro), rolLado: mirror(MOVES.rolLado), estrela: mirror(MOVES.estrela), deslize: mirror(MOVES.deslize), parafuso: mirror(MOVES.parafuso) };
 
 export const FIDGETS = ["fidgetLook", "fidgetStretch", "fidgetWeapon", "fidgetShift"];
 export const DEATHS = ["deathBack", "deathKneel", "deathSpin"];
@@ -1250,6 +1251,7 @@ export function sampleClip(id: string, t: number, base: Pose, out: Pose, left = 
     B.set(base);
     B[CH.t] = Math.round(A[CH.t] / TAU) * TAU;
     B[CH.f] = Math.round(A[CH.f] / TAU) * TAU;
+    B[CH.q] = Math.round(A[CH.q] / TAU) * TAU;
   }
   const lin = t1 > t0 ? (u - t0) / (t1 - t0) : 1;
   const k = next?.[1].x ? lin * lin * (1.6 - 0.6 * lin) : prev?.[1].x ? 1 - (1 - lin) ** 2 : lin * lin * (3 - 2 * lin);

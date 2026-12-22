@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { X } from "lucide-react";
+import { LocateFixed, Minus, Plus, X } from "lucide-react";
 import { RANK_COLOR } from "@/game/bestiary";
 import { SITE_COLOR, type NascenteEngine } from "@/game/engine";
 import { SITES } from "@/game/structures";
@@ -27,9 +27,18 @@ function Row({ stop, onGo }: { stop: Stop; onGo: () => void }) {
   );
 }
 
+function home(v: { x: number; z: number }) {
+  const inside = v.x > 0 && v.z > 0 && v.x < WORLD && v.z < WORLD;
+  return inside ? { x: 0, z: 0, side: WORLD } : { x: v.x - WORLD / 2, z: v.z - WORLD / 2, side: WORLD };
+}
+
 /** Mapa do mundo inteiro, com a posição do herói e os lugares conhecidos. */
 export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  // Canto e lado do trecho à mostra. Abre no continente, ou em volta do herói se ele está fora.
+  const view = useRef<{ x: number; z: number; side: number } | null>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const redraw = useRef(() => {});
   const bosses = useMemo(
     () =>
       engine.lairs().map(({ x, z, r, boss, wins, awake }) => ({
@@ -47,16 +56,20 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
     let id = 0;
     const draw = () => {
       const v = engine.mapView();
-      const k = SIZE / WORLD;
-      ctx.fillStyle = "#2c6076";
+      const at = (view.current ??= home(v));
+      const k = SIZE / at.side;
+      const X = (x: number) => (x - at.x) * k;
+      const Z = (z: number) => (z - at.z) * k;
+      // Onde ninguém andou ainda fica escuro.
+      ctx.fillStyle = "#1a1712";
       ctx.fillRect(0, 0, SIZE, SIZE);
-      ctx.drawImage(v.image, 0, 0, SIZE, SIZE);
+      v.paint(ctx, at.x, at.z, at.side, SIZE);
       // Bocas de caverna: arco escuro com contorno claro.
       for (const c of v.caves) {
         ctx.beginPath();
-        ctx.arc(c.x * k, c.z * k, 6.5, Math.PI, 0);
-        ctx.lineTo(c.x * k + 6.5, c.z * k + 6);
-        ctx.lineTo(c.x * k - 6.5, c.z * k + 6);
+        ctx.arc(X(c.x), Z(c.z), 6.5, Math.PI, 0);
+        ctx.lineTo(X(c.x) + 6.5, Z(c.z) + 6);
+        ctx.lineTo(X(c.x) - 6.5, Z(c.z) + 6);
         ctx.closePath();
         ctx.fillStyle = "#120d0a";
         ctx.strokeStyle = "#ffe6b8";
@@ -69,20 +82,20 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
       ctx.lineJoin = "round";
       for (const b of bosses) {
         ctx.beginPath();
-        ctx.arc(b.x * k, b.z * k, 10, 0, Math.PI * 2);
+        ctx.arc(X(b.x), Z(b.z), 10, 0, Math.PI * 2);
         ctx.fillStyle = b.color;
         ctx.strokeStyle = "#14100c";
         ctx.lineWidth = 5;
         ctx.stroke();
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(b.x * k, b.z * k, 4, 0, Math.PI * 2);
+        ctx.arc(X(b.x), Z(b.z), 4, 0, Math.PI * 2);
         ctx.fillStyle = "#14100c";
         ctx.fill();
       }
       for (const s of STOPS) {
         ctx.save();
-        ctx.translate(s.x * k, s.z * k);
+        ctx.translate(X(s.x), Z(s.z));
         ctx.rotate(Math.PI / 4);
         ctx.fillStyle = "#14100c";
         ctx.fillRect(-13, -13, 26, 26);
@@ -92,13 +105,13 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
         ctx.strokeStyle = "rgba(12,9,6,0.85)";
         ctx.lineWidth = 6;
         const half = ctx.measureText(s.name).width / 2 + 8;
-        const x = Math.max(half, Math.min(SIZE - half, s.x * k));
-        ctx.strokeText(s.name, x, s.z * k + 44);
+        const x = X(s.x) < 0 || X(s.x) > SIZE ? X(s.x) : Math.max(half, Math.min(SIZE - half, X(s.x)));
+        ctx.strokeText(s.name, x, Z(s.z) + 44);
         ctx.fillStyle = "#fff";
-        ctx.fillText(s.name, x, s.z * k + 44);
+        ctx.fillText(s.name, x, Z(s.z) + 44);
       }
       ctx.save();
-      ctx.translate(v.x * k, v.z * k);
+      ctx.translate(X(v.x), Z(v.z));
       ctx.rotate(-v.yaw);
       ctx.fillStyle = "#fff";
       ctx.strokeStyle = "#14100c";
@@ -113,11 +126,35 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
       ctx.fill();
       ctx.restore();
     };
+    redraw.current = draw;
     draw();
     // O mapa ainda pode estar sendo desenhado nos primeiros segundos.
     id = window.setInterval(draw, 400);
     return () => window.clearInterval(id);
   }, [engine, bosses]);
+
+  const zoom = (f: number) => {
+    const v = view.current;
+    if (!v) return;
+    const side = Math.min(8192, Math.max(256, v.side * f));
+    view.current = { x: v.x + (v.side - side) / 2, z: v.z + (v.side - side) / 2, side };
+    redraw.current();
+  };
+  const locate = () => {
+    const v = engine.mapView();
+    const side = Math.min(view.current?.side ?? WORLD, WORLD);
+    view.current = { x: v.x - side / 2, z: v.z - side / 2, side };
+    redraw.current();
+  };
+  const slide = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const v = view.current;
+    if (!drag.current || !v) return;
+    const k = v.side / e.currentTarget.clientWidth;
+    v.x -= (e.clientX - drag.current.x) * k;
+    v.z -= (e.clientY - drag.current.y) * k;
+    drag.current = { x: e.clientX, y: e.clientY };
+    redraw.current();
+  };
 
   const go = (s: Stop) => () => {
     engine.travel(s.tx, s.tz, s.yaw);
@@ -127,7 +164,30 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center overflow-y-auto bg-bg/95 p-4" role="dialog" aria-label="Mapa do mundo">
       <div className="flex max-h-full w-full max-w-md flex-col gap-3 landscape:max-w-3xl landscape:flex-row">
-        <canvas ref={ref} width={SIZE} height={SIZE} className="aspect-square w-full rounded-lg border border-line landscape:h-[80vh] landscape:w-auto" />
+        <div className="relative shrink-0">
+          <canvas
+            ref={ref}
+            width={SIZE}
+            height={SIZE}
+            aria-label="Mapa. Arraste para ver outros lugares."
+            className="aspect-square w-full cursor-grab touch-none rounded-lg border border-line landscape:h-[80vh] landscape:w-auto"
+            onPointerDown={(e) => {
+              drag.current = { x: e.clientX, y: e.clientY };
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+            }}
+            onPointerMove={slide}
+            onPointerUp={() => (drag.current = null)}
+            onPointerCancel={() => (drag.current = null)}
+            onWheel={(e) => zoom(e.deltaY > 0 ? 1.25 : 0.8)}
+          />
+          <div className="absolute right-2 bottom-2 flex flex-col gap-2">
+            {([["Aproximar", Plus, () => zoom(0.67)], ["Afastar", Minus, () => zoom(1.5)], ["Onde estou", LocateFixed, locate]] as const).map(([label, Icon, run]) => (
+              <button key={label} type="button" aria-label={label} onClick={run} className="flex size-11 items-center justify-center rounded-lg border border-line bg-bg/90 text-fg">
+                <Icon className="size-5" />
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2 landscape:max-h-[80vh] landscape:overflow-y-auto">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-xl text-fg">Viajar</h2>
@@ -135,7 +195,7 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
               <X className="size-5" />
             </button>
           </div>
-          <p className="text-xs text-muted">Os arcos escuros são bocas de caverna e os círculos são covis de boss. A mais perto fica a poucos passos da fogueira.</p>
+          <p className="text-xs text-muted">Os arcos escuros são bocas de caverna e os círculos são covis de boss. A boca mais perto fica a poucos passos da fogueira. Fora do continente o mundo não acaba: o mapa guarda por onde você passou.</p>
           {STOPS.map((s) => (
             <Row key={s.name} stop={s} onGo={go(s)} />
           ))}

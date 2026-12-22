@@ -26,6 +26,10 @@ export type HeroMotion = {
   flinch?: { id: string; u: number } | null;
   dead?: { id: string; u: number } | null;
   glide?: boolean;
+  /** O golpe em `clip` é uma cambalhota: o corpo gira em torno do quadril, não dos pés. */
+  tumble?: boolean;
+  /** Dentro d'água: o jeito de nadar, a fase da braçada e o rumo para baixo. */
+  swim?: { mode: "boia" | "nado" | "mergulho" | "arranco" | "salto"; phase: number; tilt: number; u: number } | null;
   /** Já em combate: arma em guarda. Fora dele, o corpo relaxa. */
   alert?: number;
 };
@@ -151,6 +155,10 @@ const smooth = (x: number, a: number, b: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Canais que dão voltas inteiras. Nadando, os braços também dão. */
+const SPINS = [CH.t, CH.f, CH.q];
+const SPINS_WET = [CH.t, CH.f, CH.q, CH.rx, CH.lx];
+
 /** O corpo do herói: um osso só por junta, uma malha com pele e a arma na mão. */
 export class Hero {
   readonly group = new THREE.Group();
@@ -192,6 +200,9 @@ export class Hero {
   private lastYaw = 0;
   private swayY = 0;
   private lastVy = 0;
+  /** Corpo deitado pela água; entra e sai devagar. */
+  private prone = 0;
+  private swam = false;
 
   constructor(readonly soul: Soulful, o: { shadow?: boolean; ghost?: number } = {}) {
     const cls = classById(soul.cls);
@@ -380,6 +391,58 @@ export class Hero {
     }
   }
 
+  /** Braçada, batida de perna e o corpo deitado. Devolve o quanto ele inclina. */
+  private stroke(s: NonNullable<HeroMotion["swim"]>, t: number): number {
+    const a = this.aim;
+    const w = s.phase;
+    const sin = Math.sin(w);
+    if (s.mode === "boia") {
+      // De pé na água: braços varrem de lado, pernas pedalam desencontradas.
+      a.set([0.75 + sin * 0.12, 0, -1 - Math.sin(w * 0.5) * 0.35, 0.5, 0.75 - sin * 0.12, 0, 1 + Math.sin(w * 0.5) * 0.35, 0.5, 0.12, Math.sin(w * 0.5) * 0.08, 0], 0);
+      a.set([0.62 + sin * 0.38, 0.62 - sin * 0.38, 1 + Math.cos(w) * 0.5, 1 - Math.cos(w) * 0.5, 0.18], CH.gl);
+      a[CH.hx] = -0.1;
+      a[CH.hy] = Math.sin(t * 0.7) * 0.25;
+      return 0.14;
+    }
+    if (s.mode === "nado") {
+      // Crawl: um braço entra enquanto o outro puxa, o tronco rola e a cabeça sai para respirar.
+      const arm = w * 0.5;
+      const lift = (p: number) => Math.max(0, -Math.sin(p));
+      a.set([3 - (arm % TAU), 0, -0.15 - lift(arm) * 0.45, 0.15 + lift(arm) * 1.2, 3 - ((arm + Math.PI) % TAU), 0, 0.15 + lift(arm + Math.PI) * 0.45, 0.15 + lift(arm + Math.PI) * 1.2, 0.02, 0, 0], 0);
+      const kick = Math.sin(w * 1.5);
+      a.set([kick * 0.34, -kick * 0.34, 0.22 + Math.max(0, -kick) * 0.4, 0.22 + Math.max(0, kick) * 0.4, 0.05], CH.gl);
+      a[CH.u] = 0.36;
+      a[CH.t] = Math.cos(arm) * 0.42;
+      a[CH.hx] = -0.55;
+      a[CH.hy] = Math.cos(arm) > 0.55 ? 0.7 : 0;
+      return 1.38;
+    }
+    if (s.mode === "salto") {
+      // De cabeça: braços juntos na frente, corpo em linha.
+      const k = clamp(s.u);
+      a.set([1.2 + k * 1.95, 0, -0.35 + k * 0.4, 0.4 * (1 - k), 1.2 + k * 1.95, 0, 0.35 - k * 0.4, 0.4 * (1 - k), 0.35 * (1 - k), 0, 0, 0.5 * (1 - k), 0.3 * (1 - k), 0.7 * (1 - k), 0.6 * (1 - k), 0.02], 0);
+      a[CH.hx] = -0.2 + k * 0.35;
+      return k * 2.35;
+    }
+    if (s.mode === "arranco") {
+      const k = clamp(s.u * 3);
+      a.set([3.1 * k, 0, 0.1, 0.1, 3.1 * k, 0, -0.1, 0.1, 0, 0, 0, Math.sin(t * 26) * 0.16, Math.sin(t * 26) * 0.16, 0.2, 0.2, 0], 0);
+      a[CH.t] = s.u * TAU * 1.5;
+      return 1.5 + s.tilt;
+    }
+    // Peito, por baixo d'água: estica, abre os braços, junta e chuta como sapo.
+    const u = (w / TAU) % 1;
+    const pull = smooth(u, 0.18, 0.5) * (1 - smooth(u, 0.6, 0.88));
+    const tuck = smooth(u, 0.4, 0.66) * (1 - smooth(u, 0.7, 0.86));
+    a.set([3.05 - pull * 1.75, 0, 0.08 - pull * 1.05 + tuck * 0.75, 0.05 + tuck * 1.7, 3.05 - pull * 1.75, 0, -0.08 + pull * 1.05 - tuck * 0.75, 0.05 + tuck * 1.7], 0);
+    a.set([0.02 + tuck * 0.15, 0, 0], 8);
+    const wave = Math.sin(w * 2) * 0.1 * (1 - tuck);
+    a.set([wave + tuck * 1.15, wave + tuck * 1.15, 0.12 + tuck * 1.75, 0.12 + tuck * 1.75, 0.06 + tuck * 0.55], CH.gl);
+    a[CH.hx] = -0.45 + tuck * 0.2;
+    a[CH.u] = (pull - tuck) * 0.05;
+    return 1.42 + s.tilt;
+  }
+
   pose(m: HeroMotion) {
     const b = this.bones;
     const d = this.dims;
@@ -425,6 +488,30 @@ export class Hero {
       rate = 46;
     } else aim.set(this.base);
 
+    // Nadando, um golpe usa os braços do golpe e as pernas da água.
+    const swim = m.dead || m.roll !== "none" ? null : m.swim;
+    let lay = 0;
+    if (swim) {
+      if (m.clip) {
+        const kick = Math.sin(swim.phase) * 0.4;
+        aim.set([0.4 + kick, 0.4 - kick, 0.8, 0.8], CH.gl);
+        lay = swim.mode === "boia" ? 0.1 : 0.55 + swim.tilt * 0.5;
+      } else {
+        aim.set(this.base);
+        aim.fill(0, CH.u, CH.hx);
+        lay = this.stroke(swim, m.t);
+        aim[CH.free] = aim[CH.or] = aim[CH.ol] = 1;
+        rate = 16;
+      }
+    }
+    this.prone += (lay - this.prone) * (this.fresh ? 1 : 1 - Math.exp(-m.dt * (swim ? 7 : 11)));
+    if (m.roll === "none" && !m.dead) spinX += this.prone;
+    const bare = !!swim && !m.clip;
+    if (bare !== this.swam) {
+      this.armR.visible = this.armL.visible = !bare;
+      this.swam = bare;
+    }
+
     if (m.flinch && !m.dead) {
       // Só o que muda entre a postura e o susto, por cima do golpe em curso.
       sampleClip(m.flinch.id, m.flinch.u, this.base, this.flinch);
@@ -436,7 +523,7 @@ export class Hero {
 
     const cur = this.cur;
     const k = this.fresh ? 1 : 1 - Math.exp(-Math.max(0.0005, m.dt) * rate);
-    for (const c of [CH.t, CH.f]) cur[c] += Math.round((aim[c] - cur[c]) / TAU) * TAU;
+    for (const c of swim ? SPINS_WET : SPINS) cur[c] += Math.round((aim[c] - cur[c]) / TAU) * TAU;
     for (let c = 0; c < CHANNELS; c++) cur[c] += (aim[c] - cur[c]) * k;
 
     // De lado, o quadril vira para o passo e o tronco continua no alvo.
@@ -473,18 +560,21 @@ export class Hero {
       return Math.max(th + 0.055, th + d.shin * Math.cos(g - kn) + d.sole) * Math.cos(spread);
     };
     const legs = Math.max(reach(c[CH.gl], c[CH.kl]), reach(c[CH.gr], c[CH.kr]));
-    const planted = m.roll === "roll" ? d.thigh + d.shin + d.sole : legs + c[CH.u];
+    const tall = d.thigh + d.shin + d.sole;
+    // Quanto mais virado, mais o corpo gira em torno do quadril.
+    const over = m.tumble ? Math.max(1 - Math.cos(c[CH.f]), 1 - Math.cos(c[CH.q])) / 2 : swim ? 1 : 0;
+    const planted = m.roll === "roll" ? tall : m.tumble || swim ? legs + (tall - legs) * over : legs + c[CH.u];
     this.hipY += (planted - this.hipY) * (this.fresh ? 1 : 1 - Math.exp(-m.dt * 42));
     b.hips.position.y = this.hipY;
 
     this.spin.rotation.set(spinX + c[CH.f], c[CH.t], c[CH.q]);
     const ball = m.roll === "roll" ? rollTuck(m.rollU) * (this.pivotY - 0.46) : 0;
-    this.spin.position.y = this.pivotY - ball - fall * (this.pivotY - 0.15 * (0.5 + d.bulk * 0.5));
+    this.spin.position.y = this.pivotY + (m.tumble || swim ? c[CH.u] : 0) - ball - fall * (this.pivotY - 0.15 * (0.5 + d.bulk * 0.5));
     if (m.dead) this.frame.position.y = -this.pivotY + fall * (this.pivotY - this.hipY);
     else this.frame.position.y = -this.pivotY;
 
     // Duas mãos na arma.
-    const wantIk = this.two && !this.tool && c[CH.free] < 0.5 && !m.dead && m.roll === "none" ? 1 : 0;
+    const wantIk = this.two && !this.tool && !bare && c[CH.free] < 0.5 && !m.dead && m.roll === "none" ? 1 : 0;
     this.ik += (wantIk - this.ik) * (this.fresh ? 1 : 1 - Math.exp(-m.dt * 16));
     if (this.ik > 0.02) this.reachGrip(this.ik);
 

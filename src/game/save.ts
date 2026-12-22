@@ -1,7 +1,7 @@
 import { MONSTER_KINDS, OLD_KINDS } from "@/game/bestiary";
 import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
 import { CLASSES } from "@/game/classes";
-import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION } from "@/game/world";
+import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION, rekey } from "@/game/world";
 import { BLOCKS, mendSoul, type BlockId, type Soul } from "@/game/content";
 
 export const SAVE_KEY = "nascente-save-v1";
@@ -23,6 +23,8 @@ export type Save = {
   bag: number[];
   placed: { k: number; t: number }[];
   carved: number[];
+  /** Buracos cavados onde a água entrou. */
+  flooded?: number[];
   threat: number[];
   kills: number;
   deaths: number;
@@ -51,6 +53,7 @@ export function loadSave(): Save | null {
     if (!raw) return null;
     const data = JSON.parse(raw) as Save;
     if (!data || data.v !== 1 || !data.soul) return null;
+    joinEdits(data);
     const soul = mendSoul(data.soul);
     if (!soul) return null;
     data.unborn = !CLASSES.some((c) => c.id === (data.soul as Partial<Soul>).cls);
@@ -67,11 +70,20 @@ export function loadSave(): Save | null {
     // Quem jogava antes da mineração recebe o material da primeira picareta, como quem nasce agora.
     if (!data.gear) emptyBag().forEach((n, i) => (data.bag[i] = Math.max(data.bag[i], n)));
     data.gear = readGear(data.gear);
+    if (data.map === 3) {
+      // O continente é o mesmo; só o número de cada célula mudou para o mundo não ter fim.
+      for (const p of data.placed ?? []) p.k = rekey(p.k);
+      data.carved = (data.carved ?? []).map(rekey);
+      data.gear.veins = data.gear.veins.map(([id, at]) => [rekey(id), at]);
+      data.gear.trees = data.gear.trees.map(([id, at, x, z]) => [rekey(id), at, x, z]);
+      data.map = WORLD_VERSION;
+    }
     if (data.map !== WORLD_VERSION) {
       // O mapa cresceu: a alma continua, as obras antigas voltam para a mochila.
       for (const p of data.placed ?? []) if (data.bag[p.t] !== undefined) data.bag[p.t] = Math.min(200, data.bag[p.t] + 1);
       data.placed = [];
       data.carved = [];
+      data.flooded = [];
       data.x = SPAWN_X;
       data.y = SPAWN_Y;
       data.z = SPAWN_Z;
@@ -84,11 +96,58 @@ export function loadSave(): Save | null {
   }
 }
 
-export function writeSave(save: Save) {
+const EDITS_KEY = "nascente-obras-v1";
+type Edits = { seed: number; placed: number[]; carved: number[]; flooded: number[] };
+
+/** `built`: houve obra desde a última vez. As obras moram numa chave à parte, que pesa mais. */
+export function writeSave(save: Save, built = true) {
+  const { placed, carved, flooded = [] } = save;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ ...save, unborn: undefined }));
+    const slim = { ...save, unborn: undefined, placed: [], carved: [], flooded: [], apart: true };
+    if (built) {
+      const edits: Edits = { seed: save.seed, placed: placed.flatMap((p) => [p.k, p.t]), carved, flooded };
+      localStorage.setItem(EDITS_KEY, JSON.stringify(edits));
+    }
+    localStorage.setItem(SAVE_KEY, JSON.stringify(slim));
   } catch {
-    /* quota — the world still runs */
+    /* sem espaço: o mundo segue rodando, e vale o último save */
+  }
+}
+
+/** Traz as obras de volta para o save, se elas foram gravadas à parte. */
+function joinEdits(data: Save & { apart?: boolean }) {
+  if (!data.apart) return;
+  delete data.apart;
+  const raw = JSON.parse(localStorage.getItem(EDITS_KEY) ?? "null") as Edits | null;
+  if (!raw || raw.seed !== data.seed) return;
+  data.placed = [];
+  for (let i = 0; i + 1 < raw.placed.length; i += 2) data.placed.push({ k: raw.placed[i], t: raw.placed[i + 1] });
+  data.carved = raw.carved;
+  data.flooded = raw.flooded;
+}
+
+const SEEN_KEY = "nascente-mapa-v1";
+/** Quadros do mapa que o save guarda: os vistos por último. */
+const SEEN_MAX = 4000;
+let seenSize = -1;
+
+/** Por onde se andou fora do continente, para o mapa lembrar. */
+export function loadSeen(seed: number): number[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "null") as { seed: number; ids: number[] } | null;
+    return raw && raw.seed === seed && Array.isArray(raw.ids) ? raw.ids.filter(Number.isFinite) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSeen(seed: number, seen: Set<number>) {
+  if (seen.size === seenSize) return;
+  seenSize = seen.size;
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify({ seed, ids: [...seen].slice(-SEEN_MAX) }));
+  } catch {
+    /* o mapa se repinta ao passar de novo */
   }
 }
 

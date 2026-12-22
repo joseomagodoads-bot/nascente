@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { TEX, TEX_COUNT, type Rgb } from "@/game/blocks";
+import { SPRITE, TEX, TEX_COUNT, type Rgb } from "@/game/blocks";
 import { clamp, hash01, step01 } from "@/game/noise";
 
 /**
@@ -376,7 +376,6 @@ function arrayTexture(data: Uint8Array<ArrayBuffer>, size: number, layers: numbe
   return t;
 }
 
-export const SPRITE = { leaf: 0, needle: 1, grass: 2, tall: 3, fern: 4, poppy: 5, daisy: 6, reed: 7, dry: 8, wheat: 9, thorn: 10, bell: 11 } as const;
 const SPRITES = 12;
 
 /** Folhagem recortada: tufo de folhas, capim, samambaia, flores, junco, trigo. */

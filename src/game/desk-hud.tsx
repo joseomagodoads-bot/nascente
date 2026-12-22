@@ -16,13 +16,13 @@ export const DESK_KEYS: [string[], string][] = [
   [["Mouse"], "Olhar em volta"],
   [["Clique"], "Golpe; segurar minera e corta"],
   [["Shift"], "Rolar; segurar corre"],
-  [["Espaço"], "Pular"],
+  [["Espaço"], "Pular; na água, segurar sobe"],
   [["1", "2", "3"], "Dons"],
   [["4"], "Ult"],
   [["Botão direito"], "Travar no alvo"],
   [["Roda"], "Aproximar a câmera"],
   [["I"], "Mochila"],
-  [["C"], "Fabricar perto da bancada"],
+  [["C"], "Fabricar perto da bancada; na água, segurar afunda"],
   [["B"], "Construir"],
   [["N"], "Mapa"],
   [["M"], "Menu"],
@@ -53,6 +53,40 @@ export function KeyList({ rows }: { rows: [string[], string][] }) {
   );
 }
 
+const AIM_COLOR = { "": "#ffffff", bloco: "#ffffff", cria: "#ff6a4d", nao: "#ff6a4d" } as const;
+
+/** Mira no centro exato da tela. Abre um pouco e muda de cor quando pega em algo. */
+export function Sight({ on }: { on: HudSnap["aimAt"] }) {
+  const gap = on ? 3 : 2;
+  const arm = on ? 6 : 5;
+  const bars = [
+    { width: arm, height: 2, left: gap, top: -1 },
+    { width: arm, height: 2, left: -gap - arm, top: -1 },
+    { width: 2, height: arm, left: -1, top: gap },
+    { width: 2, height: arm, left: -1, top: -gap - arm },
+  ];
+  return (
+    <span className="pointer-events-none absolute top-1/2 left-1/2 z-10 size-0" aria-hidden>
+      {bars.map((b, i) => (
+        <span key={i} className="absolute" style={{ ...b, background: AIM_COLOR[on], opacity: on ? 1 : 0.8, boxShadow: "0 0 0 1px rgba(10,12,14,0.55)" }} />
+      ))}
+    </span>
+  );
+}
+
+/** Ar que resta no mergulho. Some quando o peito está cheio. */
+export function Breath({ value }: { value: number }) {
+  const low = value < 0.3;
+  return (
+    <div className="pointer-events-none absolute top-[62%] left-1/2 z-10 w-36 -translate-x-1/2" role="meter" aria-label="Ar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
+      <p className={`mb-1 text-center text-xs font-semibold ${low ? "text-danger" : "text-fg"}`}>{value <= 0 ? "Sem ar" : "Ar"}</p>
+      <div className="h-1.5 overflow-hidden rounded-full bg-bg/80">
+        <div className="h-full rounded-full transition-[width] duration-100" style={{ width: `${value * 100}%`, background: low ? "var(--color-danger)" : "#9fe0ee" }} />
+      </div>
+    </div>
+  );
+}
+
 /** Rodapé do PC: dons com tecla e recarga, ou a fileira de blocos na construção. */
 export function DeskHud({
   hud,
@@ -80,16 +114,6 @@ export function DeskHud({
   if (!hud || quiet) return null;
   return (
     <>
-      {hud.build && (
-        <span
-          className="pointer-events-none absolute top-[46%] left-1/2 size-4 -translate-x-1/2 -translate-y-1/2"
-          aria-hidden
-        >
-          <span className="absolute top-1/2 left-0 h-px w-full bg-fg" />
-          <span className="absolute top-0 left-1/2 h-full w-px bg-fg" />
-        </span>
-      )}
-
       <div className="pointer-events-none absolute bottom-4 left-4 z-20 rounded-lg bg-bg/75 px-3 py-2.5">
         {hud.build ? (
           <KeyList rows={BUILD_KEYS} />

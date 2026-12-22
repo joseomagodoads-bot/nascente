@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { BiomeId } from "@/game/content";
+import { WATER } from "@/game/world";
 
 export type Air = {
   fog: number;
@@ -62,6 +63,11 @@ export type SkyUniforms = {
   uCover: { value: number };
   uLamp: { value: number };
   uNoise: { value: THREE.Texture | null };
+  /** Céu acima da água, que não muda quando a câmera mergulha. */
+  uAirLow: { value: THREE.Color };
+  uAirHigh: { value: THREE.Color };
+  /** 1 com a câmera debaixo d'água. */
+  uDeep: { value: number };
 };
 
 /** Ar das cavernas, da camada rasa à funda. */
@@ -70,6 +76,15 @@ const CAVE_AIR = [
   { fog: 0x221b38, light: 0xb4acec, ground: 0x6d6296, near: 5, far: 64 },
   { fog: 0x3a160e, light: 0xeab49a, ground: 0xb8603a, near: 5, far: 70 },
 ];
+
+/** Cor da água por dentro e até onde se enxerga nela. */
+const SEA: Partial<Record<BiomeId, { fog: number; far: number }>> & { rest: { fog: number; far: number } } = {
+  rest: { fog: 0x14606c, far: 46 },
+  pantano: { fog: 0x3a4a24, far: 17 },
+  trevas: { fog: 0x23204e, far: 28 },
+  sagrado: { fog: 0x2f94a0, far: 60 },
+  vulcao: { fog: 0x4a3a34, far: 22 },
+};
 
 /** Um dia inteiro dura 24 minutos. A noite passa três vezes mais rápido. */
 const DAY = 24 * 60;
@@ -101,6 +116,9 @@ export class Atmosphere {
     uCover: { value: 0.4 },
     uLamp: { value: 1 },
     uNoise: { value: null },
+    uAirLow: { value: new THREE.Color() },
+    uAirHigh: { value: new THREE.Color() },
+    uDeep: { value: 0 },
   };
   /** Hora do dia, 0 a 24. */
   hour = DAWN;
@@ -125,6 +143,8 @@ export class Atmosphere {
   private started = false;
   /** 0 a céu aberto, 1 dentro da caverna. */
   under = 0;
+  /** 1 com a câmera debaixo d'água. */
+  deep = 0;
   private readonly caveFog = new THREE.Color(CAVE_AIR[0].fog);
   private caveFar = 70;
   private openNear = 36;
@@ -140,7 +160,7 @@ export class Atmosphere {
       vertexShader: `varying vec3 vDir;
         void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }`,
       fragmentShader: `varying vec3 vDir;
-        uniform vec3 uLow; uniform vec3 uHigh; uniform vec3 uSunGlow; uniform vec3 uSunDir; uniform float uDay; uniform float uCover; uniform float uTime; uniform sampler2D uNoise;
+        uniform vec3 uLow; uniform vec3 uHigh; uniform vec3 uSunGlow; uniform vec3 uSunDir; uniform float uDay; uniform float uCover; uniform float uTime; uniform float uDeep; uniform sampler2D uNoise;
         float puff(vec2 p) {
           return texture2D(uNoise, p).r * 0.66 + texture2D(uNoise, p * 2.7 + uTime * 0.0006).g * 0.24 + texture2D(uNoise, p * 7.3).g * 0.1;
         }
@@ -148,6 +168,9 @@ export class Atmosphere {
           vec3 d = normalize(vDir);
           float s = max(0.0, dot(d, uSunDir));
           vec3 c = mix(uLow, uHigh, smoothstep(-0.02, 0.6, d.y));
+          if (uDeep > 0.9) { gl_FragColor = vec4(c, 1.0);
+            #include <colorspace_fragment>
+            return; }
           // Halo largo, clarão e disco.
           c += uSunGlow * (pow(s, 5.0) * 0.16 + pow(s, 36.0) * 0.3);
           float disc = smoothstep(0.99925, 0.9996, s) * step(-0.02, uSunDir.y);
@@ -206,6 +229,7 @@ export class Atmosphere {
   }
 
   setShadow(size: number) {
+    if (size === this.mapSize && this.sun.shadow.map) return;
     this.mapSize = size;
     this.sun.shadow.mapSize.set(size, size);
     this.sun.shadow.map?.dispose();
@@ -213,7 +237,7 @@ export class Atmosphere {
   }
 
   /** Mistura para o ar do bioma. `snap` pula a transição (nascer, renascer). */
-  update(dt: number, t: number, id: BiomeId, camera: THREE.Vector3, x: number, y: number, z: number, snap = false, depth = 0) {
+  update(dt: number, t: number, id: BiomeId, camera: THREE.Vector3, x: number, y: number, z: number, snap = false, depth = 0, sight = 1e3, sunk = false) {
     const air = AIR[id];
     const k = snap || !this.started ? 1 : 1 - Math.exp(-dt * 0.8);
     this.started = true;
@@ -269,7 +293,10 @@ export class Atmosphere {
       this.caveFar += (cave.far - this.caveFar) * fast;
     }
     this.fog.near = this.openNear + (cave.near - this.openNear) * dark;
-    this.fog.far = this.openFar + (this.caveFar - this.openFar) * dark;
+    // A neblina fecha antes da beira do que já foi montado: nada aparece do nada.
+    const open = Math.min(this.openFar, sight * 0.92);
+    this.fog.near = Math.min(this.fog.near, open * 0.3);
+    this.fog.far = open + (this.caveFar - open) * dark;
     if (dark > 0.002) {
       this.fog.color.lerp(this.caveFog, dark);
       sky.uHigh.value.lerp(this.caveFog, dark);
@@ -279,6 +306,27 @@ export class Atmosphere {
       this.hemi.groundColor.lerp(this.tmp.set(cave.ground), dark);
       this.hemi.intensity += (2.9 - this.hemi.intensity) * dark;
       sky.uLamp.value += (2.6 - sky.uLamp.value) * dark;
+    }
+
+    sky.uAirLow.value.copy(this.fog.color);
+    sky.uAirHigh.value.copy(sky.uHigh.value);
+    // A câmera cruzou a superfície: tudo muda na hora, como num mergulho de verdade.
+    this.deep += ((sunk ? 1 : 0) - this.deep) * (snap ? 1 : 1 - Math.exp(-dt * 16));
+    if (this.deep < 0.01 && !sunk) this.deep = 0;
+    sky.uDeep.value = this.deep;
+    if (this.deep > 0) {
+      const sea = SEA[id] ?? SEA.rest;
+      const w = this.deep;
+      const dim = 0.1 + day * 0.9;
+      // Quanto mais fundo, mais escuro.
+      const gloom = Math.exp(-Math.max(0, SURFACE_Y - camera.y) * 0.055);
+      this.tmp.set(sea.fog).multiplyScalar(dim * (0.35 + 0.65 * gloom));
+      this.fog.color.lerp(this.tmp, w);
+      sky.uHigh.value.lerp(this.tmp, w);
+      this.fog.near += (0.5 - this.fog.near) * w;
+      this.fog.far += (sea.far - this.fog.far) * w;
+      this.hemi.color.lerp(this.tmp.set(0x9fe0e4), w * 0.6);
+      this.sun.intensity *= 1 - w * 0.35;
     }
 
     this.dome.position.copy(camera);
@@ -330,6 +378,7 @@ export class Atmosphere {
   }
 }
 
+const SURFACE_Y = WATER - 0.14;
 const MOTE_BOX = 22;
 const MOTE_TALL = 9;
 

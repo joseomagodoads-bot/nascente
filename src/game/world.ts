@@ -3,9 +3,11 @@ import { DEFS, M, ORES, ORE_BLOCK, PLACED, type Rgb, type VeinOre } from "@/game
 import { clamp, fbm, h32, hash01, ridge, rng, smooth, step01 } from "@/game/noise";
 import { Blueprint, CARVE, CITY_WALL, DEMON_YARD, HOLY_YARD, MINIS, SITES, type Site, SMITHY as SMITHY_LOT } from "@/game/structures";
 
+/** Lado do continente central, desenhado à mão: cidade, castelo, covis e fogueira. */
 export const WORLD = 1024;
+/** Até onde se anda a partir do zero, em cada direção. Dali em diante faltam casas decimais ao aparelho. */
+export const LIMIT = 500_000;
 export const CHUNK = 16;
-export const CHUNKS = WORLD / CHUNK;
 export const MAX_Y = 144;
 /** Rocha abaixo do nível antigo do mar: é o espaço do subsolo. */
 export const BASE = 40;
@@ -17,10 +19,9 @@ export const SPAWN_Y = BASE + 24;
 /** Centro da ferraria de Valdória, em blocos do mundo. */
 export const SMITHY = { x: SITES[0].x + SMITHY_LOT.dx, z: SITES[0].z + SMITHY_LOT.dz };
 /** Muda quando o mapa muda: saves de outro mapa perdem as obras, não a alma. */
-export const WORLD_VERSION = 3;
+export const WORLD_VERSION = 4;
 
 const B = { floresta: 0, pantano: 1, deserto: 2, gelo: 3, trevas: 4, sagrado: 5, vulcao: 6 } as const;
-const EDGE = 9;
 
 /** Centros de bioma. As construções grandes puxam o próprio bioma. */
 const CENTERS: { x: number; z: number; b: number }[] = [
@@ -32,6 +33,15 @@ const CENTERS: { x: number; z: number; b: number }[] = [
   { x: 200, z: 770, b: B.pantano },
   { x: 820, z: 790, b: B.deserto },
   ...SITES.map((s) => ({ x: s.x, z: s.z, b: BIOMES.findIndex((b) => b.id === s.biome) })),
+];
+
+/** Fora do continente há um centro de bioma em cada casa desta grade. */
+const REGION = 320;
+/** Biomas possíveis em terra fria, amena e quente. A floresta aparece em todas. */
+const CLIMES = [
+  [B.gelo, B.gelo, B.floresta, B.sagrado, B.trevas],
+  [B.floresta, B.floresta, B.pantano, B.sagrado, B.trevas],
+  [B.deserto, B.deserto, B.floresta, B.vulcao, B.pantano],
 ];
 
 const VOLCANO = { x: 300, z: 100, r: 104 };
@@ -95,17 +105,58 @@ export type Chunk = {
   lights: number[];
 };
 
+/** O que muda no mundo por ação do jogador. Serve para manter duas cópias iguais. */
+export type Edit = { k: number; t: number; cut: boolean } | { tree: number; down: boolean };
+
 export type Tree = { x: number; z: number; y: number; kind: number; h: number; r: number; log: number; leaf: number; roll: number };
 type MiniSpot = { x: number; z: number; y: number; r: number; name: string; plan: () => Blueprint };
 
+const SPAN = 2 ** 20;
+const HALF = SPAN / 2;
+
+/** Número único de uma célula. Aceita coordenada negativa. */
 export function cellKey(x: number, y: number, z: number): number {
-  return x + z * WORLD + y * WORLD * WORLD;
+  return x + HALF + (z + HALF) * SPAN + y * SPAN * SPAN;
 }
+
+/** Desfaz `cellKey`: [x, y, z]. */
+export function cellAt(k: number): [number, number, number] {
+  return [(k % SPAN) - HALF, Math.floor(k / (SPAN * SPAN)), (Math.floor(k / SPAN) % SPAN) - HALF];
+}
+
+/** Traz para o formato de hoje o número de uma célula gravada quando o mapa tinha borda. */
+export function rekey(old: number): number {
+  return cellKey(old % WORLD, Math.floor(old / (WORLD * WORLD)), Math.floor(old / WORLD) % WORLD);
+}
+
+const LANE = 2 ** 16;
+
+/** Número único de um pedaço (ou de qualquer casa de grade grossa). */
+export function chunkId(cx: number, cz: number): number {
+  return cx + LANE / 2 + (cz + LANE / 2) * LANE;
+}
+
+export function chunkX(id: number): number {
+  return (id % LANE) - LANE / 2;
+}
+
+export function chunkZ(id: number): number {
+  return Math.floor(id / LANE) - LANE / 2;
+}
+
+/** Quanto um ponto está para fora do continente central. Negativo = dentro. */
+function beyond(x: number, z: number): number {
+  return Math.max(-x, -z, x - WORLD + 1, z - WORLD + 1);
+}
+
+type Centre = { x: number; z: number; b: number };
 
 export class World {
   readonly seed: number;
   readonly placed = new Map<number, number>();
   readonly carved = new Set<number>();
+  /** Células cavadas onde a água entrou. */
+  readonly flooded = new Set<number>();
   readonly lairs: Lair[] = [
     { biome: "floresta", x: 640, z: 640, r: 11 },
     { biome: "pantano", x: 196, z: 812, r: 11 },
@@ -129,8 +180,15 @@ export class World {
   readonly felled = new Set<number>();
   private readonly links = new Map<number, Link | null>();
   private readonly lairY: number[];
-  private readonly chunks: (Chunk | undefined)[] = new Array(CHUNKS * CHUNKS);
-  private live: number[] = [];
+  private readonly chunks = new Map<number, Chunk>();
+  private last: Chunk | null = null;
+  /** Células mexidas em cada pedaço, para gerar sem percorrer as obras do mundo todo. */
+  private readonly marks = new Map<number, Set<number>>();
+  private readonly regions = new Map<number, Centre[]>();
+  /** Sobe a cada bloco posto ou tirado. */
+  changes = 0;
+  /** Avisa quem mantém outra cópia do mundo. */
+  onEdit: ((e: Edit) => void) | null = null;
   private readonly plans = new Map<string, Blueprint>();
   private readonly minis = new Map<number, MiniSpot | null>();
 
@@ -138,6 +196,9 @@ export class World {
   private pH = 0;
   private pB = 0;
   private pRoad = 99;
+  /** Vulcão mais perto do último ponto visto por `climate`. */
+  private pVx = VOLCANO.x;
+  private pVz = VOLCANO.z;
   private readonly pW = new Float32Array(7);
 
   constructor(seed: number) {
@@ -157,12 +218,20 @@ export class World {
     const wz = z + (fbm(x * 0.011, z * 0.011, s + 8) - 0.5) * 110 + (smooth(x * 0.06, z * 0.06, s + 9) - 0.5) * 14;
     const w = this.pW.fill(0);
     let best = 1e9;
-    for (const c of CENTERS) best = Math.min(best, Math.hypot(wx - c.x, wz - c.z));
-    for (const c of CENTERS) {
-      const d = Math.hypot(wx - c.x, wz - c.z) - best;
+    let hot = 1e9;
+    const centres = this.centres(x, z);
+    for (const c of centres) best = Math.min(best, Math.hypot(wx - c.x, wz - c.z));
+    for (const c of centres) {
+      const at = Math.hypot(wx - c.x, wz - c.z);
+      const d = at - best;
       if (d < 44) w[c.b] = Math.max(w[c.b], (1 - d / 44) ** 2);
+      if (c.b === B.vulcao && at < hot) {
+        hot = at;
+        this.pVx = c.x;
+        this.pVz = c.z;
+      }
     }
-    for (const site of SITES) {
+    if (beyond(x, z) < 0) for (const site of SITES) {
       const near = 1 - step01(site.flat + 4, site.flat + 40, Math.hypot(x - site.x, z - site.z));
       if (near <= 0) continue;
       const own = BIOMES.findIndex((b) => b.id === site.biome);
@@ -177,6 +246,40 @@ export class World {
     }
     for (let i = 0; i < 7; i++) w[i] /= sum;
     this.pB = top;
+  }
+
+  /** Centros de bioma que podem mandar neste ponto. */
+  private centres(x: number, z: number): Centre[] {
+    const gx = Math.floor(x / REGION);
+    const gz = Math.floor(z / REGION);
+    const key = chunkId(gx, gz);
+    const seen = this.regions.get(key);
+    if (seen) return seen;
+    const all: Centre[] = [...CENTERS];
+    for (let j = gz - 2; j <= gz + 2; j++) for (let i = gx - 2; i <= gx + 2; i++) {
+      const c = this.centreIn(i, j);
+      if (c) all.push(c);
+    }
+    // A fronteira ondula até 62 blocos: conta a casa com essa folga.
+    const x0 = gx * REGION - 62;
+    const z0 = gz * REGION - 62;
+    const x1 = x0 + REGION + 124;
+    const z1 = z0 + REGION + 124;
+    const most = Math.min(...all.map((c) => Math.hypot(Math.max(c.x - x0, x1 - c.x), Math.max(c.z - z0, z1 - c.z))));
+    const out = all.filter((c) => Math.hypot(Math.max(0, x0 - c.x, c.x - x1), Math.max(0, z0 - c.z, c.z - z1)) <= most + 44);
+    this.regions.set(key, out);
+    return out;
+  }
+
+  /** O centro de bioma sorteado para uma casa fora do continente. */
+  private centreIn(i: number, j: number): Centre | null {
+    const s = this.seed;
+    const x = Math.floor((i + 0.2 + hash01(i, j, s + 401) * 0.6) * REGION);
+    const z = Math.floor((j + 0.2 + hash01(i, j, s + 402) * 0.6) * REGION);
+    if (beyond(x, z) < 160) return null;
+    const warm = smooth(i * 0.45 + 0.3, j * 0.45 + 0.7, s + 403);
+    const pool = CLIMES[warm < 0.4 ? 0 : warm < 0.6 ? 1 : 2];
+    return { x, z, b: pool[Math.floor(hash01(i, j, s + 404) * pool.length)] };
   }
 
   /** Relevo próprio de cada bioma, já misturado. Usa os pesos de `climate`. */
@@ -200,10 +303,16 @@ export class World {
       h += w[5] * (step + step01(0.62, 1, (t - step) / 5) * 5);
     }
     if (w[6]) {
-      const d = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
+      const d = Math.hypot(x - this.pVx, z - this.pVz);
       const cone = Math.max(0, 1 - d / VOLCANO.r) ** 1.5 * 56;
       const y = 21 + ridge(x * 0.024, z * 0.024, s + 45) * 9 + cone;
       h += w[6] * (d < 26 ? Math.min(y, 56 + step01(17, 26, d) * 14) : y);
+    }
+    // Longe do continente há lagos largos e fundos.
+    const out = beyond(x, z);
+    if (out > 40 && w[6] < 0.5) {
+      const sea = (1 - step01(0.31, 0.4, fbm(x * 0.0026, z * 0.0026, s + 95))) * step01(40, 170, out);
+      if (sea > 0) h += (7 + n * 5 - h) * sea;
     }
     // Rios que cortam o mapa.
     if (w[2] < 0.6 && w[6] < 0.5) {
@@ -220,18 +329,16 @@ export class World {
   private probe(x: number, z: number) {
     this.climate(x, z);
     let h = this.shape(x, z);
-    const s = this.seed;
-    const shore = Math.min(x, z, WORLD - 1 - x, WORLD - 1 - z) + (fbm(x * 0.03, z * 0.03, s + 90) - 0.5) * 36;
-    h += (BASE + 11 - h) * (1 - step01(14, 46, shore));
+    const wild = beyond(x, z) > 60;
     const flat = (cx: number, cz: number, r0: number, r1: number, y: number) => {
       const d = Math.hypot(x + 0.5 - cx, z + 0.5 - cz);
       if (d < r1) h = y + 0.5 + (h - y - 0.5) * step01(r0, r1, d);
     };
     for (const m of this.minisNear(x, z)) flat(m.x, m.z, m.r + 1, m.r + 9, m.y);
-    this.pRoad = this.roadAt(x, z);
+    this.pRoad = wild ? 99 : this.roadAt(x, z);
     if (this.pRoad < 16) h = this.roadY + 0.5 + (h - this.roadY - 0.5) * step01(3, 16, this.pRoad);
-    for (let i = 0; i < this.lairs.length; i++) if (i !== 4 && i !== 5) flat(this.lairs[i].x, this.lairs[i].z, 14, 28, this.lairY[i]);
-    for (let i = 1; i < 3; i++) {
+    if (!wild) for (let i = 0; i < this.lairs.length; i++) if (i !== 4 && i !== 5) flat(this.lairs[i].x, this.lairs[i].z, 14, 28, this.lairY[i]);
+    if (!wild) for (let i = 1; i < 3; i++) {
       // Cratera com borda alta: por fora só se vê um morro.
       const l = this.secretLairs[i];
       const d = Math.hypot(x + 0.5 - l.x, z + 0.5 - l.z);
@@ -241,11 +348,14 @@ export class World {
       if (d < 33) h = WATER + 4.5 + (rim - WATER - 4.5) * clamp((d - 16) / 17, 0, 1);
     }
     for (const l of this.linksNear(0, x, z)) flat(l.x + 0.5, l.z + 0.5, 11, 24, l.top);
-    flat(SPAWN_X, SPAWN_Z, 13, 34, SPAWN_Y);
-    for (const site of SITES) flat(site.x, site.z, site.flat, site.flat + 34, site.y + 1);
-    const city = Math.hypot(x - CITY.x, z - CITY.z);
-    if (city > CITY_WALL + 1.5 && city < CITY_WALL + 10) h = BASE + 15.5;
-    this.pH = clamp(Math.floor(h), 4, MAX_Y - 26);
+    if (!wild) {
+      flat(SPAWN_X, SPAWN_Z, 13, 34, SPAWN_Y);
+      for (const site of SITES) flat(site.x, site.z, site.flat, site.flat + 34, site.y + 1);
+      const city = Math.hypot(x - CITY.x, z - CITY.z);
+      if (city > CITY_WALL + 1.5 && city < CITY_WALL + 10) h = BASE + 15.5;
+    }
+    // O leito mais fundo fica acima do teto das cavernas, que é desenhado à parte.
+    this.pH = clamp(Math.floor(h), CAVE_TOP + 2, MAX_Y - 26);
   }
 
   private roadY = 0;
@@ -322,7 +432,7 @@ export class World {
       out[1] = M.LIME;
       out[2] = M.LIME;
     } else {
-      const d = Math.hypot(x - VOLCANO.x, z - VOLCANO.z);
+      const d = Math.hypot(x - this.pVx, z - this.pVz);
       const vein = Math.abs(fbm(x * 0.035, z * 0.035, s + 47) - 0.5);
       out[0] = (d > 14.6 && d < 17) || (d >= 17 &&  vein < 0.011 && this.pRoad > 5) ? M.LAVA : steep || patch > 0.6 ? M.BASALT : M.ASH;
       out[1] = M.BASALT;
@@ -373,7 +483,7 @@ export class World {
   }
 
   private miniIn(gx: number, gz: number): MiniSpot | null {
-    const key = gx + gz * 64;
+    const key = chunkId(gx, gz);
     const seen = this.minis.get(key);
     if (seen !== undefined) return seen;
     let spot: MiniSpot | null = null;
@@ -388,11 +498,12 @@ export class World {
       const y = Math.floor(this.shape(x, z));
       const far = (cx: number, cz: number, d: number) => Math.hypot(x - cx, z - cz) > d + kind.r;
       const ok =
-        Math.min(x, z, WORLD - x, WORLD - z) > 74 &&
+        // A antiga beira do mapa fica vazia: pode haver casa de jogador ali.
+        Math.abs(beyond(x, z) + 32) > 42 &&
         (swamp || y > WATER + 1) &&
         y < BASE + 60 &&
         far(SPAWN_X, SPAWN_Z, 40) &&
-        far(VOLCANO.x, VOLCANO.z, 40) &&
+        (this.pB !== B.vulcao || far(this.pVx, this.pVz, 40)) &&
         this.roadAt(x, z) > kind.r + 9 &&
         SITES.every((t) => far(t.x, t.z, t.flat + 22)) &&
         this.lairs.every((l) => far(l.x, l.z, 32)) &&
@@ -419,13 +530,16 @@ export class World {
     // `miniIn` sobrescreve o resultado do clima; guarda e devolve.
     const b = this.pB;
     const keep = KEEP_W;
+    const vx = this.pVx;
+    const vz = this.pVz;
     keep.set(this.pW);
     for (const [a, c] of [[gx, gz], [gx + sx, gz], [gx, gz + sz], [gx + sx, gz + sz]]) {
-      if (a < 0 || c < 0) continue;
       const m = this.miniIn(a, c);
       if (m && Math.hypot(x + 0.5 - m.x, z + 0.5 - m.z) < m.r * 1.5 + 9) out.push(m);
     }
     this.pB = b;
+    this.pVx = vx;
+    this.pVz = vz;
     this.pW.set(keep);
     return out;
   }
@@ -433,8 +547,8 @@ export class World {
   /** Mini construções dentro de um retângulo. */
   minisIn(x0: number, z0: number, x1: number, z1: number): MiniSpot[] {
     const out: MiniSpot[] = [];
-    for (let gz = Math.max(0, Math.floor((z0 - 24) / GRID)); gz <= Math.floor((z1 + 24) / GRID); gz++) {
-      for (let gx = Math.max(0, Math.floor((x0 - 24) / GRID)); gx <= Math.floor((x1 + 24) / GRID); gx++) {
+    for (let gz = Math.floor((z0 - 24) / GRID); gz <= Math.floor((z1 + 24) / GRID); gz++) {
+      for (let gx = Math.floor((x0 - 24) / GRID); gx <= Math.floor((x1 + 24) / GRID); gx++) {
         const m = this.miniIn(gx, gz);
         if (m && m.x + m.r >= x0 && m.x - m.r <= x1 && m.z + m.r >= z0 && m.z - m.r <= z1) out.push(m);
       }
@@ -455,12 +569,14 @@ export class World {
     const s = this.seed;
     const luck = hash01(x, z, s + 99);
     if (luck > 0.026) return null;
-    if (x < 10 || z < 10 || x > WORLD - 10 || z > WORLD - 10) return null;
-    for (const t of SITES) if (Math.hypot(x - t.x, z - t.z) < t.flat + (t.id === "cidade" ? 6 : 2)) return null;
-    if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < 14) return null;
-    for (const l of this.lairs) if (Math.hypot(x - l.x, z - l.z) < l.r + 5) return null;
-    for (const l of this.secretLairs) if (Math.hypot(x - l.x, z - l.z) < l.r + 4) return null;
-    if (this.felled.has(x + z * WORLD) || this.linksNear(0, x, z, 13).length) return null;
+    const wild = beyond(x, z) > 40;
+    if (!wild) {
+      for (const t of SITES) if (Math.hypot(x - t.x, z - t.z) < t.flat + (t.id === "cidade" ? 6 : 2)) return null;
+      if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < 14) return null;
+      for (const l of this.lairs) if (Math.hypot(x - l.x, z - l.z) < l.r + 5) return null;
+      for (const l of this.secretLairs) if (Math.hypot(x - l.x, z - l.z) < l.r + 4) return null;
+    }
+    if (this.felled.has(cellKey(x, 0, z)) || this.linksNear(0, x, z, 13).length) return null;
     this.probe(x, z);
     const h = this.pH;
     const b = this.pB;
@@ -508,7 +624,7 @@ export class World {
       if (roll < 0.3) return { ...t, kind: 7, h: 3 + Math.floor(size * 4), r: 1, log: M.CRYSTAL, leaf: 0 };
       return { ...t, kind: size > 0.8 ? 3 : 0, h: size > 0.8 ? 10 : 6, r: size > 0.8 ? 5 : 3, log: M.BIRCH, leaf: M.GOLDLEAF };
     }
-    if (luck > 0.008 || Math.hypot(x - VOLCANO.x, z - VOLCANO.z) < 26) return null;
+    if (luck > 0.008 || Math.hypot(x - this.pVx, z - this.pVz) < 26) return null;
     if (roll < 0.45) return { ...t, kind: 5, h: 4 + Math.floor(size * 3), r: 2, log: M.DARKLOG, leaf: 0 };
     return { ...t, kind: 7, h: 2 + Math.floor(size * 6), r: 1, log: M.BASALT, leaf: 0 };
   }
@@ -618,47 +734,91 @@ export class World {
       if (!t) continue;
       const cells = new Set<number>();
       this.growTree(t, (px, py, pz) => cells.add(cellKey(px, py, pz)));
-      if (cells.has(cellKey(x, y, z))) return { id: t.x + t.z * WORLD, x: t.x, z: t.z, cells: [...cells] };
+      if (cells.has(cellKey(x, y, z))) return { id: cellKey(t.x, 0, t.z), x: t.x, z: t.z, cells: [...cells] };
     }
     return null;
   }
 
   /** Corta (`down`) ou faz renascer uma árvore. */
   fell(id: number, down: boolean) {
+    const [x, , z] = cellAt(id);
+    if (this.felled.has(id) === down) return;
+    this.felled.delete(id);
+    const t = this.treeAt(x, z);
     if (down) this.felled.add(id);
-    else this.felled.delete(id);
-    this.stale(id % WORLD, Math.floor(id / WORLD), 7);
+    this.onEdit?.({ tree: id, down });
+    // Sem outra cópia para refazer o pedaço inteiro, joga fora e gera de novo.
+    if (!this.onEdit || !t) return this.stale(x, z, 7);
+    const seen = new Set<Chunk>();
+    this.growTree(t, (px, py, pz, m) => {
+      const c = this.chunks.get(chunkId(px >> 4, pz >> 4));
+      const k = cellKey(px, py, pz);
+      if (!c || py < 0 || py >= MAX_Y || this.placed.has(k) || this.carved.has(k)) return;
+      const i = (px & 15) + (pz & 15) * CHUNK + py * 256;
+      if (down ? c.vox[i] !== m : c.vox[i] !== 0) return;
+      c.vox[i] = down ? 0 : m;
+      seen.add(c);
+    });
+    for (const c of seen) this.survey(c);
   }
 
   /** Desfaz as obras num quadrado de raio `r` e devolve os blocos postos ali (índice em BLOCKS). */
   restore(x: number, z: number, r: number): number[] {
-    const inside = (k: number) => Math.abs((k % WORLD) - x) <= r && Math.abs((Math.floor(k / WORLD) % WORLD) - z) <= r;
     const back: number[] = [];
-    for (const [k, t] of this.placed) if (inside(k)) {
-      back.push(t);
-      this.placed.delete(k);
+    for (let cz = (z - r) >> 4; cz <= (z + r) >> 4; cz++) for (let cx = (x - r) >> 4; cx <= (x + r) >> 4; cx++) {
+      const set = this.marks.get(chunkId(cx, cz));
+      if (!set) continue;
+      for (const k of [...set]) {
+        const [px, , pz] = cellAt(k);
+        if (Math.abs(px - x) > r || Math.abs(pz - z) > r) continue;
+        const t = this.placed.get(k);
+        if (t !== undefined) back.push(t);
+        this.placed.delete(k);
+        this.carved.delete(k);
+        this.flooded.delete(k);
+        this.remember(k);
+        this.onEdit?.({ k, t: -1, cut: false });
+      }
     }
-    for (const k of this.carved) if (inside(k)) this.carved.delete(k);
     this.stale(x, z, r);
     return back;
   }
 
+  /** Repete aqui o que foi feito na outra cópia do mundo. */
+  apply(e: Edit) {
+    if ("tree" in e) return this.fell(e.tree, e.down);
+    if (e.t >= 0) this.placed.set(e.k, e.t);
+    else this.placed.delete(e.k);
+    if (e.cut) this.carved.add(e.k);
+    else this.carved.delete(e.k);
+    this.remember(e.k);
+    const [x, , z] = cellAt(e.k);
+    this.stale(x, z, 0);
+  }
+
+  /** Anota (ou esquece) que a célula foi mexida. */
+  private remember(k: number) {
+    this.changes++;
+    const [x, , z] = cellAt(k);
+    const id = chunkId(x >> 4, z >> 4);
+    let set = this.marks.get(id);
+    if (this.placed.has(k) || this.carved.has(k)) {
+      if (!set) this.marks.set(id, (set = new Set()));
+      set.add(k);
+    } else if (set?.delete(k) && !set.size) this.marks.delete(id);
+  }
+
   /** Gera de novo, quando alguém pedir, os pedaços a até `r` blocos. */
   private stale(x: number, z: number, r: number) {
-    for (let cz = (z - r) >> 4; cz <= (z + r) >> 4; cz++) for (let cx = (x - r) >> 4; cx <= (x + r) >> 4; cx++) {
-      if (cx < 0 || cz < 0 || cx >= CHUNKS || cz >= CHUNKS) continue;
-      const i = cx + cz * CHUNKS;
-      if (!this.chunks[i]) continue;
-      this.chunks[i] = undefined;
-      this.live = this.live.filter((k) => k !== i);
-    }
+    this.last = null;
+    for (let cz = (z - r) >> 4; cz <= (z + r) >> 4; cz++) for (let cx = (x - r) >> 4; cx <= (x + r) >> 4; cx++) this.chunks.delete(chunkId(cx, cz));
   }
 
   // ---------------------------------------------------------------- cavernas
 
   /** Poço da camada `k` na casa (gx, gz) da grade. k = 0 abre na superfície. */
   private linkIn(k: number, gx: number, gz: number): Link | null {
-    const key = k + (gx + gz * 32) * 4;
+    const key = k + chunkId(gx, gz) * 4;
     const seen = this.links.get(key);
     if (seen !== undefined) return seen;
     const s = this.seed + 700 + k * 11;
@@ -672,7 +832,7 @@ export class World {
       z = m.z;
     }
     let link: Link | null = null;
-    if (Math.min(x, z, WORLD - x, WORLD - z) > 84 && (first || hash01(gx, gz, s + 2) < (k ? 0.85 : 0.66))) {
+    if (Math.abs(beyond(x, z) + 36) > 46 && (first || hash01(gx, gz, s + 2) < (k ? 0.85 : 0.66))) {
       const bot = this.rawFloor(k, x, z);
       if (k) link = { x, z, top: this.rawFloor(k - 1, x, z), bot };
       else {
@@ -691,10 +851,11 @@ export class World {
   /** Altura do chão se couber uma boca de caverna em (x, z); 0 se não couber. */
   private mouthHeight(x: number, z: number): number {
     const far = (cx: number, cz: number, d: number) => Math.hypot(x - cx, z - cz) > d;
-    if (this.roadAt(x, z) < 20 || !far(VOLCANO.x, VOLCANO.z, 60) || !far(SPAWN_X, SPAWN_Z, 38)) return 0;
+    if (this.roadAt(x, z) < 20 || !far(SPAWN_X, SPAWN_Z, 38)) return 0;
     if (!SITES.every((t) => far(t.x, t.z, t.flat + 30)) || !this.lairs.every((l) => far(l.x, l.z, 44))) return 0;
     if (!this.secretLairs.every((l) => far(l.x, l.z, 74))) return 0;
     this.climate(x, z);
+    if (this.pB === B.vulcao && !far(this.pVx, this.pVz, 60)) return 0;
     const y = Math.floor(this.shape(x, z));
     if (y <= WATER + 1 || y > BASE + 48) return 0;
     for (let i = 0; i < 8; i++) {
@@ -722,9 +883,11 @@ export class World {
     const out: Link[] = [];
     const b = this.pB;
     const w = this.pW.slice();
+    const vx = this.pVx;
+    const vz = this.pVz;
     for (let gz = Math.floor((z - reach - LINK) / LINK); gz <= Math.floor((z + reach) / LINK); gz++) {
       for (let gx = Math.floor((x - reach - LINK) / LINK); gx <= Math.floor((x + reach) / LINK); gx++) {
-        if (gx < 0 || gz < 0 || gx > 10 || gz > 10 || (k === 0 && gx === 5 && gz === 6)) continue;
+        if (k === 0 && gx === 5 && gz === 6) continue;
         const l = this.linkIn(k, gx, gz);
         if (l && Math.abs(l.x - x) <= reach && Math.abs(l.z - z) <= reach) out.push(l);
       }
@@ -733,6 +896,8 @@ export class World {
     const own = k === 0 ? this.linkIn(0, 5, 6) : null;
     if (own && Math.abs(own.x - x) <= reach && Math.abs(own.z - z) <= reach) out.push(own);
     this.pB = b;
+    this.pVx = vx;
+    this.pVz = vz;
     this.pW.set(w);
     return out;
   }
@@ -742,7 +907,7 @@ export class World {
     return this.linksNear(0, x, z, reach);
   }
 
-  /** Todas as bocas de caverna do mapa. */
+  /** Todas as bocas de caverna do continente central. */
   entrances(): { x: number; z: number }[] {
     const out: Link[] = [];
     for (let gz = 0; gz <= 10; gz++) for (let gx = 0; gx <= 10; gx++) {
@@ -760,8 +925,6 @@ export class World {
   private cTop = 0;
   /** A camada `k` está aberta em (x, z)? Deixa piso e teto em cFloor e cTop. */
   private caveCol(k: number, x: number, z: number, ends: { x: number; z: number; y: number }[]): boolean {
-    const edge = Math.min(x, z, WORLD - x, WORLD - z);
-    if (edge < 66) return false;
     const s = this.seed + 740 + k * 20;
     let y = this.rawFloor(k, x, z);
     let wide = 0;
@@ -805,7 +968,7 @@ export class World {
       const d = min + Math.random() * (max - min);
       const px = Math.floor(x + Math.cos(a) * d) + 0.5;
       const pz = Math.floor(z + Math.sin(a) * d) + 0.5;
-      if (Math.min(px, pz, WORLD - px, WORLD - pz) < 68) continue;
+      if (!this.has(px, pz)) continue;
       const f = this.caveFloor(k, px, pz);
       if (f !== null) return { x: px, y: f, z: pz };
     }
@@ -824,7 +987,7 @@ export class World {
   private readonly veinCells = new Map<number, Vein | null>();
   private veinIn(k: number, gx: number, gz: number): Vein | null {
     const size = k < 0 ? 24 : 11;
-    const key = (k + 1) * 65536 + gx + gz * 128;
+    const key = gx + 2 ** 17 + (gz + 2 ** 17) * 2 ** 18 + (k + 1) * 2 ** 36;
     const seen = this.veinCells.get(key);
     if (seen !== undefined) return seen;
     const s = this.seed + 860 + k * 9;
@@ -838,7 +1001,7 @@ export class World {
       const open = ends.every((e) => Math.hypot(e.x - x, e.z - z) > 10) && this.caveCol(k, x, z, ends);
       if (open && this.cTop - this.cFloor >= 3) {
         const y = this.cFloor;
-        vein = { id: x + z * WORLD + (k + 1) * WORLD * WORLD, ore: this.pickOre(k, x, z, hash01(gx, gz, s + 3)), x, y, z };
+        vein = { id: cellKey(x, k + 1, z), ore: this.pickOre(k, x, z, hash01(gx, gz, s + 3)), x, y, z };
       }
     }
     this.veinCells.set(key, vein);
@@ -846,10 +1009,10 @@ export class World {
   }
 
   private surfaceVein(x: number, z: number, luck: number): Vein | null {
-    if (Math.min(x, z, WORLD - x, WORLD - z) < 60 || this.guard(x, z) || this.treeAt(x, z)) return null;
+    if (Math.abs(beyond(x, z) + 30) < 30 || this.guard(x, z) || this.treeAt(x, z)) return null;
     this.probe(x, z);
     if (this.pH <= WATER + 1 || this.pRoad < 7) return null;
-    return { id: x + z * WORLD, ore: luck < 0.45 ? "carvao" : luck < 0.75 ? "cobre" : "ferro", x, y: this.pH, z };
+    return { id: cellKey(x, 0, z), ore: luck < 0.45 ? "carvao" : luck < 0.75 ? "cobre" : "ferro", x, y: this.pH, z };
   }
 
   private pickOre(k: number, x: number, z: number, luck: number): VeinOre {
@@ -869,7 +1032,7 @@ export class World {
   }
 
   /** Veios fixos perto da fogueira: carvão, cobre e ferro para começar. */
-  private readonly firstVeins: Vein[] = [[530, 616, 0], [494, 622, 1], [536, 640, 2]].map(([x, z, o]) => ({ id: x + z * WORLD, ore: ORES[o], x, y: 0, z }));
+  private readonly firstVeins: Vein[] = [[530, 616, 0], [494, 622, 1], [536, 640, 2]].map(([x, z, o]) => ({ id: cellKey(x, 0, z), ore: ORES[o], x, y: 0, z }));
 
   /** Veios a até `r` blocos, em todas as camadas. A célula é o ar onde a rocha se apoia. */
   veinsNear(x: number, z: number, r: number): Vein[] {
@@ -880,9 +1043,8 @@ export class World {
     }
     for (let k = -1; k < 3; k++) {
       const size = k < 0 ? 24 : 11;
-      const last = Math.floor((WORLD - 1) / size);
-      for (let gz = Math.max(0, Math.floor((z - r) / size)); gz <= Math.min(last, (z + r) / size); gz++) {
-        for (let gx = Math.max(0, Math.floor((x - r) / size)); gx <= Math.min(last, (x + r) / size); gx++) {
+      for (let gz = Math.floor((z - r) / size); gz <= (z + r) / size; gz++) {
+        for (let gx = Math.floor((x - r) / size); gx <= (x + r) / size; gx++) {
           const v = this.veinIn(k, gx, gz);
           if (v && Math.hypot(v.x - x, v.z - z) <= r) out.push(v);
         }
@@ -968,21 +1130,40 @@ export class World {
 
   // ----------------------------------------------------------------- pedaços
 
-  chunk(cx: number, cz: number): Chunk | null {
-    if (cx < 0 || cz < 0 || cx >= CHUNKS || cz >= CHUNKS) return null;
-    const i = cx + cz * CHUNKS;
-    return this.chunks[i] ?? (this.chunks[i] = this.generate(cx, cz));
+  chunk(cx: number, cz: number): Chunk {
+    const last = this.last;
+    if (last && last.cx === cx && last.cz === cz) return last;
+    const id = chunkId(cx, cz);
+    let c = this.chunks.get(id);
+    if (!c) this.chunks.set(id, (c = this.generate(cx, cz)));
+    return (this.last = c);
+  }
+
+  /** O pedaço deste ponto já está pronto? Quem não tem pressa pergunta antes, para não gerar na hora. */
+  has(x: number, z: number): boolean {
+    return this.chunks.has(chunkId(Math.floor(x) >> 4, Math.floor(z) >> 4));
+  }
+
+  /** Recebe um pedaço gerado em outra cópia deste mundo. */
+  adopt(c: Chunk) {
+    this.chunks.set(chunkId(c.cx, c.cz), c);
+    this.last = null;
   }
 
   /** Solta da memória o que ficou longe. As edições do jogador ficam guardadas à parte. */
   forget(x: number, z: number, keep: number) {
     const cx = x / CHUNK;
     const cz = z / CHUNK;
-    this.live = this.live.filter((i) => {
-      const near = Math.max(Math.abs((i % CHUNKS) - cx), Math.abs(Math.floor(i / CHUNKS) - cz)) < keep;
-      if (!near) this.chunks[i] = undefined;
-      return near;
-    });
+    this.last = null;
+    for (const [id, c] of this.chunks) if (Math.max(Math.abs(c.cx - cx), Math.abs(c.cz - cz)) >= keep) this.chunks.delete(id);
+    // Quem anda muito não pode encher a memória com sorteios já feitos: eles se repetem iguais.
+    if (this.minis.size > 3000) {
+      this.minis.clear();
+      this.plans.clear();
+    }
+    if (this.links.size > 4000) this.links.clear();
+    if (this.veinCells.size > 24000) this.veinCells.clear();
+    if (this.regions.size > 900) this.regions.clear();
   }
 
   private generate(cx: number, cz: number): Chunk {
@@ -1001,12 +1182,15 @@ export class World {
     // Primeiro todas as alturas, depois o material, que depende da inclinação.
     const w = new Float32Array(CHUNK * CHUNK * 7);
     const road = new Float32Array(CHUNK * CHUNK);
+    const cone = new Int32Array(CHUNK * CHUNK * 2);
     for (let z = 0; z < CHUNK; z++) for (let x = 0; x < CHUNK; x++) {
       const i = x + z * CHUNK;
       this.probe(x0 + x, z0 + z);
       hs[x + 1 + (z + 1) * P] = this.pH;
       bio[i] = this.pB;
       road[i] = this.pRoad;
+      cone[i * 2] = this.pVx;
+      cone[i * 2 + 1] = this.pVz;
       w.set(this.pW, i * 7);
     }
     const mat: [number, number, number] = [0, 0, 0];
@@ -1017,6 +1201,8 @@ export class World {
       const drop = h - Math.min(hs[p - 1], hs[p + 1], hs[p - P], hs[p + P]);
       this.pB = bio[i];
       this.pRoad = road[i];
+      this.pVx = cone[i * 2];
+      this.pVz = cone[i * 2 + 1];
       this.pW.set(w.subarray(i * 7, i * 7 + 7));
       this.surface(x0 + x, z0 + z, h, drop, mat);
       // No gelo a água congela e dá para andar por cima.
@@ -1070,32 +1256,26 @@ export class World {
       }
     };
     for (const m of this.minisIn(x0, z0, x0 + CHUNK - 1, z0 + CHUNK - 1)) stamp(m.plan(), m.x, m.y - 1, m.z);
-    for (const s of SITES) {
+    if (beyond(x0, z0) < 0) for (const s of SITES) {
       const p = this.sitePlan(s);
       if (s.x + p.r < x0 || s.x - p.r > x0 + CHUNK || s.z + p.r < z0 || s.z - p.r > z0 + CHUNK) continue;
       stamp(p, s.x, s.y, s.z);
     }
 
-    const mine = (k: number) => {
-      const x = (k % WORLD) - x0;
-      const z = (Math.floor(k / WORLD) % WORLD) - z0;
-      return x >= 0 && z >= 0 && x < CHUNK && z < CHUNK ? x + z * CHUNK + Math.floor(k / (WORLD * WORLD)) * 256 : -1;
+    const at = (k: number) => {
+      const [x, y, z] = cellAt(k);
+      return x >> 4 === cx && z >> 4 === cz ? (x & 15) + (z & 15) * CHUNK + y * 256 : -1;
     };
     for (const [k, m] of this.fixed) {
-      const i = mine(k);
+      const i = at(k);
       if (i >= 0) vox[i] = m;
     }
-    for (const k of this.carved) {
-      const i = mine(k);
-      if (i >= 0) vox[i] = 0;
-    }
-    for (const [k, t] of this.placed) {
-      const i = mine(k);
-      if (i >= 0) vox[i] = PLACED[t] ?? M.DIRT;
+    for (const k of this.marks.get(chunkId(cx, cz)) ?? []) {
+      const t = this.placed.get(k);
+      vox[at(k)] = t === undefined ? 0 : (PLACED[t] ?? M.DIRT);
     }
     const c: Chunk = { cx, cz, vox, col, bio, low: 0, high: 0, lights: [] };
     this.survey(c);
-    this.live.push(cx + cz * CHUNKS);
     return c;
   }
 
@@ -1138,13 +1318,13 @@ export class World {
   // --------------------------------------------------------------- consultas
 
   inBounds(x: number, y: number, z: number): boolean {
-    return x >= 0 && z >= 0 && x < WORLD && z < WORLD && y >= 0 && y < MAX_Y;
+    return Math.abs(x) < LIMIT && Math.abs(z) < LIMIT && y >= 0 && y < MAX_Y;
   }
 
   private biomeIndex(x: number, z: number): number {
-    const ix = clamp(Math.floor(x), 0, WORLD - 1);
-    const iz = clamp(Math.floor(z), 0, WORLD - 1);
-    const c = this.chunks[(ix >> 4) + (iz >> 4) * CHUNKS];
+    const ix = Math.floor(x);
+    const iz = Math.floor(z);
+    const c = this.chunks.get(chunkId(ix >> 4, iz >> 4));
     if (c) return c.bio[(ix & 15) + (iz & 15) * CHUNK];
     this.climate(ix, iz);
     return this.pB;
@@ -1160,15 +1340,13 @@ export class World {
 
   /** Altura natural do chão (primeira célula livre). */
   groundColumn(x: number, z: number): number {
-    const c = this.chunk(x >> 4, z >> 4);
-    return c ? c.col[(x & 15) + (z & 15) * CHUNK] : 0;
+    return this.chunk(x >> 4, z >> 4).col[(x & 15) + (z & 15) * CHUNK];
   }
 
   /** O que ocupa a célula. 0 = nada. */
   cell(x: number, y: number, z: number): number {
     if (y < 0 || y >= MAX_Y) return 0;
-    const c = this.chunk(x >> 4, z >> 4);
-    return c ? c.vox[(x & 15) + (z & 15) * CHUNK + y * 256] : 0;
+    return this.chunk(x >> 4, z >> 4).vox[(x & 15) + (z & 15) * CHUNK + y * 256];
   }
 
   solid(x: number, y: number, z: number): boolean {
@@ -1201,7 +1379,6 @@ export class World {
   standY(x: number, z: number): number | null {
     const ix = Math.floor(x);
     const iz = Math.floor(z);
-    if (ix < EDGE || iz < EDGE || ix >= WORLD - EDGE || iz >= WORLD - EDGE) return null;
     let from = this.groundColumn(ix, iz);
     // Terraço de construção grande conta como chão.
     if (this.placeAt(x, z)) for (let i = 0; i < 10 && this.solid(ix, from, iz); i++) from++;
@@ -1210,22 +1387,34 @@ export class World {
     return y;
   }
 
-  /** Piso mais alto que não passa de maxStand. Em água funda, o corpo boia. */
-  floorY(x: number, z: number, maxStand: number): number {
+  /** Piso mais alto que não passa de maxStand. Em água funda o corpo boia, a não ser que `sink`. */
+  floorY(x: number, z: number, maxStand: number, sink = false): number {
     const ix = Math.floor(x);
     const iz = Math.floor(z);
-    if (ix < 0 || iz < 0 || ix >= WORLD || iz >= WORLD) return 0;
     let y = Math.min(MAX_Y - 1, Math.floor(maxStand));
     for (; y >= 0; y--) if (this.solid(ix, y, iz)) break;
     const floor = y + 1;
-    return floor < WATER - 1 && maxStand >= WATER - 1 && this.groundColumn(ix, iz) < WATER - 1 && this.cell(ix, WATER - 1, iz) === 0 ? WATER - 1 : floor;
+    return !sink && floor < WATER - 1 && maxStand >= WATER - 1 && this.groundColumn(ix, iz) < WATER - 1 && this.cell(ix, WATER - 1, iz) === 0 ? WATER - 1 : floor;
   }
 
-  /** Quanto do corpo está na água neste ponto, 0 a 1. */
-  wet(x: number, y: number, z: number): number {
-    const bed = this.groundColumn(Math.floor(x), Math.floor(z));
-    // Mais baixo que o fundo do lago é caverna, e ali é seco.
-    return y >= WATER || bed >= WATER || y < bed - 1 ? 0 : clamp(WATER - y, 0, 1);
+  /** Esta célula tem água? Rio e lago têm até o fundo natural; buraco cavado, só se a água chegou nele. */
+  isWater(x: number, y: number, z: number): boolean {
+    if (y >= WATER || y < 0 || this.cell(x, y, z)) return false;
+    return y >= this.groundColumn(x, z) || this.flooded.has(cellKey(x, y, z));
+  }
+
+  /** A água entra nos buracos cavados que encostam nela, para os lados e para baixo. */
+  private flood(x: number, y: number, z: number) {
+    const open = [[x, y, z]];
+    for (let n = 0; open.length && n < 3000; n++) {
+      const [a, b, c] = open.pop()!;
+      const k = cellKey(a, b, c);
+      if (b >= WATER || b < 1 || !this.carved.has(k) || this.flooded.has(k) || this.cell(a, b, c)) continue;
+      const wet = this.isWater(a + 1, b, c) || this.isWater(a - 1, b, c) || this.isWater(a, b, c + 1) || this.isWater(a, b, c - 1) || this.isWater(a, b + 1, c) || this.isWater(a, b - 1, c);
+      if (!wet) continue;
+      this.flooded.add(k);
+      open.push([a + 1, b, c], [a - 1, b, c], [a, b, c + 1], [a, b, c - 1], [a, b - 1, c], [a, b + 1, c]);
+    }
   }
 
   /** Nome do lugar protegido em (x, z), onde ninguém cava nem ergue. null = livre. */
@@ -1245,7 +1434,6 @@ export class World {
 
   private write(x: number, y: number, z: number, m: number) {
     const c = this.chunk(x >> 4, z >> 4);
-    if (!c) return;
     c.vox[(x & 15) + (z & 15) * CHUNK + y * 256] = m;
     this.survey(c);
   }
@@ -1258,45 +1446,53 @@ export class World {
 
   breakCell(x: number, y: number, z: number): number | null {
     if (!this.inBounds(x, y, z) || y < 2) return null;
-    if (x < EDGE || z < EDGE || x >= WORLD - EDGE || z >= WORLD - EDGE || this.guarded(x, z)) return null;
+    if (this.guarded(x, z)) return null;
     const m = this.cell(x, y, z);
     if (!m) return null;
     const k = cellKey(x, y, z);
     const placed = this.placed.get(k);
     this.write(x, y, z, 0);
-    if (placed !== undefined) {
-      this.placed.delete(k);
-      return placed;
-    }
-    this.carved.add(k);
-    return DEFS[m].drop;
+    if (placed !== undefined) this.placed.delete(k);
+    else this.carved.add(k);
+    this.remember(k);
+    if (y < WATER) this.flood(x, y, z);
+    this.onEdit?.({ k, t: -1, cut: this.carved.has(k) });
+    return placed ?? DEFS[m].drop;
   }
 
   placeCell(x: number, y: number, z: number, block: number): boolean {
     if (!this.inBounds(x, y, z)) return false;
-    if (x < EDGE || z < EDGE || x >= WORLD - EDGE || z >= WORLD - EDGE || this.guarded(x, z)) return false;
+    if (this.guarded(x, z)) return false;
     if (this.solid(x, y, z)) return false;
     if (y > 0 && !this.solid(x, y - 1, z) && !this.solid(x + 1, y, z) && !this.solid(x - 1, y, z) && !this.solid(x, y, z + 1) && !this.solid(x, y, z - 1)) {
       return false;
     }
-    this.placed.set(cellKey(x, y, z), block);
+    const k = cellKey(x, y, z);
+    this.placed.set(k, block);
+    this.remember(k);
+    this.onEdit?.({ k, t: block, cut: this.carved.has(k) });
     this.write(x, y, z, PLACED[block] ?? M.DIRT);
     return true;
   }
 
-  loadEdits(placed: { k: number; t: number }[], carved: number[]) {
+  loadEdits(placed: { k: number; t: number }[], carved: number[], flooded: number[] = []) {
     this.placed.clear();
     this.carved.clear();
+    this.flooded.clear();
+    for (const k of flooded) this.flooded.add(k);
+    this.marks.clear();
     for (const p of placed) this.placed.set(p.k, p.t);
     for (const c of carved) this.carved.add(c);
-    this.chunks.fill(undefined);
-    this.live.length = 0;
+    for (const k of this.placed.keys()) this.remember(k);
+    for (const k of this.carved) this.remember(k);
+    this.chunks.clear();
+    this.last = null;
   }
 
-  exportEdits(): { placed: { k: number; t: number }[]; carved: number[] } {
+  exportEdits(): { placed: { k: number; t: number }[]; carved: number[]; flooded: number[] } {
     const placed: { k: number; t: number }[] = [];
     for (const [k, t] of this.placed) placed.push({ k, t });
-    return { placed, carved: [...this.carved] };
+    return { placed, carved: [...this.carved], flooded: [...this.flooded] };
   }
 }
 

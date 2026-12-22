@@ -1,5 +1,13 @@
 export function createAudio() {
   let ctx: AudioContext | null = null;
+  let hiss: AudioBuffer | null = null;
+
+  function noise(c: AudioContext) {
+    const b = c.createBuffer(1, c.sampleRate, c.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return b;
+  }
 
   function ac(): AudioContext | null {
     try {
@@ -40,6 +48,29 @@ export function createAudio() {
     },
     roll() {
       tone(130, 0.18, "sine", 0.05, -70);
+    },
+    /** Água batendo: chiado que abre e fecha, mais grave quanto maior a queda. */
+    splash(power: number) {
+      const c = ac();
+      if (!c) return;
+      const t = c.currentTime;
+      const dur = 0.22 + power * 0.22;
+      hiss ??= noise(c);
+      const s = c.createBufferSource();
+      s.buffer = hiss;
+      const f = c.createBiquadFilter();
+      f.type = "bandpass";
+      f.frequency.setValueAtTime(2400 - power * 600, t);
+      f.frequency.exponentialRampToValueAtTime(420, t + dur);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.05 + power * 0.05, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      s.connect(f);
+      f.connect(g);
+      g.connect(c.destination);
+      s.start(t);
+      s.stop(t + dur);
     },
     lock() {
       tone(660, 0.05, "triangle", 0.03, 180);

@@ -1,9 +1,18 @@
-/** O que o aparelho aguenta desenhar. Degrau 0 é tudo; os seguintes só baixam a resolução. */
-export type Load = { step: number; lean: boolean };
+/** Um jeito de desenhar: qualidade (0 = alta, 3 = mínima) e fração da resolução. */
+export type Rung = { tier: number; scale: number };
 
-/** Fração da resolução em cada degrau. */
-export const SCALES = [1, 0.875, 0.75, 0.66];
-const LAST = SCALES.length - 1;
+/** Do mais bonito ao mais leve. Alterna: um pouco menos de pontos, depois menos detalhe. */
+export const LADDER: Rung[] = [
+  { tier: 0, scale: 1 },
+  { tier: 0, scale: 0.85 },
+  { tier: 1, scale: 1 },
+  { tier: 1, scale: 0.8 },
+  { tier: 2, scale: 0.85 },
+  { tier: 2, scale: 0.7 },
+  { tier: 3, scale: 0.75 },
+  { tier: 3, scale: 0.6 },
+];
+const LAST = LADDER.length - 1;
 /** Acima disto o jogo parece preso; abaixo, sobra folga. */
 const SLOW = 1 / 40;
 const EASY = 1 / 52;
@@ -15,13 +24,11 @@ const WINDOW = 1.6;
  * piorar a imagem não compra nada: cada corte só fica se o quadro ficou mais rápido.
  */
 export class Pace {
-  readonly load: Load = { step: 0, lean: false };
   private readonly times: number[] = [];
   private sum = 0;
   private settle = 3;
-  private mode: "free" | "scale" | "lean" = "free";
-  private before = 0;
-  private from = 0;
+  /** Corte em prova: de onde saiu e quanto custava o quadro lá. */
+  private trial: { from: number; before: number } | null = null;
   /** Só tenta de novo depois disto, e cada tentativa perdida dobra a espera. */
   private rest = 0;
   private patience = 60;
@@ -29,9 +36,19 @@ export class Pace {
   /** De onde subiu por último. */
   private high = -1;
 
-  /** Um quadro de `dt` segundos. Devolve true quando `load` mudou. */
+  /** Começa no degrau que serviu da última vez, ou no que o aparelho promete. */
+  rung: number;
+  constructor(rung = 0) {
+    this.rung = Math.max(0, Math.min(LAST, Math.round(rung)));
+  }
+
+  get load(): Rung {
+    return LADDER[this.rung];
+  }
+
+  /** Um quadro de `dt` segundos. Devolve true quando o degrau mudou. */
   feed(dt: number): boolean {
-    if (dt <= 0 || dt > 0.25) return false;
+    if (dt <= 0 || dt > 0.6) return false;
     this.rest = Math.max(0, this.rest - dt);
     this.climb = Math.max(0, this.climb - dt);
     if (this.settle > 0) {
@@ -55,61 +72,51 @@ export class Pace {
     this.sum = 0;
   }
 
-  private set(step: number, lean: boolean) {
-    this.load.step = step;
-    this.load.lean = lean;
-    this.hush(0.6);
+  private go(rung: number) {
+    this.rung = Math.max(0, Math.min(LAST, rung));
+    this.hush(0.8);
     return true;
   }
 
   private judge(mid: number): boolean {
-    const { step, lean } = this.load;
-    if (this.mode !== "free") {
-      const won = mid < this.before * 0.88;
-      const was = this.mode;
-      this.mode = "free";
-      if (won) {
-        this.climb = 4;
-        if (mid > SLOW && was === "scale" && !lean) return this.tryLean(mid);
-        return false;
+    const trial = this.trial;
+    if (trial) {
+      if (mid < trial.before * 0.9) {
+        // Ajudou. Continua descendo só se ainda está preso.
+        this.trial = null;
+        this.climb = 8;
+        if (mid <= SLOW || this.rung === LAST) return false;
+        this.trial = { from: this.rung, before: mid };
+        return this.go(this.rung + this.leap(mid));
       }
-      if (was === "scale" && !lean) {
-        this.load.step = this.from;
-        return this.tryLean(this.before);
-      }
-      // Nada ajudou: o limite não é a imagem. Devolve tudo.
+      if (this.rung < LAST) return this.go(this.rung + 2);
+      // Nem o mais leve ajudou: o limite não é a imagem. Devolve tudo.
+      this.trial = null;
       this.rest = this.patience;
       this.patience *= 2;
-      return this.set(was === "scale" ? this.from : step, was === "lean" ? false : lean);
+      return this.go(trial.from);
     }
     // O último degrau que subiu pesou: desce um e fica por ali.
-    if (mid >= EASY && this.high === step + 1) {
+    if (mid >= EASY && this.high === this.rung + 1) {
       this.high = -1;
       this.climb = this.patience;
       this.patience *= 2;
-      return this.set(step + 1, lean);
+      return this.go(this.rung + 1);
     }
-    if (mid > SLOW && this.rest <= 0) {
-      if (step < LAST) {
-        this.mode = "scale";
-        this.before = mid;
-        this.from = step;
-        return this.set(LAST, lean);
-      }
-      if (!lean) return this.tryLean(mid);
-      return false;
+    if (mid > SLOW && this.rest <= 0 && this.rung < LAST) {
+      this.trial = { from: this.rung, before: mid };
+      return this.go(this.rung + this.leap(mid));
     }
-    if (mid < EASY && this.climb <= 0 && step > 0) {
-      this.climb = 6;
-      this.high = step;
-      return this.set(step - 1, lean);
+    if (mid < EASY && this.climb <= 0 && this.rung > 0) {
+      this.climb = 8;
+      this.high = this.rung;
+      return this.go(this.rung - 1);
     }
     return false;
   }
 
-  private tryLean(mid: number) {
-    this.mode = "lean";
-    this.before = mid;
-    return this.set(this.load.step, true);
+  /** Muito lento desce vários degraus de uma vez: ninguém espera um minuto travado. */
+  private leap(mid: number) {
+    return mid > 1 / 14 ? 4 : mid > 1 / 24 ? 2 : 1;
   }
 }

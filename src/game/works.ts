@@ -33,9 +33,9 @@ import {
 } from "@/game/gear";
 import { ORE_IDS, ORES, type OreId, type Vein } from "@/game/ores";
 import { dropGroup, makeFalling, makeFence, makeMarker, makeStation, makeTool, veinOreGeo, veinRockGeo } from "@/game/props";
-import { judge, judgeClaim, PLOT_BLOCKS, PLOT_R, plotAt, plotOf, type Act, type Land, type Plot, type Verdict } from "@/game/rules";
+import { judge, judgeClaim, MAX_CARVED, MAX_PLACED, PLOT_R, plotAt, plotOf, type Act, type Land, type Plot, type Verdict } from "@/game/rules";
 import type { Save } from "@/game/save";
-import { cellKey, SMITHY, SPAWN_X, SPAWN_Z, WORLD, type World } from "@/game/world";
+import { cellAt, cellKey, SMITHY, SPAWN_X, SPAWN_Z, type World } from "@/game/world";
 
 /** O que o trabalho precisa do motor. */
 export type WorksHost = {
@@ -402,9 +402,7 @@ export class Works {
     const blocks = tree.cells
       .filter((k) => !world.placed.has(k) && !world.carved.has(k))
       .map((k): [number, number, number, number] => {
-        const x = k % WORLD;
-        const z = Math.floor(k / WORLD) % WORLD;
-        const y = Math.floor(k / (WORLD * WORLD));
+        const [x, y, z] = cellAt(k);
         return [x - tree.x, y - base, z - tree.z, world.cell(x, y, z)];
       })
       .filter((b) => b[3] > 0);
@@ -467,7 +465,7 @@ export class Works {
     const p = this.host.player;
     const { world } = this.host;
     const own = world.placed.has(cellKey(x, y, z));
-    const v = judge(act, x, y, z, { id: this.gear.me, x: p.x, y: p.y, z: p.z }, this.land(), own);
+    const v = judge(act, x, y, z, { id: this.gear.me, x: p.x, y: p.y, z: p.z }, this.land());
     if (!v.ok) return v;
     if (act === "dig") {
       if (this.stations().some((s) => s.x === x && s.z === z && s.y === y + 1)) return { ok: false, why: "Recolha a peça de cima antes." };
@@ -476,7 +474,8 @@ export class Works {
         if (this.gear.tools[tool] < 1) return { ok: false, why: `Precisa de ${tool === "pa" ? "uma pá" : "uma picareta"} para cavar isto.` };
       }
     }
-    if (act === "place" && world.placed.size >= PLOT_BLOCKS) return { ok: false, why: `Seu terreno já tem ${PLOT_BLOCKS} blocos.` };
+    if (act === "place" && world.placed.size >= MAX_PLACED) return { ok: false, why: `Você já ergueu ${MAX_PLACED} blocos, o limite do mundo.` };
+    if (act === "dig" && !own && world.carved.size >= MAX_CARVED) return { ok: false, why: "Você já cavou o máximo que o mundo guarda." };
     return v;
   }
 
@@ -484,7 +483,7 @@ export class Works {
     const p = this.host.player;
     const x = Math.floor(p.x);
     const z = Math.floor(p.z);
-    const v = judgeClaim(x, z, PLOT_R[0], this.gear.me, this.land(), WORLD);
+    const v = judgeClaim(x, z, PLOT_R[0], this.gear.me, this.land());
     if (!v.ok) return fail(v.why);
     this.gear.plots.push({ id: `${this.gear.me}-${Date.now()}`, owner: this.gear.me, ownerName: "você", x, y: Math.round(p.y), z, r: PLOT_R[0], friends: [] });
     this.showPlots();
@@ -503,7 +502,7 @@ export class Works {
     const cost = this.growCost();
     if (!plot || !cost) return fail("O marco já está no máximo.");
     const r = PLOT_R[PLOT_R.indexOf(plot.r) + 1];
-    const v = judgeClaim(plot.x, plot.z, r, this.gear.me, this.land(), WORLD, true);
+    const v = judgeClaim(plot.x, plot.z, r, this.gear.me, this.land(), true);
     if (!v.ok) return fail(v.why);
     if (!pay(this.host.save, cost)) return fail("Falta material.");
     plot.r = r;

@@ -77,8 +77,9 @@ import { Birth } from "@/game/birth";
 import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
 import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
-import { DESK_KEYS, DeskHud, Key, KeyList } from "@/game/desk-hud";
+import { Breath, DESK_KEYS, DeskHud, Sight, Key, KeyList } from "@/game/desk-hud";
 import { forceDevice, useDevice } from "@/game/device";
+import { TIERS, type QualityPref } from "@/game/quality";
 import { LOOK_MAX, LOOK_MIN, savePrefs, type DevicePref, type Prefs } from "@/game/prefs";
 import { raceById } from "@/game/races";
 import { freshSave, loadSave, type Save } from "@/game/save";
@@ -198,7 +199,7 @@ function Gate({
         <Fact icon={<Trees className="size-5" />} title="20 raças, 30 classes" text="Cada uma com corpo, arma, golpes, fôlego, mana e mecânica próprios." />
         <Fact icon={<Swords className="size-5" />} title="Classes até SSS+" text="69 monstros que evoluem, um boss em cada bioma e três que ninguém anuncia." />
         <Fact icon={<Pickaxe className="size-5" />} title="Minerar e forjar" text="Onze minérios, ferramentas e armas feitas na bigorna." />
-        <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text={desk ? "Só no seu terreno. A tecla B troca a espada pelo martelo." : "Só no seu terreno. O resto do mundo ninguém destrói."} />
+        <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text={desk ? "Em quase todo lugar. A tecla B troca a espada pelo martelo." : "Em quase todo lugar. O martelo troca a luta pela construção."} />
       </ul>
     </main>
   );
@@ -294,6 +295,8 @@ function World({ save }: { save: Save }) {
     const onKey = (e: KeyboardEvent) => {
       if (birth || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const bag = panel === "mochila" || panel === "fabricar";
+      // Na água o C afunda, não abre a bancada.
+      if (e.code === "KeyC" && engineRef.current?.swimming) return;
       const want = e.code === "Escape" ? (panel === "none" ? "menu" : panel) : PANEL_KEYS[e.code];
       if (!want) return;
       e.preventDefault();
@@ -459,7 +462,7 @@ function World({ save }: { save: Save }) {
               {desk && <Key>T</Key>}
             </button>
           )}
-          {!desk && hud?.build && hud.hasPlot && (
+          {!desk && hud?.build && (
             <button
               type="button"
               aria-label="Quebrar"
@@ -510,6 +513,14 @@ function World({ save }: { save: Save }) {
       )}
 
       {hud?.denied && !hud.toast && <p className="pointer-events-none absolute top-64 left-1/2 w-64 -translate-x-1/2 rounded-lg bg-bg/85 px-3 py-2 text-center text-sm text-fg">{hud.denied}</p>}
+
+      {hud && !hud.dead && panel === "none" && !sheet && !birth && (
+        <>
+          <Sight on={hud.aimAt} />
+          {hud.breath < 0.99 && <Breath value={hud.breath} />}
+        </>
+      )}
+      {hud?.perf && panel === "none" && <p className={`pointer-events-none absolute bottom-1 z-10 rounded bg-bg/75 px-2 py-0.5 text-[0.6875rem] text-fg tabular-nums ${desk ? "right-2" : "left-1/2 -translate-x-1/2"}`}>{hud.perf}</p>}
 
       {desk && <DeskHud hud={hud} held={held} quiet={panel !== "none" || sheet || birth || hud?.dead === true} />}
 
@@ -562,7 +573,7 @@ function World({ save }: { save: Save }) {
           <Pad x={129} y={42} size={50}>
             <button
               type="button"
-              aria-label="Rolar. Segurar corre"
+              aria-label={hud?.swim ? "Mergulhar. Um toque dá um arranco" : "Rolar. Segurar corre"}
               {...hold(
                 () => {
                   const engine = engineRef.current;
@@ -576,14 +587,17 @@ function World({ save }: { save: Save }) {
               )}
               className="flex size-full touch-none items-center justify-center rounded-full border border-line bg-bg/85 text-fg active:scale-95"
             >
-              <RotateCw className="size-6" />
+              {hud?.swim ? <ArrowDown className="size-6" /> : <RotateCw className="size-6" />}
             </button>
           </Pad>
           <Pad x={180} y={52} size={46}>
             <button
               type="button"
-              aria-label="Pular"
-              {...press(() => engineRef.current?.requestJump())}
+              aria-label={hud?.swim ? "Subir. Na superfície, saltar" : "Pular"}
+              {...hold(
+                () => engineRef.current?.pressJump(true),
+                () => engineRef.current?.pressJump(false),
+              )}
               className="flex size-full touch-none items-center justify-center rounded-full border border-line bg-bg/85 text-fg active:scale-95"
             >
               <ArrowUp className="size-5" />
@@ -657,6 +671,8 @@ function World({ save }: { save: Save }) {
         <Menu
           save={save}
           prefs={engineRef.current?.prefs}
+          noGpu={engineRef.current?.noGpu ?? false}
+          onQuality={() => engineRef.current?.retune()}
           desk={desk}
           confirm={asking}
           onClose={closePanel}
@@ -1061,6 +1077,57 @@ function ControlPrefs({ prefs }: { prefs: Prefs }) {
   );
 }
 
+const QUALITIES: [QualityPref, string][] = [["auto", "Auto"], ...TIERS.map((t): [QualityPref, string] => [t.id, t.name])];
+
+/** Qualidade da imagem. No automático o jogo procura o melhor que o aparelho aguenta. */
+function ScreenPrefs({ prefs, noGpu, onChange }: { prefs: Prefs; noGpu: boolean; onChange: () => void }) {
+  const [quality, setQuality] = useState(prefs.quality);
+  const [meter, setMeter] = useState(prefs.meter);
+  return (
+    <section>
+      <h3 id="qualidade" className="text-sm font-semibold text-fg">
+        Qualidade da imagem
+      </h3>
+      <div role="radiogroup" aria-labelledby="qualidade" className="mt-2 flex rounded-lg border border-line p-0.5">
+        {QUALITIES.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={quality === id}
+            onClick={() => {
+              setQuality(id);
+              prefs.quality = id;
+              savePrefs(prefs);
+              onChange();
+            }}
+            className={`h-10 flex-1 rounded-md px-1 text-xs font-medium ${quality === id ? "bg-accent text-bg" : "text-fg"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-xs leading-snug text-muted">
+        {quality === "auto" ? "O jogo ajusta sozinho para rodar liso neste aparelho." : "Se travar, escolha uma opção mais leve ou volte para Auto."}
+      </p>
+      {noGpu && (
+        <p className="mt-2 text-xs leading-snug text-danger">
+          Este navegador está sem a placa de vídeo. Ligue a aceleração de hardware nas configurações dele para o jogo ficar muito mais rápido.
+        </p>
+      )}
+      <Toggle
+        label="Mostrar quadros por segundo"
+        on={meter}
+        onChange={(v) => {
+          setMeter(v);
+          prefs.meter = v;
+          savePrefs(prefs);
+        }}
+      />
+    </section>
+  );
+}
+
 function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="flex h-11 items-center justify-between gap-4 text-sm text-fg">
@@ -1124,6 +1191,8 @@ function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose
 function Menu({
   save,
   prefs,
+  noGpu,
+  onQuality,
   desk,
   confirm,
   onClose,
@@ -1132,6 +1201,8 @@ function Menu({
 }: {
   save: Save;
   prefs: Prefs | undefined;
+  noGpu: boolean;
+  onQuality: () => void;
   desk: boolean;
   confirm: boolean;
   onClose: () => void;
@@ -1185,6 +1256,7 @@ function Menu({
           </ul>
         </section>
 
+        {prefs && <ScreenPrefs prefs={prefs} noGpu={noGpu} onChange={onQuality} />}
         {prefs && <ControlPrefs prefs={prefs} />}
 
         {desk && (

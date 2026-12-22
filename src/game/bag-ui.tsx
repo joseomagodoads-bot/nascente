@@ -513,7 +513,7 @@ function Land({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
       ) : (
         <>
           <h3 className="font-display text-xl text-fg">Você ainda não tem terreno</h3>
-          <p className="mt-1 text-sm text-muted">Afaste-se da fogueira, escolha um lugar e finque o marco. Ele abre um quadrado de {side(PLOT_R[0])} blocos só seu.</p>
+          <p className="mt-1 text-sm text-muted">Afaste-se da fogueira, escolha um lugar e finque o marco. Ele guarda um quadrado de {side(PLOT_R[0])} blocos só seu, onde dá para montar bancada e forja.</p>
           <button type="button" className={`${go} mt-3`} onClick={() => tell(engine.act((w) => w.claim(), "place"))}>
             Fincar marco aqui
           </button>
@@ -521,7 +521,7 @@ function Land({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
       )}
       <h4 className="mt-6 text-sm font-semibold text-fg">A lei do mundo</h4>
       <ul className="mt-2 flex flex-col gap-2 text-sm leading-snug text-muted">
-        <li>Fora do próprio terreno, ninguém cava nem constrói.</li>
+        <li>No mundo aberto dá para cavar e construir em qualquer lugar, menos em cidade, covil, ruína e fogueira.</li>
         <li>No terreno de outra pessoa, só o dono mexe.</li>
         <li>Fogueira, ferraria e grandes construções não quebram.</li>
         <li>Veio e árvore são de todos e renascem depois de alguns minutos.</li>

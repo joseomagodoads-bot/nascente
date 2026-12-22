@@ -10,14 +10,15 @@ import {
 } from "@/game/content";
 import { createAudio, type AudioBus } from "@/game/audio";
 import { itemDef, countOf, give, type Arm, type ItemId } from "@/game/gear";
-import { Pace, SCALES } from "@/game/pace";
-import { loadPrefs, type Prefs } from "@/game/prefs";
-import { writeSave, type Save } from "@/game/save";
+import { Pace } from "@/game/pace";
+import { drawsOnCpu, firstRung, TIERS, tierOf } from "@/game/quality";
+import { loadPrefs, savePrefs, type Prefs } from "@/game/prefs";
+import { loadSeen, saveSeen, writeSave, type Save } from "@/game/save";
 import { Atmosphere, Bursts } from "@/game/atmosphere";
 import { Rehearsal } from "@/game/rehearse";
-import { SURVEY, Terrain } from "@/game/terrain";
+import { Terrain } from "@/game/terrain";
 import { SITES } from "@/game/structures";
-import { MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, WORLD, World } from "@/game/world";
+import { MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, LIMIT, World } from "@/game/world";
 import { CLASSES, MONSTER_KINDS, RANK_COLOR, STAGES, defOf, lootOf, mobXp, stageIndex } from "@/game/bestiary";
 import { Horde, type Mob } from "@/game/horde";
 import { Works, type Done, type Target } from "@/game/works";
@@ -25,10 +26,12 @@ import { dropGroup } from "@/game/props";
 import { classById } from "@/game/classes";
 import { DEATHS, FIDGETS } from "@/game/clips";
 import { Combat } from "@/game/combat";
-import { Hero } from "@/game/hero";
-import { BACKSTEP, CANCEL_AT, ROLL, STRIKE_AT, rollTravel } from "@/game/motion";
+import { Hero, type HeroMotion } from "@/game/hero";
+import { AIR_DODGE, BACKSTEP, CANCEL_AT, dodgeMove, ROLL, STRIKE_AT, rollTravel } from "@/game/motion";
 import { raceById } from "@/game/races";
 import { Vfx } from "@/game/vfx";
+import { BREATH, Swimmer } from "@/game/swim";
+import { Pool, SURFACE } from "@/game/water";
 
 export type ControlsProbe = {
   getYaw: () => number;
@@ -100,6 +103,9 @@ const LOCK_RANGE = 18;
 const SPRINT = 1.42;
 const SPRINT_COST = 17;
 
+/** Cor do respingo e das bolhas. */
+const FOAM = 0xdff4f8;
+
 type Wish = { kind: "attack" | "skill" | "jump" | "dodge"; until: number; skill: number; aim: { x: number; y: number } | null };
 
 export class NascenteEngine {
@@ -134,7 +140,8 @@ export class NascenteEngine {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly timer = new THREE.Timer();
   private readonly raycaster = new THREE.Raycaster();
-  private readonly ndc = new THREE.Vector2(0, 0.08);
+  private readonly ndc = new THREE.Vector2(0, 0);
+  private readonly ray = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
   private readonly proj = new THREE.Vector3();
   private readonly terrain: Terrain;
@@ -183,13 +190,25 @@ export class NascenteEngine {
   private swingAt = 0;
   private hitStop = 0;
   private place = "";
-  private readonly pace = new Pace();
   /** Celular começa com menos alcance que o PC. */
   private readonly touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-  private lean = false;
+  /** O computador está desenhando sem placa de vídeo. */
+  readonly noGpu = drawsOnCpu();
+  private readonly pace = new Pace(this.prefs.rung >= 0 ? this.prefs.rung : firstRung(this.touch, this.noGpu));
+  private tier = this.prefs.quality === "auto" ? this.pace.load.tier : tierOf(this.prefs.quality);
+  /** Quadros por segundo, em média suave. */
+  private fps = 60;
+  private readonly swim: Swimmer;
+  private readonly pool: Pool;
+  /** Câmera debaixo da linha d'água, de 0 a 1. */
+  private camDip = 0;
+  /** Botão de pular segurado: sobe na água. */
+  holdJump = false;
+  /** O que está no centro da mira. */
+  private sightOn: HudSnap["aimAt"] = "";
   private readonly rehearsal: Rehearsal;
   private rehearsed = false;
-  private odd = false;
+  private beatN = 0;
   private readonly pingOn: boolean[] = [];
   private readonly sight = { x: 0, z: 0, fx: 0, fz: -1, cos: 0 };
   /** Tamanho da tela em pontos, guardado: perguntar ao navegador a cada quadro refaz o layout. */
@@ -250,6 +269,8 @@ export class NascenteEngine {
   private toolMesh: THREE.Group | null = null;
   private toolKey = "";
   private drinkCd = 0;
+  /** Contagem de obras no último save. */
+  private kept = -1;
   private block = 0;
   private aimPlace: Cell | null = null;
   private aimBreak: Cell | null = null;
@@ -322,6 +343,13 @@ export class NascenteEngine {
     rollZ: 0,
     rollDur: 0.62,
     rollBack: false,
+    /** Animação da esquiva em curso; vazio é a cambalhota comum. */
+    rollClip: "",
+    rollLeft: false,
+    /** Esquiva sem o instante intocável: tombo amortecido. */
+    rollSoft: false,
+    rolls: 0,
+    airDodge: false,
     poseT: 0,
     poseDur: 0.36,
     motion: 0,
@@ -353,7 +381,7 @@ export class NascenteEngine {
     this.save = save;
     this.onHud = onHud;
     this.world = new World(save.seed);
-    this.world.loadEdits(save.placed, save.carved);
+    this.world.loadEdits(save.placed, save.carved, save.flooded);
     this.audio = createAudio();
     this.player.x = save.x || SPAWN_X;
     this.player.y = save.y || SPAWN_Y;
@@ -365,7 +393,7 @@ export class NascenteEngine {
     this.recomputeMax(false);
     this.player.hp = Math.min(this.player.maxHp, save.hp > 0 && save.hp < 9000 ? save.hp : this.player.maxHp);
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.tier < 2, alpha: false, powerPreference: "high-performance" });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
     this.renderer.shadowMap.enabled = true;
@@ -399,12 +427,16 @@ export class NascenteEngine {
     });
     this.mobs = this.horde.mobs;
 
-    this.terrain = new Terrain(this.world, this.scene, this.renderer, this.air.sky, this.heroView);
-    if (this.touch) {
-      this.terrain.setLevel(1);
-      this.terrain.allowance = 2;
-      this.air.setShadow(1536);
-    }
+    this.terrain = new Terrain(this.world, this.scene, this.renderer, this.air.sky, this.heroView, TIERS[this.tier].detail, loadSeen(save.seed));
+    if (this.touch) this.terrain.allowance = 2;
+    this.pool = new Pool(this.scene, this.terrain.waterMat, this.air.sky);
+    this.swim = new Swimmer(this.world, this.player, {
+      slide: (dx, dz) => this.slide(this.player, dx, dz, HERO_R),
+      splash: (x, z, power) => this.splash(x, z, power),
+      bubbles: (n) => this.bubbles(n),
+      choke: (part) => this.hurtPlayer(this.player.maxHp * part, null, true, "A água"),
+    });
+    this.dress();
 
     this.vfx = new Vfx(this.scene, false);
     this.hero = new Hero(save.soul);
@@ -544,7 +576,7 @@ export class NascenteEngine {
       world: this.world,
       scene: this.scene,
       player: this.player,
-      mark: (x, z) => this.terrain.touch(x, z),
+      mark: (x, z) => this.terrain.touch(x, z, true),
       say: (text) => this.say(text),
       float: (x, y, z, text, color) => this.floatAt(x, y, z, text, color),
       chips: (x, y, z, color, n) => this.bursts.emit(x, y, z, { n, color, size: 0.1, speed: 2.8, up: 2.2, life: 0.5, spread: 0.3, fall: 8 }),
@@ -574,7 +606,7 @@ export class NascenteEngine {
     this.onKeyUp = (e) => this.keys.delete(e.code);
     this.onBlur = () => {
       this.keys.clear();
-      this.holdRun = this.holdWork = this.holdMain = false;
+      this.holdRun = this.holdWork = this.holdMain = this.holdJump = false;
       this.mouseEdge = 0;
       this.stick.x = this.stick.y = 0;
     };
@@ -808,6 +840,14 @@ export class NascenteEngine {
   requestJump() {
     this.req.jump = true;
   }
+  get swimming() {
+    return this.swim.afloat;
+  }
+  /** Dedo no botão de pular: na água, segurar sobe. */
+  pressJump(on: boolean) {
+    this.holdJump = on;
+    if (on) this.req.jump = true;
+  }
   requestDodge(x?: number, y?: number) {
     this.req.dodge = true;
     this.dodgeAim = typeof x === "number" && typeof y === "number" ? { x, y } : null;
@@ -927,6 +967,7 @@ export class NascenteEngine {
     this.ro.disconnect();
     if (window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
     this.works.dispose();
+    this.pool.dispose();
     this.terrain.dispose();
     this.air.dispose();
     this.bursts.dispose();
@@ -963,9 +1004,12 @@ export class NascenteEngine {
     const h = parent.clientHeight || 1;
     this.viewW = w;
     this.viewH = h;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    // Tela comum já tem poucos pontos: abaixo de 0,8 vira borrão.
-    this.renderer.setPixelRatio(Math.max(this.dpr * SCALES[this.pace.load.step], Math.min(0.8, this.dpr)));
+    const tier = TIERS[this.tier];
+    this.dpr = Math.min(window.devicePixelRatio || 1, tier.dpr);
+    // Tela comum já tem poucos pontos: muito abaixo disto vira borrão.
+    const least = [0.85, 0.8, 0.7, 0.6][this.tier];
+    const scale = this.prefs.quality === "auto" ? this.pace.load.scale : 1;
+    this.renderer.setPixelRatio(Math.max(this.dpr * scale, Math.min(least, this.dpr)));
     this.renderer.setSize(w, h, false);
     const aspect = w / Math.max(1, h);
     this.camera.aspect = aspect;
@@ -1027,14 +1071,28 @@ export class NascenteEngine {
       this.pace.hush();
       return;
     }
-    if (!this.pace.feed(delta)) return;
-    const { lean } = this.pace.load;
-    if (lean !== this.lean) {
-      this.lean = lean;
-      this.terrain.setLevel(lean ? 2 : this.touch ? 1 : 0);
-      this.air.setShadow(lean ? 1024 : this.touch ? 1536 : 2048);
+    if (delta > 0) this.fps += (1 / delta - this.fps) * Math.min(1, delta * 1.5);
+    if (this.prefs.quality !== "auto" || !this.pace.feed(delta)) return;
+    this.prefs.rung = this.pace.rung;
+    savePrefs(this.prefs);
+    this.retune();
+  }
+
+  /** Aplica a qualidade escolhida no menu ou a que o aparelho aguentou. */
+  retune() {
+    const next = this.prefs.quality === "auto" ? this.pace.load.tier : tierOf(this.prefs.quality);
+    if (next !== this.tier) {
+      this.tier = next;
+      this.dress();
     }
+    this.pace.hush();
     this.resize();
+  }
+
+  private dress() {
+    const t = TIERS[this.tier];
+    this.terrain.setDetail(t.detail, t.rich);
+    this.air.setShadow(t.shadow);
   }
 
   private putPlayer(x: number, z: number) {
@@ -1042,6 +1100,8 @@ export class NascenteEngine {
     p.x = p.ox = x;
     p.z = p.oz = z;
     p.y = this.world.standY(x, z) ?? this.world.floorY(x, z, MAX_Y - 1);
+    // Lugar com água: aparece boiando, não no fundo.
+    if (this.world.isWater(Math.floor(x), Math.floor(p.y + 1.4), Math.floor(z))) p.y = Math.max(p.y, SURFACE - 1.4);
     p.oy = p.y;
     p.vy = 0;
     p.lift = 0;
@@ -1052,6 +1112,8 @@ export class NascenteEngine {
     p.dashT = p.leapT = 0;
     p.pushX = p.pushZ = 0;
     p.stamina = this.combat.stamMax;
+    p.airDodge = false;
+    this.swim.reset();
     p.grounded = true;
     this.velX = this.velZ = 0;
     this.wish = null;
@@ -1251,6 +1313,10 @@ export class NascenteEngine {
   private jump(): boolean {
     const p = this.player;
     if (p.dashT > 0 || p.rollT > 0) return false;
+    if (this.swim.afloat) {
+      this.leapWet = true;
+      return true;
+    }
     if (p.air > 0.1 || p.vy > 0) {
       // Aviano: um segundo impulso no ar.
       if (!this.combat.flies || p.flips > 0 || p.air < 0.12) return false;
@@ -1264,6 +1330,65 @@ export class NascenteEngine {
     p.grounded = false;
     p.air = 1;
     return true;
+  }
+
+  /** Pediu para saltar de dentro d'água. */
+  private leapWet = false;
+
+  /** Um passo na água. Devolve false quando quem manda é o chão. */
+  private paddle(dt: number, inp: { x: number; y: number; len: number }, pace: number): boolean {
+    const p = this.player;
+    const s = this.swim;
+    if (p.rollT > 0 || p.dashT > 0 || p.leapT > 0) return false;
+    const to = this.toWorld(inp.x, inp.y);
+    const n = Math.hypot(to.x, to.z) || 1;
+    const leap = this.leapWet;
+    this.leapWet = false;
+    const wet = s.step(dt, {
+      x: to.x / n,
+      z: to.z / n,
+      push: inp.len,
+      up: this.held("Space") || this.holdJump,
+      down: this.held("KeyC") || (this.touch && this.holdRun),
+      leap,
+      pitch: this.camPitch,
+      speed: pace,
+      fast: this.sprinting || (this.touch && inp.len > 0.92),
+    });
+    if (!wet) return false;
+    const foe = s.mode === "boia" ? this.lockMob() : null;
+    if ((foe || inp.len > 0.1) && s.mode !== "subida" && p.poseT <= 0) {
+      const want = foe ? Math.atan2(p.x - foe.x, p.z - foe.z) : Math.atan2(-to.x, -to.z);
+      const diff = wrapAngle(want - p.yaw);
+      const most = (5 + Math.abs(diff) * 3) * dt;
+      p.yaw += Math.max(-most, Math.min(most, diff));
+    }
+    p.lunge = 0;
+    p.flips = 0;
+    p.airDodge = false;
+    p.landT = 9;
+    this.velX = this.velZ = 0;
+    return true;
+  }
+
+  private splash(x: number, z: number, power: number) {
+    const y = SURFACE + 0.05;
+    this.pool.ripple(x, z, power);
+    if (power < 0.5) {
+      this.bursts.emit(x, y, z, { n: 2, color: FOAM, size: 0.1, speed: 0.7, up: 1.1, life: 0.4, spread: 0.3, fall: 6 });
+      return;
+    }
+    // Coroa larga e um jato no meio.
+    this.bursts.emit(x, y, z, { n: Math.round(14 + power * 16), color: FOAM, size: 0.16 + power * 0.06, speed: 1.6 + power * 1.5, up: 1.8 + power * 1.9, life: 0.75, spread: 0.45, fall: 10 });
+    this.bursts.emit(x, y, z, { n: Math.round(5 + power * 6), color: 0xffffff, size: 0.22, speed: 0.5, up: 3 + power * 2, life: 0.7, spread: 0.2, fall: 10 });
+    this.audio.splash(power);
+  }
+
+  private bubbles(n: number) {
+    const p = this.player;
+    const fx = -Math.sin(p.yaw) * 0.6;
+    const fz = -Math.cos(p.yaw) * 0.6;
+    this.bursts.emit(p.x + fx, p.y + 0.9 * p.visual, p.z + fz, { n, color: 0xbfeaf2, size: n > 4 ? 0.13 : 0.09, speed: n > 4 ? 0.9 : 0.25, up: 1.5, life: 0.9, spread: n > 4 ? 0.6 : 0.2 });
   }
 
   private movePlayer(dt: number) {
@@ -1280,8 +1405,15 @@ export class NascenteEngine {
     const oldYaw = p.yaw;
     this.updateSprint(dt, inp.len);
     const foe = this.sprinting ? null : this.lockMob();
+    const swimPace = RUN_SPEED * race.spd * this.combat.speed * this.horde.drag() * (p.poseT > 0 ? 0.6 : 1);
+    if (this.paddle(dt, inp, swimPace)) {
+      this.planar = Math.hypot(p.x - ox, p.z - oz) / dt;
+      this.turn = 0;
+      this.strafe = 0;
+      return;
+    }
     if (p.rollT > 0) {
-      const def = p.rollBack ? BACKSTEP : ROLL;
+      const def = p.airDodge ? AIR_DODGE : p.rollBack ? BACKSTEP : ROLL;
       const before = 1 - p.rollT / p.rollDur;
       p.rollT = Math.max(0, p.rollT - dt);
       const u = 1 - p.rollT / p.rollDur;
@@ -1322,7 +1454,7 @@ export class NascenteEngine {
       }
       // Manche até a metade anda; cheio corre.
       const pace = inp.len === 0 ? 0 : inp.len < 0.55 ? 0.36 : 0.36 + ((inp.len - 0.55) / 0.45) * 0.64;
-      let max = RUN_SPEED * race.spd * this.combat.speed * (1 - this.world.wet(p.x, p.y, p.z) * 0.4) * this.horde.drag();
+      let max = RUN_SPEED * race.spd * this.combat.speed * (1 - Math.min(0.45, this.swim.sub * 0.4)) * this.horde.drag();
       if (this.sprinting) max *= SPRINT;
       // Travado no alvo, recuar e andar de lado é mais lento que avançar.
       else if (foe) max *= 0.74 + Math.max(0, inp.y) * 0.2 - Math.max(0, -inp.y) * 0.12;
@@ -1381,7 +1513,7 @@ export class NascenteEngine {
       if (this.planar > 3.5 && old !== p.phase) this.dust(1);
     }
 
-    const step = this.world.floorY(p.x, p.z, p.y + 1.05);
+    const step = this.world.floorY(p.x, p.z, p.y + 1.05, true);
     if (step > p.y && step <= p.y + 1.05 && p.vy <= 0) {
       p.lift -= step - p.y;
       p.y = step;
@@ -1393,7 +1525,7 @@ export class NascenteEngine {
     if (this.gliding) p.vy = Math.max(p.vy, -2.6);
     p.y += p.vy * dt;
     if (p.vy > 0 && this.world.solid(Math.floor(p.x), Math.floor(p.y + 1.85), Math.floor(p.z))) p.vy = 0;
-    const g = this.world.floorY(p.x, p.z, p.y + 0.5);
+    const g = this.world.floorY(p.x, p.z, p.y + 0.5, true);
     if (p.y <= g) {
       p.y = g;
       p.vy = 0;
@@ -1406,11 +1538,16 @@ export class NascenteEngine {
       p.grounded = true;
     } else p.grounded = false;
     p.air = p.grounded ? 0 : p.air + dt;
-    if (p.grounded) p.flips = 0;
+    if (p.grounded) {
+      p.flips = 0;
+      p.airDodge = false;
+    }
     if (!was && p.grounded && drop < -7) {
       p.lift -= 0.12;
-      p.landT = drop < -12 ? 0 : p.landT;
       this.dust(8);
+      // Tombo alto correndo vira rolamento; parado, é de joelhos.
+      if (drop < -12 && inp.len > 0.4 && p.rollT <= 0 && !p.dead) this.tumble("aterrissa", this.velX, this.velZ);
+      else if (drop < -12) p.landT = 0;
     }
     if (p.y < -2) this.killPlayer("O chão sumiu.");
   }
@@ -1433,6 +1570,7 @@ export class NascenteEngine {
 
   private dust(n: number) {
     const p = this.player;
+    if (this.swim.sub > 0.1) return;
     const top = BIOMES.find((b) => b.id === this.world.biomeId(p.x, p.z))!.top;
     const c = new THREE.Color().setRGB(top[0] * 0.6 + 0.3, top[1] * 0.6 + 0.28, top[2] * 0.6 + 0.24, THREE.SRGBColorSpace);
     this.bursts.emit(p.x, p.y + 0.08, p.z, { n, color: c.getHex(), size: n > 3 ? 0.3 : 0.18, speed: n > 3 ? 1.7 : 0.6, up: 0.7, life: 0.5, spread: 0.3 });
@@ -1441,8 +1579,10 @@ export class NascenteEngine {
   /** Move um corpo de raio `r`, sobe degrau de 1 bloco e desliza em parede e tronco. */
   private slide(b: { x: number; y: number; z: number }, dx: number, dz: number, r: number) {
     const w = this.world;
+    // O herói afunda e pisa no leito; as crias boiam.
+    const sink = b === this.player;
     const blocked = (x: number, z: number) => {
-      const h = w.floorY(x, z, b.y + 1.05);
+      const h = w.floorY(x, z, b.y + 1.05, sink);
       if (h > b.y + 1.05) return true;
       return w.solid(Math.floor(x), Math.floor(Math.max(h, b.y) + 0.02) + 1, Math.floor(z));
     };
@@ -1463,13 +1603,14 @@ export class NascenteEngine {
       if (inX < inZ) b.x -= cx * (inX + eps);
       else b.z -= cz * (inZ + eps);
     }
-    b.x = Math.min(WORLD - 9.4, Math.max(9.4, b.x));
-    b.z = Math.min(WORLD - 9.4, Math.max(9.4, b.z));
+    b.x = Math.min(LIMIT - 9, Math.max(9 - LIMIT, b.x));
+    b.z = Math.min(LIMIT - 9, Math.max(9 - LIMIT, b.z));
   }
 
   private rollSafe() {
     const p = this.player;
-    if (p.rollT <= 0) return false;
+    if (this.swim.mode === "arranco") return this.swim.u < 0.7;
+    if (p.rollT <= 0 || p.rollSoft) return false;
     const def = p.rollBack ? BACKSTEP : ROLL;
     const at = p.rollDur - p.rollT;
     return at >= def.safeFrom && at <= def.safeTo;
@@ -1478,13 +1619,21 @@ export class NascenteEngine {
   /** Com direção, rola para lá. Sem direção, salta para trás. */
   private startRoll(aim: { x: number; y: number } | null): boolean {
     const p = this.player;
-    if (p.dead || p.rollT > 0 || p.rollCd > 0 || p.dashT > 0 || p.air > 0.12 || p.stamina <= 0) return false;
+    if (p.dead || p.rollT > 0 || p.rollCd > 0 || p.dashT > 0 || p.stamina <= 0) return false;
+    const aloft = p.air > 0.12;
+    if (aloft && (p.airDodge || p.leapT > 0 || this.combat.casting)) return false;
     // Um dom pode ser cortado depois que a primeira parte já saiu; golpe comum, só no fim.
     if (p.poseT > 0.24 && p.poseT < CANCEL_AT) return false;
     let dir = aim ?? this.readStick();
     if (Math.hypot(dir.x, dir.y) < 0.22 && this.t - this.lastStickAt < 0.18) dir = { x: this.lastIX, y: this.lastIY };
-    p.rollBack = Math.hypot(dir.x, dir.y) < 0.22;
-    if (p.rollBack) {
+    if (this.swim.afloat) return this.dart(dir);
+    const still = Math.hypot(dir.x, dir.y) < 0.22;
+    p.rollBack = still && !aloft;
+    const foe = this.lockMob();
+    if (still && aloft) {
+      p.rollX = -Math.sin(p.yaw);
+      p.rollZ = -Math.cos(p.yaw);
+    } else if (p.rollBack) {
       p.rollX = Math.sin(p.yaw);
       p.rollZ = Math.cos(p.yaw);
     } else {
@@ -1492,9 +1641,26 @@ export class NascenteEngine {
       const n = Math.hypot(to.x, to.z) || 1;
       p.rollX = to.x / n;
       p.rollZ = to.z / n;
-      p.yaw = Math.atan2(-p.rollX, -p.rollZ);
     }
-    const def = p.rollBack ? BACKSTEP : ROLL;
+    // Travado no alvo, esquivar de lado ou para trás não tira os olhos dele.
+    const ahead = -p.rollX * Math.sin(p.yaw) - p.rollZ * Math.cos(p.yaw);
+    const right = p.rollX * Math.cos(p.yaw) - p.rollZ * Math.sin(p.yaw);
+    const move = dodgeMove({
+      cls: this.combat.cls,
+      aloft,
+      still: p.rollBack,
+      fast: this.sprinting || this.planar > RUN_SPEED * 1.15,
+      ahead: foe ? ahead : 1,
+      right: foe ? right : 0,
+      n: p.rolls++,
+    });
+    p.rollClip = move.clip;
+    p.rollLeft = move.left;
+    p.rollSoft = false;
+    if (move.turn && !p.rollBack) p.yaw = Math.atan2(-p.rollX, -p.rollZ);
+    p.airDodge = aloft;
+    if (aloft) p.vy = Math.max(p.vy, 3.2);
+    const def = aloft ? AIR_DODGE : p.rollBack ? BACKSTEP : ROLL;
     p.rollDur = p.rollT = def.dur;
     p.rollCd = def.dur + 0.06;
     this.spend(def.cost * this.combat.rollCost);
@@ -1509,6 +1675,38 @@ export class NascenteEngine {
     this.audio.roll();
     this.dust(5);
     return true;
+  }
+
+  /** Esquiva dentro d'água: um arranco girando, para onde o manche aponta. */
+  private dart(dir: { x: number; y: number }): boolean {
+    const p = this.player;
+    const to = this.toWorld(dir.x, dir.y);
+    if (!this.swim.burst(to.x, to.z)) return false;
+    p.rollCd = 0.7;
+    if (Math.hypot(to.x, to.z) > 0.2) p.yaw = Math.atan2(-to.x, -to.z);
+    this.spend(ROLL.cost * this.combat.rollCost * 0.8);
+    this.combat.cancel();
+    this.toil = null;
+    p.poseT = 0;
+    p.striking = false;
+    this.trail.length = 0;
+    return true;
+  }
+
+  /** Rolamento sem custo e sem instante intocável. */
+  private tumble(clip: string, x: number, z: number) {
+    const p = this.player;
+    const n = Math.hypot(x, z) || 1;
+    p.rollX = x / n;
+    p.rollZ = z / n;
+    p.yaw = Math.atan2(-p.rollX, -p.rollZ);
+    p.rollBack = false;
+    p.rollSoft = true;
+    p.rollClip = clip;
+    p.rollLeft = false;
+    p.rollDur = p.rollT = ROLL.dur;
+    p.rollCd = ROLL.dur + 0.06;
+    this.audio.roll();
   }
 
   /** O fôlego pode zerar num golpe, mas nunca fica negativo. */
@@ -1569,8 +1767,12 @@ export class NascenteEngine {
   private facePrey(range: number) {
     const p = this.player;
     const held = this.lockMob();
-    const prey = held ?? this.nearestWild(range);
-    if (!prey) return { fx: -Math.sin(p.yaw), fz: -Math.cos(p.yaw), dist: 99, dy: 0, x: p.x, z: p.z };
+    const prey = held ?? this.aimedMob(range) ?? this.nearestWild(range);
+    if (!prey) {
+      // Sem ninguém perto, tiro e magia vão para onde a mira aponta.
+      if (this.combat.basic.shot && !this.touch) p.yaw = this.camYaw;
+      return { fx: -Math.sin(p.yaw), fz: -Math.cos(p.yaw), dist: 99, dy: 0, x: p.x, z: p.z };
+    }
     const dx = prey.x - p.x;
     const dz = prey.z - p.z;
     const dist = Math.hypot(dx, dz) || 1;
@@ -1769,7 +1971,7 @@ export class NascenteEngine {
   }
 
   /** `soft`: veneno, fogo e sopro. Dói sem empurrar nem dar o instante intocável. */
-  private hurtPlayer(amount: number, killer: Mob | null, soft = false) {
+  private hurtPlayer(amount: number, killer: Mob | null, soft = false, cause = "O veneno") {
     const p = this.player;
     if (p.dead) return;
     if (killer && this.rollSafe()) {
@@ -1804,7 +2006,7 @@ export class NascenteEngine {
     }
     if (p.hp <= 0 && this.combat.refuseDeath()) return;
     if (p.hp <= 0) {
-      const name = killer ? (killer.boss ? killer.name : `${killer.name} ${killer.rank}`) : "O veneno";
+      const name = killer ? (killer.boss ? killer.name : `${killer.name} ${killer.rank}`) : cause;
       this.killPlayer(`${name} ficou com você.`);
       if (killer) this.onPlayerKilledBy(killer);
     }
@@ -1937,7 +2139,8 @@ export class NascenteEngine {
       const d = first ? 18 + Math.random() * 34 : 28 + Math.random() * 24;
       let x = p.x + Math.cos(a) * d;
       let z = p.z + Math.sin(a) * d;
-      if (x < 12 || z < 12 || x > WORLD - 12 || z > WORLD - 12) continue;
+      // Pedaço que ainda está sendo montado não recebe ninguém.
+      if (!first && !this.world.has(x, z)) continue;
       let y = this.world.standY(x, z);
       if (y === null) continue;
       if (!first && this.exposed(x, y, z)) {
@@ -1945,6 +2148,7 @@ export class NascenteEngine {
         const go = MOB_OPEN + Math.random() * 10;
         x = p.x + Math.cos(a) * go;
         z = p.z + Math.sin(a) * go;
+        if (!this.world.has(x, z)) continue;
         y = this.world.standY(x, z);
         if (y === null) continue;
       }
@@ -2006,8 +2210,8 @@ export class NascenteEngine {
 
     this.poseBody(dt, x, y, z);
     this.placeCamera(dt, x, y, z);
-    this.air.update(dt, this.t, biome.id, this.camera.position, x, y, z, this.camSnap, this.world.caveAt(p.x, p.y + 0.5, p.z));
-    this.terrain.update(x, z, this.camera.position, p.y);
+    this.air.update(dt, this.t, biome.id, this.camera.position, x, y, z, this.camSnap, this.world.caveAt(p.x, p.y + 0.5, p.z), this.terrain.sight, this.sunk());
+    this.terrain.update(x, z, this.camera.position, dt, p.y);
     this.camSnap = false;
     this.bursts.update(dt);
     this.vfx.update(dt);
@@ -2034,12 +2238,14 @@ export class NascenteEngine {
       this.fireLight.distance += (Math.max(11, below ? 24 : 0) - this.fireLight.distance) * k;
     }
     this.fireT -= dt;
+    this.pool.update(dt, this.air.deep, this.fireLight);
     if (this.fireT <= 0 && Math.hypot(x - SPAWN_X, z - SPAWN_Z) < 30) {
       this.fireT = 0.16;
       this.bursts.emit(SPAWN_X + 1.4, SPAWN_Y + 0.6, SPAWN_Z + 0.2, { n: 1, color: 0xffa050, size: 0.07, speed: 0.4, up: 2.6, life: 1.2, spread: 0.2 });
     }
 
     const targetMob = p.dead ? null : this.focusMob();
+    this.sightOn = this.build ? (this.denied ? "nao" : this.aimBreak ? "bloco" : "") : this.aimedMob(this.combat.basic.shot ? this.combat.basic.range : 5) ? "cria" : this.works.target ? "bloco" : "";
     this.ring.visible = targetMob !== null;
     if (targetMob) {
       this.ring.position.set(targetMob.mesh.position.x, targetMob.mesh.position.y + 0.05, targetMob.mesh.position.z);
@@ -2079,10 +2285,10 @@ export class NascenteEngine {
       (this.ghost.material as THREE.MeshBasicMaterial).color.set(this.denied ? 0xe04a38 : (BLOCKS[this.block]?.color ?? 0xf3ead7));
     }
 
-    // No celular a sombra anda em quadros alternados, se eles forem rápidos o bastante para ninguém notar.
+    // Fora da qualidade alta a sombra anda em quadros alternados.
     const shadow = this.air.sun.shadow;
-    this.odd = !this.odd;
-    shadow.autoUpdate = !this.touch || dt > 1 / 45 || this.odd || !this.rehearsed;
+    this.beatN++;
+    shadow.autoUpdate = this.beatN % TIERS[this.tier].every === 0 || !this.rehearsed;
     if (!this.rehearsed) {
       this.rehearsed = true;
       this.vfx.rehearse(this.hero, x, y, z);
@@ -2101,7 +2307,7 @@ export class NascenteEngine {
     const rolling = p.rollT > 0;
     const u = rolling ? 1 - p.rollT / p.rollDur : 0;
     p.face += wrapAngle(p.yaw - p.face) * (1 - Math.exp(-dt * (rolling ? 30 : 18)));
-    const hop = rolling && p.rollBack ? Math.sin(Math.min(1, u * 1.25) * Math.PI) * 0.16 : 0;
+    const hop = rolling && p.rollBack && !p.rollClip ? Math.sin(Math.min(1, u * 1.25) * Math.PI) * 0.16 : 0;
     const g = hero.group;
     g.position.set(x, y + hop * p.visual, z);
     g.rotation.y = p.face + Math.PI;
@@ -2121,6 +2327,20 @@ export class NascenteEngine {
         if (turn < 2.6) clip = { id: FIDGETS[Math.floor((p.idleT - 7) / 6.5) % FIDGETS.length], u: turn / 2.6 };
       }
     }
+    let tumble = false;
+    if (rolling && !p.dead && p.rollClip) {
+      clip = { id: p.rollClip, u, left: p.rollLeft };
+      tumble = true;
+    }
+    const s = this.swim;
+    let swim: HeroMotion["swim"] = null;
+    if (s.mode === "subida") clip = { id: "sobeMargem", u: s.u };
+    else if (s.afloat) swim = { mode: s.mode as "boia", phase: s.phase, tilt: s.tilt, u: s.u };
+    else if (this.plunging() && !rolling && p.poseT <= 0) {
+      swim = { mode: "salto", phase: 0, tilt: 0, u: (3 - p.vy) / 8 };
+      clip = null;
+    }
+    if (swim && p.poseT <= 0) clip = null;
     const ghosted = p.invuln > 0.5 && !p.dead && !rolling;
     const flash = p.hurt > 0.16 ? 0.5 : 0;
     hero.tint(flash, flash * 0.25, flash * 0.2, ghosted ? 0.5 : 1);
@@ -2133,9 +2353,11 @@ export class NascenteEngine {
       grounded: p.grounded || p.air < 0.08,
       vy: p.vy,
       strafe: this.strafe,
-      roll: rolling && !p.dead ? (p.rollBack ? "back" : "roll") : "none",
+      roll: rolling && !p.dead && !tumble ? (p.rollBack ? "back" : "roll") : "none",
       rollU: u,
       clip,
+      tumble,
+      swim,
       flinch: p.painT < 0.4 && !rolling ? { id: p.pain, u: p.painT / 0.4 } : null,
       dead: p.dead ? { id: p.fall, u: Math.min(1, (2.6 - p.deadT) / 1.15) } : null,
       glide: this.gliding,
@@ -2145,6 +2367,21 @@ export class NascenteEngine {
     g.updateMatrixWorld(true);
     const cuts = this.combat.run ? this.combat.run.acts.some((a) => a.k === "cut" || a.k === "execute") : !this.combat.basic.shot;
     this.paintTrail(!working && p.poseT > 0.26 && p.poseT < 0.62 && cuts, dt);
+  }
+
+  /** Caindo para dentro de água funda: o corpo vira de cabeça para baixo. */
+  private plunging() {
+    const p = this.player;
+    if (p.grounded || p.air < 0.18 || p.vy > 3 || p.dead || this.gliding) return false;
+    const x = Math.floor(p.x);
+    const z = Math.floor(p.z);
+    return p.y > SURFACE - 0.6 && this.world.isWater(x, WATER - 1, z) && this.world.isWater(x, WATER - 2, z) && this.world.floorY(p.x, p.z, p.y, true) < WATER - 1;
+  }
+
+  /** A lente está debaixo d'água? */
+  private sunk() {
+    const c = this.camera.position;
+    return c.y < SURFACE && this.world.isWater(Math.floor(c.x), Math.floor(c.y), Math.floor(c.z));
   }
 
   private placeCamera(dt: number, x: number, y: number, z: number) {
@@ -2206,6 +2443,15 @@ export class NascenteEngine {
       this.eye.z + Math.cos(this.camYaw) * c * this.camReal,
     );
     this.look.set(this.eye.x, this.eye.y + 0.12, this.eye.z);
+    // Na água a lente fica do mesmo lado da superfície que o herói, nunca cortada ao meio.
+    const s = this.swim;
+    const dive = s.afloat && y < SURFACE - 2.1;
+    this.camDip += ((dive ? 1 : 0) - this.camDip) * ease(5);
+    if (s.sub > 0.1 && this.world.isWater(Math.floor(this.camera.position.x), WATER - 1, Math.floor(this.camera.position.z))) {
+      const c = this.camera.position;
+      if (this.camDip > 0.02 && c.y > SURFACE - 0.3) c.y += (SURFACE - 0.3 - c.y) * this.camDip;
+      else if (this.camDip < 0.5 && c.y < SURFACE + 0.25) c.y += (SURFACE + 0.25 - c.y) * (1 - this.camDip * 2);
+    }
     this.lockBlend += ((foe ? 1 : 0) - this.lockBlend) * ease(5);
     if (foe) this.lockAt.set(foe.mesh.position.x, Math.max(foe.y, foe.mesh.position.y) + tall * 0.55, foe.mesh.position.z);
     if (this.lockBlend > 0.01) {
@@ -2277,6 +2523,7 @@ export class NascenteEngine {
 
   /** Ladeira à frente: subindo a câmera baixa para ver o topo, descendo ela sobe. */
   private slopeAhead(x: number, y: number, z: number) {
+    if (this.swim.afloat) return 0;
     if (this.player.rollT > 0 || !this.player.grounded) return this.camSlope;
     const fx = -Math.sin(this.camYaw);
     const fz = -Math.cos(this.camYaw);
@@ -2292,7 +2539,32 @@ export class NascenteEngine {
 
   /** Quem o HUD e o anel mostram: o alvo travado ou a cria mais perto. */
   private focusMob(): Mob | null {
-    return this.lockMob() ?? this.nearestWild(6);
+    return this.lockMob() ?? this.aimedMob(16) ?? this.nearestWild(6);
+  }
+
+  /** A cria debaixo da mira, até `range` blocos do herói. */
+  private aimedMob(range: number): Mob | null {
+    const p = this.player;
+    const c = this.camera.position;
+    const d = this.camera.getWorldDirection(this.ray);
+    let best: Mob | null = null;
+    let near = 1e9;
+    for (const m of this.mobs) {
+      if (!m.alive || m.team !== "wild" || this.horde.gone(m) || m.asleep > 0.5) continue;
+      if (Math.hypot(m.x - p.x, m.z - p.z) - m.scale * 0.5 > range) continue;
+      const half = m.crown * m.scale * 0.5;
+      const x = m.x - c.x;
+      const y = m.y + m.alt + half - c.y;
+      const z = m.z - c.z;
+      const t = x * d.x + y * d.y + z * d.z;
+      if (t < 1 || t > near) continue;
+      // Folga de um palmo em volta do corpo.
+      const side = Math.hypot(x - d.x * t, z - d.z * t);
+      if (side > 0.35 + m.scale * 0.5 || Math.abs(y - d.y * t) > half + 0.35 || !this.inSight(m)) continue;
+      near = t;
+      best = m;
+    }
+    return best;
   }
 
   private inSight(m: Mob) {
@@ -2533,10 +2805,9 @@ export class NascenteEngine {
     const k = w / MAP_SPAN;
     const left = p.x - MAP_SPAN / 2;
     const top = p.z - MAP_SPAN / 2;
-    const cell = WORLD / SURVEY;
     ctx.fillStyle = "#2c6076";
     ctx.fillRect(0, 0, w, w);
-    ctx.drawImage(this.terrain.map, left / cell, top / cell, MAP_SPAN / cell, MAP_SPAN / cell, 0, 0, w, w);
+    this.terrain.drawMap(ctx, left, top, MAP_SPAN, w);
     for (const m of this.mobs) {
       // O secreto não se entrega no mapa enquanto dorme.
       if (!m.alive || m.team !== "wild" || (m.boss?.secret && m.asleep > 0.5)) continue;
@@ -2597,8 +2868,7 @@ export class NascenteEngine {
 
   /** O que o mapa grande precisa para se desenhar. */
   mapView() {
-    this.terrain.rushMap(14);
-    return { image: this.terrain.map, caves: (this.mouthList ??= this.world.entrances()), x: this.player.x, z: this.player.z, yaw: this.player.yaw };
+    return { paint: this.terrain.drawMap.bind(this.terrain), caves: (this.mouthList ??= this.world.entrances()), x: this.player.x, z: this.player.z, yaw: this.player.yaw };
   }
 
   /** Covis de boss que o mapa mostra. */
@@ -2698,6 +2968,10 @@ export class NascenteEngine {
       zone: this.works.zone(),
       hasPlot: this.works.mine() !== null,
       denied: this.build ? this.denied : "",
+      swim: !this.swim.afloat || p.dead ? "" : this.swim.below ? "fundo" : "tona",
+      breath: this.swim.breath / BREATH,
+      aimAt: p.dead ? "" : this.sightOn,
+      perf: this.prefs.meter ? `${Math.round(this.fps)} FPS · ${TIERS[this.tier].name}` : "",
     });
   }
 
@@ -2711,10 +2985,12 @@ export class NascenteEngine {
     this.save.z = p.z;
     this.save.yaw = p.yaw;
     this.save.cam = this.camYaw;
-    const edits = this.world.exportEdits();
-    this.save.placed = edits.placed;
-    this.save.carved = edits.carved;
-    writeSave(this.save);
+    // Mundo muito construído pesa: as obras só vão para o disco quando mudam.
+    const built = this.world.changes !== this.kept;
+    if (built) Object.assign(this.save, this.world.exportEdits());
+    this.kept = this.world.changes;
+    writeSave(this.save, built);
+    saveSeen(this.save.seed, this.terrain.seen);
   }
 }
 

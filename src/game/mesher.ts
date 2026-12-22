@@ -1,11 +1,13 @@
-import { DEFS, M, TEX, type Rgb } from "@/game/blocks";
+import { DEFS, M, SPRITE, TEX, type Rgb } from "@/game/blocks";
 import { clamp, fbm, hash01, smooth, step01 } from "@/game/noise";
 import { CARVE, SITES, type Blueprint } from "@/game/structures";
-import { SPRITE } from "@/game/textures";
-import { CAVE_TOP, CHUNK, MAX_Y, SPAWN_X, SPAWN_Z, WATER, WORLD, type Chunk, type World } from "@/game/world";
+import { CAVE_TOP, CHUNK, MAX_Y, SPAWN_X, SPAWN_Z, WATER, type Chunk, type World } from "@/game/world";
 
-/** Malha pronta para virar BufferGeometry. */
+/** Malha pronta para virar BufferGeometry. As posições contam a partir de `at`, para não perder precisão longe do zero. */
 export type Mesh = {
+  at: [number, number];
+  /** Esfera que envolve tudo: x, y, z, raio. */
+  ball: [number, number, number, number];
   pos: Float32Array;
   /** xyz normal; w altura da folha em 1/32 de bloco. */
   nrm: Int8Array;
@@ -13,7 +15,7 @@ export type Mesh = {
   col: Uint8Array;
   /** Blocos: rgb luz das lâmpadas, a camada. Folhagem: u, v, balanço, camada. */
   ext: Uint8Array;
-  idx: Uint32Array;
+  idx: Uint16Array | Uint32Array;
 };
 
 /** Junta quadriláteros num buffer que cresce e é reaproveitado entre malhas. */
@@ -25,19 +27,23 @@ class Quads {
   private idx = new Uint32Array(4096 * 6);
   private v = 0;
   private i = 0;
+  private ox = 0;
+  private oz = 0;
 
-  reset() {
+  reset(ox: number, oz: number) {
     this.v = 0;
     this.i = 0;
+    this.ox = ox;
+    this.oz = oz;
   }
 
   vert(x: number, y: number, z: number, nx: number, ny: number, nz: number, nw: number, r: number, g: number, b: number, a: number, e0: number, e1: number, e2: number, e3: number) {
     if ((this.v + 1) * 4 > this.nrm.length) this.grow();
     const p = this.v * 3;
     const q = this.v * 4;
-    this.pos[p] = x;
+    this.pos[p] = x - this.ox;
     this.pos[p + 1] = y;
-    this.pos[p + 2] = z;
+    this.pos[p + 2] = z - this.oz;
     this.nrm[q] = nx * 127;
     this.nrm[q + 1] = ny * 127;
     this.nrm[q + 2] = nz * 127;
@@ -81,12 +87,23 @@ class Quads {
 
   take(): Mesh | null {
     if (!this.i) return null;
+    const lo = [1e9, 1e9, 1e9];
+    const hi = [-1e9, -1e9, -1e9];
+    for (let i = 0, n = this.v * 3; i < n; i++) {
+      const v = this.pos[i];
+      const k = i % 3;
+      if (v < lo[k]) lo[k] = v;
+      if (v > hi[k]) hi[k] = v;
+    }
+    const idx = this.idx.slice(0, this.i);
     return {
+      at: [this.ox, this.oz],
+      ball: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2],
       pos: this.pos.slice(0, this.v * 3),
       nrm: this.nrm.slice(0, this.v * 4),
       col: this.col.slice(0, this.v * 4),
       ext: this.ext.slice(0, this.v * 4),
-      idx: this.idx.slice(0, this.i),
+      idx: this.v < 65536 ? new Uint16Array(idx) : idx,
     };
   }
 }
@@ -116,8 +133,12 @@ const pad = new Uint8Array(PP * MAX_Y);
 const sky = new Int16Array(PP);
 const WHITE: Rgb = [1, 1, 1];
 
+/** Fração das moitas de capim que entra na malha. Aparelho fraco usa menos. */
+let lushness = 1;
+
 /** Malha do pedaço: a superfície, ou só o que fica abaixo de CAVE_TOP. */
-export function meshChunk(world: World, c: Chunk, cave = false): ChunkMeshes {
+export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): ChunkMeshes {
+  lushness = lush;
   const x0 = c.cx * CHUNK;
   const z0 = c.cz * CHUNK;
   let high = c.high;
@@ -203,10 +224,7 @@ export function meshChunk(world: World, c: Chunk, cave = false): ChunkMeshes {
     return 0.94 - best * 0.075;
   };
 
-  solidQ.reset();
-  treeQ.reset();
-  leafQ.reset();
-  grassQ.reset();
+  for (const q of [solidQ, treeQ, leafQ, grassQ]) q.reset(x0, z0);
   const step = [1, -1, PP, -PP, P, -P];
   const ao = [0, 0, 0, 0];
   for (let y = low; y < high; y++) {
@@ -310,6 +328,7 @@ function bushy(x: number, y: number, z: number, m: number, open: number, tint: (
 
 /** Tufo em pé: duas folhas cruzadas presas ao chão. */
 function tuft(x: number, y: number, z: number, w: number, h: number, a: number, sprite: number, c: Rgb, light: number, sway = 1) {
+  if (lushness < 1 && hash01(Math.floor(x * 16), Math.floor(z * 16), 9) > lushness) return;
   for (let k = 0; k < 2; k++) {
     const dx = Math.cos(a + k * 1.6) * w * 0.5;
     const dz = Math.sin(a + k * 1.6) * w * 0.5;
@@ -366,6 +385,15 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
   if (y < WATER) {
     if (top === M.MUD && roll < 0.1 && y > WATER - 3) tuft(px, y, pz, 1, 1.5 + rnd(4), spin, SPRITE.reed, flower, light);
     else if (biome === 0 && roll < 0.07 && y === WATER - 1) tuft(px, y, pz, 1, 1.7, spin, SPRITE.reed, flower, light);
+    else if (y < WATER - 1 && biome !== 3 && biome !== 6) {
+      // Fundo de rio e lago: algas compridas, tufos e pedras.
+      const deep = WATER - 0.6 - y;
+      const bed = smooth(x * 0.11, z * 0.11, s + 88);
+      if (bed > 0.5 && roll < 0.3) tuft(px, y, pz, 0.9, Math.min(deep, 1 + rnd(4) * 2.6), spin, SPRITE.tall, [0.1, 0.34, 0.16], light, 0.9);
+      else if (roll < 0.36) tuft(px, y, pz, 1, Math.min(deep, 0.5), spin, SPRITE.fern, [0.16, 0.42, 0.22], light, 0.9);
+      else if (roll > 0.96) pebble(px, y, pz, 0.18 + rnd(4) * 0.3, M.STONE, light);
+      else if (roll > 0.952) pebble(px, y, pz, 0.12, M.CRYSTAL, light, 2 + rnd(5) * 2);
+    }
     return;
   }
   if (top === M.GRASS && biome === 0) {
@@ -414,7 +442,7 @@ const STEP = 4;
 const FAR_N = TILE / STEP;
 const farQ = new Quads();
 
-/** Face do horizonte. `ext` guarda o pedaço dono, para sumir quando ele carrega. */
+/** Face do horizonte. `ext` guarda o pedaço dono (a cada 64 repete), para sumir quando ele carrega. */
 function farFace(f: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, m: number, t: Rgb, light: number, cx: number, cz: number) {
   const { n, u, v } = FACES[f];
   const def = DEFS[m];
@@ -424,7 +452,7 @@ function farFace(f: number, x0: number, y0: number, z0: number, x1: number, y1: 
     const cv = CORNER[i][1];
     const at = (k: number, lo: number, hi: number) => (n[k] ? (n[k] > 0 ? hi : lo) : u[k] * cu + v[k] * cv ? hi : lo);
     const c = layer === TEX.snow ? WHITE : t;
-    farQ.vert(at(0, x0, x1), at(1, y0, y1), at(2, z0, z1), n[0], n[1], n[2], 0, c[0], c[1], c[2], light, cx, cz, 0, layer);
+    farQ.vert(at(0, x0, x1), at(1, y0, y1), at(2, z0, z1), n[0], n[1], n[2], 0, c[0], c[1], c[2], light, cx & 63, cz & 63, 0, layer);
   }
   farQ.close();
 }
@@ -433,15 +461,48 @@ function farBox(x0: number, y0: number, z0: number, x1: number, y1: number, z1: 
   for (let f = 0; f < 6; f++) if (f !== 3) farFace(f, x0, y0, z0, x1, y1, z1, m, t, light, cx, cz);
 }
 
+/** Pontos do retrato do mapa num quadro: um a cada 4 blocos. */
+export const PAINT = FAR_N;
+
+/** Retrato visto de cima de um quadro: r, g, b e fundura da água por ponto. */
+export function paintTile(world: World, tx: number, tz: number): Uint8Array {
+  const out = new Uint8Array(PAINT * PAINT * 4);
+  const x0 = tx * TILE + 2;
+  const z0 = tz * TILE + 2;
+  const above = new Int16Array(PAINT);
+  for (let i = 0; i < PAINT; i++) above[i] = world.heightAt(x0 + i * STEP, z0 - STEP);
+  for (let j = 0; j < PAINT; j++) {
+    let left = world.heightAt(x0 - STEP, z0 + j * STEP);
+    for (let i = 0; i < PAINT; i++) {
+      const x = x0 + i * STEP;
+      const z = z0 + j * STEP;
+      const { h, top } = world.farTop(x, z, 0);
+      const c = h < WATER ? [44, 132 - (WATER - h) * 3, 158 - (WATER - h) * 3] : (MAP_COLOR[top] ?? world.tintAt(x, z).map((v) => Math.sqrt(v * 0.75) * 255));
+      const m = h < WATER ? 1 : clamp(0.9 + (h - WATER) * 0.005 + (h * 2 - above[i] - left) * 0.055, 0.55, 1.4);
+      const o = (i + j * PAINT) * 4;
+      for (let q = 0; q < 3; q++) out[o + q] = Math.min(255, c[q] * m);
+      out[o + 3] = clamp((WATER - h) * 28 + 40, 0, 255);
+      above[i] = left = h;
+    }
+  }
+  return out;
+}
+
+const MAP_COLOR: Record<number, number[]> = {
+  2: [120, 88, 58], 3: [122, 122, 120], 4: [214, 180, 120], 5: [186, 134, 84], 6: [232, 240, 248], 7: [160, 208, 230],
+  8: [74, 66, 44], 9: [58, 46, 72], 10: [48, 42, 60], 12: [222, 212, 188], 13: [78, 68, 64], 14: [58, 52, 52], 15: [240, 96, 26],
+  16: [168, 138, 98], 17: [196, 160, 78],
+};
+
 /** Relevo, copas e mini construções de um quadro de 64×64, em baixa resolução. */
 export function meshFar(world: World, tx: number, tz: number): Mesh | null {
-  farQ.reset();
   const x0 = tx * TILE;
   const z0 = tz * TILE;
+  farQ.reset(x0, z0);
   const G = FAR_N + 2;
   const hs = new Int16Array(G * G);
   for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
-    hs[i + j * G] = world.heightAt(clamp(x0 + (i - 1) * STEP + 2, 0, WORLD - 1), clamp(z0 + (j - 1) * STEP + 2, 0, WORLD - 1));
+    hs[i + j * G] = world.heightAt(x0 + (i - 1) * STEP + 2, z0 + (j - 1) * STEP + 2);
   }
   for (let j = 0; j < FAR_N; j++) for (let i = 0; i < FAR_N; i++) {
     const p = i + 1 + (j + 1) * G;
@@ -497,13 +558,12 @@ export function meshFar(world: World, tx: number, tz: number): Mesh | null {
   return farQ.take();
 }
 
-/** As três grandes construções vistas de longe, com metade da resolução. */
-export function meshSites(world: World): (Mesh | null)[] {
-  return SITES.map((s) => {
-    farQ.reset();
-    coarse(world.sitePlan(s), s.x, s.y, s.z);
-    return farQ.take();
-  });
+/** Uma das três grandes construções vista de longe, com metade da resolução. */
+export function meshSite(world: World, i: number): Mesh | null {
+  const s = SITES[i];
+  farQ.reset(s.x, s.z);
+  coarse(world.sitePlan(s), s.x, s.y, s.z);
+  return farQ.take();
 }
 
 function coarse(p: Blueprint, ox: number, oy: number, oz: number) {

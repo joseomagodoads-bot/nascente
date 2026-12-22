@@ -12,13 +12,17 @@ export const CARVE = 255;
 export class Blueprint {
   readonly v: Uint8Array;
   readonly side: number;
-  constructor(
-    readonly r: number,
-    readonly low: number,
-    readonly high: number,
-    /** Material da fundação que desce até achar chão. 0 = sem fundação. */
-    readonly base = 0,
-  ) {
+  readonly r: number;
+  readonly low: number;
+  readonly high: number;
+  /** Material da fundação que desce até achar chão. 0 = sem fundação. */
+  readonly base: number;
+
+  constructor(r: number, low: number, high: number, base = 0) {
+    this.r = r;
+    this.low = low;
+    this.high = high;
+    this.base = base;
     this.side = r * 2 + 1;
     this.v = new Uint8Array(this.side * this.side * (high - low));
   }

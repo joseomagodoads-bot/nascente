@@ -7,6 +7,8 @@ export const TEX = {
   lamp: 37, soil: 38, clay: 39, cloth: 40, bone: 41, rune: 42, water: 43, hay: 44, holySide: 45, ore: 46, moss: 47, cap: 48,
 } as const;
 export const TEX_COUNT = 49;
+/** Folhagem recortada, na ordem em que `makeSprites` a desenha. */
+export const SPRITE = { leaf: 0, needle: 1, grass: 2, tall: 3, fern: 4, poppy: 5, daisy: 6, reed: 7, dry: 8, wheat: 9, thorn: 10, bell: 11 } as const;
 
 export const M = {
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, SAND: 4, SANDSTONE: 5, SNOW: 6, ICE: 7, MUD: 8, GLOOM: 9, GLOOMROCK: 10,

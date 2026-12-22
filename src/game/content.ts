@@ -277,4 +277,12 @@ export type HudSnap = {
   hasPlot: boolean;
   /** Por que a mira de construção não vale aqui. */
   denied: string;
+  /** Nadando com a cabeça de fora, ou mergulhado. */
+  swim: "" | "tona" | "fundo";
+  /** Ar que resta, de 0 a 1. */
+  breath: number;
+  /** O que está no centro da mira. */
+  aimAt: "" | "cria" | "bloco" | "nao";
+  /** Quadros por segundo e qualidade, quando o medidor está ligado. */
+  perf: string;
 };

@@ -3,8 +3,8 @@
  * relógio, para um servidor de multiplayer rodar o mesmo julgamento e recusar
  * o que o navegador do jogador pedir fora da regra.
  *
- *  - O chão do mundo é de todos: fora do próprio terreno ninguém cava nem ergue.
- *  - Cada jogador finca um marco e ganha um terreno só dele.
+ *  - O mundo aberto é livre: qualquer um cava e ergue blocos.
+ *  - Cada jogador pode fincar um marco: naquele terreno só ele mexe.
  *  - No terreno alheio só mexe quem o dono pôs na lista de amigos.
  *  - Fogueira, cidade, castelo e covis são intocáveis.
  *  - Veio e árvore qualquer um colhe com a ferramenta certa; eles renascem.
@@ -43,8 +43,9 @@ export const REACH = 9;
 export const PLOT_R = [7, 10, 13];
 /** Faixa livre entre dois terrenos, para sempre sobrar passagem. */
 export const PLOT_GAP = 3;
-/** Blocos erguidos por terreno. Segura o tamanho do save e do servidor. */
-export const PLOT_BLOCKS = 4000;
+/** Blocos erguidos e cavados por jogador. Segura o tamanho do save e do servidor. */
+export const MAX_PLACED = 20000;
+export const MAX_CARVED = 40000;
 
 export function inPlot(p: Plot, x: number, z: number): boolean {
   return Math.abs(Math.floor(x) - p.x) <= p.r && Math.abs(Math.floor(z) - p.z) <= p.r;
@@ -62,25 +63,20 @@ export function mayUse(p: Plot, who: string): boolean {
   return p.owner === who || p.friends.includes(who);
 }
 
-/**
- * `mine`: o bloco foi posto por quem pede. Quem ergueu algo antes de existir
- * terreno ainda pode recolher.
- */
-export function judge(act: Act, x: number, y: number, z: number, who: Actor, land: Land, mine = false): Verdict {
+export function judge(act: Act, x: number, y: number, z: number, who: Actor, land: Land): Verdict {
   if (Math.hypot(x + 0.5 - who.x, y + 0.5 - (who.y + 1), z + 0.5 - who.z) > REACH) return no("Longe demais.");
   const place = land.guard(x, z);
   if (place) return no(`${place}: lugar protegido.`);
   const plot = plotAt(land.plots, x, z);
   if (plot) return mayUse(plot, who.id) ? OK : no(`Terreno de ${plot.ownerName}. Só o dono mexe aqui.`);
-  if (act === "dig" && mine) return OK;
-  if (plotOf(land.plots, who.id)) return no("Fora do seu terreno.");
-  return no("Este chão é de todos. Finque seu marco para construir.");
+  // Bancada e baú valem muito: só onde ninguém mais mexe.
+  if (act === "station") return no(plotOf(land.plots, who.id) ? "Fora do seu terreno." : "Finque seu marco antes: bancada só em terreno próprio.");
+  return OK;
 }
 
 /** Pode abrir (ou crescer) um terreno de raio `r` nesta coluna? */
-export function judgeClaim(x: number, z: number, r: number, who: string, land: Land, size: number, growing = false): Verdict {
+export function judgeClaim(x: number, z: number, r: number, who: string, land: Land, growing = false): Verdict {
   if (!growing && plotOf(land.plots, who)) return no("Você já tem um terreno. Recolha o marco antes.");
-  if (x - r < 3 || z - r < 3 || x + r > size - 4 || z + r > size - 4) return no("Perto demais da borda do mundo.");
   for (const p of land.plots) {
     if (p.owner === who) continue;
     const gap = p.r + r + PLOT_GAP;
