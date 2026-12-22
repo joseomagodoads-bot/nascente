@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import {
   ArrowUp,
   Crosshair,
@@ -27,11 +27,17 @@ import {
   type HudSnap,
 } from "@/game/content";
 import { NascenteEngine } from "@/game/engine";
-import { LOOK_MAX, LOOK_MIN, savePrefs, type Prefs } from "@/game/prefs";
+import { DESK_KEYS, DeskHud, Key, KeyList } from "@/game/desk-hud";
+import { forceDevice, useDevice } from "@/game/device";
+import { LOOK_MAX, LOOK_MIN, savePrefs, type DevicePref, type Prefs } from "@/game/prefs";
 import { freshSave, loadSave, type Save } from "@/game/save";
 import { SPAWN_X, SPAWN_Z } from "@/game/world";
 
 type Phase = "gate" | "world";
+
+/** Painéis que pausam o jogo e soltam o mouse. */
+type Panel = "none" | "menu";
+const PANEL_KEYS: Record<string, Panel> = { KeyM: "menu" };
 
 export function NascenteApp() {
   const [phase, setPhase] = useState<Phase>("gate");
@@ -94,8 +100,9 @@ function Gate({
   onAgain: () => void;
 }) {
   const race = existing ? raceById(existing.soul.race).name : null;
+  const desk = useDevice() === "desk";
   return (
-    <main className="safe-t safe-b flex min-h-full flex-col px-5 pt-6 pb-4">
+    <main className={`safe-t safe-b mx-auto flex min-h-full w-full max-w-xl flex-col px-5 pt-6 pb-4 ${desk ? "justify-center" : ""}`}>
       <div>
         <p className="text-xs font-medium tracking-widest text-accent uppercase">Mundo aberto</p>
         <h1 className="mt-2 font-display text-5xl leading-none font-medium text-fg">Nascente</h1>
@@ -135,7 +142,7 @@ function Gate({
       <ul className="mt-2 flex flex-col gap-3">
         <Fact icon={<Trees className="size-5" />} title="Sete biomas" text="Floresta, pântano, deserto, gelo, trevas, sagrado e vulcão." />
         <Fact icon={<Swords className="size-5" />} title="Ranks até SSS+" text="Matar aventureiros deixa a cria mais forte — ou a promove na hora." />
-        <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text="A luta é de perto. O martelo, lá em cima, é só para o chão." />
+        <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text={desk ? "A luta é de perto. A tecla B troca a espada pelo martelo." : "A luta é de perto. O martelo, lá em cima, é só para o chão."} />
       </ul>
     </main>
   );
@@ -161,8 +168,34 @@ function World({ save }: { save: Save }) {
   const [hud, setHud] = useState<HudSnap | null>(null);
   const [fail, setFail] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
-  const [menu, setMenu] = useState<"off" | "open" | "confirm">("off");
+  const [panel, setPanel] = useState<Panel>("none");
+  const [asking, setAsking] = useState(false);
   const [full, setFull] = useState(false);
+  const [held, setHeld] = useState(false);
+  const device = useDevice();
+  const desk = device === "desk";
+  const deskRef = useRef(desk);
+  deskRef.current = desk;
+
+  const openPanel = useCallback((next: Panel) => {
+    const engine = engineRef.current;
+    if (engine) {
+      engine.paused = true;
+      engine.letGo();
+      engine.releaseMouse();
+    }
+    setAsking(false);
+    setPanel(next);
+  }, []);
+
+  const closePanel = useCallback(() => {
+    const engine = engineRef.current;
+    if (engine) {
+      engine.paused = false;
+      if (deskRef.current) engine.grabMouse();
+    }
+    setPanel("none");
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -172,6 +205,12 @@ function World({ save }: { save: Save }) {
     try {
       const engine = new NascenteEngine(canvas, floats, map, save, setHud);
       engineRef.current = engine;
+      engine.onMouse = (on, asked) => {
+        setHeld(on);
+        // Esc com o mouse preso só o solta: quem apertou queria parar.
+        if (!on && !asked && deskRef.current) openPanel("menu");
+      };
+      if (deskRef.current) engine.grabMouse();
       return () => {
         engine.dispose();
         engineRef.current = null;
@@ -179,7 +218,26 @@ function World({ save }: { save: Save }) {
     } catch (err) {
       setFail(err instanceof Error ? err.message : "Não foi possível abrir o mundo.");
     }
-  }, [save]);
+  }, [save, openPanel]);
+
+  useEffect(() => {
+    // Trocou de aparelho no meio do jogo: nada fica apertado do outro.
+    engineRef.current?.letGo();
+    if (!desk) engineRef.current?.releaseMouse();
+  }, [desk]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const want = e.code === "Escape" ? (panel === "none" ? "menu" : panel) : PANEL_KEYS[e.code];
+      if (!want) return;
+      e.preventDefault();
+      if (panel === want) closePanel();
+      else openPanel(want);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [panel, openPanel, closePanel]);
 
   useEffect(() => {
     const sync = () => setFull(document.fullscreenElement != null);
@@ -246,6 +304,24 @@ function World({ save }: { save: Save }) {
         </div>
         <div className="pointer-events-auto flex flex-col items-end gap-2">
           <canvas ref={mapRef} width={112} height={112} className="h-16 w-16 rounded-lg border border-line sm:h-24 sm:w-24" />
+          {desk ? (
+            <div className="flex gap-1.5">
+              <DeskChip k="B" on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
+                Construir
+              </DeskChip>
+              <DeskChip k="M" onClick={() => openPanel("menu")}>
+                Menu
+              </DeskChip>
+              <button
+                type="button"
+                aria-label={full ? "Sair da tela cheia" : "Tela cheia"}
+                onClick={toggleFull}
+                className="flex size-8 items-center justify-center rounded-lg bg-bg/75 text-fg hover:bg-bg"
+              >
+                {full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+              </button>
+            </div>
+          ) : (
           <div className="pointer-events-auto flex gap-2">
             <button
               type="button"
@@ -266,16 +342,14 @@ function World({ save }: { save: Save }) {
             <button
               type="button"
               aria-label="Menu"
-              onClick={() => {
-                if (engineRef.current) engineRef.current.paused = true;
-                setMenu("open");
-              }}
+              onClick={() => openPanel("menu")}
               className="flex size-11 items-center justify-center rounded-lg border border-line bg-bg text-fg"
             >
               <BookOpen className="size-5" />
             </button>
           </div>
-          {hud?.build && (
+          )}
+          {!desk && hud?.build && (
             <button
               type="button"
               aria-label="Quebrar"
@@ -314,6 +388,9 @@ function World({ save }: { save: Save }) {
         </p>
       )}
 
+      {desk && <DeskHud hud={hud} held={held} quiet={panel !== "none" || sheet || hud?.dead === true} />}
+
+      {!desk && (
       <div className="safe-b pointer-events-none absolute inset-x-0 bottom-0 z-20">
         <div className="relative h-44">
           <Stick
@@ -386,8 +463,9 @@ function World({ save }: { save: Save }) {
           </div>
         </div>
       </div>
+      )}
 
-      {hud?.build && (
+      {!desk && hud?.build && (
         <div className="absolute top-36 right-2 left-2 flex gap-1 overflow-x-auto">
           {BLOCKS.map((b, i) => (
             <button
@@ -406,11 +484,16 @@ function World({ save }: { save: Save }) {
         </div>
       )}
 
-      <p className="pointer-events-none absolute bottom-4 left-1/2 hidden -translate-x-1/2 text-xs text-muted lg:block">
-        WASD anda na câmera · toque duplo no manche rola na direção · Shift rola, segurar corre · R trava no alvo · Q/E gira · 1 2 3 dons · F golpe · espaço pula
-      </p>
-
-      {sheet && <SoulSheet save={save} onClose={() => setSheet(false)} />}
+      {sheet && (
+        <SoulSheet
+          save={save}
+          desk={desk}
+          onClose={() => {
+            setSheet(false);
+            if (desk) engineRef.current?.grabMouse();
+          }}
+        />
+      )}
 
       {hud?.dead && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-bg/70 px-6">
@@ -422,26 +505,38 @@ function World({ save }: { save: Save }) {
         </div>
       )}
 
-      {menu !== "off" && (
+      {panel === "menu" && (
         <Menu
           save={save}
           prefs={engineRef.current?.prefs}
-          confirm={menu === "confirm"}
-          onClose={() => {
-            if (engineRef.current) engineRef.current.paused = false;
-            setMenu("off");
-          }}
-          onAsk={() => setMenu("confirm")}
+          desk={desk}
+          confirm={asking}
+          onClose={closePanel}
+          onAsk={() => setAsking(true)}
           onReborn={() => {
             const soul = rollSoul();
             engineRef.current?.reborn(soul);
             if (engineRef.current) engineRef.current.paused = false;
-            setMenu("off");
+            setPanel("none");
             setSheet(true);
           }}
         />
       )}
     </div>
+  );
+}
+
+/** Atalho do PC no topo: ensina a tecla e ainda aceita clique com o mouse solto. */
+function DeskChip({ k, on, onClick, children }: { k: string; on?: boolean; onClick: () => void; children: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs hover:bg-bg ${on ? "bg-bg text-accent" : "bg-bg/75 text-fg"}`}
+    >
+      <Key>{k}</Key>
+      {children}
+    </button>
   );
 }
 
@@ -638,19 +733,47 @@ function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void;
   );
 }
 
+const DEVICES: [DevicePref, string][] = [
+  ["auto", "Automático"],
+  ["touch", "Toque"],
+  ["desk", "Teclado"],
+];
+
 function ControlPrefs({ prefs }: { prefs: Prefs }) {
   const [look, setLook] = useState(prefs.look);
   const [invertY, setInvertY] = useState(prefs.invertY);
   const [follow, setFollow] = useState(prefs.follow);
+  const [device, setDevice] = useState(prefs.device);
   function save(next: Partial<Prefs>) {
     Object.assign(prefs, next);
     savePrefs(prefs);
   }
   return (
     <section>
-      <h3 className="text-sm font-semibold text-fg">Câmera</h3>
+      <h3 className="text-sm font-semibold text-fg">Controles</h3>
+      <div className="mt-2 flex h-11 items-center justify-between gap-4 text-sm text-fg">
+        <span id="aparelho">Jogar com</span>
+        <div role="radiogroup" aria-labelledby="aparelho" className="flex rounded-lg border border-line p-0.5">
+          {DEVICES.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={device === id}
+              onClick={() => {
+                setDevice(id);
+                save({ device: id });
+                forceDevice(id);
+              }}
+              className={`h-9 rounded-md px-3 text-xs font-medium ${device === id ? "bg-accent text-bg" : "text-fg"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
       <label className="mt-2 flex h-11 items-center justify-between gap-4 text-sm text-fg">
-        Sensibilidade
+        Sensibilidade da câmera
         <input
           type="range"
           min={LOOK_MIN}
@@ -694,7 +817,7 @@ function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange:
   );
 }
 
-function SoulSheet({ save, onClose }: { save: Save; onClose: () => void }) {
+function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose: () => void }) {
   const race = raceById(save.soul.race);
   return (
     <div className="safe-t absolute inset-0 z-30 flex flex-col bg-bg/90 px-3 pt-4 pb-3">
@@ -720,7 +843,9 @@ function SoulSheet({ save, onClose }: { save: Save; onClose: () => void }) {
           })}
         </ul>
         <p className="mt-3 text-sm leading-snug text-muted">
-          O manche anda pra qualquer lado. O corpo vira junto. Arrastar o chão gira a câmera. Rolar gasta fôlego e te deixa intocável por um instante. Segurar o botão de rolar corre. A mira trava a câmera na cria à frente; deslizar o dedo troca de alvo.
+          {desk
+            ? "WASD anda e o mouse olha em volta. Shift rola, gasta fôlego e te deixa intocável por um instante; segurar corre. O botão direito trava a câmera na cria à frente."
+            : "O manche anda pra qualquer lado. O corpo vira junto. Arrastar o chão gira a câmera. Rolar gasta fôlego e te deixa intocável por um instante. Segurar o botão de rolar corre. A mira trava a câmera na cria à frente; deslizar o dedo troca de alvo."}
         </p>
       </div>
       <button
@@ -737,6 +862,7 @@ function SoulSheet({ save, onClose }: { save: Save; onClose: () => void }) {
 function Menu({
   save,
   prefs,
+  desk,
   confirm,
   onClose,
   onAsk,
@@ -744,6 +870,7 @@ function Menu({
 }: {
   save: Save;
   prefs: Prefs | undefined;
+  desk: boolean;
   confirm: boolean;
   onClose: () => void;
   onAsk: () => void;
@@ -785,6 +912,13 @@ function Menu({
         </section>
 
         {prefs && <ControlPrefs prefs={prefs} />}
+
+        {desk && (
+          <section>
+            <h3 className="mb-2 text-sm font-semibold text-fg">Teclas</h3>
+            <KeyList rows={DESK_KEYS} />
+          </section>
+        )}
 
         <section>
           <h3 className="text-sm font-semibold text-fg">Sangue do mundo</h3>
