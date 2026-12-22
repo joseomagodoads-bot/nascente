@@ -61,7 +61,7 @@ void main() {
     float streak = 0.6 + 0.6 * n2(vec2(vUv.y * 22.0, x * 3.0 + uS));
     a = along * body * streak * 1.25; hot = along * line(vUv.y, 0.9, 0.12); a += hot; a *= 1.0 - smoothstep(0.75, 1.0, uU);
   } else if (uM == 3) {
-    float f = n2(vec2(vUv.x * 14.0, vUv.y * 3.0 - uT * 5.0 + uS)); float edge = pow(abs(dot(normalize(vV), vN)), 1.4);
+    float f = n2(vec2(abs(vUv.x * 2.0 - 1.0) * 7.0, vUv.y * 3.0 - uT * 5.0 + uS)); float edge = pow(abs(dot(normalize(vV), vN)), 1.4);
     a = (0.45 + f) * edge * (1.0 - smoothstep(0.5, 1.0, vUv.y)); hot = pow(edge, 4.0) * 0.55;
     a *= smoothstep(0.0, 0.08, uU) * (1.0 - smoothstep(0.45, 1.0, uU));
   } else if (uM == 4) {
