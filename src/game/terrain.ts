@@ -345,6 +345,12 @@ export class Terrain {
   }
 
   /** Pinta uma faixa do mapa e mede a profundidade da água. */
+  /** Alguém abriu o mapa antes de ele ficar pronto: desenha por até `ms`. */
+  rushMap(ms: number) {
+    const end = performance.now() + ms;
+    while (!this.mapReady && performance.now() < end) this.survey();
+  }
+
   private survey() {
     const ctx = this.map.getContext("2d");
     if (!ctx) return;

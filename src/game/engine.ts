@@ -2897,6 +2897,7 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
 
   /** O que o mapa grande precisa para se desenhar. */
   mapView() {
+    this.terrain.rushMap(14);
     return { image: this.terrain.map, caves: (this.mouthList ??= this.world.entrances()), x: this.player.x, z: this.player.z, yaw: this.player.yaw };
   }
 

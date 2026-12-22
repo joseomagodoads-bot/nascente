@@ -1,7 +1,7 @@
 import { BIOMES, type BiomeId } from "@/game/content";
 import { DEFS, M, ORES, ORE_BLOCK, PLACED, type Rgb, type VeinOre } from "@/game/blocks";
 import { clamp, fbm, h32, hash01, ridge, rng, smooth, step01 } from "@/game/noise";
-import { Blueprint, CARVE, CITY_WALL, DEMON_YARD, HOLY_YARD, MINIS, SITES, type Site } from "@/game/structures";
+import { Blueprint, CARVE, CITY_WALL, DEMON_YARD, HOLY_YARD, MINIS, SITES, type Site, SMITHY as SMITHY_LOT } from "@/game/structures";
 
 export const WORLD = 1024;
 export const CHUNK = 16;
@@ -14,6 +14,8 @@ export const WATER = BASE + 20;
 export const SPAWN_X = 512.5;
 export const SPAWN_Z = 600.5;
 export const SPAWN_Y = BASE + 24;
+/** Centro da ferraria de Valdória, em blocos do mundo. */
+export const SMITHY = { x: SITES[0].x + SMITHY_LOT.dx, z: SITES[0].z + SMITHY_LOT.dz };
 /** Muda quando o mapa muda: saves de outro mapa perdem as obras, não a alma. */
 export const WORLD_VERSION = 3;
 
@@ -1233,6 +1235,11 @@ export class World {
   }
 
   /** Quebra e devolve o índice em BLOCKS do que caiu. */
+  /** Índice em BLOCKS do que esta célula entrega ao ser quebrada. */
+  dropAt(x: number, y: number, z: number): number {
+    return this.placed.get(cellKey(x, y, z)) ?? DEFS[this.cell(x, y, z)]?.drop ?? 0;
+  }
+
   breakCell(x: number, y: number, z: number): number | null {
     if (!this.inBounds(x, y, z) || y < 2) return null;
     if (x < EDGE || z < EDGE || x >= WORLD - EDGE || z >= WORLD - EDGE || this.guarded(x, z)) return null;
