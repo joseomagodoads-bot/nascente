@@ -1,0 +1,60 @@
+# Nascente
+
+[Read in English](README.md)
+
+Mundo aberto 3D para celular e PC. Você nasce com raça, classe, rosto e quatro dons sorteados. Sete biomas, monstros com rank de F até SSS+, construção no chão e câmera atrás do personagem.
+
+## Jogar no computador
+
+```bash
+npm install
+npm run dev
+```
+
+Abre em `http://127.0.0.1:8080`. No telefone, use o manche para andar e o botão laranja para atacar.
+
+Controles no celular: manche até a metade anda, cheio corre. Toque duplo no manche (ou Shift) rola na direção; sem direção, dá um salto para trás. Rolar e bater com arma gastam fôlego; dons e golpes de mago gastam mana. Segurar o botão de rolar com o manche apontado corre. A mira (ou R) trava a câmera na cria à frente, e deslizar o dedo troca de alvo; sem ninguém por perto, ela põe a câmera atrás do herói. Arrastar qualquer ponto da tela gira a câmera, até em cima dos botões, e para cima ela olha o céu. Sensibilidade e inversão ficam no menu.
+
+No PC os botões de toque somem e entram teclado e mouse: WASD anda, o mouse olha em volta, clique bate, Shift rola (segurar corre), Espaço pula (na água, segurar sobe), C segurado mergulha, 1 a 3 soltam os dons, 4 solta a ult, botão direito trava no alvo, roda aproxima a câmera, B constrói, N abre o mapa, M abre o menu e H esconde a lista de teclas. Quando a página não deixa prender o mouse, a câmera segue o cursor solto e continua girando na borda. Na construção, o clique tira o bloco, o botão direito coloca e a roda troca de bloco. O jogo descobre sozinho qual aparelho está em uso e muda na hora se você tocar na tela ou pegar o mouse; em Menu, Controles, dá para fixar um dos dois.
+
+Mineração e forja: perto de um veio ou de uma árvore, o botão laranja (ou F) vira picareta ou machado, e segurar repete. A ferraria ao lado da fogueira (e a de Valdória) tem bancada, forja e bigorna para fazer ferramentas, fundir minério e forjar armas. A mochila abre no botão do topo (ou I), e C abre a fabricação perto de uma bancada.
+
+Construção: vale em qualquer lugar aberto do mundo. O martelo (ou B) entra no modo de construção; a mira no centro da tela escolhe o bloco. "Fincar marco aqui" abre um terreno, onde só o dono mexe. Fogueira, ferraria e terreno alheio não quebram; veios e árvores renascem. As regras ficam em `src/game/rules.ts`, sem depender da tela, para um servidor de multiplayer aplicar as mesmas.
+
+## Mundo
+
+- `src/game/world.ts`: relevo, biomas, estradas, árvores e consultas de colisão. O continente do centro tem 1024×1024 blocos, com a fogueira onde se nasce; dali para fora o mundo não acaba, e os biomas são sorteados pela semente. Tudo é gerado em pedaços de 16×16 conforme o jogador anda, e o que ficou para trás é esquecido. Só o que foi colocado ou tirado vai para o save, numa chave própria.
+- `src/game/forge.ts` e `forge.worker.ts`: montam os pedaços fora do fio do jogo. Onde a página não deixa abrir um worker, montam em prestações no próprio jogo.
+- `src/game/quality.ts` e `pace.ts`: quatro níveis de qualidade e a escada que sobe e desce sozinha. Dá para fixar um nível e ligar o medidor de FPS no Menu.
+- `src/game/water.ts` e `swim.ts`: a superfície vista dos dois lados, marolas, raios de luz, nado, mergulho e fôlego. `World.isWater` diz onde há água, e buraco cavado ao lado dela inunda.
+- `src/game/structures.ts`: as três grandes construções (`SITES`) e as mini construções sorteadas (`MINIS`). Mudar `x`/`z` em `SITES` leva junto terreno, bioma e marcador do mapa.
+- Embaixo da terra há três camadas de cavernas, ligadas por poços com rampa. As bocas aparecem no mapa como arcos escuros. `ORES` em `blocks.ts` lista os minérios, e `pickOre` em `world.ts` diz em que camada e bioma cada um nasce.
+- `src/game/blocks.ts` e `src/game/textures.ts`: materiais e texturas, pintadas por código.
+- `src/game/mesher.ts` e `src/game/terrain.ts`: malha detalhada por perto, horizonte simplificado ao longe.
+- `src/game/atmosphere.ts`: céu, hora do dia, nuvens e neblina.
+- Ao mudar o mapa de forma incompatível, aumente `WORLD_VERSION`: saves antigos mantêm a alma e recebem os blocos de volta na mochila.
+
+## Monstros
+
+69 espécies, 7 bosses de bioma e 3 secretos. A classe (F a SSS+) diz quantas habilidades a cria tem; o nível, de 1 a 10, cresce dentro da classe e muda tamanho e espinhos.
+
+- `src/game/bestiary.ts`: dados. Espécie nova entra sempre no fim da lista, porque a ameaça salva segue a ordem. `SPAWNS` diz quem nasce em cada bioma e `CAVE_SPAWNS`, em cada camada de caverna.
+- `src/game/moves.ts`: peças de golpe (`Fx`). Um golpe é uma animação mais uma lista de peças com o instante de cada uma.
+- `src/game/horde.ts`: sentidos, decisão, golpes, evolução e lutas de boss. `horde-fx.ts` só desenha.
+- `src/game/monster-kit.ts` e `monster-pose.ts`: corpos e animações, gerados por código.
+
+## Personagem
+
+São 20 raças e 30 classes. A tela de nascimento sorteia tudo, mostra o personagem em 3D e deixa sortear de novo ou escolher. Cada classe tem arma, sequência de golpes, total de fôlego e de mana, uma mecânica própria, dois dons e uma ult. O quarto dom é da alma e só vem no sorteio. Cada dom tem rank de F a S.
+
+Fôlego paga golpe de arma, rolagem e corrida; mana paga todo dom e o golpe comum dos magos, que sai fraco quando ela acaba. Guerreiro tem 170 de fôlego e 60 de mana; arcanista, 52 e 210. O hemomante paga os dons com vida. Alguns dons têm etapas: o botão acende e outro toque solta a próxima, sem custo.
+
+Onde mexer, em `src/game/`:
+
+- `races.ts`, `classes.ts`, `looks.ts`: dados. Um dom é uma animação mais uma lista de efeitos (`acts`) com o momento de cada um; dom novo com efeitos que já existem não precisa de código. `classes.test.ts` recusa dom que repita a mecânica ou a animação de outro.
+- `clips.ts`, `clips-arts.ts`: animações por quadros-chave. `hero.ts` mistura com andar, rolar, capa, cabelo e cauda.
+- `hero-body.ts`, `weapons.ts`, `sculpt.ts`: corpo, roupa e armas, gerados por código em uma malha só.
+- `combat.ts`: regras (recurso, mecânica de classe, traço de raça, dano, aliados). `arts.ts`: golpes que continuam depois do gesto (ondas, órbitas, minas, marcas, muros, sopros, formas). `vfx.ts`: só o desenho dos efeitos.
+- `stage.ts`, `birth.tsx`: tela de nascimento.
+
+Esquivas ficam em `clips-move.ts`, e `dodgeMove` (`motion.ts`) escolhe qual sai: depende da classe, da corrida, do lado e de haver alvo travado. No ar vale uma por salto; na água vira um arranco.
