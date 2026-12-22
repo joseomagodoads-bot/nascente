@@ -12,3 +12,7 @@ npm run dev
 Abre em `http://127.0.0.1:8080`. No telefone, use o manche para andar e o botão laranja para atacar.
 
 Controles: manche até a metade anda, cheio corre. Toque duplo no manche (ou Shift) rola na direção; sem direção, dá um salto para trás. Rolar e bater gastam fôlego. Segurar o botão de rolar com o manche apontado corre. A mira (ou R) trava a câmera na cria à frente, e deslizar o dedo troca de alvo; sem ninguém por perto, ela põe a câmera atrás do herói. Arrastar a tela gira e inclina a câmera. Sensibilidade e inversão ficam no menu.
+
+Mineração e forja: perto de um veio ou de uma árvore, o botão laranja (ou F) vira picareta ou machado, e segurar repete. A ferraria ao lado da fogueira tem bancada, forja e bigorna para fazer ferramentas, fundir minério e forjar armas. A mochila abre no botão do topo (ou I), e C abre a fabricação perto de uma bancada.
+
+Construção: só dentro do próprio terreno. O martelo (ou B) entra no modo de construção, e "Fincar marco aqui" abre o terreno. Fogueira, ferraria e terreno alheio não quebram; veios e árvores renascem. As regras ficam em `src/game/rules.ts`, sem depender da tela, para um servidor de multiplayer aplicar as mesmas.

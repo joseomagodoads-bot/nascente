@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import {
+  Anvil,
   ArrowUp,
+  Axe,
+  Backpack,
   Crosshair,
   Maximize2,
   Minimize2,
@@ -8,6 +11,7 @@ import {
   BookOpen,
   Hammer,
   Mountain,
+  Pickaxe,
   RotateCcw,
   Sparkles,
   Sword,
@@ -26,6 +30,7 @@ import {
   skillById,
   type HudSnap,
 } from "@/game/content";
+import { BagPanel, type BagTab } from "@/game/bag-ui";
 import { NascenteEngine } from "@/game/engine";
 import { LOOK_MAX, LOOK_MIN, savePrefs, type Prefs } from "@/game/prefs";
 import { freshSave, loadSave, type Save } from "@/game/save";
@@ -135,7 +140,8 @@ function Gate({
       <ul className="mt-2 flex flex-col gap-3">
         <Fact icon={<Trees className="size-5" />} title="Sete biomas" text="Floresta, pântano, deserto, gelo, trevas, sagrado e vulcão." />
         <Fact icon={<Swords className="size-5" />} title="Ranks até SSS+" text="Matar aventureiros deixa a cria mais forte — ou a promove na hora." />
-        <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text="A luta é de perto. O martelo, lá em cima, é só para o chão." />
+        <Fact icon={<Pickaxe className="size-5" />} title="Minerar e forjar" text="Onze minérios, ferramentas e armas feitas na bigorna." />
+        <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text="Só no seu terreno. O resto do mundo ninguém destrói." />
       </ul>
     </main>
   );
@@ -163,6 +169,34 @@ function World({ save }: { save: Save }) {
   const [sheet, setSheet] = useState(false);
   const [menu, setMenu] = useState<"off" | "open" | "confirm">("off");
   const [full, setFull] = useState(false);
+  const [bag, setBag] = useState<BagTab | null>(null);
+
+  function openBag(tab: BagTab) {
+    if (!engineRef.current || hud?.dead) return;
+    engineRef.current.paused = true;
+    engineRef.current.holdWork = false;
+    setBag(tab);
+  }
+  function closeBag() {
+    if (engineRef.current) engineRef.current.paused = false;
+    setBag(null);
+  }
+  const near = (hud?.stations.length ?? 0) > 0;
+  const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  keys.current = (e) => {
+    if (e.repeat || menu !== "off" || sheet) return;
+    const bagKey = e.code === "KeyI" || e.code === "Tab";
+    if (bag ? bagKey || e.code === "Escape" : bagKey || (e.code === "KeyC" && near)) {
+      e.preventDefault();
+      if (bag) closeBag();
+      else openBag(bagKey ? "mochila" : "fabricar");
+    }
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -241,12 +275,20 @@ function World({ save }: { save: Save }) {
             {hud?.biome ?? "…"}
             <span className="ml-2 font-sans text-xs text-muted">nv {hud?.level ?? 1}</span>
           </p>
-          <p className="truncate text-xs text-fg/80">{biome?.line ?? "Abrindo o mundo"}</p>
+          <p className="truncate text-xs text-fg/80">{hud?.zone || (biome?.line ?? "Abrindo o mundo")}</p>
           {hud?.buff && <p className="mt-1 text-xs text-accent">{hud.buff}</p>}
         </div>
         <div className="pointer-events-auto flex flex-col items-end gap-2">
           <canvas ref={mapRef} width={112} height={112} className="h-16 w-16 rounded-lg border border-line sm:h-24 sm:w-24" />
           <div className="pointer-events-auto flex gap-2">
+            <button
+              type="button"
+              aria-label="Mochila"
+              onClick={() => openBag("mochila")}
+              className="flex size-11 items-center justify-center rounded-lg border border-line bg-bg text-fg"
+            >
+              <Backpack className="size-5" />
+            </button>
             <button
               type="button"
               aria-label={hud?.build ? "Sair da construção" : "Construir"}
@@ -275,7 +317,16 @@ function World({ save }: { save: Save }) {
               <BookOpen className="size-5" />
             </button>
           </div>
-          {hud?.build && (
+          {hud?.build && !hud.hasPlot && (
+            <button
+              type="button"
+              onClick={() => engineRef.current?.claimHere()}
+              className="h-11 rounded-lg bg-accent px-3 text-sm font-semibold text-bg"
+            >
+              Fincar marco aqui
+            </button>
+          )}
+          {hud?.build && hud.hasPlot && (
             <button
               type="button"
               aria-label="Quebrar"
@@ -309,10 +360,36 @@ function World({ save }: { save: Save }) {
       )}
 
       {hud?.toast && (
-        <p className="pointer-events-none absolute top-44 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
+        <p className="pointer-events-none absolute top-64 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
           {hud.toast}
         </p>
       )}
+
+      {hud && !hud.dead && !hud.build && near && (
+        <button
+          type="button"
+          onClick={() => openBag("fabricar")}
+          className="absolute bottom-60 left-1/2 z-20 flex h-12 -translate-x-1/2 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-bg sm:bottom-40"
+        >
+          <Anvil className="size-5" />
+          Fabricar
+        </button>
+      )}
+
+      {hud?.work && !hud.build && (
+        <div className="pointer-events-none absolute top-40 left-3 w-44 rounded-lg bg-bg/85 px-3 py-2 sm:top-20 sm:left-1/2 sm:-translate-x-1/2">
+          <p className="text-sm font-semibold text-fg">{hud.work.name}</p>
+          {hud.work.why ? (
+            <p className="text-xs leading-snug text-danger">{hud.work.why}</p>
+          ) : (
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line">
+              <div className="h-full bg-accent transition-[width] duration-100" style={{ width: `${hud.work.left * 100}%` }} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {hud?.denied && !hud.toast && <p className="pointer-events-none absolute top-64 left-1/2 w-64 -translate-x-1/2 rounded-lg bg-bg/85 px-3 py-2 text-center text-sm text-fg">{hud.denied}</p>}
 
       <div className="safe-b pointer-events-none absolute inset-x-0 bottom-0 z-20">
         <div className="relative h-44">
@@ -372,15 +449,33 @@ function World({ save }: { save: Save }) {
             <SkillButton slot="2" skill={hud?.skills[1]} onPress={() => engineRef.current?.requestSkill(1)} />
             <button
               type="button"
-              aria-label={hud?.build ? "Colocar bloco" : "Atacar"}
-              {...press(() => {
-                engineRef.current?.unlock();
-                if (hud?.build) engineRef.current?.requestPlace();
-                else engineRef.current?.requestAttack();
-              })}
+              aria-label={hud?.build ? "Colocar bloco" : hud?.work ? `Colher ${hud.work.name}. Segurar repete` : "Atacar"}
+              {...hold(
+                () => {
+                  const engine = engineRef.current;
+                  if (!engine) return;
+                  engine.unlock();
+                  if (hud?.build) engine.requestPlace();
+                  else {
+                    engine.requestAttack();
+                    engine.holdWork = true;
+                  }
+                },
+                () => {
+                  if (engineRef.current) engineRef.current.holdWork = false;
+                },
+              )}
               className="flex size-16 items-center justify-center touch-none rounded-full bg-accent text-bg active:scale-95"
             >
-              {hud?.build ? <Hammer className="size-7" /> : <Sword className="size-7" />}
+              {hud?.build ? (
+                <Hammer className="size-7" />
+              ) : hud?.work?.tool === "picareta" ? (
+                <Pickaxe className="size-7" />
+              ) : hud?.work ? (
+                <Axe className="size-7" />
+              ) : (
+                <Sword className="size-7" />
+              )}
             </button>
             </div>
           </div>
@@ -388,7 +483,7 @@ function World({ save }: { save: Save }) {
       </div>
 
       {hud?.build && (
-        <div className="absolute top-36 right-2 left-2 flex gap-1 overflow-x-auto">
+        <div className="absolute top-48 right-2 left-2 flex gap-1 overflow-x-auto sm:justify-center">
           {BLOCKS.map((b, i) => (
             <button
               key={b.id}
@@ -407,8 +502,10 @@ function World({ save }: { save: Save }) {
       )}
 
       <p className="pointer-events-none absolute bottom-4 left-1/2 hidden -translate-x-1/2 text-xs text-muted lg:block">
-        WASD anda na câmera · toque duplo no manche rola na direção · Shift rola, segurar corre · R trava no alvo · Q/E gira · 1 2 3 dons · F golpe · espaço pula
+        WASD anda na câmera · toque duplo no manche rola na direção · Shift rola, segurar corre · R trava no alvo · Q/E gira · 1 2 3 dons · F golpe, minera e corta · I mochila · C fabrica · B constrói · espaço pula
       </p>
+
+      {bag && engineRef.current && <BagPanel engine={engineRef.current} start={bag} onClose={closeBag} />}
 
       {sheet && <SoulSheet save={save} onClose={() => setSheet(false)} />}
 

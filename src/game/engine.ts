@@ -23,10 +23,13 @@ import {
   type Soul,
 } from "@/game/content";
 import { createAudio, type AudioBus } from "@/game/audio";
+import { itemDef, countOf, give, type Arm, type Family, type ItemId } from "@/game/gear";
 import { loadPrefs, type Prefs } from "@/game/prefs";
 import { writeSave, type Save } from "@/game/save";
 import { Atmosphere, Bursts, makeDecoMaterial, makeFeatureMaterial, makeWaterMaterial } from "@/game/atmosphere";
 import { CHUNK, CHUNKS, SPAWN_X, SPAWN_Z, WORLD, World, type Surface } from "@/game/world";
+import { Works, type Done, type Target } from "@/game/works";
+import { dropGroup } from "@/game/props";
 import { makeCreature, makeHero, poseHero, type Rig } from "@/game/creatures";
 import { BACKSTEP, CANCEL_AT, ROLL, STRIKE_AT, SWORD_CLIPS, rollSpin, rollTravel, rollTuck, sampleClip, skillClipId } from "@/game/motion";
 
@@ -152,6 +155,11 @@ export class NascenteEngine {
   camNudge = 0;
   /** Botão de rolar segurado: depois da rolagem, dispara. */
   holdRun = false;
+  /** Botão de ataque segurado: minera ou corta sem parar. */
+  holdWork = false;
+  readonly works: Works;
+  /** Arma forjada em uso, ou null. */
+  arm: Arm | null = null;
   readonly prefs: Prefs = loadPrefs();
   paused = false;
 
@@ -266,6 +274,13 @@ export class NascenteEngine {
   private toast = "";
   private toastT = 0;
   private build = false;
+  private denied = "";
+  /** Veio ou árvore que o golpe de ferramenta vai acertar. */
+  private toil: Target | null = null;
+  private toolMesh: THREE.Group | null = null;
+  private toolKey = "";
+  private drinkCd = 0;
+  private readonly burns = new Map<Mob, { left: number; next: number; dmg: number }>();
   private block = 0;
   private aimPlace: Cell | null = null;
   private aimBreak: Cell | null = null;
@@ -489,6 +504,22 @@ export class NascenteEngine {
       });
     }
 
+    this.works = new Works({
+      save,
+      world: this.world,
+      scene: this.scene,
+      player: this.player,
+      mark: (x, z) => this.mark(x, z),
+      say: (text) => this.say(text),
+      float: (x, y, z, text, color) => this.floatAt(x, y, z, text, color),
+      chips: (x, y, z, color, n) => this.bursts.emit(x, y, z, { n, color, size: 0.1, speed: 2.8, up: 2.2, life: 0.5, spread: 0.3, fall: 8 }),
+      gainXp: (n) => this.gainXp(n),
+      family: () => this.family(),
+      busy: (x, z, r) =>
+        Math.hypot(this.player.x - x, this.player.z - z) < r || this.mobs.some((m) => m.alive && Math.hypot(m.x - x, m.z - z) < r),
+    });
+    this.applyArm();
+
     this.mapImg = document.createElement("canvas");
     this.mapImg.width = WORLD_PX;
     this.mapImg.height = WORLD_PX;
@@ -511,7 +542,7 @@ export class NascenteEngine {
     this.onKeyUp = (e) => this.keys.delete(e.code);
     this.onBlur = () => {
       this.keys.clear();
-      this.holdRun = false;
+      this.holdRun = this.holdWork = false;
       this.stick.x = this.stick.y = 0;
     };
     this.onPointerDown = (e) => {
@@ -684,6 +715,73 @@ export class NascenteEngine {
     if (i >= 0 && i < BLOCKS.length) this.block = i;
   }
 
+  /** Toda ação do painel passa por aqui: som, arma na mão e save em dia. */
+  act(run: (w: Works) => Done, sound: "forge" | "loot" | "place" = "loot"): Done {
+    const res = run(this.works);
+    if (res.ok) this.audio[sound]();
+    else this.audio.deny();
+    this.applyArm();
+    this.pushHud(true);
+    if (res.ok) this.persist();
+    return res;
+  }
+
+  clang() {
+    this.audio.forge();
+  }
+
+  /** Finca o marco onde o jogador está. */
+  claimHere() {
+    this.say(this.act((w) => w.claim(), "place").text);
+  }
+
+  use(id: ItemId): Done {
+    const p = this.player;
+    const share = id === "fruta" ? 0.18 : id === "pocao" ? 0.5 : 0;
+    if (!share) return { ok: false, text: "Isso não se usa assim." };
+    if (p.dead) return { ok: false, text: "Tarde demais." };
+    if (countOf(this.save, id) <= 0) return { ok: false, text: `Sem ${itemDef(id).name.toLowerCase()}.` };
+    if (this.drinkCd > 0) return { ok: false, text: `Espere ${Math.ceil(this.drinkCd)} s.` };
+    if (p.hp >= p.maxHp) return { ok: false, text: "Vida já está cheia." };
+    give(this.save, id, -1);
+    this.drinkCd = 6;
+    this.heal(p.maxHp * share);
+    this.audio.loot();
+    this.pushHud(true);
+    return { ok: true, text: `${itemDef(id).name} usada.` };
+  }
+
+  /** Família de arma da classe. Hoje todo mundo luta de espada. */
+  private family(): Family {
+    return "espada";
+  }
+
+  private applyArm() {
+    this.arm = this.works.arm();
+    const sword = this.heroRig.hero?.sword;
+    if (!sword) return;
+    const color = this.arm?.color ?? 0xd8d2c6;
+    const glow = this.arm?.glow ?? 0;
+    for (const i of [0, 1]) {
+      const blade = sword.children[i] as THREE.Mesh;
+      const m = (blade.userData.own as THREE.MeshLambertMaterial | undefined) ?? (blade.material as THREE.MeshLambertMaterial).clone();
+      blade.userData.own = blade.material = m;
+      m.color.setHex(color);
+      m.emissive.setHex(color).multiplyScalar(glow);
+    }
+  }
+
+  private gainXp(n: number) {
+    this.player.xp += n;
+    while (this.player.xp >= xpNeed(this.player.level)) {
+      this.player.xp -= xpNeed(this.player.level);
+      this.player.level += 1;
+      this.recomputeMax(true);
+      this.audio.level();
+      this.say(`Nível ${this.player.level}`);
+    }
+  }
+
   reborn(soul: Soul) {
     this.save.soul = soul;
     this.save.level = 1;
@@ -702,6 +800,9 @@ export class NascenteEngine {
     this.player.yaw = 0;
     this.say("Uma alma nova. O mundo não esqueceu.");
     this.swapHero();
+    this.toolKey = "";
+    this.toolMesh = null;
+    this.applyArm();
     this.pushHud(true);
     this.persist();
   }
@@ -726,6 +827,7 @@ export class NascenteEngine {
       for (const g of c.geos) g.dispose();
     }
     for (const m of [this.terrainMat, this.featureMat, this.decoMat, this.glowMat, this.waterMat]) m.dispose();
+    this.works.dispose();
     this.air.dispose();
     this.bursts.dispose();
     for (const ping of this.pings) ping.remove();
@@ -913,6 +1015,8 @@ export class NascenteEngine {
     if (this.req.lock) this.toggleLock();
     this.keepLock(dt);
 
+    if ((this.holdWork || this.held("KeyF")) && this.works.target && this.player.poseT <= 0) this.req.attack = true;
+
     if (this.req.build) {
       this.build = !this.build;
       this.say(this.build ? "Construção" : "Combate");
@@ -920,6 +1024,9 @@ export class NascenteEngine {
 
     const p = this.player;
     for (let i = 0; i < 3; i++) p.skillCd[i] = Math.max(0, p.skillCd[i] - dt);
+    this.drinkCd = Math.max(0, this.drinkCd - dt);
+    this.works.step(dt, !p.dead && !this.build && !this.foeNear());
+    this.stepBurns(dt);
     p.attackCd = Math.max(0, p.attackCd - dt);
     p.invuln = Math.max(0, p.invuln - dt);
     p.hurt = Math.max(0, p.hurt - dt);
@@ -930,6 +1037,7 @@ export class NascenteEngine {
     p.comboT = Math.max(0, p.comboT - dt);
     if (p.poseT > 0) {
       p.poseT += dt / Math.max(0.16, p.poseDur);
+      if (this.toil && p.poseT >= STRIKE_AT) this.landWork();
       if (p.striking && p.poseT >= STRIKE_AT) this.landStrike();
       if (p.poseT >= 1) p.poseT = 0;
     }
@@ -1270,6 +1378,7 @@ export class NascenteEngine {
     p.rollDur = p.rollT = def.dur;
     p.rollCd = def.dur + 0.06;
     this.spend(def.cost);
+    this.toil = null;
     p.poseT = 0;
     p.striking = false;
     p.lunge = 0;
@@ -1350,13 +1459,95 @@ export class NascenteEngine {
     return { fx, fz, dist, dy: (prey.y - p.y) / dist };
   }
 
+  /** Monstro caçando ou colado: o botão volta a ser de luta. */
+  private foeNear() {
+    const p = this.player;
+    return this.mobs.some((m) => m.alive && m.team === "wild" && Math.hypot(m.x - p.x, m.z - p.z) < (m.aggro ? 9 : 4));
+  }
+
+  /** Picareta no veio ou machado no tronco, se houver um na frente. */
+  private startWork(): boolean {
+    const p = this.player;
+    const t = this.works.target;
+    const go = this.works.begin();
+    if (!t || !go) return false;
+    if (p.attackCd > 0 || p.rollT > 0 || p.dashT > 0 || p.air > 0.12 || p.poseT > 0) return false;
+    if ("why" in go) {
+      this.say(go.why);
+      this.audio.deny();
+      p.attackCd = 0.6;
+      return true;
+    }
+    p.yaw = Math.atan2(p.x - t.x - 0.5, p.z - t.z - 0.5);
+    this.holdTool(go.tool, go.level);
+    this.playClip(go.tool === "machado" ? "cortar" : "minerar", 0.62 / go.speed);
+    p.striking = false;
+    p.lunge = 0;
+    this.toil = t;
+    return true;
+  }
+
+  private landWork() {
+    const t = this.toil!;
+    this.toil = null;
+    const hit = this.works.strike(t);
+    if (!hit) return;
+    this.audio.chip(hit.metal);
+    if (hit.broke) this.audio.loot();
+    this.shake = Math.max(this.shake, hit.broke ? 0.12 : 0.05);
+  }
+
+  /** Põe a ferramenta na mão da espada. `null` devolve a arma. */
+  private holdTool(tool: "picareta" | "machado" | "pa" | null, level = 0) {
+    const sword = this.heroRig.hero?.sword;
+    if (!sword?.parent) return;
+    if (tool) {
+      const key = `${tool}${level}`;
+      if (key !== this.toolKey || !this.toolMesh) {
+        if (this.toolMesh) dropGroup(this.toolMesh);
+        this.toolMesh = this.works.toolMesh(tool, level);
+        this.toolKey = key;
+        sword.parent.add(this.toolMesh);
+      }
+    }
+    if (this.toolMesh) this.toolMesh.visible = tool !== null;
+    sword.visible = tool === null;
+  }
+
+  private stepBurns(dt: number) {
+    for (const [m, b] of this.burns) {
+      b.left -= dt;
+      b.next -= dt;
+      if (!m.alive || b.left <= 0) {
+        this.burns.delete(m);
+        continue;
+      }
+      if (b.next > 0) continue;
+      b.next = 0.6;
+      this.bursts.emit(m.x, m.y + 0.7, m.z, { n: 5, color: 0xff7a2a, size: 0.16, speed: 0.6, up: 1.8, life: 0.5, spread: 0.3 });
+      this.hurtMob(m, b.dmg, 0, 0);
+    }
+  }
+
+  /** Efeito do metal da arma no golpe básico. */
+  private armHit(m: Mob, dealt: number) {
+    const perk = this.arm?.perk;
+    if (!perk || !m.alive) return;
+    if (perk === "gelo") m.slow = Math.max(m.slow, 1.6);
+    else if (perk === "peso") {
+      m.stun = Math.max(m.stun, 0.35);
+      m.wind = 0;
+    } else if (perk === "brasa") this.burns.set(m, { left: 3, next: 0.6, dmg: dealt * 0.12 });
+  }
+
   /** Arma o golpe. O dano só sai quando a lâmina passa, em `landStrike`. */
   private basicAttack(): boolean {
     const p = this.player;
+    if (this.works.target && !this.build && this.lock < 0) return this.startWork();
     if (p.attackCd > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || p.stamina <= 0) return false;
     if (p.poseT > 0 && p.poseT < CANCEL_AT) return false;
     p.combo = p.comboT > 0 ? (p.combo + 1) % SWORD_CLIPS.length : 0;
-    const dur = [0.52, 0.5, 0.7][p.combo];
+    const dur = [0.52, 0.5, 0.7][p.combo] / (this.arm?.speed ?? 1);
     p.comboT = dur + 0.35;
     const stick = this.readStick();
     if (stick.len > 0.3) {
@@ -1365,6 +1556,7 @@ export class NascenteEngine {
     }
     const aim = this.facePrey(3.6);
     if (aim.dist < 3.6) p.yaw = Math.atan2(-aim.fx, -aim.fz);
+    this.toil = null;
     this.playClip(SWORD_CLIPS[p.combo], dur);
     this.spend([11, 11, 17][p.combo]);
     this.audio.swing(p.combo === 2);
@@ -1380,7 +1572,8 @@ export class NascenteEngine {
     p.striking = false;
     const fx = -Math.sin(p.yaw);
     const fz = -Math.cos(p.yaw);
-    const dmg = (13 + (p.level - 1) * 1.7) * raceById(this.save.soul.race).dmg * p.dmgMul * [1, 1.12, 1.6][p.combo];
+    const dmg = (13 + (p.level - 1) * 1.7) * raceById(this.save.soul.race).dmg * p.dmgMul * [1, 1.12, 1.6][p.combo] * (this.arm?.dmg ?? 1);
+    const perk = this.arm?.perk;
     let hit = false;
     for (const m of this.mobs) {
       if (!m.alive || m.team !== "wild" || Math.abs(m.y - p.y) > 2.2) continue;
@@ -1390,7 +1583,15 @@ export class NascenteEngine {
       if (dist > 2.45 + m.scale * 0.2) continue;
       const dot = dist < 0.001 ? 1 : (dx * fx + dz * fz) / dist;
       if (dot < 0.15 && dist > 1.2) continue;
-      this.hurtMob(m, dmg, fx, fz);
+      let mul = 1;
+      if (perk === "luz" && UNHOLY.has(m.kind)) mul = 1.35;
+      if (perk === "fortuna" && Math.random() < 0.15) {
+        mul = 2;
+        this.floatAt(m.x, m.y + m.crown + 0.4, m.z, "crítico", "#f0bb3a");
+      }
+      const dealt = this.hurtMob(m, dmg * mul, fx, fz);
+      this.armHit(m, dealt);
+      if (perk === "vampiro") this.heal(dealt * 0.06);
       hit = true;
     }
     if (hit) {
@@ -1409,7 +1610,8 @@ export class NascenteEngine {
     const def = skillById(soul.id);
     const race = raceById(this.save.soul.race);
     p.skillCd[index] = def.cd * race.cdr * (1 - ["F", "D", "C", "B", "A", "S"].indexOf(soul.rank) * 0.025);
-    const power = (def.ult ? 36 : 16) * SKILL_MUL[soul.rank] * (1 + (p.level - 1) * 0.07) * race.dmg * p.dmgMul;
+    const power = (def.ult ? 36 : 16) * SKILL_MUL[soul.rank] * (1 + (p.level - 1) * 0.07) * race.dmg * p.dmgMul * (this.arm?.dmg ?? 1);
+    this.toil = null;
     this.audio.cast(def.ult);
     const aim = this.facePrey(7);
     const fx = aim.fx;
@@ -1607,7 +1809,6 @@ export class NascenteEngine {
     }
     const def = MONSTERS[m.kind];
     const gain = Math.round(def.xp * (0.65 + rankIndex(m.rank) * 0.28));
-    this.player.xp += gain;
     this.save.kills += 1;
     this.floatAt(m.x, m.y + m.crown + 0.3, m.z, `+${gain} xp`, "#e2b341");
     const ix = Math.floor(m.x);
@@ -1617,13 +1818,8 @@ export class NascenteEngine {
     if (Math.random() < 0.45) this.save.bag[1] = Math.min(200, this.save.bag[1] + 1);
     if (Math.random() < 0.3) this.save.bag[2] = Math.min(200, this.save.bag[2] + 1);
     this.audio.hit();
-    while (this.player.xp >= xpNeed(this.player.level)) {
-      this.player.xp -= xpNeed(this.player.level);
-      this.player.level += 1;
-      this.recomputeMax(true);
-      this.audio.level();
-      this.say(`Nível ${this.player.level}`);
-    }
+    this.gainXp(gain);
+    if (this.arm?.perk === "sol") this.heal(this.player.maxHp * 0.08);
     m.wait = 7 + Math.random() * 6;
   }
 
@@ -2044,6 +2240,7 @@ export class NascenteEngine {
       const z = p.z + dz * d;
       if (x < 4 || z < 4 || x > WORLD - 4 || z > WORLD - 4) continue;
       if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < CAMP_R + 2) continue;
+      if (this.works.landAt(x, z)) continue;
       if (this.mobs.some((m) => m.alive && Math.hypot(m.x - x, m.z - z) < 5)) continue;
       const y = this.world.standY(x, z);
       if (y === null || y < 2) continue;
@@ -2175,6 +2372,8 @@ export class NascenteEngine {
     const pz = Math.floor(p.z);
     const py = Math.floor(p.y);
     if (cell.x === px && cell.z === pz && (cell.y === py || cell.y === py + 1)) return;
+    const law = this.works.may("place", cell.x, cell.y, cell.z);
+    if (!law.ok) return this.refuse(law.why);
     if ((this.save.bag[this.block] ?? 0) <= 0) {
       this.say("Sem blocos.");
       return;
@@ -2188,11 +2387,18 @@ export class NascenteEngine {
   private doBreak() {
     const cell = this.aimBreak;
     if (!cell) return;
+    const law = this.works.may("dig", cell.x, cell.y, cell.z);
+    if (!law.ok) return this.refuse(law.why);
     const got = this.world.breakCell(cell.x, cell.y, cell.z);
     if (got === null) return;
     this.save.bag[got] = Math.min(200, (this.save.bag[got] ?? 0) + 1);
     this.mark(cell.x, cell.z);
     this.audio.place();
+  }
+
+  private refuse(why: string) {
+    this.say(why);
+    this.audio.deny();
   }
 
   private mark(x: number, z: number) {
@@ -2343,8 +2549,11 @@ export class NascenteEngine {
 
     if (this.build && !p.dead) this.aim();
     else this.ghost.visible = false;
+    const law = this.build && this.aimPlace ? this.works.may("place", this.aimPlace.x, this.aimPlace.y, this.aimPlace.z) : null;
+    this.denied = law && !law.ok ? law.why : "";
+    this.works.draw(dt, this.t, this.build);
     if (this.ghost.visible && this.aimPlace) {
-      (this.ghost.material as THREE.MeshBasicMaterial).color.set(BLOCKS[this.block]?.color ?? 0xf3ead7);
+      (this.ghost.material as THREE.MeshBasicMaterial).color.set(this.denied ? 0xe04a38 : (BLOCKS[this.block]?.color ?? 0xf3ead7));
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -2381,8 +2590,14 @@ export class NascenteEngine {
       rollU: u,
       posed: p.poseT > 0 && !rolling ? sampleClip(p.clip, p.poseT) : null,
     });
+    const working = p.poseT > 0 && !rolling && (p.clip === "minerar" || p.clip === "cortar");
+    if (!working) this.holdTool(null);
+    else if (this.toolMesh && this.heroRig.hero) {
+      this.toolMesh.position.copy(this.heroRig.hero.sword.position);
+      this.toolMesh.rotation.copy(this.heroRig.hero.sword.rotation);
+    }
     this.pivot.updateMatrixWorld(true);
-    this.paintTrail(p.poseT > 0.26 && p.poseT < 0.62);
+    this.paintTrail(!working && p.poseT > 0.26 && p.poseT < 0.62);
   }
 
   private poseMobs(dt: number, a: number) {
@@ -2806,6 +3021,13 @@ export class NascenteEngine {
       ctx.fillStyle = RANK_COLOR[m.rank];
       ctx.fillRect((m.x / WORLD_PX) * w - 1.5, (m.z / WORLD_PX) * h - 1.5, 3, 3);
     }
+    const plot = this.works.mine();
+    if (plot) {
+      const side = Math.max(5, ((plot.r * 2 + 1) / WORLD_PX) * w);
+      ctx.strokeStyle = "#ffc26a";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(((plot.x + 0.5) / WORLD_PX) * w - side / 2, ((plot.z + 0.5) / WORLD_PX) * h - side / 2, side, side);
+    }
     const px = (this.player.x / WORLD_PX) * w;
     const pz = (this.player.z / WORLD_PX) * h;
     ctx.fillStyle = "#d06a32";
@@ -2865,6 +3087,11 @@ export class NascenteEngine {
       buff: p.buffT > 0 ? p.buff : "",
       ready: true,
       threat: this.save.threat.slice(),
+      work: p.dead ? null : this.works.hud(),
+      stations: this.works.nearStations(),
+      zone: this.works.zone(),
+      hasPlot: this.works.mine() !== null,
+      denied: this.build ? this.denied : "",
     });
   }
 
@@ -2879,7 +3106,6 @@ export class NascenteEngine {
     this.save.yaw = p.yaw;
     this.save.cam = this.camYaw;
     const edits = this.world.exportEdits();
-    if (edits.placed.length > 500) edits.placed = edits.placed.slice(-500);
     this.save.placed = edits.placed;
     this.save.carved = edits.carved;
     writeSave(this.save);
@@ -2887,6 +3113,9 @@ export class NascenteEngine {
 }
 
 const WORLD_PX = 112;
+
+/** A prata queima estes. */
+const UNHOLY = new Set<MonsterKind>(MONSTER_KINDS.filter((k) => /zumbi|esqueleto|fantasma|dem/i.test(k)));
 
 const MOB_R = 0.34;
 const CORNERS = [

@@ -1,3 +1,4 @@
+import { ORE_ROLL, type Vein } from "@/game/ores";
 import { BIOMES, BLOCKS, type BiomeId, type BlockId } from "@/game/content";
 
 export const WORLD = 112;
@@ -6,6 +7,9 @@ export const CHUNKS = WORLD / CHUNK;
 export const MAX_Y = 22;
 export const SPAWN_X = 56.5;
 export const SPAWN_Z = 64.5;
+
+/** Coluna central da ferraria. */
+export const SMITHY = { x: 49, z: 61 };
 
 const CENTERS: { x: number; z: number }[] = [
   { x: 56, z: 64 },
@@ -132,6 +136,9 @@ const FEATURE_DROP: Record<number, number> = {
   [F.DeadWood]: 1,
 };
 
+const isWood = (f: number) => f === F.Trunk || f === F.DarkTrunk || f === F.DeadWood || f === F.Cactus;
+const isTree = (f: number) => isWood(f) || f === F.Leaf || f === F.DarkLeaf || f === F.Pine;
+
 const FACE_N: [number, number, number][] = [
   [1, 0, 0],
   [-1, 0, 0],
@@ -195,6 +202,14 @@ export class World {
   private readonly feature = new Uint8Array(WORLD * WORLD * MAX_Y);
   readonly placed = new Map<number, number>();
   readonly carved = new Set<number>();
+  /** Sólido e desenhado, mas parte do cenário: ninguém tira nem entra no save. */
+  readonly fixed = new Map<number, number>();
+  /** Ocupado por peça desenhada à parte (veio, forja). Barra o corpo, não a câmera. */
+  readonly blockers = new Set<number>();
+  /** Árvores cortadas, pelo id. */
+  readonly felled = new Set<number>();
+  private readonly gone = new Set<number>();
+  private readonly veins: Vein[] = [];
 
   constructor(seed: number) {
     this.seed = seed;
@@ -230,6 +245,95 @@ export class World {
       for (let x = 0; x < WORLD; x++) {
         if (this.wantsOrigin(x, z)) this.growFeature(x, z);
       }
+    }
+    this.raiseSmithy();
+    this.scatterVeins();
+  }
+
+  /** Telheiro do ferreiro, a oeste da fogueira. */
+  private raiseSmithy() {
+    const { x, z } = SMITHY;
+    const y = this.column[x + z * WORLD];
+    const put = (dx: number, dy: number, dz: number, block: number) => this.fixed.set(cellKey(x + dx, y + dy, z + dz), block);
+    for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 1], [2, 1]]) for (let i = 0; i < 4; i++) put(dx, i, dz, 1);
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 1; dz++) put(dx, 4, dz, dz === 1 || dz === -2 ? 1 : 3);
+    for (let dx = -1; dx <= 1; dx++) put(dx, 0, -2, 2);
+    for (let i = 5; i < 7; i++) put(-1, i, -1, 2);
+  }
+
+  /** Veios à flor da terra. Provisório: no mundo com cavernas eles descem. */
+  private scatterVeins() {
+    for (let z = 4; z < WORLD - 4; z++) {
+      for (let x = 4; x < WORLD - 4; x++) {
+        const close = this.nearSpawn(x, z, 26);
+        if (hash01(x, z, this.seed + 611) > (close ? 0.014 : 0.0085) || this.nearSpawn(x, z, 11.5)) continue;
+        const biome = BIOMES[this.biome[x + z * WORLD]].id;
+        const roll = ORE_ROLL[biome];
+        let t = hash01(x, z, this.seed + 612) * roll.reduce((s, r) => s + r[1], 0);
+        const ore = (roll.find((r) => (t -= r[1]) <= 0) ?? roll[0])[0];
+        const size = 1 + Math.floor(hash01(x, z, this.seed + 613) * 3);
+        for (let i = 0; i < size; i++) {
+          const vx = x + [0, 1, 0][i];
+          const vz = z + [0, 0, 1][i];
+          const y = this.column[vx + vz * WORLD];
+          const id = cellKey(vx, y, vz);
+          if (this.feature[id] !== F.None || (this.biome[x + z * WORLD] === 1 && y <= 3) || this.veins.some((v) => v.id === id)) continue;
+          this.veins.push({ id, ore, x: vx, y, z: vz });
+        }
+      }
+    }
+  }
+
+  veinsNear(x: number, z: number, r: number): Vein[] {
+    return this.veins.filter((v) => Math.abs(v.x + 0.5 - x) <= r && Math.abs(v.z + 0.5 - z) <= r);
+  }
+
+  /** Nome do lugar protegido naquela coluna, ou null. */
+  guard(x: number, z: number): string | null {
+    if (Math.abs(x - SMITHY.x) <= 4 && Math.abs(z - SMITHY.z) <= 4) return "Ferraria";
+    if (this.nearSpawn(x, z, 12)) return "Fogueira";
+    return null;
+  }
+
+  /** A árvore a que pertence esta célula de tronco. */
+  treeOf(x: number, y: number, z: number): { id: number; x: number; z: number; cells: number[] } | null {
+    if (!this.inBounds(x, y, z)) return null;
+    const k = cellKey(x, y, z);
+    if (!isWood(this.feature[k]) || this.gone.has(k) || this.carved.has(k)) return null;
+    const base = this.column[x + z * WORLD];
+    const root = cellKey(x, base, z);
+    if (!isWood(this.feature[root])) return null;
+    return { id: root, x, z, cells: this.treeCells(x, base, z) };
+  }
+
+  private treeCells(x: number, y: number, z: number): number[] {
+    const out: number[] = [];
+    const seen = new Set<number>();
+    const todo: Vec[] = [[x, y, z]];
+    while (todo.length) {
+      const [cx, cy, cz] = todo.pop()!;
+      const k = cellKey(cx, cy, cz);
+      if (seen.has(k) || !this.inBounds(cx, cy, cz)) continue;
+      seen.add(k);
+      if (Math.abs(cx - x) > 2 || Math.abs(cz - z) > 2 || !isTree(this.feature[k])) continue;
+      // Tronco vizinho com raiz própria é outra árvore.
+      if ((cx !== x || cz !== z) && isWood(this.feature[cellKey(cx, this.column[cx + cz * WORLD], cz)])) continue;
+      out.push(k);
+      for (const [dx, dy, dz] of FACE_N) todo.push([cx + dx, cy + dy, cz + dz]);
+    }
+    return out;
+  }
+
+  /** Derruba ou faz renascer a árvore de raiz `id`. */
+  fell(id: number, down: boolean) {
+    const x = id % WORLD;
+    const z = Math.floor(id / WORLD) % WORLD;
+    const y = Math.floor(id / (WORLD * WORLD));
+    if (down) this.felled.add(id);
+    else this.felled.delete(id);
+    for (const k of this.treeCells(x, y, z)) {
+      if (down) this.gone.add(k);
+      else this.gone.delete(k);
     }
   }
 
@@ -401,20 +505,27 @@ export class World {
   }
 
   solid(x: number, y: number, z: number): boolean {
+    return this.filled(x, y, z) || (y >= 0 && this.inBounds(x, y, z) && this.blockers.has(cellKey(x, y, z)));
+  }
+
+  /** Célula com bloco desenhado. */
+  private filled(x: number, y: number, z: number): boolean {
     if (y < 0) return true;
     if (!this.inBounds(x, y, z)) return false;
     const k = cellKey(x, y, z);
+    if (this.fixed.has(k)) return true;
     if (this.carved.has(k)) return false;
     if (this.placed.has(k)) return true;
     if (y < this.column[x + z * WORLD]) return true;
-    return this.feature[k] !== F.None;
+    return this.feature[k] !== F.None && !this.gone.has(k);
   }
 
   /** Só o chão e o que foi construído. A câmera atravessa árvore, mas não parede. */
   wall(x: number, y: number, z: number): boolean {
-    if (!this.solid(x, y, z)) return false;
+    if (!this.filled(x, y, z)) return false;
     if (!this.inBounds(x, y, z)) return true;
-    return y < this.column[x + z * WORLD] || this.placed.has(cellKey(x, y, z));
+    const k = cellKey(x, y, z);
+    return y < this.column[x + z * WORLD] || this.placed.has(k) || this.fixed.has(k);
   }
 
   /** Altura do chão a céu aberto ou sob a copa, nunca em cima da árvore. null = não cabe ninguém. */
@@ -439,28 +550,31 @@ export class World {
     return 0;
   }
 
-  breakCell(x: number, y: number, z: number): number | null {
-    if (!this.inBounds(x, y, z)) return null;
-    if (x < 2 || z < 2 || x >= WORLD - 2 || z >= WORLD - 2) return null;
-    if (!this.solid(x, y, z)) return null;
-    const k = cellKey(x, y, z);
-    const placed = this.placed.get(k);
-    if (placed !== undefined) {
-      this.placed.delete(k);
-      return placed;
-    }
-    this.carved.add(k);
-    if (y >= this.column[x + z * WORLD]) {
-      return FEATURE_DROP[this.feature[k]] ?? 1;
-    }
-    const b = this.biome[x + z * WORLD];
-    const id = BIOMES[b].id;
+  /** Bloco que o chão ou cenário desta célula entrega. */
+  dropAt(x: number, y: number, z: number): number {
+    if (y >= this.column[x + z * WORLD]) return FEATURE_DROP[this.feature[cellKey(x, y, z)]] ?? 1;
+    const id = BIOMES[this.biome[x + z * WORLD]].id;
     if (id === "deserto") return 5;
     if (id === "gelo") return 4;
     if (id === "trevas") return 6;
     if (id === "sagrado") return 7;
     if (id === "vulcao") return 3;
     return 0;
+  }
+
+  breakCell(x: number, y: number, z: number): number | null {
+    if (!this.inBounds(x, y, z)) return null;
+    if (x < 2 || z < 2 || x >= WORLD - 2 || z >= WORLD - 2) return null;
+    if (!this.filled(x, y, z)) return null;
+    const k = cellKey(x, y, z);
+    if (this.fixed.has(k)) return null;
+    const placed = this.placed.get(k);
+    if (placed !== undefined) {
+      this.placed.delete(k);
+      return placed;
+    }
+    this.carved.add(k);
+    return this.dropAt(x, y, z);
   }
 
   placeCell(x: number, y: number, z: number, block: number): boolean {
@@ -510,7 +624,7 @@ export class World {
         const cx = n[0] ? x + n[0] : v[0] + a;
         const cy = n[1] ? y + n[1] : v[1] + (n[0] ? a : b);
         const cz = n[2] ? z + n[2] : v[2] + b;
-        if (this.solid(cx, cy, cz)) hits++;
+        if (this.filled(cx, cy, cz)) hits++;
       }
     }
     return AO[Math.min(3, hits)];
@@ -532,13 +646,13 @@ export class World {
         const top = this.topRgb(x, z);
         const patch = 0.88 + fbm(x * 0.16, z * 0.16, this.seed + 77) * 0.24;
         for (let y = 0; y < MAX_Y; y++) {
-          if (!this.solid(x, y, z)) continue;
+          if (!this.filled(x, y, z)) continue;
           const k = cellKey(x, y, z);
-          const placed = this.placed.get(k);
+          const placed = this.placed.get(k) ?? this.fixed.get(k);
           const code = placed === undefined && y >= base ? this.feature[k] : F.None;
           const jitter = 0.95 + hash01(x, y + 3, z) * 0.1;
           for (let f = 0; f < 6; f++) {
-            if (this.solid(x + FACE_N[f][0], y + FACE_N[f][1], z + FACE_N[f][2])) continue;
+            if (this.filled(x + FACE_N[f][0], y + FACE_N[f][1], z + FACE_N[f][2])) continue;
             let rgb: Vec;
             let lip: Vec | null = null;
             let lit = false;
@@ -570,7 +684,7 @@ export class World {
             }
           }
         }
-        if (this.solid(x, base - 1, z) && !this.solid(x, base, z) && !this.isRim(x, z)) {
+        if (this.filled(x, base - 1, z) && !this.filled(x, base, z) && !this.isRim(x, z)) {
           this.decorate(deco, x, base, z, b, scaleRgb(top, patch));
         }
         if (b === 1 && base <= 3) {

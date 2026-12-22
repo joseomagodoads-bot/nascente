@@ -67,6 +67,20 @@ const CLIPS: Record<string, Clip> = {
     { t: 0.72, sx: 0.8, sz: 0.1, elbow: 0.15, spineX: 0.68, spineY: 0.12, thighL: 1.05, thighR: -0.6, lx: 0.8, lz: -0.1, sword: 2.7 },
     { t: 1 },
   ),
+  minerar: clip(
+    { t: 0 },
+    { t: 0.24, sx: 2.7, sz: -0.15, elbow: 1.1, spineX: -0.22, spineY: -0.35, thighL: 0.4, thighR: -0.25, lx: 2.3, lz: -0.3, sword: 1.5 },
+    { t: 0.42, sx: 1.25, sz: 0.1, elbow: 0.2, spineX: 0.48, spineY: 0.1, thighL: 0.75, thighR: -0.45, lx: 1.15, lz: -0.35, sword: 2 },
+    { t: 0.56, sx: 1.4, sz: 0.1, elbow: 0.3, spineX: 0.4, spineY: 0.05, thighL: 0.7, thighR: -0.42, lx: 1.25, lz: -0.35, sword: 1.9 },
+    { t: 1 },
+  ),
+  cortar: clip(
+    { t: 0 },
+    { t: 0.24, sx: 1.5, sz: -1.25, elbow: 1, spineX: 0.05, spineY: -0.95, thighL: 0.2, thighR: 0.2, lx: 1.2, lz: -0.6, sword: 1.7 },
+    { t: 0.42, sx: 1.4, sz: 0.35, elbow: 0.15, spineX: 0.24, spineY: 0.55, thighL: 0.7, thighR: -0.45, lx: 1.1, lz: 0.2, sword: 2.2 },
+    { t: 0.56, sx: 1.4, sz: 0.25, elbow: 0.25, spineX: 0.2, spineY: 0.45, thighL: 0.65, thighR: -0.4, lx: 1.1, lz: 0.15, sword: 2.1 },
+    { t: 1 },
+  ),
   cone: clip(
     { t: 0 },
     { t: 0.25, sx: 1.1, sz: -1.4, elbow: 0.9, spineY: -1, thighR: 0.2, sword: 2.1 },

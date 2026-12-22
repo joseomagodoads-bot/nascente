@@ -1,3 +1,6 @@
+import type { StationKind } from "@/game/gear";
+import type { WorkHud } from "@/game/works";
+
 export const RANKS = ["F", "D", "C", "B", "A", "S", "SS", "SSS", "SSS+"] as const;
 export type Rank = (typeof RANKS)[number];
 
@@ -706,4 +709,13 @@ export type HudSnap = {
   buff: string;
   ready: boolean;
   threat: number[];
+  /** Veio ou árvore ao alcance. O botão de ataque vira ferramenta. */
+  work: WorkHud;
+  /** Bancada, forja ou bigorna ao alcance. */
+  stations: StationKind[];
+  /** Dono do chão onde o jogador está. */
+  zone: string;
+  hasPlot: boolean;
+  /** Por que a mira de construção não vale aqui. */
+  denied: string;
 };

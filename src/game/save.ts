@@ -1,3 +1,4 @@
+import { emptyGear, readGear, type Gear } from "@/game/gear";
 import { BLOCKS, MONSTER_KINDS, type BlockId, type Soul } from "@/game/content";
 
 export const SAVE_KEY = "nascente-save-v1";
@@ -20,6 +21,7 @@ export type Save = {
   threat: number[];
   kills: number;
   deaths: number;
+  gear: Gear;
 };
 
 export function emptyBag(): number[] {
@@ -42,6 +44,7 @@ export function loadSave(): Save | null {
     if (!data || data.v !== 1 || !data.soul || !Array.isArray(data.soul.skills)) return null;
     if (data.bag.length !== BLOCKS.length) data.bag = emptyBag();
     if (data.threat.length !== MONSTER_KINDS.length) data.threat = emptyThreat();
+    data.gear = readGear(data.gear);
     return data;
   } catch {
     return null;
@@ -75,6 +78,7 @@ export function freshSave(seed: number, soul: Soul, x: number, y: number, z: num
     threat: emptyThreat(),
     kills: 0,
     deaths: 0,
+    gear: emptyGear(),
   };
 }
 

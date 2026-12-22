@@ -1,0 +1,622 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
+import type { NascenteEngine } from "@/game/engine";
+import {
+  canPay,
+  countOf,
+  EDGE,
+  FAMILY_NAME,
+  itemDef,
+  ITEMS,
+  metalColor,
+  metalName,
+  PLUS_MAX,
+  plusCost,
+  QUALITY,
+  qualityOf,
+  RECIPES,
+  STATION_NAME,
+  TOOL_KINDS,
+  TOOL_METALS,
+  TOOL_NAME,
+  TOOL_TEXT,
+  weaponName,
+  weaponStats,
+  type Cost,
+  type ItemDef,
+  type ItemId,
+  type Recipe,
+  type ToolKind,
+} from "@/game/gear";
+import { PLOT_R } from "@/game/rules";
+
+export type BagTab = "mochila" | "fabricar" | "terreno";
+
+const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
+const chip = (on: boolean) => `h-11 shrink-0 rounded-lg border px-3 text-sm ${on ? "border-accent text-fg" : "border-line text-muted"}`;
+const act = "h-11 rounded-lg border border-line px-4 text-sm font-medium text-fg disabled:opacity-40";
+const go = "h-11 shrink-0 rounded-lg bg-accent px-4 text-sm font-semibold text-bg disabled:bg-line disabled:text-muted";
+
+/** Mochila, fabricação e terreno. Tela cheia no celular, painel central no PC. */
+export function BagPanel({ engine, start = "mochila", onClose }: { engine: NascenteEngine; start?: BagTab; onClose: () => void }) {
+  const [tab, setTab] = useState<BagTab>(start);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [forging, setForging] = useState<Recipe | null>(null);
+
+  function tell(res: { ok: boolean; text: string }) {
+    setNote({ ...res });
+  }
+
+  return (
+    <div className="absolute inset-0 z-40 flex sm:items-center sm:justify-center sm:bg-bg/55 sm:p-6" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        role="dialog"
+        aria-label="Mochila"
+        className="safe-t safe-b flex h-full w-full flex-col bg-bg sm:h-[min(620px,100%)] sm:max-w-[760px] sm:rounded-lg sm:border sm:border-line sm:!pt-0 sm:!pb-0"
+      >
+        <div className="flex items-center gap-2 border-b border-line px-3 py-2">
+          <div className="flex flex-1 gap-1" role="tablist">
+            {(["mochila", "fabricar", "terreno"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => {
+                  setTab(t);
+                  setNote(null);
+                }}
+                className={`h-11 rounded-lg px-3 font-display text-base capitalize ${tab === t ? "bg-line text-fg" : "text-muted"}`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          <button type="button" aria-label="Fechar" onClick={onClose} className="flex size-11 items-center justify-center rounded-lg border border-line text-fg">
+            <X className="size-5" />
+          </button>
+        </div>
+        <p role="status" className={`min-h-9 px-4 pt-2 text-sm ${note?.ok === false ? "text-danger" : "text-accent"}`}>
+          {note?.text}
+        </p>
+        <div className="flex min-h-0 flex-1 flex-col">
+          {tab === "mochila" && <Pack engine={engine} tell={tell} />}
+          {tab === "fabricar" && <Craft engine={engine} tell={tell} onForge={setForging} />}
+          {tab === "terreno" && <Land engine={engine} tell={tell} />}
+        </div>
+      </div>
+      {forging && (
+        <Anvil
+          recipe={forging}
+          engine={engine}
+          onDone={(score) => {
+            tell(engine.act((w) => w.craft(forging.id, score), "forge"));
+            setForging(null);
+          }}
+          onCancel={() => setForging(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+type Tell = (r: { ok: boolean; text: string }) => void;
+
+/* ------------------------------- mochila ------------------------------- */
+
+const GROUPS: { id: ItemDef["group"] | "tudo" | "arma"; name: string }[] = [
+  { id: "tudo", name: "Tudo" },
+  { id: "arma", name: "Armas" },
+  { id: "uso", name: "Consumo" },
+  { id: "minerio", name: "Minérios" },
+  { id: "barra", name: "Barras" },
+  { id: "bloco", name: "Blocos" },
+];
+
+type Pick = { kind: "item"; id: ItemId } | { kind: "weapon"; id: number } | { kind: "tool"; id: ToolKind };
+
+function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
+  const { save } = engine;
+  const { gear } = save;
+  const [group, setGroup] = useState<(typeof GROUPS)[number]["id"]>("tudo");
+  const [pick, setPick] = useState<Pick | null>(null);
+  const [hover, setHover] = useState<Pick | null>(null);
+  const items = ITEMS.filter((i) => (group === "tudo" || i.group === group) && countOf(save, i.id) > 0);
+  const weapons = group === "tudo" || group === "arma" ? [...gear.weapons].sort((a, b) => weaponStats(b).dmg - weaponStats(a).dmg) : [];
+  const shown = hover ?? pick;
+  const same = (p: Pick) => pick?.kind === p.kind && pick.id === p.id;
+
+  const slot = (p: Pick, key: string, label: string, icon: ReactNode, corner: ReactNode, mark = false) => (
+    <button
+      key={key}
+      type="button"
+      aria-label={label}
+      aria-pressed={same(p)}
+      onClick={() => setPick(p)}
+      onPointerEnter={(e) => e.pointerType === "mouse" && setHover(p)}
+      onPointerLeave={() => setHover(null)}
+      className={`relative flex aspect-square items-center justify-center rounded-lg border bg-line/30 ${same(p) ? "border-accent" : mark ? "border-stamina" : "border-line"}`}
+    >
+      {icon}
+      <span className="absolute right-1.5 bottom-1 text-xs font-semibold text-fg tabular-nums">{corner}</span>
+    </button>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+        <h3 className="text-sm font-semibold text-fg">Ferramentas</h3>
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {TOOL_KINDS.map((t) => {
+            const level = gear.tools[t];
+            const m = TOOL_METALS[level];
+            return (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setPick({ kind: "tool", id: t })}
+                className={`flex min-h-14 flex-col items-center gap-1 rounded-lg border px-2 py-2 text-center sm:flex-row sm:gap-2 sm:py-1 sm:text-left ${same({ kind: "tool", id: t }) ? "border-accent" : "border-line"}`}
+              >
+                <ToolIcon kind={t} color={m ? hex(metalColor(m)) : "#5a5044"} />
+                <span className="min-w-0">
+                  <span className={`block truncate text-sm ${m ? "text-fg" : "text-muted"}`}>{TOOL_NAME[t]}</span>
+                  <span className="block truncate text-xs text-muted">{m ? `${metalName(m)}, nv ${level}` : "Não tem"}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-4 flex gap-1 overflow-x-auto pb-1">
+          {GROUPS.map((g) => (
+            <button key={g.id} type="button" onClick={() => setGroup(g.id)} className={chip(group === g.id)}>
+              {g.name}
+            </button>
+          ))}
+        </div>
+        <div className="mt-2 grid grid-cols-5 gap-2 sm:grid-cols-6">
+          {weapons.map((w) =>
+            slot(
+              { kind: "weapon", id: w.id },
+              `w${w.id}`,
+              weaponName(w),
+              <WeaponIcon color={hex(metalColor(w.metal))} />,
+              <span style={{ color: QUALITY[w.quality].color }}>{w.plus ? `+${w.plus}` : "◆"}</span>,
+              gear.equipped === w.id,
+            ),
+          )}
+          {items.map((i) => slot({ kind: "item", id: i.id }, i.id, `${i.name}, ${countOf(save, i.id)}`, <ItemIcon item={i} />, countOf(save, i.id)))}
+        </div>
+        {!items.length && !weapons.length && <p className="mt-4 text-sm text-muted">Nada aqui ainda.</p>}
+      </div>
+      <div className="min-h-40 shrink-0 border-t border-line px-4 py-3 sm:w-64 sm:border-t-0 sm:border-l">
+        <Detail engine={engine} pick={shown} tell={tell} />
+      </div>
+    </div>
+  );
+}
+
+function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | null; tell: Tell }) {
+  const { save } = engine;
+  if (!pick) return <p className="text-sm text-muted">Escolha um item para ver o que ele faz.</p>;
+  if (pick.kind === "tool") {
+    const m = TOOL_METALS[save.gear.tools[pick.id]];
+    return (
+      <>
+        <p className="font-display text-lg text-fg">{m ? `${TOOL_NAME[pick.id]} de ${metalName(m).toLowerCase()}` : TOOL_NAME[pick.id]}</p>
+        <p className="mt-1 text-sm text-muted">{TOOL_TEXT[pick.id]}</p>
+        <p className="mt-1 text-sm text-muted">{m ? "Ela sai sozinha da mochila quando você precisa." : "Faça a primeira na bancada."}</p>
+      </>
+    );
+  }
+  if (pick.kind === "weapon") {
+    const w = save.gear.weapons.find((q) => q.id === pick.id);
+    if (!w) return <p className="text-sm text-muted">Escolha um item para ver o que ele faz.</p>;
+    const held = save.gear.equipped === w.id;
+    const s = weaponStats(w);
+    const cost = plusCost(w);
+    return (
+      <>
+        <p className="font-display text-lg leading-tight text-fg">{weaponName(w)}</p>
+        <p className="text-sm" style={{ color: QUALITY[w.quality].color }}>
+          {QUALITY[w.quality].name}
+        </p>
+        <p className="mt-1 text-sm text-fg">
+          Dano +{Math.round((s.dmg - 1) * 100)}% · ritmo {Math.round(s.speed * 100)}%
+        </p>
+        <p className="mt-1 text-sm text-muted">{EDGE[w.metal].text}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" className={go} onClick={() => tell(engine.act((k) => k.equip(w.id)))}>
+            {held ? "Guardar" : "Equipar"}
+          </button>
+          {w.plus < PLUS_MAX && (
+            <button type="button" className={act} disabled={!canPay(save, cost)} onClick={() => tell(engine.act((k) => k.reinforce(w.id), "forge"))}>
+              Reforçar +{w.plus + 1}
+            </button>
+          )}
+          <button type="button" className={act} onClick={() => tell(engine.act((k) => k.melt(w.id), "forge"))}>
+            Derreter
+          </button>
+        </div>
+        {w.plus < PLUS_MAX && <CostLine engine={engine} cost={cost} />}
+      </>
+    );
+  }
+  const def = itemDef(pick.id);
+  const n = countOf(save, def.id);
+  return (
+    <>
+      <p className="font-display text-lg text-fg">
+        {def.name} <span className="text-sm text-muted">{n}</span>
+      </p>
+      <p className="mt-1 text-sm text-muted">{def.text}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {def.group === "uso" && (
+          <button type="button" className={go} disabled={n <= 0} onClick={() => tell(engine.use(def.id))}>
+            Usar
+          </button>
+        )}
+        <button type="button" className={act} disabled={n <= 0} onClick={() => tell(engine.act((w) => w.discard(def.id, 10), "place"))}>
+          Jogar fora {Math.min(10, Math.max(1, n))}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/* ------------------------------ fabricação ----------------------------- */
+
+const TABS: { id: Recipe["tab"]; name: string }[] = [
+  { id: "ferramentas", name: "Ferramentas" },
+  { id: "fundir", name: "Fundir" },
+  { id: "armas", name: "Armas" },
+  { id: "casa", name: "Casa e poções" },
+];
+
+function Craft({ engine, tell, onForge }: { engine: NascenteEngine; tell: Tell; onForge: (r: Recipe) => void }) {
+  const { save, works } = engine;
+  const near = works.nearStations();
+  const [tab, setTab] = useState<Recipe["tab"]>(() => (near.includes("forja") && !near.includes("bancada") ? "fundir" : "ferramentas"));
+  const list = RECIPES.filter((r) => r.tab === tab && !(r.make.kind === "tool" && save.gear.tools[r.make.tool] >= r.make.level));
+  const family = FAMILY_NAME[works.family()];
+  return (
+    <>
+      <div className="flex shrink-0 gap-1 overflow-x-auto px-4">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" onClick={() => setTab(t.id)} className={chip(tab === t.id)}>
+            {t.name}
+          </button>
+        ))}
+      </div>
+      <p className="px-4 pt-3 text-sm text-muted">
+        {near.length ? `Ao alcance: ${near.map((s) => STATION_NAME[s].toLowerCase()).join(", ")}.` : "Nenhuma bancada por perto. A ferraria fica ao lado da fogueira."}
+      </p>
+      <ul className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+        {list.map((r) => {
+          const m = r.make;
+          const ready = near.includes(r.at) && canPay(save, r.cost);
+          let icon: ReactNode;
+          let name: string;
+          let text = "";
+          if (m.kind === "tool") {
+            const metal = TOOL_METALS[m.level]!;
+            icon = <ToolIcon kind={m.tool} color={hex(metalColor(metal))} />;
+            name = `${TOOL_NAME[m.tool]} de ${metalName(metal).toLowerCase()}`;
+            text = `Nível ${m.level}. ${TOOL_TEXT[m.tool]}`;
+          } else if (m.kind === "weapon") {
+            icon = <WeaponIcon color={hex(metalColor(m.metal))} />;
+            name = `${family} de ${metalName(m.metal).toLowerCase()}`;
+            text = `Dano +${Math.round((EDGE[m.metal].dmg - 1) * 100)}%. ${EDGE[m.metal].text}`;
+          } else if (m.kind === "item") {
+            icon = <ItemIcon item={itemDef(m.id)} />;
+            name = `${itemDef(m.id).name}${m.n > 1 ? ` ×${m.n}` : ""}`;
+          } else {
+            icon = <StationIcon />;
+            name = STATION_NAME[m.station];
+            text = "Monta na sua frente, dentro do seu terreno.";
+          }
+          return (
+            <li key={r.id} className="flex items-center gap-3 border-b border-line py-3">
+              <span className="flex size-11 shrink-0 items-center justify-center">{icon}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-fg">{name}</span>
+                {text && <span className="block text-xs leading-snug text-muted">{text}</span>}
+                <CostLine engine={engine} cost={r.cost} />
+              </span>
+              <span className="flex flex-col items-end gap-1">
+                <button
+                  type="button"
+                  className={go}
+                  disabled={!ready}
+                  onClick={() => (m.kind === "weapon" ? onForge(r) : tell(engine.act((w) => w.craft(r.id), r.at === "bancada" ? "place" : "forge")))}
+                >
+                  {r.tab === "fundir" ? "Fundir" : m.kind === "weapon" ? "Forjar" : "Fazer"}
+                </button>
+                {!near.includes(r.at) && <span className="text-xs text-muted">Na {STATION_NAME[r.at].toLowerCase()}</span>}
+                {r.tab === "fundir" && ready && (
+                  <button
+                    type="button"
+                    className="h-11 px-2 text-sm text-accent"
+                    onClick={() => {
+                      let n = 0;
+                      while (n < 60 && canPay(save, r.cost) && works.craft(r.id).ok) n++;
+                      tell(engine.act(() => ({ ok: true, text: n === 1 ? "1 fornada pronta." : `${n} fornadas prontas.` }), "forge"));
+                    }}
+                  >
+                    Fundir tudo
+                  </button>
+                )}
+              </span>
+            </li>
+          );
+        })}
+        {!list.length && <li className="py-4 text-sm text-muted">Você já tem as melhores.</li>}
+      </ul>
+    </>
+  );
+}
+
+function CostLine({ engine, cost }: { engine: NascenteEngine; cost: Cost }) {
+  return (
+    <span className="mt-1 flex flex-wrap gap-x-3 text-xs">
+      {cost.map(([id, n]) => {
+        const had = countOf(engine.save, id);
+        return (
+          <span key={id} className={had >= n ? "text-stamina" : "text-danger"}>
+            {itemDef(id).name} {had}/{n}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+const BLOWS = 3;
+
+/** Três marteladas: quanto mais perto do meio, melhor a peça. */
+function Anvil({ recipe, engine, onDone, onCancel }: { recipe: Recipe; engine: NascenteEngine; onDone: (score: number) => void; onCancel: () => void }) {
+  const bar = useRef<HTMLSpanElement>(null);
+  const at = useRef(0);
+  const ended = useRef(false);
+  const [marks, setMarks] = useState<number[]>([]);
+
+  useEffect(() => {
+    let raf = 0;
+    let u = 0;
+    let last = performance.now();
+    const spin = (now: number) => {
+      u += Math.min(0.05, (now - last) / 1000) * (0.62 + marks.length * 0.2);
+      last = now;
+      // Vai e volta de 0 a 1.
+      at.current = 1 - Math.abs((u % 2) - 1);
+      if (bar.current) bar.current.style.left = `${at.current * 100}%`;
+      raf = requestAnimationFrame(spin);
+    };
+    raf = requestAnimationFrame(spin);
+    return () => cancelAnimationFrame(raf);
+  }, [marks.length]);
+
+  function blow() {
+    if (marks.length >= BLOWS || ended.current) return;
+    const score = Math.max(0, 1 - Math.abs(at.current - 0.5) * 2.4);
+    const next = [...marks, score];
+    engine.clang();
+    setMarks(next);
+    if (next.length === BLOWS) {
+      ended.current = true;
+      setTimeout(() => onDone(next.reduce((a, b) => a + b, 0) / BLOWS), 450);
+    }
+  }
+
+  const blowRef = useRef(blow);
+  blowRef.current = blow;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.code !== "Space" && e.code !== "KeyF") return;
+      e.preventDefault();
+      if (!e.repeat) blowRef.current();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  const metal = recipe.make.kind === "weapon" ? recipe.make.metal : "pedra";
+  return (
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-bg/85 px-5">
+      <div className="w-full max-w-sm rounded-lg border border-line bg-bg px-5 py-5 text-center">
+        <h3 className="font-display text-2xl text-fg">Bata no meio</h3>
+        <p className="mt-1 text-sm text-muted">Três marteladas decidem a qualidade da peça de {metalName(metal).toLowerCase()}.</p>
+        <div className="relative mt-6 h-12 overflow-hidden rounded-lg border border-line" style={{ background: "linear-gradient(90deg,#241d16,#5a2c14 30%,#d06a32 44%,#ffe2a8 50%,#d06a32 56%,#5a2c14 70%,#241d16)" }}>
+          <span ref={bar} className="absolute inset-y-0 w-1 -translate-x-1/2 bg-fg shadow-[0_0_0_2px_#14120e]" />
+        </div>
+        <div className="mt-3 flex h-6 justify-center gap-4 text-sm">
+          {marks.map((m, i) => (
+            <span key={i} style={{ color: QUALITY[qualityOf(m)].color }}>
+              {m > 0.9 ? "Perfeita" : m > 0.65 ? "Boa" : m > 0.35 ? "Torta" : "Fria"}
+            </span>
+          ))}
+        </div>
+        <button type="button" onPointerDown={blow} onClick={(e) => e.detail === 0 && blow()} className="mt-4 h-16 w-full touch-none rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.98]">
+          Martelar
+        </button>
+        <button type="button" onClick={onCancel} disabled={marks.length > 0} className="mt-2 h-11 w-full text-sm text-muted disabled:opacity-0">
+          Desistir
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------- terreno ------------------------------- */
+
+function Land({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
+  const [ask, setAsk] = useState(false);
+  const { works } = engine;
+  const plot = works.mine();
+  const cost = works.growCost();
+  const side = (r: number) => `${r * 2 + 1} por ${r * 2 + 1}`;
+  const next = plot ? PLOT_R[PLOT_R.indexOf(plot.r) + 1] : undefined;
+  const mine = works.gear.stations;
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+      {plot ? (
+        <>
+          <h3 className="font-display text-xl text-fg">Seu terreno</h3>
+          <p className="mt-1 text-sm text-muted">{side(plot.r)} blocos em volta do marco. Só você cava e constrói aqui, e nenhum monstro nasce dentro.</p>
+          {cost && next && (
+            <div className="mt-4">
+              <button type="button" className={go} disabled={!canPay(engine.save, cost)} onClick={() => tell(engine.act((w) => w.grow(), "place"))}>
+                Aumentar para {side(next)}
+              </button>
+              <CostLine engine={engine} cost={cost} />
+            </div>
+          )}
+          {mine.length > 0 && (
+            <div className="mt-4">
+              <h4 className="text-sm font-semibold text-fg">Peças montadas</h4>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {[...new Set(mine.map((s) => s.kind))].map((k) => (
+                  <button key={k} type="button" className={act} onClick={() => tell(engine.act((w) => w.takeStation(k), "place"))}>
+                    Recolher {STATION_NAME[k].toLowerCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="mt-4">
+            {ask ? (
+              <div className="rounded-lg border border-line px-3 py-3">
+                <p className="text-sm text-fg">Tudo o que você ergueu aqui é desmontado. Blocos e peças voltam para a mochila, mas o que foi gasto para aumentar o terreno se perde.</p>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    className="h-11 rounded-lg bg-danger px-4 text-sm font-semibold text-fg"
+                    onClick={() => {
+                      setAsk(false);
+                      tell(engine.act((w) => w.abandon(), "place"));
+                    }}
+                  >
+                    Desmontar e recolher
+                  </button>
+                  <button type="button" className={act} onClick={() => setAsk(false)}>
+                    Manter
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className={act} onClick={() => setAsk(true)}>
+                Recolher marco
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <h3 className="font-display text-xl text-fg">Você ainda não tem terreno</h3>
+          <p className="mt-1 text-sm text-muted">Afaste-se da fogueira, escolha um lugar e finque o marco. Ele abre um quadrado de {side(PLOT_R[0])} blocos só seu.</p>
+          <button type="button" className={`${go} mt-3`} onClick={() => tell(engine.act((w) => w.claim(), "place"))}>
+            Fincar marco aqui
+          </button>
+        </>
+      )}
+      <h4 className="mt-6 text-sm font-semibold text-fg">A lei do mundo</h4>
+      <ul className="mt-2 flex flex-col gap-2 text-sm leading-snug text-muted">
+        <li>Fora do próprio terreno, ninguém cava nem constrói.</li>
+        <li>No terreno de outra pessoa, só o dono mexe.</li>
+        <li>Fogueira, ferraria e grandes construções não quebram.</li>
+        <li>Veio e árvore são de todos e renascem depois de alguns minutos.</li>
+      </ul>
+    </div>
+  );
+}
+
+/* -------------------------------- ícones -------------------------------- */
+
+const INK = "rgba(20,18,14,.55)";
+
+function Svg({ children }: { children: ReactNode }) {
+  return (
+    <svg viewBox="0 0 32 32" className="size-9 shrink-0" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+function ItemIcon({ item }: { item: ItemDef }) {
+  const c = hex(item.color);
+  if (item.group === "bloco")
+    return (
+      <Svg>
+        <path d="M16 4 28 10v13L16 29 4 23V10z" fill={c} stroke="#6b6050" strokeWidth=".7" />
+        <path d="M16 16v13L4 23V10z" fill="rgba(0,0,0,.18)" />
+        <path d="M16 16v13l12-6V10z" fill="rgba(0,0,0,.36)" />
+      </Svg>
+    );
+  if (item.group === "barra")
+    return (
+      <Svg>
+        <path d="M9 11h16l4 11H3z" fill={c} />
+        <path d="M9 11h16l1 3H8z" fill="rgba(255,255,255,.4)" />
+        <path d="M4 19h24l1 3H3z" fill="rgba(0,0,0,.28)" />
+      </Svg>
+    );
+  if (item.id === "carvao")
+    return (
+      <Svg>
+        <path d="m6 20 3-10 9-4 8 6 1 10-8 5-10-1z" fill="#3a3633" stroke="#6b6050" strokeWidth=".7" />
+        <path d="m9 10 9-4 1 7-6 4z" fill="#5a5450" />
+      </Svg>
+    );
+  if (item.group === "minerio")
+    return (
+      <Svg>
+        <path d="m4 22 4-12 10-4 9 7 1 11-9 4-11-1z" fill="#6f6a63" />
+        <path d="m10 12 4-2 2 4-4 3zM19 11l4 2-1 5-5-2zM13 20l5-1 1 5-5 1z" fill={c} />
+      </Svg>
+    );
+  if (item.id === "pocao")
+    return (
+      <Svg>
+        <path d="M13 4h6v7l6 10c1.5 4-1 7-4 7H11c-3 0-5.5-3-4-7l6-10z" fill="rgba(243,234,215,.22)" stroke="#a89880" />
+        <path d="M10 18h12l3 5c.8 3-1 4-3 4H10c-2 0-3.8-1-3-4z" fill={c} />
+        <path d="M12 3h8v3h-8z" fill="#8a5a32" />
+      </Svg>
+    );
+  return (
+    <Svg>
+      <path d="M16 10c6-4 12 0 11 8-1 6-5 10-8 10-1 0-2-.6-3-.6s-2 .6-3 .6c-3 0-7-4-8-10-1-8 5-12 11-8z" fill={c} />
+      <path d="M16 10c0-3 1-5 4-7" stroke="#7a5230" strokeWidth="2" fill="none" />
+      <path d="M10 14c1-1 2-2 4-2" stroke="rgba(255,255,255,.6)" strokeWidth="1.5" fill="none" />
+    </Svg>
+  );
+}
+
+function ToolIcon({ kind, color }: { kind: ToolKind; color: string }) {
+  return (
+    <Svg>
+      <path d="M8 27 22 9" stroke="#8a5a32" strokeWidth="3" strokeLinecap="round" />
+      {kind === "picareta" && <path d="M9 7c7-3 15 1 19 12-4-6-8-9-19-12z" fill={color} stroke={INK} />}
+      {kind === "machado" && <path d="M16 6c4-3 9-2 12 3l-6 8-6-5z" fill={color} stroke={INK} />}
+      {kind === "pa" && <path d="m18 10 5-6c4-1 6 1 5 5l-6 5z" fill={color} stroke={INK} />}
+    </Svg>
+  );
+}
+
+function WeaponIcon({ color }: { color: string }) {
+  return (
+    <Svg>
+      <path d="M27 4 25 11 13 23l-4-4L21 7z" fill={color} stroke={INK} />
+      <path d="M27 4 11 21" stroke="rgba(255,255,255,.5)" />
+      <path d="m7 17 8 8" stroke="#d6a24a" strokeWidth="3" strokeLinecap="round" />
+      <path d="m10 22-5 5" stroke="#8a5a32" strokeWidth="3" strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+function StationIcon() {
+  return (
+    <Svg>
+      <path d="M4 9h20c1 4 4 4 5 4-1 4-6 5-9 5l2 6H9l2-6c-4 0-7-4-7-9z" fill="#7d8088" />
+      <path d="M8 24h15v4H8z" fill="#5a4030" />
+    </Svg>
+  );
+}
