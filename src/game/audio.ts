@@ -1,0 +1,57 @@
+export function createAudio() {
+  let ctx: AudioContext | null = null;
+
+  function ac(): AudioContext | null {
+    try {
+      if (!ctx) ctx = new AudioContext();
+      if (ctx.state === "suspended") void ctx.resume();
+      return ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  function tone(freq: number, dur: number, type: OscillatorType, gain: number, slide = 0) {
+    const c = ac();
+    if (!c) return;
+    const t = c.currentTime;
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t + dur);
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    g.connect(c.destination);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+
+  return {
+    unlock() {
+      ac();
+    },
+    hit() {
+      tone(210, 0.07, "square", 0.035);
+    },
+    hurt() {
+      tone(110, 0.14, "sawtooth", 0.04, -60);
+    },
+    cast(ult: boolean) {
+      tone(ult ? 180 : 320, ult ? 0.28 : 0.12, "triangle", 0.04, ult ? 220 : 80);
+    },
+    level() {
+      tone(392, 0.12, "triangle", 0.04);
+      setTimeout(() => tone(523, 0.16, "triangle", 0.04), 90);
+    },
+    place() {
+      tone(480, 0.05, "square", 0.025);
+    },
+    die() {
+      tone(180, 0.35, "sawtooth", 0.045, -120);
+    },
+  };
+}
+
+export type AudioBus = ReturnType<typeof createAudio>;
