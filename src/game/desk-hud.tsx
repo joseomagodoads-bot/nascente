@@ -14,12 +14,15 @@ export function Key({ children }: { children: string }) {
 export const DESK_KEYS: [string[], string][] = [
   [["W", "A", "S", "D"], "Andar"],
   [["Mouse"], "Olhar em volta"],
-  [["Clique"], "Golpe"],
+  [["Clique"], "Golpe; segurar minera e corta"],
   [["Shift"], "Rolar; segurar corre"],
   [["Espaço"], "Pular"],
   [["1", "2", "3"], "Dons"],
+  [["4"], "Ult"],
   [["Botão direito"], "Travar no alvo"],
   [["Roda"], "Aproximar a câmera"],
+  [["I"], "Mochila"],
+  [["C"], "Fabricar perto da bancada"],
   [["B"], "Construir"],
   [["N"], "Mapa"],
   [["M"], "Menu"],
@@ -29,6 +32,7 @@ const BUILD_KEYS: [string[], string][] = [
   [["Clique"], "Tirar bloco"],
   [["Botão direito"], "Colocar bloco"],
   [["Roda"], "Trocar de bloco"],
+  [["T"], "Fincar o marco"],
   [["B"], "Voltar à luta"],
 ];
 
@@ -121,6 +125,7 @@ function SkillBar({ hud }: { hud: HudSnap }) {
       {hud.skills.map((s, i) => {
         const left = s.maxCd > 0 ? Math.min(1, s.cd / s.maxCd) : 0;
         const ready = s.cd <= 0.05;
+        const free = ready && s.paid;
         return (
           <li
             key={`${i}-${s.name}`}
@@ -136,7 +141,10 @@ function SkillBar({ hud }: { hud: HudSnap }) {
             <span className="absolute top-1.5 right-2 font-display text-sm text-accent">
               {ready ? s.rank : Math.ceil(s.cd)}
             </span>
-            <span className={`relative truncate text-xs ${ready ? "text-fg" : "text-muted"}`}>
+            <span className="relative text-[0.6875rem] leading-tight" style={{ color: s.paid ? hud.res.color : "var(--color-danger)" }}>
+              {s.cost}
+            </span>
+            <span className={`relative truncate text-xs ${free ? "text-fg" : "text-muted"}`}>
               {s.name}
             </span>
           </li>

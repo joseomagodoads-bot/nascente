@@ -1,6 +1,7 @@
 import { MONSTER_KINDS, OLD_KINDS } from "@/game/bestiary";
-import { BLOCKS, type BlockId, type Soul } from "@/game/content";
+import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION } from "@/game/world";
+import { BLOCKS, mendSoul, type BlockId, type Soul } from "@/game/content";
 
 export const SAVE_KEY = "nascente-save-v1";
 
@@ -26,6 +27,7 @@ export type Save = {
   deaths: number;
   /** Bosses vencidos: quantas vezes e quando foi a última. */
   bosses?: Record<string, { n: number; at: number }>;
+  gear: Gear;
 };
 
 export function emptyBag(): number[] {
@@ -45,7 +47,10 @@ export function loadSave(): Save | null {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw) as Save;
-    if (!data || data.v !== 1 || !data.soul || !Array.isArray(data.soul.skills)) return null;
+    if (!data || data.v !== 1 || !data.soul) return null;
+    const soul = mendSoul(data.soul);
+    if (!soul) return null;
+    data.soul = soul;
     if (data.bag.length !== BLOCKS.length) data.bag = emptyBag();
     if (data.threat.length !== MONSTER_KINDS.length) {
       // Save de antes de cada bioma ter os próprios monstros: leva a ameaça das doze espécies antigas.
@@ -55,6 +60,7 @@ export function loadSave(): Save | null {
       if (old.length >= 56) data.threat.forEach((_, i) => (data.threat[i] = old[i] ?? 0));
       else if (old.length === OLD_KINDS.length) OLD_KINDS.forEach((k, i) => (data.threat[MONSTER_KINDS.indexOf(k)] = old[i]));
     }
+    data.gear = readGear(data.gear);
     if (data.map !== WORLD_VERSION) {
       // O mapa cresceu: a alma continua, as obras antigas voltam para a mochila.
       for (const p of data.placed ?? []) if (data.bag[p.t] !== undefined) data.bag[p.t] = Math.min(200, data.bag[p.t] + 1);
@@ -63,6 +69,7 @@ export function loadSave(): Save | null {
       data.x = SPAWN_X;
       data.y = SPAWN_Y;
       data.z = SPAWN_Z;
+      leaveWorld(data);
       data.map = WORLD_VERSION;
     }
     return data;
@@ -99,6 +106,7 @@ export function freshSave(seed: number, soul: Soul, x: number, y: number, z: num
     threat: emptyThreat(),
     kills: 0,
     deaths: 0,
+    gear: emptyGear(),
   };
 }
 

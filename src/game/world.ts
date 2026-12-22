@@ -627,9 +627,25 @@ export class World {
   fell(id: number, down: boolean) {
     if (down) this.felled.add(id);
     else this.felled.delete(id);
-    const x = id % WORLD;
-    const z = Math.floor(id / WORLD);
-    for (let cz = (z - 7) >> 4; cz <= (z + 7) >> 4; cz++) for (let cx = (x - 7) >> 4; cx <= (x + 7) >> 4; cx++) {
+    this.stale(id % WORLD, Math.floor(id / WORLD), 7);
+  }
+
+  /** Desfaz as obras num quadrado de raio `r` e devolve os blocos postos ali (índice em BLOCKS). */
+  restore(x: number, z: number, r: number): number[] {
+    const inside = (k: number) => Math.abs((k % WORLD) - x) <= r && Math.abs((Math.floor(k / WORLD) % WORLD) - z) <= r;
+    const back: number[] = [];
+    for (const [k, t] of this.placed) if (inside(k)) {
+      back.push(t);
+      this.placed.delete(k);
+    }
+    for (const k of this.carved) if (inside(k)) this.carved.delete(k);
+    this.stale(x, z, r);
+    return back;
+  }
+
+  /** Gera de novo, quando alguém pedir, os pedaços a até `r` blocos. */
+  private stale(x: number, z: number, r: number) {
+    for (let cz = (z - r) >> 4; cz <= (z + r) >> 4; cz++) for (let cx = (x - r) >> 4; cx <= (x + r) >> 4; cx++) {
       if (cx < 0 || cz < 0 || cx >= CHUNKS || cz >= CHUNKS) continue;
       const i = cx + cz * CHUNKS;
       if (!this.chunks[i]) continue;

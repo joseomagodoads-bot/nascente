@@ -1,3 +1,4 @@
+import type { OreId } from "@/game/ores";
 import type { BiomeId } from "@/game/content";
 import type { Look } from "@/game/monster-kit";
 import type { Anim } from "@/game/monster-pose";
@@ -593,7 +594,7 @@ export const SECRET_BOSSES: Record<NonNullable<BossDef["secret"]>["lair"], BossD
     says: ["O céu olha de volta.", "O brilho some. Fica só o contorno dele.", "A estrela volta para o céu."],
     secret: { lair: "dragao", hint: "Há um olho aberto no topo do vulcão. Ele olha para cima.", form: "Fome de Estrela", say: "A luz inteira do vulcão corre para a boca dele." },
     look: { a: "dragao", c: 0x1c1a34, b: 0xc89a3c, g: 0xbfe4ff, boss: true, star: true }, el: "raio",
-    hp: 6200, dmg: 78, speed: 4.4, range: 5.4, aggro: 14, xp: 6000, scale: 3.3, hits: ["bote"],
+    hp: 10500, dmg: 78, speed: 4.4, range: 5.4, aggro: 14, xp: 6000, scale: 3.3, hits: ["bote"],
     skills: [
       mv("Garra de Constelação", "garra", 0.55, 1.9, 1, [0, 6.4], 2.4, [[0, cone(6, 2, 0.75, true)], [0.6, cone(6, 2, 0.75, true)], [1.4, disc(4.2, 1.1, "frente", 2.4)]], { then: [[0.2, "bote"], [0.8, "pancada"]], weight: 4 }),
       mv("Volta do Eclipse", "orbita", 0.8, 5.2, 1.6, [0, 20], 13, [[0, { k: "orbit", r: 9.5, h: 6, t: 4.4, laps: 1.5 }], [0.7, { k: "bolts", n: 3, fan: 0.22, spd: 13, m: 0.7, size: 1.6 }], [1.4, { k: "bolts", n: 3, fan: 0.22, spd: 13, m: 0.7, size: 1.6 }], [2.1, { k: "bolts", n: 5, fan: 0.2, spd: 13, m: 0.7, size: 1.6 }], [2.8, { k: "bolts", n: 5, fan: 0.2, spd: 13, m: 0.7, size: 1.6 }], [3.5, { k: "bolts", n: 7, fan: 0.18, spd: 13, m: 0.7, size: 1.6 }], [4.5, { k: "leap", t: 0.6, r: 5, m: 1.5, max: 20, h: 1 }], [5.1, { k: "wave", r: 13, m: 0.8 }]], { then: [[4.1, "rasante"]], weight: 3 }),
@@ -611,7 +612,7 @@ export const SECRET_BOSSES: Record<NonNullable<BossDef["secret"]>["lair"], BossD
     says: ["Alguma coisa lambe o lado de dentro do chão.", "A boca se abre no lugar errado do corpo.", "A boca se fecha. O abismo continua."],
     secret: { lair: "demonio", hint: "No sul das Trevas o chão desiste. Quem desce ouve mastigar.", form: "O Banquete", say: "Tudo o que ele comeu começa a gritar." },
     look: { a: "abismo", c: 0x2a1018, b: 0x8a2430, g: 0xff3a2a, boss: true, horns: 3 }, el: "sangue", leech: 1.4,
-    hp: 5200, dmg: 74, speed: 4.6, range: 4.8, aggro: 14, xp: 5200, scale: 2.7, fly: 0.5, hits: ["garra"],
+    hp: 8400, dmg: 74, speed: 4.6, range: 4.8, aggro: 14, xp: 5200, scale: 2.7, fly: 0.5, hits: ["garra"],
     skills: [
       mv("Quatro Garras", "corteD", 0.5, 2.1, 1, [0, 5.6], 2.2, [[0, cone(5.4, 2.1, 0.55, true)], [0.4, cone(5.4, 2.1, 0.55, true)], [0.8, cone(5.4, 2.1, 0.55, true)], [1.7, disc(4, 1.2, "frente", 2)]], { then: [[0.1, "corteE"], [0.5, "corteD"], [1, "cutelo"]], weight: 4 }),
       mv("Corrente de Língua", "puxa", 0.7, 1.9, 1.1, [4, 20], 9, [[0, { k: "line", len: 14, w: 1.8, m: 0.6 }], [0.1, { k: "pull", t: 1, f: 11, hook: true }], [1.5, disc(4.6, 1.3, "corpo")]], { then: [[1, "abraco"]], weight: 3 }),
@@ -628,7 +629,7 @@ export const SECRET_BOSSES: Record<NonNullable<BossDef["secret"]>["lair"], BossD
     says: ["O vento para. Ela estava prendendo a respiração.", "O gelo racha no meio do rosto. Há um olho.", "Pela primeira vez, a serra degela."],
     secret: { lair: "gelo", hint: "No meio da serra há um buraco redondo onde a neve não faz barulho.", form: "Zero Absoluto", say: "O ar vira vidro. Não se mexa." },
     look: { a: "tita", c: 0x8ab6cc, b: 0x355a78, g: 0xd8f8ff, boss: true }, el: "gelo",
-    hp: 5000, dmg: 70, speed: 3, range: 6, aggro: 14, xp: 4600, scale: 3.1, fly: 0.4, hits: ["pancada"],
+    hp: 8000, dmg: 70, speed: 3, range: 6, aggro: 14, xp: 4600, scale: 3.1, fly: 0.4, hits: ["pancada"],
     skills: [
       mv("Mãos da Geleira", "boteA", 0.6, 2.4, 1.1, [0, 8], 2.5, [[0, disc(2.8, 0.9, "alvo")], [0.8, disc(2.8, 0.9, "alvo")], [1.9, disc(4.2, 1.2, "alvo")], [2, { k: "wave", r: 11, m: 0.7 }]], { then: [[0.2, "boteB"], [1, "pancada"]], weight: 4 }),
       mv("Palmas", "abraco", 0.9, 0.6, 1.1, [2, 12], 7, [[0, disc(3.4, 1.4, "alvo")], [0.1, { k: "radial", n: 16, spd: 8, m: 0.6 }]], { weight: 2 }),
@@ -649,6 +650,23 @@ const ECO: MonsterDef = {
   hp: 60, dmg: 12, speed: 4.6, range: 2.4, aggro: 20, xp: 6, scale: 0.85, fly: 0.4, hits: ["garra", "corteD"],
   skills: [leap("Mordida do Eco"), charge("Vulto"), volley("Cacos de Sangue"), nova("Grito")],
 };
+
+/* ---------- Espólio ----------
+ * Minério que a cria de caverna carrega, por camada, e o que cada boss deixa. */
+const CAVE_LOOT: Record<1 | 2 | 3, OreId[]> = { 1: ["carvao", "cobre", "ferro"], 2: ["ferro", "prata", "ouro"], 3: ["ouro", "mitril", "adamante"] };
+const BOSS_LOOT: Record<BiomeId, OreId> = { floresta: "ferro", pantano: "prata", deserto: "ouro", gelo: "gelaria", trevas: "umbrita", sagrado: "solarita", vulcao: "draconita" };
+
+/** `deep` é a camada da caverna, 0 na superfície. Classe alta carrega mais. */
+export function lootOf(def: MonsterDef, rank: Rank, deep: 0 | 1 | 2 | 3, boss: BossDef | null, rng: () => number = Math.random): { ore: OreId; n: number }[] {
+  if (boss) return boss.secret ? [{ ore: BOSS_LOOT[boss.biome], n: 12 }, { ore: "adamante", n: 6 }] : [{ ore: BOSS_LOOT[boss.biome], n: 6 }];
+  if (!deep) return [];
+  const r = rankIndex(rank);
+  // O Veio Faminto e os de minério sempre têm algo na barriga.
+  const sure = def.look.a === "veio" || def.kind === "golemMinerio" || def.kind === "vermeMitril";
+  if (!sure && rng() > 0.25 + r * 0.05) return [];
+  const list = CAVE_LOOT[deep];
+  return [{ ore: list[Math.floor(rng() * list.length)], n: 1 + Math.floor(r / 4) + (sure ? 1 : 0) }];
+}
 
 export function defOf(kind: string): MonsterDef {
   if (kind === ECO.kind) return ECO;

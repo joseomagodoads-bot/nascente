@@ -4,6 +4,7 @@ import {
   BOSSES, CAVE_SPAWNS, CLASSES, MAX_LEVEL, MONSTER_KINDS, RANKS, RANK_COLOR, SECRET_BOSSES, SPAWNS, STAGES, defOf, mobDmg, mobHp, rankIndex, rollLevel, rollRank, stageIndex,
   type BossDef, type MonsterDef, type Rank,
 } from "@/game/bestiary";
+import type { MobFx } from "@/game/combat";
 import { HordeFx, Mark } from "@/game/horde-fx";
 import { clearKit, makeMonster, type MonsterRig } from "@/game/monster-kit";
 import { findPath, lineOfSight, temperOf, type Temper } from "@/game/monster-mind";
@@ -78,6 +79,8 @@ export type Mob = {
   lastX: number;
   lastZ: number;
   blind: number;
+  /** Estados que o herói pôs nele; quem cuida é `combat.ts`. */
+  fx?: MobFx;
   mindT: number;
   react: number;
   orbit: number;
@@ -400,6 +403,7 @@ export class Horde {
     m.alt = m.oalt = def.fly ?? 0;
     m.pullT = m.gazeT = m.bank = 0;
     m.circle = null;
+    m.fx = undefined;
     m.room = this.on.world.caveAt(x, y + 0.5, z) ? this.headroom(x, y, z) : Infinity;
     m.fury = m.revived = m.phase2 = m.phase3 = m.aggro = m.sees = m.minion = false;
     m.act = null;
@@ -748,7 +752,13 @@ export class Horde {
     const turns = m.boss && (m.phase2 ? m.boss.secret && !m.phase3 && m.hp < m.max * 0.27 : m.hp < m.max * (m.boss.secret ? 0.62 : 0.52));
     if (turns && !m.circle && m.daze <= 0 && !m.leap && m.under <= 0) this.shiftForm(m);
 
-    if (m.stun > 0 || m.daze > 0) {
+    if (m.boss && m.stun > 0) {
+      // Boss não para: atordoar só o atrasa e desgasta a postura.
+      m.strain += m.max * 0.04 * dt;
+      m.slow = Math.max(m.slow, m.stun);
+      m.stun = 0;
+    }
+    if (m.daze > 0 || (m.stun > 0 && (!m.act || m.poise < 0.69))) {
       if (m.act) this.cancel(m);
     } else if (m.act) this.runAct(m, dt);
     else if (m.asleep <= 0) this.think(m, dt);

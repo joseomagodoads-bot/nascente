@@ -3,10 +3,10 @@ import { BIOMES, type HudTarget } from "@/game/content";
 import type { Banner, HudBoss } from "@/game/horde";
 import type { Save } from "@/game/save";
 
-export function TargetBar({ target }: { target: HudTarget }) {
+export function TargetBar({ target, desk }: { target: HudTarget; desk: boolean }) {
   const color = RANK_COLOR[target.rank];
   return (
-    <div className="pointer-events-none absolute top-28 left-3 w-48 sm:top-4 sm:left-1/2 sm:-translate-x-1/2">
+    <div className={`pointer-events-none absolute top-40 left-3 w-44 sm:top-4 ${desk ? "sm:left-1/2 sm:-translate-x-1/2" : "sm:left-[19.5rem]"}`}>
       <div className="flex items-baseline justify-between gap-2">
         <p className="truncate text-sm font-semibold text-fg">{target.name}</p>
         <p className="font-display text-base leading-none" style={{ color }}>
@@ -30,9 +30,11 @@ export function TargetBar({ target }: { target: HudTarget }) {
   );
 }
 
-export function BossBar({ boss }: { boss: HudBoss }) {
+export function BossBar({ boss, desk }: { boss: HudBoss; desk: boolean }) {
+  // No celular deitado o topo é dos botões: a barra desce para o vão entre o manche e os golpes.
+  const place = desk ? "sm:top-4 sm:right-[23rem] sm:left-[20rem]" : "sm:top-auto sm:bottom-3 sm:right-[14rem] sm:left-[9.5rem]";
   return (
-    <div className="pointer-events-none absolute top-40 right-3 left-3 max-w-xl sm:top-4 sm:right-[8.75rem] sm:left-[19.5rem] sm:mx-auto">
+    <div className={`pointer-events-none absolute top-40 right-3 left-3 max-w-xl sm:mx-auto ${place}`}>
       <div className="flex items-baseline justify-between gap-2">
         <p className="truncate font-display text-base leading-none text-fg drop-shadow">
           {boss.name}, {boss.title}

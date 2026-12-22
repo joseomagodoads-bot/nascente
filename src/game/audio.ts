@@ -89,6 +89,20 @@ export function createAudio() {
     triumph() {
       [262, 330, 392, 523].forEach((f, i) => setTimeout(() => tone(f, 0.5, "triangle", 0.045), i * 170));
     },
+    /** Picareta na rocha ou machado no tronco. */
+    chip(metal: boolean) {
+      tone(metal ? 940 : 190, metal ? 0.07 : 0.09, metal ? "triangle" : "square", 0.035, metal ? -380 : -90);
+    },
+    loot() {
+      tone(620, 0.07, "triangle", 0.035);
+      setTimeout(() => tone(930, 0.1, "triangle", 0.03), 60);
+    },
+    forge() {
+      tone(1250, 0.22, "triangle", 0.04, -300);
+    },
+    deny() {
+      tone(150, 0.1, "square", 0.022, -30);
+    },
     die() {
       tone(180, 0.35, "sawtooth", 0.045, -120);
     },

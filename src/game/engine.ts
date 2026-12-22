@@ -2,26 +2,31 @@ import * as THREE from "three";
 import {
   BIOMES,
   BLOCKS,
-  SKILL_MUL,
   biomeDrop,
   blockIndex,
-  raceById,
-  skillById,
   xpNeed,
   type HudSnap,
   type Soul,
 } from "@/game/content";
 import { createAudio, type AudioBus } from "@/game/audio";
+import { itemDef, countOf, give, type Arm, type ItemId } from "@/game/gear";
 import { loadPrefs, type Prefs } from "@/game/prefs";
 import { writeSave, type Save } from "@/game/save";
 import { Atmosphere, Bursts } from "@/game/atmosphere";
 import { SURVEY, Terrain } from "@/game/terrain";
 import { SITES } from "@/game/structures";
 import { MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, WORLD, World } from "@/game/world";
-import { CLASSES, MONSTER_KINDS, RANK_COLOR, STAGES, defOf, mobXp, stageIndex } from "@/game/bestiary";
+import { CLASSES, MONSTER_KINDS, RANK_COLOR, STAGES, defOf, lootOf, mobXp, stageIndex } from "@/game/bestiary";
 import { Horde, type Mob } from "@/game/horde";
-import { makeHero, poseHero, type Rig } from "@/game/creatures";
-import { BACKSTEP, CANCEL_AT, ROLL, STRIKE_AT, SWORD_CLIPS, rollSpin, rollTravel, rollTuck, sampleClip, skillClipId } from "@/game/motion";
+import { Works, type Done, type Target } from "@/game/works";
+import { dropGroup } from "@/game/props";
+import { classById } from "@/game/classes";
+import { DEATHS, FIDGETS } from "@/game/clips";
+import { Combat } from "@/game/combat";
+import { Hero } from "@/game/hero";
+import { BACKSTEP, CANCEL_AT, ROLL, STRIKE_AT, rollTravel } from "@/game/motion";
+import { raceById } from "@/game/races";
+import { Vfx } from "@/game/vfx";
 
 export type ControlsProbe = {
   getYaw: () => number;
@@ -39,6 +44,9 @@ declare global {
     __controlsTest?: ControlsProbe;
   }
 }
+
+/** Fatias do rastro da arma. */
+const TRAIL = 60;
 
 type Bolt = {
   alive: boolean;
@@ -96,12 +104,19 @@ export class NascenteEngine {
   camNudge = 0;
   /** Botão de rolar segurado: depois da rolagem, dispara. */
   holdRun = false;
+  /** Botão de ataque segurado: minera ou corta sem parar. */
+  holdWork = false;
+  readonly works: Works;
+  /** Arma forjada em uso, ou null. */
+  arm: Arm | null = null;
   /** Botão esquerdo do mouse segurado. */
   holdMain = false;
   /** Chamado quando o mouse é preso ou solto. `asked` é falso se foi o jogador, com Esc ou trocando de janela. */
   onMouse: ((held: boolean, asked: boolean) => void) | null = null;
   readonly prefs: Prefs = loadPrefs();
   paused = false;
+  /** Uma tela cheia cobre o mundo: não vale a pena desenhar. */
+  veiled = false;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly floatRoot: HTMLElement;
@@ -159,6 +174,7 @@ export class NascenteEngine {
   private camSnap = true;
   private readonly focus = new THREE.Vector3();
   private turn = 0;
+  private swingAt = 0;
   private hitStop = 0;
   private place = "";
   private slow = 0;
@@ -179,13 +195,12 @@ export class NascenteEngine {
   private lastIY = 0;
   private lastStickAt = -1;
   private dodgeAim: { x: number; y: number } | null = null;
-  private pivot!: THREE.Group;
-  private readonly tip = new THREE.Vector3();
-  private readonly trail: number[] = [];
+  private readonly trail: { age: number; tip: THREE.Vector3; mid: THREE.Vector3 }[] = [];
   private trailGeo!: THREE.BufferGeometry;
   private trailMesh!: THREE.Mesh;
-  private readonly hero: THREE.Group;
-  private readonly heroRig: Rig;
+  private hero: Hero;
+  readonly combat: Combat;
+  private readonly vfx: Vfx;
   private readonly ring: THREE.Mesh;
   private readonly reach: THREE.Mesh;
   private readonly ghost: THREE.Mesh;
@@ -217,13 +232,17 @@ export class NascenteEngine {
   private toast = "";
   private toastT = 0;
   private build = false;
+  private denied = "";
+  /** Veio ou árvore que o golpe de ferramenta vai acertar. */
+  private toil: Target | null = null;
+  private toolMesh: THREE.Group | null = null;
+  private toolKey = "";
+  private drinkCd = 0;
   private block = 0;
   private aimPlace: Cell | null = null;
   private aimBreak: Cell | null = null;
   private nextId = 1;
   private disposed = false;
-  private readonly dashHit = new Set<number>();
-  private dashDmg = 12;
   private readonly onKeyDown: (e: KeyboardEvent) => void;
   private readonly onKeyUp: (e: KeyboardEvent) => void;
   private readonly onBlur: () => void;
@@ -252,16 +271,19 @@ export class NascenteEngine {
     level: 1,
     xp: 0,
     attackCd: 0,
-    skillCd: [0, 0, 0],
+    skillCd: [0, 0, 0, 0],
     dashT: 0,
     dashX: 0,
     dashZ: 0,
-    dmgMul: 1,
-    speedMul: 1,
-    dr: 0,
+    dashV: 22,
+    leapT: 0,
+    leapX: 0,
+    leapZ: 0,
+    /** Tamanho do corpo na tela: raça, porte e dons que fazem crescer. */
     visual: 1.08,
-    buffT: 0,
-    buff: "",
+    grow: 1,
+    flips: 0,
+    flipT: 0,
     invuln: 0,
     hurt: 0,
     dead: false,
@@ -292,6 +314,15 @@ export class NascenteEngine {
     poseDur: 0.36,
     motion: 0,
     clip: "slash",
+    left: false,
+    /** Tempo desde a última pancada, para tocar o susto inteiro. */
+    painT: 9,
+    pain: "hurtFront",
+    landT: 9,
+    riseT: 9,
+    cheerT: 9,
+    idleT: 0,
+    fall: "deathBack",
     combo: 0,
     comboT: 0,
     killer: -1,
@@ -361,20 +392,15 @@ export class NascenteEngine {
       this.air.setShadow(1536);
     }
 
-    const race = raceById(save.soul.race);
-    const hero = makeHero(race.cloth, race.skin, 0xd8d2c6);
-    this.hero = hero.group;
-    this.hero.position.y = -0.92;
-    this.pivot = new THREE.Group();
-    this.pivot.rotation.order = "YXZ";
-    this.pivot.add(this.hero);
-    this.heroRig = hero.rig;
-    this.scene.add(this.pivot);
-    const trailN = 18;
+    this.vfx = new Vfx(this.scene);
+    this.hero = new Hero(save.soul);
+    this.scene.add(this.hero.group);
+    this.player.visual = 1.08 * this.hero.height;
     this.trailGeo = new THREE.BufferGeometry();
-    this.trailGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(trailN * 2 * 3), 3));
+    this.trailGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
+    this.trailGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
     const trailIndex: number[] = [];
-    for (let i = 0; i < trailN - 1; i++) {
+    for (let i = 0; i < TRAIL - 1; i++) {
       const a = i * 2;
       trailIndex.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
@@ -384,8 +410,10 @@ export class NascenteEngine {
       this.trailGeo,
       new THREE.MeshBasicMaterial({
         color: 0xfff0cc,
+        vertexColors: true,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -430,6 +458,28 @@ export class NascenteEngine {
     this.ghost.visible = false;
     this.scene.add(this.ghost);
 
+    this.combat = new Combat({
+      p: this.player,
+      mobs: this.mobs,
+      vfx: this.vfx,
+      audio: this.audio,
+      hero: () => this.hero,
+      soul: () => this.save.soul,
+      arm: () => this.arm,
+      pace: () => this.planar,
+      hurtMob: (m, dmg, kx, kz) => this.hurtMob(m, dmg, kx, kz),
+      pushMob: (m, dx, dz) => this.pushMob(m, dx, dz),
+      slide: (dx, dz) => this.slide(this.player, dx, dz, HERO_R),
+      floor: (x, z, y) => this.world.floorY(x, z, y + 1.05),
+      solid: (x, y, z) => this.world.solid(Math.floor(x), Math.floor(y), Math.floor(z)),
+      playClip: (id, dur) => this.playClip(id, dur),
+      say: (text) => this.say(text),
+      floatAt: (x, y, z, text, color) => this.floatAt(x, y, z, text, color),
+      shake: (k) => (this.shake = Math.max(this.shake, k)),
+      freezeFrame: (t) => (this.hitStop = Math.max(this.hitStop, t)),
+    });
+    this.combat.sceneAdd = (o) => this.scene.add(o);
+
     const camp = new THREE.Group();
     camp.position.set(SPAWN_X + 1.4, SPAWN_Y, SPAWN_Z + 0.2);
     this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.8, 7), new THREE.MeshBasicMaterial({ color: 0xf08a3a }));
@@ -472,6 +522,21 @@ export class NascenteEngine {
       });
     }
 
+    this.works = new Works({
+      save,
+      world: this.world,
+      scene: this.scene,
+      player: this.player,
+      mark: (x, z) => this.terrain.touch(x, z),
+      say: (text) => this.say(text),
+      float: (x, y, z, text, color) => this.floatAt(x, y, z, text, color),
+      chips: (x, y, z, color, n) => this.bursts.emit(x, y, z, { n, color, size: 0.1, speed: 2.8, up: 2.2, life: 0.5, spread: 0.3, fall: 8 }),
+      gainXp: (n) => this.gainXp(n),
+      held: () => classById(save.soul.cls).weapon,
+      busy: (x, z, r) =>
+        Math.hypot(this.player.x - x, this.player.z - z) < r || this.mobs.some((m) => m.alive && Math.hypot(m.x - x, m.z - z) < r),
+    });
+    this.applyArm();
 
     for (let i = 0; i < 5; i++) {
       const ping = document.createElement("div");
@@ -490,8 +555,7 @@ export class NascenteEngine {
     this.onKeyUp = (e) => this.keys.delete(e.code);
     this.onBlur = () => {
       this.keys.clear();
-      this.holdRun = false;
-      this.holdMain = false;
+      this.holdRun = this.holdWork = this.holdMain = false;
       this.mouseEdge = 0;
       this.stick.x = this.stick.y = 0;
     };
@@ -764,6 +828,60 @@ export class NascenteEngine {
     if (i >= 0 && i < BLOCKS.length) this.block = i;
   }
 
+  /** Toda ação do painel passa por aqui: som, arma na mão e save em dia. */
+  act(run: (w: Works) => Done, sound: "forge" | "loot" | "place" = "loot"): Done {
+    const res = run(this.works);
+    if (res.ok) this.audio[sound]();
+    else this.audio.deny();
+    this.applyArm();
+    this.pushHud(true);
+    if (res.ok) this.persist();
+    return res;
+  }
+
+  clang() {
+    this.audio.forge();
+  }
+
+  /** Finca o marco onde o jogador está. */
+  claimHere() {
+    this.say(this.act((w) => w.claim(), "place").text);
+  }
+
+  use(id: ItemId): Done {
+    const p = this.player;
+    const share = id === "fruta" ? 0.18 : id === "pocao" ? 0.5 : 0;
+    if (!share) return { ok: false, text: "Isso não se usa assim." };
+    if (p.dead) return { ok: false, text: "Tarde demais." };
+    if (countOf(this.save, id) <= 0) return { ok: false, text: `Sem ${itemDef(id).name.toLowerCase()}.` };
+    if (this.drinkCd > 0) return { ok: false, text: `Espere ${Math.ceil(this.drinkCd)} s.` };
+    if (p.hp >= p.maxHp) return { ok: false, text: "Vida já está cheia." };
+    give(this.save, id, -1);
+    this.drinkCd = 6;
+    this.combat.mend(p.maxHp * share);
+    this.audio.loot();
+    this.pushHud(true);
+    return { ok: true, text: `${itemDef(id).name} usada.` };
+  }
+
+  private applyArm() {
+    this.arm = this.works.arm();
+    this.hero.arm(this.arm?.color ?? null, this.arm?.glow);
+  }
+
+  private gainXp(n: number) {
+    this.player.xp += n;
+    while (this.player.xp >= xpNeed(this.player.level)) {
+      this.player.xp -= xpNeed(this.player.level);
+      this.player.level += 1;
+      this.recomputeMax(true);
+      this.audio.level();
+      this.player.cheerT = 0;
+      this.vfx.pillar(this.player.x, this.player.y, this.player.z, 0.9, 0xffe08a, 6, 1);
+      this.say(`Nível ${this.player.level}`);
+    }
+  }
+
   reborn(soul: Soul) {
     this.save.soul = soul;
     this.save.level = 1;
@@ -771,17 +889,15 @@ export class NascenteEngine {
     this.player.level = 1;
     this.player.xp = 0;
     this.player.dead = false;
-    this.player.buffT = 0;
-    this.player.dmgMul = 1;
-    this.player.speedMul = 1;
-    this.player.dr = 0;
-    this.player.visual = 1.08;
-    this.player.buff = "";
+    this.player.skillCd.fill(0);
     this.recomputeMax(true);
+    this.combat.adopt();
     this.putPlayer(SPAWN_X, SPAWN_Z);
     this.player.yaw = 0;
     this.say("Uma alma nova. O mundo não esqueceu.");
+    this.holdTool(null);
     this.swapHero();
+    this.applyArm();
     this.pushHud(true);
     this.persist();
   }
@@ -809,10 +925,14 @@ export class NascenteEngine {
     this.canvas.removeEventListener("contextmenu", this.onContext);
     this.ro.disconnect();
     if (window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
+    this.works.dispose();
     this.terrain.dispose();
     this.air.dispose();
     this.bursts.dispose();
     this.horde.dispose();
+    this.combat.dispose();
+    this.vfx.dispose();
+    this.hero.dispose();
     for (const ping of this.pings) ping.remove();
     for (const f of this.floaters) f.el.remove();
     this.renderer.dispose();
@@ -822,18 +942,16 @@ export class NascenteEngine {
   private boundYaw = () => this.player.yaw;
 
   private swapHero() {
-    const race = raceById(this.save.soul.race);
-    const next = makeHero(race.cloth, race.skin, 0xd8d2c6);
-    this.hero.clear();
-    for (const child of [...next.group.children]) this.hero.add(child);
-    this.heroRig.legs = next.rig.legs;
-    this.heroRig.arm = next.rig.arm;
-    this.heroRig.hero = next.rig.hero;
+    this.hero.dispose();
+    this.hero = new Hero(this.save.soul);
+    this.scene.add(this.hero.group);
+    this.player.visual = 1.08 * this.hero.height;
+    this.trail.length = 0;
   }
 
   private recomputeMax(fill: boolean) {
-    const race = raceById(this.save.soul.race);
-    this.player.maxHp = Math.round(118 * race.hp + (this.player.level - 1) * 16);
+    const { race, cls } = this.save.soul;
+    this.player.maxHp = Math.round((118 + (this.player.level - 1) * 16) * raceById(race).hp * classById(cls).hp);
     if (fill) this.player.hp = this.player.maxHp;
   }
 
@@ -841,8 +959,8 @@ export class NascenteEngine {
     const parent = this.canvas.parentElement ?? this.canvas;
     const w = parent.clientWidth || 1;
     const h = parent.clientHeight || 1;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    this.renderer.setPixelRatio(this.quality > 0 ? Math.min(1, this.dpr) : this.dpr);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(this.quality > 0 ? Math.min(1.25, this.dpr) : this.dpr);
     this.renderer.setSize(w, h, false);
     const aspect = w / Math.max(1, h);
     this.camera.aspect = aspect;
@@ -894,6 +1012,7 @@ export class NascenteEngine {
         this.acc -= DT;
       }
     }
+    if (this.veiled) return;
     this.renderWorld(this.paused ? 0 : delta);
   }
 
@@ -927,7 +1046,7 @@ export class NascenteEngine {
     p.poseT = 0;
     p.striking = false;
     p.lunge = 0;
-    p.dashT = 0;
+    p.dashT = p.leapT = 0;
     p.pushX = p.pushZ = 0;
     p.stamina = STAMINA;
     p.grounded = true;
@@ -971,7 +1090,7 @@ export class NascenteEngine {
     for (let i = 0; i < 9; i++) {
       if (!this.edge(`Digit${i + 1}`)) continue;
       if (this.build) this.selectBlock(i);
-      else if (i < this.save.soul.skills.length) this.req.skill = i;
+      else if (i < 4) this.req.skill = i;
     }
     if (this.edge("Space")) this.req.jump = true;
     if (this.edge("ShiftLeft") || this.edge("ShiftRight")) this.req.dodge = true;
@@ -986,13 +1105,19 @@ export class NascenteEngine {
     // Cursor solto encostado na borda continua girando.
     if (this.mouseEdge !== 0 && this.lock < 0) this.owedYaw -= this.mouseEdge * 2.4 * this.prefs.look * dt;
 
+    if ((this.holdWork || (this.holdMain && !this.build) || this.held("KeyF")) && this.works.target && this.player.poseT <= 0) this.req.attack = true;
+
+    if (this.build && this.edge("KeyT") && !this.works.mine()) this.claimHere();
+
     if (this.req.build) {
       this.build = !this.build;
       this.say(this.build ? "Construção" : "Combate");
     }
 
     const p = this.player;
-    for (let i = 0; i < 3; i++) p.skillCd[i] = Math.max(0, p.skillCd[i] - dt);
+    for (let i = 0; i < 4; i++) p.skillCd[i] = Math.max(0, p.skillCd[i] - dt);
+    this.drinkCd = Math.max(0, this.drinkCd - dt);
+    this.works.step(dt, !p.dead && !this.build && !this.foeNear());
     p.attackCd = Math.max(0, p.attackCd - dt);
     p.invuln = Math.max(0, p.invuln - dt);
     p.hurt = Math.max(0, p.hurt - dt);
@@ -1003,19 +1128,18 @@ export class NascenteEngine {
     p.comboT = Math.max(0, p.comboT - dt);
     if (p.poseT > 0) {
       p.poseT += dt / Math.max(0.16, p.poseDur);
+      if (this.toil && p.poseT >= STRIKE_AT) this.landWork();
       if (p.striking && p.poseT >= STRIKE_AT) this.landStrike();
       if (p.poseT >= 1) p.poseT = 0;
     }
-    if (p.buffT > 0) {
-      p.buffT -= dt;
-      if (p.buffT <= 0) {
-        p.dmgMul = 1;
-        p.speedMul = 1;
-        p.dr = 0;
-        p.visual = 1.08;
-        p.buff = "";
-      }
-    }
+    p.flipT = Math.max(0, p.flipT - dt);
+    p.painT += dt;
+    p.landT += dt;
+    p.riseT += dt;
+    p.cheerT += dt;
+    p.idleT = this.planar < 0.2 && p.grounded && p.poseT <= 0 && p.rollT <= 0 && !p.dead ? p.idleT + dt : 0;
+    p.grow += (this.combat.grow - p.grow) * Math.min(1, dt * 6);
+    p.visual = 1.08 * this.hero.height * p.grow;
     if (this.toastT > 0) this.toastT -= dt;
 
     if (p.dead) {
@@ -1027,10 +1151,10 @@ export class NascenteEngine {
       this.movePlayer(dt);
       if (this.build && this.req.place) this.doPlace();
       if (this.build && this.req.brk) this.doBreak();
-      const race = raceById(this.save.soul.race);
-      if (race.id === "pantano") p.hp = Math.min(p.maxHp, p.hp + dt * 1.4);
+      this.combat.sweep(dt);
     }
 
+    this.combat.step(dt);
     this.horde.step(dt);
     // A luta com um boss já começa com a câmera presa nele; o botão da trava solta.
     const rival = this.horde.rival()?.id ?? -1;
@@ -1122,8 +1246,17 @@ export class NascenteEngine {
 
   private jump(): boolean {
     const p = this.player;
-    if (p.air > 0.1 || p.vy > 0 || p.dashT > 0 || p.rollT > 0) return false;
-    p.vy = 8.4;
+    if (p.dashT > 0 || p.rollT > 0) return false;
+    if (p.air > 0.1 || p.vy > 0) {
+      // Aviano: um segundo impulso no ar.
+      if (!this.combat.flies || p.flips > 0 || p.air < 0.12) return false;
+      p.flips = 1;
+      p.vy = 7.6;
+      p.flipT = 0.5;
+      this.bursts.emit(p.x, p.y + 0.4, p.z, { n: 14, color: 0xf4f0e6, size: 0.2, speed: 1.6, up: -0.4, life: 0.7, spread: 0.5 });
+      return true;
+    }
+    p.vy = this.combat.jumpV;
     p.grounded = false;
     p.air = 1;
     return true;
@@ -1148,7 +1281,7 @@ export class NascenteEngine {
       const before = 1 - p.rollT / p.rollDur;
       p.rollT = Math.max(0, p.rollT - dt);
       const u = 1 - p.rollT / p.rollDur;
-      const go = (rollTravel(u) - rollTravel(before)) * def.dist;
+      const go = (rollTravel(u) - rollTravel(before)) * def.dist * this.combat.rollFar;
       this.slide(p, p.rollX * go, p.rollZ * go, HERO_R);
       if (!p.rollBack && before < 0.3 && u >= 0.3) this.dust(9);
       // Já de pé e com o manche apontado: sai andando sem esperar o fim.
@@ -1158,14 +1291,19 @@ export class NascenteEngine {
       this.velZ = p.rollZ * carry;
     } else if (p.dashT > 0) {
       p.dashT -= dt;
-      this.velX = p.dashX * 22;
-      this.velZ = p.dashZ * 22;
+      this.velX = p.dashX * p.dashV;
+      this.velZ = p.dashZ * p.dashV;
       this.slide(p, this.velX * dt, this.velZ * dt, HERO_R);
-      this.dashHits();
       if (p.dashT <= 0) {
         this.velX *= 0.2;
         this.velZ *= 0.2;
       }
+    } else if (p.leapT > 0) {
+      p.leapT = p.grounded && p.vy <= 0 ? 0 : p.leapT - dt;
+      this.velX = p.leapX;
+      this.velZ = p.leapZ;
+      this.slide(p, p.leapX * dt, p.leapZ * dt, HERO_R);
+      if (p.leapT <= 0) this.velX = this.velZ = 0;
     } else {
       const dir = this.toWorld(inp.x, inp.y);
       if (foe) {
@@ -1180,11 +1318,11 @@ export class NascenteEngine {
       }
       // Manche até a metade anda; cheio corre.
       const pace = inp.len === 0 ? 0 : inp.len < 0.55 ? 0.36 : 0.36 + ((inp.len - 0.55) / 0.45) * 0.64;
-      let max = RUN_SPEED * race.spd * p.speedMul * (1 - this.world.wet(p.x, p.y, p.z) * 0.4) * this.horde.drag();
+      let max = RUN_SPEED * race.spd * this.combat.speed * (1 - this.world.wet(p.x, p.y, p.z) * 0.4) * this.horde.drag();
       if (this.sprinting) max *= SPRINT;
       // Travado no alvo, recuar e andar de lado é mais lento que avançar.
       else if (foe) max *= 0.74 + Math.max(0, inp.y) * 0.2 - Math.max(0, -inp.y) * 0.12;
-      if (p.poseT > 0) max *= p.poseT < CANCEL_AT ? 0.12 : 0.5;
+      if (p.poseT > 0) max *= p.poseT < CANCEL_AT || this.combat.casting ? this.moving : 0.55;
       if (p.hurt > 0.1) max *= 0.45;
       const n = Math.hypot(dir.x, dir.z) || 1;
       const tx = (dir.x / n) * max * pace;
@@ -1214,7 +1352,7 @@ export class NascenteEngine {
       this.slide(p, mx, mz, HERO_R);
       // Correr de lado faz a câmera acompanhar a curva, de leve.
       if (this.prefs.follow && !foe && this.camFree <= 0 && !this.dragging && p.poseT <= 0) this.camYaw -= inp.x * 0.5 * dt * pace;
-      if (p.poseT > 0.82 && inp.len > 0.3) p.poseT = 0;
+      if (p.poseT > 0.82 && inp.len > 0.3 && !this.combat.casting) p.poseT = 0;
     }
     if (Math.abs(p.pushX) + Math.abs(p.pushZ) > 0.05) {
       this.slide(p, p.pushX * dt, p.pushZ * dt, HERO_R);
@@ -1248,6 +1386,7 @@ export class NascenteEngine {
     const was = p.grounded;
     const drop = p.vy;
     p.vy = Math.max(-26, p.vy - 27 * dt);
+    if (this.gliding) p.vy = Math.max(p.vy, -2.6);
     p.y += p.vy * dt;
     if (p.vy > 0 && this.world.solid(Math.floor(p.x), Math.floor(p.y + 1.85), Math.floor(p.z))) p.vy = 0;
     const g = this.world.floorY(p.x, p.z, p.y + 0.5);
@@ -1263,8 +1402,10 @@ export class NascenteEngine {
       p.grounded = true;
     } else p.grounded = false;
     p.air = p.grounded ? 0 : p.air + dt;
+    if (p.grounded) p.flips = 0;
     if (!was && p.grounded && drop < -7) {
       p.lift -= 0.12;
+      p.landT = drop < -12 ? 0 : p.landT;
       this.dust(8);
     }
     if (p.y < -2) this.killPlayer("O chão sumiu.");
@@ -1334,6 +1475,7 @@ export class NascenteEngine {
   private startRoll(aim: { x: number; y: number } | null): boolean {
     const p = this.player;
     if (p.dead || p.rollT > 0 || p.rollCd > 0 || p.dashT > 0 || p.air > 0.12 || p.stamina <= 0) return false;
+    // Um dom pode ser cortado depois que a primeira parte já saiu; golpe comum, só no fim.
     if (p.poseT > 0.24 && p.poseT < CANCEL_AT) return false;
     let dir = aim ?? this.readStick();
     if (Math.hypot(dir.x, dir.y) < 0.22 && this.t - this.lastStickAt < 0.18) dir = { x: this.lastIX, y: this.lastIY };
@@ -1351,7 +1493,11 @@ export class NascenteEngine {
     const def = p.rollBack ? BACKSTEP : ROLL;
     p.rollDur = p.rollT = def.dur;
     p.rollCd = def.dur + 0.06;
-    this.spend(def.cost);
+    this.spend(def.cost * this.combat.rollCost);
+    this.combat.cancel();
+    this.combat.rolled();
+    p.leapT = 0;
+    this.toil = null;
     p.poseT = 0;
     p.striking = false;
     p.lunge = 0;
@@ -1371,87 +1517,152 @@ export class NascenteEngine {
   private playClip(id: string, dur: number) {
     const p = this.player;
     p.clip = id;
+    p.left = false;
     p.poseDur = dur;
     p.poseT = 0.001;
     this.trail.length = 0;
   }
 
-  private paintTrail(active: boolean) {
-    const tip = this.heroRig.hero?.swordTip;
-    if (active && tip) {
-      tip.getWorldPosition(this.tip);
-      this.trail.push(this.tip.x, this.tip.y, this.tip.z);
-      const max = 18 * 3;
-      if (this.trail.length > max) this.trail.splice(0, this.trail.length - max);
-    } else if (this.trail.length > 3) this.trail.splice(0, 3);
-    else this.trail.length = 0;
-    const n = Math.floor(this.trail.length / 3);
-    if (n < 2) {
-      this.trailMesh.visible = false;
-      return;
+  /** Rastro da lâmina: guarda ponta e meio do fio por um instante e liga os pontos com curva. */
+  private paintTrail(active: boolean, dt: number) {
+    const tr = this.trail;
+    for (const s of tr) s.age += dt;
+    while (tr.length && (tr[0].age > 0.14 || tr.length > 12)) tr.shift();
+    if (active) {
+      // Duas armas: o rastro segue a mão que está batendo.
+      const left = this.player.left || this.combat.cls.weapon === "bow";
+      const tip = (left ? this.hero.tipL : this.hero.tipR).getWorldPosition(new THREE.Vector3());
+      const mid = (left ? this.hero.rootL : this.hero.rootR).getWorldPosition(new THREE.Vector3()).lerp(tip, 0.45);
+      tr.push({ age: 0, tip, mid });
     }
+    const n = tr.length;
+    this.trailMesh.visible = n > 1;
+    if (n < 2) return;
     const pos = this.trailGeo.getAttribute("position") as THREE.BufferAttribute;
-    const arr = pos.array as Float32Array;
-    for (let i = 0; i < n; i++) {
-      const x = this.trail[i * 3];
-      const y = this.trail[i * 3 + 1];
-      const z = this.trail[i * 3 + 2];
-      const px = i > 0 ? this.trail[(i - 1) * 3] : x;
-      const pz = i > 0 ? this.trail[(i - 1) * 3 + 2] : z;
-      let dx = x - px;
-      let dz = z - pz;
-      const len = Math.hypot(dx, dz) || 1;
-      dx /= len;
-      dz /= len;
-      const w = 0.03 + (i / n) * 0.2;
-      const o = i * 6;
-      arr[o] = x - dz * w;
-      arr[o + 1] = y;
-      arr[o + 2] = z + dx * w;
-      arr[o + 3] = x + dz * w;
-      arr[o + 4] = y + 0.03;
-      arr[o + 5] = z - dx * w;
+    const col = this.trailGeo.getAttribute("color") as THREE.BufferAttribute;
+    const count = Math.min(TRAIL, (n - 1) * 5 + 1);
+    const curve = (a: number, b: number, c: number, d: number, t: number) =>
+      b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+    for (let i = 0; i < count; i++) {
+      const f = (i / (count - 1)) * (n - 1);
+      const k = Math.min(n - 2, Math.floor(f));
+      const t = f - k;
+      const a = tr[Math.max(0, k - 1)];
+      const b = tr[k];
+      const c = tr[k + 1];
+      const d = tr[Math.min(n - 1, k + 2)];
+      for (const [at, side] of [[0, "tip"], [1, "mid"]] as const) {
+        const [pa, pb, pc, pd] = [a[side], b[side], c[side], d[side]];
+        pos.setXYZ(i * 2 + at, curve(pa.x, pb.x, pc.x, pd.x, t), curve(pa.y, pb.y, pc.y, pd.y, t), curve(pa.z, pb.z, pc.z, pd.z, t));
+        const lit = at ? 0 : Math.max(0, 1 - (b.age + (c.age - b.age) * t) / 0.14) ** 1.4;
+        col.setXYZ(i * 2 + at, lit, lit, lit);
+      }
     }
-    pos.needsUpdate = true;
-    this.trailGeo.setDrawRange(0, (n - 1) * 6);
-    this.trailGeo.computeBoundingSphere();
-    this.trailMesh.visible = true;
+    pos.needsUpdate = col.needsUpdate = true;
+    this.trailGeo.setDrawRange(0, (count - 1) * 6);
   }
 
   private facePrey(range: number) {
     const p = this.player;
     const held = this.lockMob();
     const prey = held ?? this.nearestWild(range);
-    if (!prey) return { fx: -Math.sin(p.yaw), fz: -Math.cos(p.yaw), dist: 99, dy: 0 };
+    if (!prey) return { fx: -Math.sin(p.yaw), fz: -Math.cos(p.yaw), dist: 99, dy: 0, x: p.x, z: p.z };
     const dx = prey.x - p.x;
     const dz = prey.z - p.z;
     const dist = Math.hypot(dx, dz) || 1;
     const fx = dx / dist;
     const fz = dz / dist;
     if (held) p.yaw = Math.atan2(-fx, -fz);
-    return { fx, fz, dist, dy: (prey.y - p.y) / dist };
+    return { fx, fz, dist, dy: (prey.y - p.y) / dist, x: prey.x, z: prey.z };
+  }
+
+  /** Quanto o herói ainda anda no meio de um golpe: quem atira ou toca anda mais. */
+  private get moving() {
+    const c = this.combat.cls;
+    return c.id === "bardo" ? 0.8 : c.basic.shot ? 0.42 : 0.12;
+  }
+
+  private get gliding() {
+    const p = this.player;
+    return this.combat.flies && !p.grounded && p.vy < 0 && p.air > 0.25 && p.leapT <= 0 && p.poseT <= 0 && !p.dead;
+  }
+
+  /** Monstro caçando ou colado: o botão volta a ser de luta. */
+  private foeNear() {
+    const p = this.player;
+    return this.mobs.some((m) => m.alive && m.team === "wild" && Math.hypot(m.x - p.x, m.z - p.z) < (m.aggro ? 9 : 4));
+  }
+
+  /** Picareta no veio ou machado no tronco, se houver um na frente. */
+  private startWork(): boolean {
+    const p = this.player;
+    const t = this.works.target;
+    const go = this.works.begin();
+    if (!t || !go) return false;
+    if (p.attackCd > 0 || p.rollT > 0 || p.dashT > 0 || p.leapT > 0 || p.air > 0.12 || p.poseT > 0 || this.combat.casting) return false;
+    if ("why" in go) {
+      this.say(go.why);
+      this.audio.deny();
+      p.attackCd = 0.6;
+      return true;
+    }
+    p.yaw = Math.atan2(p.x - t.x - 0.5, p.z - t.z - 0.5);
+    this.holdTool(go.tool, go.level);
+    this.playClip(go.tool === "machado" ? "cortar" : "minerar", 0.62 / go.speed);
+    p.striking = false;
+    p.lunge = 0;
+    this.toil = t;
+    return true;
+  }
+
+  private landWork() {
+    const t = this.toil!;
+    this.toil = null;
+    const hit = this.works.strike(t);
+    if (!hit) return;
+    this.audio.chip(hit.metal);
+    if (hit.broke) this.audio.loot();
+    this.shake = Math.max(this.shake, hit.broke ? 0.12 : 0.05);
+  }
+
+  /** Põe a ferramenta na mão. `null` devolve a arma da classe. */
+  private holdTool(tool: "picareta" | "machado" | "pa" | null, level = 0) {
+    const key = tool ? `${tool}${level}` : "";
+    if (key === this.toolKey) return;
+    this.toolKey = key;
+    this.hero.hold(null);
+    if (this.toolMesh) dropGroup(this.toolMesh);
+    this.toolMesh = tool ? this.works.toolMesh(tool, level) : null;
+    if (this.toolMesh) this.hero.hold(this.toolMesh);
   }
 
   /** Arma o golpe. O dano só sai quando a lâmina passa, em `landStrike`. */
   private basicAttack(): boolean {
     const p = this.player;
-    if (p.attackCd > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || p.stamina <= 0) return false;
+    if (this.works.target && !this.build && this.lock < 0) return this.startWork();
+    if (p.attackCd > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || p.stamina <= 0 || this.combat.casting) return false;
     if (p.poseT > 0 && p.poseT < CANCEL_AT) return false;
-    p.combo = p.comboT > 0 ? (p.combo + 1) % SWORD_CLIPS.length : 0;
-    const dur = [0.52, 0.5, 0.7][p.combo];
-    p.comboT = dur + 0.35;
+    p.combo = p.comboT > 0 ? p.combo + 1 : 0;
+    const blow = this.combat.swing(p.combo, p.comboT > 0);
+    if (!blow) return false;
+    p.comboT = blow.dur + 0.35;
     const stick = this.readStick();
     if (stick.len > 0.3) {
       const to = this.toWorld(stick.x, stick.y);
       p.yaw = Math.atan2(-to.x, -to.z);
     }
-    const aim = this.facePrey(3.6);
-    if (aim.dist < 3.6) p.yaw = Math.atan2(-aim.fx, -aim.fz);
-    this.playClip(SWORD_CLIPS[p.combo], dur);
-    this.spend([11, 11, 17][p.combo]);
-    this.audio.swing(p.combo === 2);
+    const basic = this.combat.cls.basic;
+    const see = basic.shot ? basic.range : Math.max(3.6, basic.range + 1.2);
+    const aim = this.facePrey(see);
+    if (aim.dist < see) p.yaw = Math.atan2(-aim.fx, -aim.fz);
+    this.playClip(blow.clip, blow.dur);
+    p.left = blow.left;
+    this.swingAt = blow.i;
+    this.spend(blow.stam);
+    this.audio.swing(blow.heavy);
+    this.toil = null;
     p.striking = true;
-    p.lunge = aim.dist < 3.6 ? Math.max(0, Math.min(1.3, aim.dist - 1.15)) : 0.45;
+    p.lunge = basic.shot ? 0 : aim.dist < see ? Math.max(0, Math.min(1.4, aim.dist - basic.range * 0.55)) : 0.45;
     p.lungeX = aim.fx;
     p.lungeZ = aim.fz;
     return true;
@@ -1460,180 +1671,28 @@ export class NascenteEngine {
   private landStrike() {
     const p = this.player;
     p.striking = false;
-    const fx = -Math.sin(p.yaw);
-    const fz = -Math.cos(p.yaw);
-    const dmg = (13 + (p.level - 1) * 1.7) * raceById(this.save.soul.race).dmg * p.dmgMul * [1, 1.12, 1.6][p.combo];
-    let hit = false;
-    for (const m of this.mobs) {
-      if (!m.alive || m.team !== "wild" || Math.abs(m.y - p.y) > 2.2) continue;
-      const dx = m.x - p.x;
-      const dz = m.z - p.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 2.45 + m.scale * 0.2) continue;
-      const dot = dist < 0.001 ? 1 : (dx * fx + dz * fz) / dist;
-      if (dot < 0.15 && dist > 1.2) continue;
-      this.hurtMob(m, dmg, fx, fz);
-      hit = true;
-    }
-    if (hit) {
-      this.audio.hit();
-      this.hitStop = p.combo === 2 ? 0.075 : 0.045;
-      this.shake = Math.max(this.shake, p.combo === 2 ? 0.13 : 0.07);
-    }
+    const c = this.combat;
+    c.land(this.swingAt, c.cls.basic.shot ? this.facePrey(c.cls.basic.range + 1) : null);
   }
 
   private cast(index: number): boolean {
     const p = this.player;
-    const soul = this.save.soul.skills[index];
-    if (!soul || p.skillCd[index] > 0 || p.dead || p.rollT > 0 || (p.striking && p.poseT > 0.2)) return false;
+    if (!this.combat.doms[index] || p.skillCd[index] > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || p.leapT > 0) return false;
+    if (this.combat.casting || (p.striking && p.poseT > 0.2)) return false;
     p.striking = false;
     p.lunge = 0;
-    const def = skillById(soul.id);
-    const race = raceById(this.save.soul.race);
-    p.skillCd[index] = def.cd * race.cdr * (1 - ["F", "D", "C", "B", "A", "S"].indexOf(soul.rank) * 0.025);
-    const power = (def.ult ? 36 : 16) * SKILL_MUL[soul.rank] * (1 + (p.level - 1) * 0.07) * race.dmg * p.dmgMul;
-    this.audio.cast(def.ult);
-    const aim = this.facePrey(7);
-    const fx = aim.fx;
-    const fz = aim.fz;
-    if (aim.dist < 8) p.yaw = Math.atan2(-fx, -fz);
-    this.playClip(skillClipId(def.fx, def.ult), def.ult ? 0.8 : 0.56);
-    p.poseT = 0.12;
-    if (def.fx === "dash") {
-      p.dashT = 0.18;
-      p.dashX = fx;
-      p.dashZ = fz;
-      this.dashDmg = power;
-      this.dashHit.clear();
-      return true;
-    }
-    if (def.fx === "cone") {
-      const range = def.id === "dreno" ? 3.1 : 3.5;
-      let healed = 0;
-      for (const m of this.mobs) {
-        if (!this.inCone(m, range, 0.2)) continue;
-        const dealt = this.hurtMob(m, power, fx, fz);
-        if (def.id === "dreno") healed += dealt * 0.55;
-      }
-      if (healed > 0) this.heal(healed);
-      return true;
-    }
-    if (def.fx === "bolt") {
-      const fast = def.id === "lamina" ? 20 : def.id === "gancho" ? 11 : 15;
-      this.fire(p.x, p.y + 1, p.z, fx * fast, aim.dy * fast, fz * fast, power, def.id === "gancho" ? 2.4 : 0.4);
-      return true;
-    }
-    if (def.fx === "nova") {
-      const radius = def.id === "apocalipse" ? 6.4 : def.id === "sismo" ? 4.3 : 3.3;
-      for (const m of this.mobs) {
-        if (!m.alive || m.team !== "wild") continue;
-        if (Math.hypot(m.x - p.x, m.z - p.z) <= radius + m.scale * 0.2) {
-          this.hurtMob(m, power, m.x - p.x, m.z - p.z);
-          if (def.ult) m.slow = Math.max(m.slow, 2.2);
-        }
-      }
-      if (def.id === "sismo") {
-        p.vy = 7.4;
-        p.grounded = false;
-      }
-      this.bursts.emit(p.x, p.y + 0.2, p.z, { n: 34, color: def.ult ? 0xffb060 : 0xcbb894, size: 0.34, speed: radius * 2.2, up: 1.6, life: 0.7, spread: 0.6 });
-      this.shake = Math.max(this.shake, def.ult ? 0.45 : 0.2);
-      return true;
-    }
-    if (def.fx === "buff") {
-      if (def.id === "muralha") this.applyBuff("Muralha", 4, { dr: 0.55 });
-      else if (def.id === "colosso") {
-        this.applyBuff("Colosso", 8, { dmg: 1.4, dr: 0.4, visual: 1.32 });
-        this.heal(p.maxHp * 0.2);
-      } else if (def.id === "ancestral") this.applyBuff("Fúria ancestral", 7, { dmg: 1.85, speed: 1.32 });
-      else this.applyBuff("Fúria", 5, { dmg: 1.45, speed: 1.25 });
-      return true;
-    }
-    if (def.fx === "heal") {
-      if (def.id === "sopro") {
-        p.hp = p.maxHp;
-        p.invuln = Math.max(p.invuln, 1.7);
-        this.floatAt(p.x, p.y + 1.8, p.z, "intacto", "#f3ead7");
-      } else {
-        const amount = p.maxHp * 0.22 * SKILL_MUL[soul.rank];
-        this.heal(amount);
-      }
-      return true;
-    }
-    if (def.fx === "root") {
-      const radius = def.ult ? 6.6 : 4.6;
-      this.bursts.emit(p.x, p.y + 0.1, p.z, { n: 30, color: 0x7fae5a, size: 0.26, speed: radius * 1.8, up: 1.1, life: 0.7, spread: 0.8 });
-      const slow = def.ult ? 3.3 : 2.6;
-      for (const m of this.mobs) {
-        if (!m.alive || m.team !== "wild") continue;
-        if (Math.hypot(m.x - p.x, m.z - p.z) <= radius) {
-          m.slow = Math.max(m.slow, slow);
-          this.hurtMob(m, power * (def.ult ? 1 : 0.45), 0, 0);
-        }
-      }
-      return true;
-    }
-    if (def.fx === "execute") {
-      const m = this.nearestWild(3.5);
-      if (!m) return true;
-      const finisher = m.hp / m.max < 0.4 ? 2.7 : 1.15;
-      this.hurtMob(m, power * finisher, fx, fz);
-      return true;
-    }
-    if (def.fx === "storm") {
-      for (let i = -2; i <= 2; i++) {
-        const a = p.yaw + i * 0.18;
-        const dx = -Math.sin(a);
-        const dz = -Math.cos(a);
-        this.fire(p.x, p.y + 1, p.z, dx * 16, aim.dy * 16, dz * 16, power * 0.55, 0.3);
-      }
-      return true;
-    }
-    if (def.fx === "summon") this.summon();
-    return true;
-  }
-
-  private applyBuff(label: string, time: number, opts: { dmg?: number; speed?: number; dr?: number; visual?: number }) {
-    const p = this.player;
-    p.buff = label;
-    p.buffT = time;
-    p.dmgMul = opts.dmg ?? 1;
-    p.speedMul = opts.speed ?? 1;
-    p.dr = opts.dr ?? 0;
-    p.visual = opts.visual ?? 1.08;
-    this.say(label);
-  }
-
-  private heal(amount: number) {
-    const p = this.player;
-    const before = p.hp;
-    p.hp = Math.min(p.maxHp, p.hp + amount);
-    const got = Math.round(p.hp - before);
-    if (got > 0) this.floatAt(p.x, p.y + 1.7, p.z, `+${got}`, "#c9d6a4");
-  }
-
-  private inCone(m: Mob, range: number, minDot: number) {
-    if (!m.alive || m.team !== "wild") return false;
-    const p = this.player;
-    const dx = m.x - p.x;
-    const dz = m.z - p.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist > range + m.scale * 0.2) return false;
-    const fx = -Math.sin(p.yaw);
-    const fz = -Math.cos(p.yaw);
-    const dot = dist < 0.001 ? 1 : (dx * fx + dz * fz) / dist;
-    return dot >= minDot || dist < 1.15;
-  }
-
-  private dashHits() {
-    const p = this.player;
-    for (const m of this.mobs) {
-      if (!m.alive || m.team !== "wild" || this.dashHit.has(m.id)) continue;
-      if (Math.hypot(m.x - p.x, m.z - p.z) < 1.35 + m.scale * 0.15) {
-        this.dashHit.add(m.id);
-        this.hurtMob(m, this.dashDmg, p.dashX, p.dashZ);
+    const aim = this.facePrey(10);
+    if (aim.dist > 90) {
+      const stick = this.readStick();
+      if (stick.len > 0.3) {
+        const to = this.toWorld(stick.x, stick.y);
+        const n = Math.hypot(to.x, to.z) || 1;
+        aim.fx = to.x / n;
+        aim.fz = to.z / n;
       }
     }
+    p.yaw = Math.atan2(-aim.fx, -aim.fz);
+    return this.combat.begin(index, aim);
   }
 
   private fire(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, knock: number) {
@@ -1672,6 +1731,7 @@ export class NascenteEngine {
   private killMob(m: Mob, byPlayer: boolean) {
     if (!m.alive || (byPlayer && this.horde.refuses(m))) return;
     m.alive = false;
+    if (byPlayer) this.combat.killed(m);
     m.aggro = false;
     this.horde.fell(m);
     if (!byPlayer || m.team !== "wild") {
@@ -1679,47 +1739,62 @@ export class NascenteEngine {
       return;
     }
     // Invocado por outro monstro quase não rende: não dá para criar fila de experiência.
-    const gain = m.boss ? m.boss.xp : Math.round(mobXp(defOf(m.kind), m.rank, m.level) * (m.minion ? 0.25 : 1));
-    this.player.xp += gain;
+    const race = this.save.soul.race;
+    const base = m.boss ? m.boss.xp : mobXp(defOf(m.kind), m.rank, m.level) * (m.minion ? 0.25 : 1);
+    const gain = Math.round(base * (race === "humano" ? 1.2 : 1));
     this.save.kills += 1;
     this.floatAt(m.x, m.y + m.crown * m.scale * 0.8 + 0.3, m.z, `+${gain} xp`, "#e2b341");
     const ix = Math.floor(m.x);
     const iz = Math.floor(m.z);
     const drop = blockIndex(biomeDrop(this.world.biomeId(ix, iz)));
-    this.save.bag[drop] = Math.min(200, (this.save.bag[drop] ?? 0) + 1);
+    this.save.bag[drop] = Math.min(200, (this.save.bag[drop] ?? 0) + (race === "goblin" ? 2 : 1));
     if (Math.random() < 0.45) this.save.bag[1] = Math.min(200, this.save.bag[1] + 1);
     if (Math.random() < 0.3) this.save.bag[2] = Math.min(200, this.save.bag[2] + 1);
-    this.audio.hit();
-    while (this.player.xp >= xpNeed(this.player.level)) {
-      this.player.xp -= xpNeed(this.player.level);
-      this.player.level += 1;
-      this.recomputeMax(true);
-      this.audio.level();
-      this.say(`Nível ${this.player.level}`);
+    if (!m.minion) {
+      const deep = this.world.caveAt(m.x, m.y + 0.5, m.z);
+      lootOf(m.def, m.rank, deep, m.boss).forEach((l, i) => this.works.gain(l.ore, l.n, m.x, m.y + 1.2 + i * 0.4, m.z));
+      if (m.boss) this.works.gain("pocao", 2, m.x, m.y + 2.2, m.z);
     }
+    this.audio.hit();
+    this.gainXp(gain);
+    if (this.arm?.perk === "sol") this.combat.mend(this.player.maxHp * 0.08);
     if (!m.boss) m.wait = 7 + Math.random() * 6;
   }
 
   /** `soft`: veneno, fogo e sopro. Dói sem empurrar nem dar o instante intocável. */
   private hurtPlayer(amount: number, killer: Mob | null, soft = false) {
     const p = this.player;
-    if (p.dead || (p.invuln > 0 && !soft) || (killer && this.rollSafe())) return;
-    const dealt = Math.max(1, amount * (1 - p.dr));
+    if (p.dead) return;
+    if (killer && this.rollSafe()) {
+      if (!soft) this.combat.dodged();
+      return;
+    }
+    if (p.invuln > 0 && !soft) return;
+    const dealt = this.combat.absorb(amount, soft ? null : killer);
+    if (!soft) p.invuln = 0.38;
+    if (dealt < 1) return;
     p.hp -= dealt;
+    this.floatAt(p.x, p.y + 1.8, p.z, `${Math.round(dealt)}`, "#c44b3c");
     if (!soft) {
-      p.invuln = 0.38;
       p.hurt = 0.28;
       this.shake = Math.min(0.7, this.shake + 0.28);
       this.audio.hurt();
+      p.painT = 0;
+      p.pain = dealt > p.maxHp * 0.2 ? "hurtHeavy" : "hurtFront";
     }
-    this.floatAt(p.x, p.y + 1.8, p.z, `${Math.round(dealt)}`, "#c44b3c");
     if (killer && !soft) {
       p.killer = killer.id;
-      const d = Math.hypot(p.x - killer.x, p.z - killer.z) || 1;
-      const shove = killer.boss ? 9 : 5;
-      p.pushX = ((p.x - killer.x) / d) * shove;
-      p.pushZ = ((p.z - killer.z) / d) * shove;
+      const kx = p.x - killer.x;
+      const kz = p.z - killer.z;
+      const d = Math.hypot(kx, kz) || 1;
+      if (p.pain === "hurtFront" && (-Math.sin(p.yaw) * kx - Math.cos(p.yaw) * kz) / d > 0.2) p.pain = "hurtBack";
+      if (!this.combat.steady) {
+        const shove = killer.boss ? 9 : 5;
+        p.pushX = (kx / d) * shove;
+        p.pushZ = (kz / d) * shove;
+      }
     }
+    if (p.hp <= 0 && this.combat.refuseDeath()) return;
     if (p.hp <= 0) {
       const name = killer ? (killer.boss ? killer.name : `${killer.name} ${killer.rank}`) : "O veneno";
       this.killPlayer(`${name} ficou com você.`);
@@ -1741,6 +1816,8 @@ export class NascenteEngine {
     p.dead = true;
     p.hp = 0;
     p.deadT = 2.6;
+    p.fall = DEATHS[Math.floor(Math.random() * DEATHS.length)];
+    this.combat.clear();
     p.rollT = 0;
     p.poseT = 0;
     p.striking = false;
@@ -1756,31 +1833,14 @@ export class NascenteEngine {
     p.hp = p.maxHp;
     this.putPlayer(SPAWN_X, SPAWN_Z);
     this.terrain.warm(p.x, p.z, p.y);
-    p.buffT = 0;
-    p.buff = "";
-    p.dmgMul = p.speedMul = 1;
-    p.dr = 0;
-    p.visual = 1.08;
+    this.combat.adopt();
+    p.skillCd.fill(0);
+    p.riseT = 0;
     this.horde.heroBack();
     this.horde.clearAround(p.x, p.z, CAMP_R);
     p.invuln = 2.2;
     p.killer = -1;
     this.say("A fogueira ainda está acesa.");
-  }
-
-  private summon() {
-    let ally = this.mobs.find((m) => m.team === "ally");
-    if (!ally) {
-      ally = this.horde.createMob("lobo", "C", "ally");
-      this.mobs.push(ally);
-    }
-    const spot = { x: this.player.x, y: this.player.y, z: this.player.z };
-    this.bursts.emit(spot.x, spot.y + 0.4, spot.z, { n: 24, color: 0xbfd8ff, size: 0.24, speed: 2.4, up: 1.8, life: 0.7, spread: 0.6 });
-    this.horde.placeMob(ally, "lobo", "B", "ally", spot.x, spot.y, spot.z, "Lobo chamado");
-    ally.ally = 16;
-    ally.max = 90;
-    ally.hp = 90;
-    this.say("Um lobo atende.");
   }
 
   private pushMob(m: Mob, dx: number, dz: number) {
@@ -1883,6 +1943,7 @@ export class NascenteEngine {
       // Dentro da muralha dos homens é lugar seguro, e ninguém nasce na água.
       if (y < WATER || this.world.placeAt(x, z)?.id === "cidade") continue;
       if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < CAMP_R + 2) continue;
+      if (this.works.landAt(x, z)) continue;
       if (this.mobs.some((m) => m.alive && Math.hypot(m.x - x, m.z - z) < 5)) continue;
       return { x, y, z };
     }
@@ -1896,7 +1957,9 @@ export class NascenteEngine {
     const px = Math.floor(p.x);
     const pz = Math.floor(p.z);
     const py = Math.floor(p.y);
-    if (cell.x === px && cell.z === pz && (cell.y === py || cell.y === py + 1)) return;
+    if (cell.x === px && cell.z === pz && (cell.y === py || cell.y === py + 1)) return this.refuse("Dê um passo para trás.");
+    const law = this.works.may("place", cell.x, cell.y, cell.z);
+    if (!law.ok) return this.refuse(law.why);
     if ((this.save.bag[this.block] ?? 0) <= 0) {
       this.say("Sem blocos.");
       return;
@@ -1910,11 +1973,18 @@ export class NascenteEngine {
   private doBreak() {
     const cell = this.aimBreak;
     if (!cell) return;
+    const law = this.works.may("dig", cell.x, cell.y, cell.z);
+    if (!law.ok) return this.refuse(law.why);
     const got = this.world.breakCell(cell.x, cell.y, cell.z);
     if (got === null) return;
     this.save.bag[got] = Math.min(200, (this.save.bag[got] ?? 0) + 1);
     this.terrain.touch(cell.x, cell.z);
     this.audio.place();
+  }
+
+  private refuse(why: string) {
+    this.say(why);
+    this.audio.deny();
   }
 
   private renderWorld(dt: number) {
@@ -1932,6 +2002,8 @@ export class NascenteEngine {
     this.terrain.update(x, z, this.camera.position, p.y);
     this.camSnap = false;
     this.bursts.update(dt);
+    this.vfx.update(dt);
+    this.combat.poseAllies(dt, this.t);
 
     this.flame.scale.set(1 + Math.sin(this.t * 11) * 0.08, 0.9 + Math.sin(this.t * 14) * 0.16, 1 + Math.cos(this.t * 9) * 0.08);
     this.flame.rotation.y = this.t * 2;
@@ -1957,7 +2029,12 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
       this.ring.scale.setScalar(0.8 + targetMob.scale * 0.35);
     }
     this.reach.visible = targetMob !== null && !this.build && p.rollT <= 0;
-    if (this.reach.visible) this.reach.position.set(x, y + 0.04, z);
+    if (this.reach.visible) {
+      const basic = this.combat.cls.basic;
+      this.reach.visible = !basic.shot;
+      this.reach.scale.setScalar(basic.range / 2.45);
+      this.reach.position.set(x, y + 0.04, z);
+    }
 
     const hide = Math.min(MOB_SIGHT, this.air.fog.far * 0.6) + this.camReal;
     this.horde.pose(dt, a, hide);
@@ -1970,8 +2047,11 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
 
     if (this.build && !p.dead) this.aim();
     else this.ghost.visible = false;
+    const law = this.build && this.aimPlace ? this.works.may("place", this.aimPlace.x, this.aimPlace.y, this.aimPlace.z) : null;
+    this.denied = law && !law.ok ? law.why : "";
+    this.works.draw(dt, this.t, this.build);
     if (this.ghost.visible && this.aimPlace) {
-      (this.ghost.material as THREE.MeshBasicMaterial).color.set(BLOCKS[this.block]?.color ?? 0xf3ead7);
+      (this.ghost.material as THREE.MeshBasicMaterial).color.set(this.denied ? 0xe04a38 : (BLOCKS[this.block]?.color ?? 0xf3ead7));
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -1981,35 +2061,54 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
 
   private poseBody(dt: number, x: number, y: number, z: number) {
     const p = this.player;
+    const hero = this.hero;
     const rolling = p.rollT > 0;
     const u = rolling ? 1 - p.rollT / p.rollDur : 0;
     p.face += wrapAngle(p.yaw - p.face) * (1 - Math.exp(-dt * (rolling ? 30 : 18)));
-    const tumble = rolling && !p.rollBack;
-    // Encolhido, o centro do corpo desce até rolar rente ao chão.
-    const mid = 0.92 - (tumble ? rollTuck(u) * 0.46 : 0);
     const hop = rolling && p.rollBack ? Math.sin(Math.min(1, u * 1.25) * Math.PI) * 0.16 : 0;
-    this.pivot.position.set(x, y + (mid + hop) * p.visual, z);
-    this.pivot.rotation.y = p.face + Math.PI;
-    this.pivot.rotation.x = tumble ? rollSpin(u) : p.dead ? -Math.min(1.45, (2.6 - p.deadT) * 3.4) : 0;
-    if (p.dead) this.pivot.position.y = y + 0.92 - Math.min(0.72, (2.6 - p.deadT) * 1.7);
+    const g = hero.group;
+    g.position.set(x, y + hop * p.visual, z);
+    g.rotation.y = p.face + Math.PI;
     const lean = rolling || p.dead ? 0 : Math.max(-0.2, Math.min(0.2, this.turn * this.planar * -0.006));
-    this.pivot.rotation.z += (lean - this.pivot.rotation.z) * (1 - Math.exp(-dt * 10));
-    this.pivot.scale.setScalar(p.visual);
-    poseHero(this.heroRig, {
+    g.rotation.z += (lean - g.rotation.z) * (1 - Math.exp(-dt * 10));
+    g.scale.setScalar(p.visual);
+    let clip: { id: string; u: number; left?: boolean } | null = null;
+    if (!rolling && !p.dead) {
+      if (p.poseT > 0) clip = { id: p.clip, u: p.poseT, left: p.left };
+      else if (p.flipT > 0) clip = { id: "airFlip", u: 1 - p.flipT / 0.5 };
+      else if (p.riseT < 1.3) clip = { id: "rise", u: p.riseT / 1.3 };
+      else if (p.landT < 0.45 && this.planar < 2) clip = { id: "landHard", u: p.landT / 0.45 };
+      else if (p.cheerT < 1.3 && this.planar < 0.5) clip = { id: "levelUp", u: p.cheerT / 1.3 };
+      else if (p.idleT > 7 && !this.focusMob()) {
+        // Parado há um tempo: olha em volta, se estica, confere a arma.
+        const turn = (p.idleT - 7) % 6.5;
+        if (turn < 2.6) clip = { id: FIDGETS[Math.floor((p.idleT - 7) / 6.5) % FIDGETS.length], u: turn / 2.6 };
+      }
+    }
+    const ghosted = p.invuln > 0.5 && !p.dead && !rolling;
+    const flash = p.hurt > 0.16 ? 0.5 : 0;
+    hero.tint(flash, flash * 0.25, flash * 0.2, ghosted ? 0.5 : 1);
+    hero.charge(this.combat.cls.hue, this.combat.casting ? Math.min(1, p.poseT * 2.4) * 0.55 : 0);
+    hero.pose({
       t: this.t,
       dt,
       phase: p.phase,
       speed: p.dead ? 0 : this.planar,
       grounded: p.grounded || p.air < 0.08,
       vy: p.vy,
-      hurt: p.hurt > 0.08,
       strafe: this.strafe,
-      roll: rolling ? (p.rollBack ? "back" : "roll") : "none",
+      roll: rolling && !p.dead ? (p.rollBack ? "back" : "roll") : "none",
       rollU: u,
-      posed: p.poseT > 0 && !rolling ? sampleClip(p.clip, p.poseT) : null,
+      clip,
+      flinch: p.painT < 0.4 && !rolling ? { id: p.pain, u: p.painT / 0.4 } : null,
+      dead: p.dead ? { id: p.fall, u: Math.min(1, (2.6 - p.deadT) / 1.15) } : null,
+      glide: this.gliding,
     });
-    this.pivot.updateMatrixWorld(true);
-    this.paintTrail(p.poseT > 0.26 && p.poseT < 0.62);
+    const working = p.poseT > 0 && !rolling && (p.clip === "minerar" || p.clip === "cortar");
+    if (!working) this.holdTool(null);
+    g.updateMatrixWorld(true);
+    const cuts = this.combat.run ? this.combat.run.dom.acts.some((a) => a.k === "cut" || a.k === "execute") : !this.combat.cls.basic.shot;
+    this.paintTrail(!working && p.poseT > 0.26 && p.poseT < 0.62 && cuts, dt);
   }
 
   private placeCamera(dt: number, x: number, y: number, z: number) {
@@ -2092,7 +2191,7 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     }
     this.camera.lookAt(this.look);
     this.camera.updateMatrixWorld(true);
-    this.pivot.visible = this.camReal > 1;
+    this.hero.group.visible = this.camReal > 1;
     this.heroView.value.set(x, y + 1, z).applyMatrix4(this.camera.matrixWorldInverse);
 
     this.lockMark.visible = foe !== null;
@@ -2289,6 +2388,17 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
       if (!this.world.solid(x, y, z)) this.aimPlace = { x, y, z };
       else if (!this.world.solid(x, y + 1, z)) this.aimPlace = { x, y: y + 1, z };
     }
+    if (!this.aimBreak) {
+      // Mira no horizonte: vale o bloco logo à frente dos pés.
+      const x = Math.floor(this.player.x - Math.sin(this.player.yaw) * 1.4);
+      const z = Math.floor(this.player.z - Math.cos(this.player.yaw) * 1.4);
+      const foot = Math.floor(this.player.y);
+      for (const y of [foot + 1, foot, foot - 1, foot - 2]) {
+        if (!this.world.solid(x, y, z)) continue;
+        this.aimBreak = { x, y, z };
+        break;
+      }
+    }
     if (this.aimPlace) {
       this.ghost.visible = true;
       this.ghost.position.set(this.aimPlace.x + 0.5, this.aimPlace.y + 0.5, this.aimPlace.z + 0.5);
@@ -2404,6 +2514,13 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
       ctx.fill();
       ctx.stroke();
     }
+    const plot = this.works.mine();
+    if (plot) {
+      const side = Math.max(5, (plot.r * 2 + 1) * k);
+      ctx.strokeStyle = "#ffc26a";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect((plot.x + 0.5 - left) * k - side / 2, (plot.z + 0.5 - top) * k - side / 2, side, side);
+    }
     // As grandes construções ficam na borda, apontando o rumo.
     for (const s of SITES) {
       const dx = (s.x - p.x) * k;
@@ -2482,16 +2599,15 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     const biomeId = this.world.biomeId(p.x, p.z);
     const biome = BIOMES.find((b) => b.id === biomeId) ?? BIOMES[0];
     const target = p.dead ? null : this.focusMob();
-    const skills = this.save.soul.skills.map((s, i) => {
-      const def = skillById(s.id);
-      return {
-        name: def.name,
-        rank: s.rank,
-        ult: def.ult,
-        cd: p.skillCd[i] ?? 0,
-        maxCd: def.cd * raceById(this.save.soul.race).cdr,
-      };
-    });
+    const skills = this.combat.doms.map((def, i) => ({
+      name: def.name,
+      rank: this.save.soul.ranks[i],
+      ult: i === 3,
+      cd: p.skillCd[i],
+      maxCd: this.combat.cdOf(i),
+      cost: this.combat.costOf(i),
+      paid: this.combat.canPay(i),
+    }));
     this.onHud({
       hp: Math.max(0, p.hp),
       maxHp: p.maxHp,
@@ -2503,6 +2619,8 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
       biome: CAVE_NAME[this.world.caveAt(p.x, p.y + 0.5, p.z)] ?? this.world.placeAt(p.x, p.z)?.name ?? biome.name,
       biomeId,
       race: raceById(this.save.soul.race).name,
+      cls: this.combat.cls.name,
+      ...this.combat.hud(),
       skills,
       target: target
         ? {
@@ -2522,9 +2640,14 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
       kills: this.save.kills,
       deaths: this.save.deaths,
       hurt: p.hurt,
-      buff: p.buffT > 0 ? p.buff : "",
+      buff: this.combat.buffName,
       ready: true,
       threat: this.save.threat.slice(),
+      work: p.dead ? null : this.works.hud(),
+      stations: this.works.nearStations(),
+      zone: this.works.zone(),
+      hasPlot: this.works.mine() !== null,
+      denied: this.build ? this.denied : "",
     });
   }
 
@@ -2539,7 +2662,6 @@ const flick = Math.sin(this.t * 13) * 0.12 + Math.sin(this.t * 7.3) * 0.12;
     this.save.yaw = p.yaw;
     this.save.cam = this.camYaw;
     const edits = this.world.exportEdits();
-    if (edits.placed.length > 500) edits.placed = edits.placed.slice(-500);
     this.save.placed = edits.placed;
     this.save.carved = edits.carved;
     writeSave(this.save);
@@ -2552,6 +2674,7 @@ const CAVE_NAME = [undefined, "Grutas", "Galerias de Prata", "Coração da Terra
 /** Lado do minimapa, em blocos. */
 const MAP_SPAN = 240;
 export const SITE_COLOR = { cidade: "#7fb0ff", bastilha: "#ff4a3c", santuario: "#ffd76a" } as const;
+
 
 const MOB_R = 0.34;
 const CORNERS = [
