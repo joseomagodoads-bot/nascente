@@ -29,7 +29,9 @@ import {
 import { NascenteEngine } from "@/game/engine";
 import { LOOK_MAX, LOOK_MIN, savePrefs, type Prefs } from "@/game/prefs";
 import { freshSave, loadSave, type Save } from "@/game/save";
-import { SPAWN_X, SPAWN_Z } from "@/game/world";
+import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
+import { SITES } from "@/game/structures";
+import { WorldMap } from "@/game/worldmap";
 
 type Phase = "gate" | "world";
 
@@ -49,14 +51,14 @@ export function NascenteApp() {
 
   function bornFresh() {
     const soul = rollSoul();
-    enter(freshSave(Math.floor(Math.random() * 1_000_000_000), soul, SPAWN_X, 6, SPAWN_Z));
+    enter(freshSave(Math.floor(Math.random() * 1_000_000_000), soul, SPAWN_X, SPAWN_Y, SPAWN_Z));
   }
 
   function bornAgain() {
     const prev = loadSave();
     const soul = rollSoul();
     if (!prev) {
-      enter(freshSave(Math.floor(Math.random() * 1_000_000_000), soul, SPAWN_X, 6, SPAWN_Z));
+      enter(freshSave(Math.floor(Math.random() * 1_000_000_000), soul, SPAWN_X, SPAWN_Y, SPAWN_Z));
       return;
     }
     prev.soul = soul;
@@ -64,7 +66,7 @@ export function NascenteApp() {
     prev.xp = 0;
     prev.hp = 9999;
     prev.x = SPAWN_X;
-    prev.y = 6;
+    prev.y = SPAWN_Y;
     prev.z = SPAWN_Z;
     prev.yaw = 0;
     prev.cam = 0;
@@ -163,6 +165,7 @@ function World({ save }: { save: Save }) {
   const [sheet, setSheet] = useState(false);
   const [menu, setMenu] = useState<"off" | "open" | "confirm">("off");
   const [full, setFull] = useState(false);
+  const [atlas, setAtlas] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -241,11 +244,20 @@ function World({ save }: { save: Save }) {
             {hud?.biome ?? "…"}
             <span className="ml-2 font-sans text-xs text-muted">nv {hud?.level ?? 1}</span>
           </p>
-          <p className="truncate text-xs text-fg/80">{biome?.line ?? "Abrindo o mundo"}</p>
+          <p className="truncate text-xs text-fg/80">{SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo"}</p>
           {hud?.buff && <p className="mt-1 text-xs text-accent">{hud.buff}</p>}
         </div>
         <div className="pointer-events-auto flex flex-col items-end gap-2">
-          <canvas ref={mapRef} width={112} height={112} className="h-16 w-16 rounded-lg border border-line sm:h-24 sm:w-24" />
+          <button
+            type="button"
+            aria-label="Abrir o mapa"
+            onClick={() => {
+              if (engineRef.current) engineRef.current.paused = true;
+              setAtlas(true);
+            }}
+          >
+            <canvas ref={mapRef} width={168} height={168} className="h-20 w-20 rounded-lg border border-line sm:h-28 sm:w-28" />
+          </button>
           <div className="pointer-events-auto flex gap-2">
             <button
               type="button"
@@ -287,6 +299,16 @@ function World({ save }: { save: Save }) {
           )}
         </div>
       </header>
+
+      {atlas && engineRef.current && (
+        <WorldMap
+          engine={engineRef.current}
+          onClose={() => {
+            if (engineRef.current) engineRef.current.paused = false;
+            setAtlas(false);
+          }}
+        />
+      )}
 
       {hud?.target && (
         <div className="pointer-events-none absolute top-28 left-3 w-44 sm:top-4 sm:left-1/2 sm:-translate-x-1/2">
