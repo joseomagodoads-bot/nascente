@@ -4,6 +4,10 @@
 
 Mundo aberto 3D para celular e PC. Você nasce com raça, classe, rosto e quatro dons sorteados. Sete biomas, monstros com rank de F até SSS+, construção no chão e câmera atrás do personagem.
 
+## Aplicativo para Windows
+
+`desktop/` transforma o jogo num programa com instalador, que abre sem internet. Veja [desktop/README.md](desktop/README.md).
+
 ## Jogar no computador
 
 ```bash

@@ -50,6 +50,7 @@ import {
   Grab,
   Hand,
   Link2,
+  LogOut,
   Orbit,
   RefreshCw,
   Rocket,
@@ -83,6 +84,7 @@ import { TIERS, type QualityPref } from "@/game/quality";
 import { LOOK_MAX, LOOK_MIN, savePrefs, type DevicePref, type Prefs } from "@/game/prefs";
 import { raceById } from "@/game/races";
 import { freshSave, loadSave, type Save } from "@/game/save";
+import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
 import { WorldMap } from "@/game/worldmap";
@@ -316,12 +318,19 @@ function World({ save }: { save: Save }) {
   }, [birth]);
 
   useEffect(() => {
+    const app = shell();
+    if (app) return app.onFull(setFull);
     const sync = () => setFull(document.fullscreenElement != null);
     document.addEventListener("fullscreenchange", sync);
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
 
   function toggleFull() {
+    const app = shell();
+    if (app) {
+      app.toggleFull();
+      return;
+    }
     const root = document.documentElement;
     if (document.fullscreenElement) {
       void document.exitFullscreen();
@@ -1284,6 +1293,16 @@ function Menu({
           <button type="button" onClick={onAsk} className="flex h-12 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg">
             <RotateCcw className="size-4" />
             Renascer alma
+          </button>
+        )}
+        {shell() && (
+          <button
+            type="button"
+            onClick={() => shell()?.quit()}
+            className="flex h-12 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg"
+          >
+            <LogOut className="size-4" />
+            Salvar e sair
           </button>
         )}
       </div>

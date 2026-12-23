@@ -1,0 +1,34 @@
+{
+  "name": "nascente",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nascente para computador",
+  "author": "Nascente",
+  "main": "main.cjs",
+  "scripts": {
+    "game": "node ../node_modules/vite/bin/vite.js build -c vite.config.mjs",
+    "start": "npm run game && electron .",
+    "windows": "npm run game && electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.joseomagodoads-bot.nascente",
+    "productName": "Nascente",
+    "files": ["main.cjs", "preload.cjs", "game/**"],
+    "electronLanguages": ["pt-BR", "en-US"],
+    "directories": { "output": "saida", "buildResources": "icon" },
+    "win": { "target": "nsis", "icon": "icon/icon.ico" },
+    "nsis": {
+      "artifactName": "Nascente-Instalador.exe",
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "installerLanguages": ["pt_BR"],
+      "language": "1046",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

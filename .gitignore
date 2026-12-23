@@ -11,3 +11,5 @@ artifacts
 .env
 .env.*
 .project_id
+desktop/game
+desktop/saida

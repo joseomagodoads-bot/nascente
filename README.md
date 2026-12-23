@@ -47,6 +47,18 @@ Then open `http://localhost:8080`. To play on a phone, open the "Network" addres
 
 Use `npm install` rather than `npm ci`, because the lockfile is currently out of sync.
 
+### Windows app
+
+The `desktop/` folder packages the game as an offline Windows app with an installer:
+
+```bash
+cd desktop
+npm install
+npm run windows
+```
+
+The installer is written to `desktop/saida/`. On Linux this step needs Wine.
+
 ## Controls
 
 ### Keyboard and mouse
