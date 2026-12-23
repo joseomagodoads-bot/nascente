@@ -1,6 +1,10 @@
-# Nascente
+# Nascente — Caminhos de Valdória
 
 [Read in English](README.md)
+
+Para jogar sem instalação, abra `Nascente.html` no Chrome ou Edge com WebGL 2. Esta edição une o continente, a missão da carta e as caçadas na mesma partida. Na fogueira, abra **M → Caçadas**. Segure o ataque por 0,38 s e solte para um golpe pesado. Uma esquiva precisa libera o contra-ataque. A vitória sobre o Sacristão libera o treino com o Badalo Oco.
+
+O progresso é local ao navegador. Mudar de arquivo, perfil ou aplicativo pode mudar o armazenamento disponível. A migração do mapa de 112 blocos preserva uma cópia dos dados originais no navegador, devolve os materiais das obras à mochila e pede uma classe. Não transporta o relevo antigo para o continente.
 
 Mundo aberto 3D para celular e PC. Você nasce com raça, classe, rosto e quatro dons sorteados. Sete biomas, monstros com rank de F até SSS+, construção no chão e câmera atrás do personagem.
 
@@ -52,7 +56,7 @@ Para verificar o terreno com Node 24, use `node --test src/game/*.test.ts` e `no
 
 ## Monstros
 
-69 espécies, 7 bosses de bioma e 3 secretos. A classe (F a SSS+) diz quantas habilidades a cria tem; o nível, de 1 a 10, cresce dentro da classe e muda tamanho e espinhos.
+Além dos chefes de bioma e dos três secretos, há sete duelos e sete chefes de caçada. A classe (F a SSS+) diz quantas habilidades a cria tem; o nível, de 1 a 10, cresce dentro da classe e muda tamanho e espinhos.
 
 - `src/game/bestiary.ts`: dados. Espécie nova entra sempre no fim da lista, porque a ameaça salva segue a ordem. `SPAWNS` diz quem nasce em cada bioma e `CAVE_SPAWNS`, em cada camada de caverna.
 - `src/game/moves.ts`: peças de golpe (`Fx`). Um golpe é uma animação mais uma lista de peças com o instante de cada uma.

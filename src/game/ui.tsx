@@ -95,6 +95,8 @@ import { SITES } from "@/game/structures";
 import { VisitPanel, VisitPrompt } from "@/game/crossroads-ui";
 import { SeedMap } from "@/game/seed-map";
 import { WorldMap } from "@/game/worldmap";
+import { hunts, regions, MONSTERS as huntList } from "./hunts/rules";
+import type { Mode } from "./hunts/encounters";
 
 type Phase = "gate" | "birth" | "choose" | "world";
 
@@ -225,7 +227,7 @@ function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onContinue }:
   return (
     <main className={`safe-t safe-b mx-auto flex min-h-full w-full max-w-xl flex-col px-5 pt-6 pb-4 md:grid md:max-w-5xl md:grid-cols-[0.9fr_1.1fr] md:content-center md:gap-x-10 md:px-8 ${desk ? "justify-center" : ""}`}>
       <div>
-        <p className="text-xs font-medium tracking-widest text-accent uppercase">Mundo aberto</p>
+        <p className="text-xs font-medium tracking-widest text-accent uppercase">Caminhos de Valdória</p>
         <h1 className="mt-2 font-display text-5xl leading-none font-medium text-fg">Nascente</h1>
         <p className="mt-3 max-w-sm text-base leading-relaxed text-muted">
           Escolha sua raça, classe e aparência ou deixe a sorte decidir.
@@ -297,7 +299,7 @@ function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onContinue }:
 
       <ul className="mt-2 flex flex-col gap-3 md:col-span-2 md:mt-7 md:grid md:grid-cols-2">
         <Fact icon={<Trees className="size-5" />} title={`${RACES.length} raças, ${CLASSES.length} classes`} text="Cada uma com corpo, arma, golpes, fôlego, mana e mecânica próprios." />
-        <Fact icon={<Swords className="size-5" />} title="Monstros de F a SSS+" text={`${MONSTER_KINDS.length} espécies e ${Object.keys(BOSS_BY_KIND).length} chefes pelo mundo.`} />
+        <Fact icon={<Swords className="size-5" />} title="Monstros de F a SSS+" text={`${MONSTER_KINDS.length-regions.length} espécies, ${Object.keys(BOSS_BY_KIND).length} chefes do mundo e ${regions.length} chefes de caçada.`} />
         <Fact icon={<Pickaxe className="size-5" />} title="Minerar e forjar" text="Onze minérios, ferramentas e armas feitas na bigorna." />
         <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text={desk ? "Em quase todo lugar. A tecla B troca a espada pelo martelo." : "Em quase todo lugar. O martelo troca a luta pela construção."} />
       </ul>
@@ -590,6 +592,18 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       {panel === "map" && engineRef.current && <WorldMap engine={engineRef.current} onClose={closePanel} />}
 
       {hud?.boss ? <BossBar boss={hud.boss} desk={desk} /> : hud?.target && <TargetBar target={hud.target} desk={desk} />}
+      {hud && panel==="none" && !hud.dead && !sheet && !birth && (
+        <>
+          {hud.refuge && !hud.build && <button type="button" onClick={()=>openPanel("menu")} className="absolute bottom-48 left-3 z-20 rounded-lg border border-[#bc945f] bg-bg/90 px-3 py-2 text-sm text-[#ffd28f] sm:bottom-32">Caçadas</button>}
+          {!!hud.hunt && <button type="button" className="absolute bottom-48 left-3 z-20 rounded-lg border border-line bg-bg/90 px-3 py-2 text-sm text-fg sm:bottom-32" onClick={()=>engineRef.current?.leaveHunt()}>Sair · {hud.hunt}</button>}
+          {(hud.warning || hud.counter || hud.charge>0) && <div className={`pointer-events-none absolute top-[13.5rem] left-1/2 z-10 w-max max-w-[94%] -translate-x-1/2 rounded-lg border px-3 py-1.5 text-center text-xs font-semibold sm:top-24 ${hud.flash?"border-white bg-amber-200 text-black":"border-line bg-bg/90 text-[#ffd28f]"}`}>
+            {hud.warning}{hud.counter?" · Estocar!":hud.charge>0?` · Pesado ${Math.round(hud.charge*100)}%`:""}
+          </div>}
+          {hud.build&&<div className="absolute bottom-60 left-3 z-20 flex max-w-[85%] flex-wrap gap-1">
+            {save.victories?.filter(b=>["gelo","pantano","vulcao","deserto"].includes(b)).map(b=><button key={b} className="rounded-lg border border-line bg-bg/90 p-2 text-xs text-fg" onClick={()=>engineRef.current?.useRelic(b)}>{hunts[b].reward}</button>)}
+          </div>}
+        </>
+      )}
       {hud?.banner && <BannerView banner={hud.banner} />}
       {hud?.ail && !hud.dead && <p className="pointer-events-none absolute top-52 left-3 text-xs font-semibold text-accent sm:top-28">{hud.ail}</p>}
 
@@ -661,14 +675,15 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
                   engine.unlock();
                   if (hud?.build) engine.requestPlace();
                   else {
-                    engine.requestAttack();
+                    engine.beginAttack();
                     engine.holdWork = true;
                   }
                 },
                 () => {
-                  if (engineRef.current) engineRef.current.holdWork = false;
+                  if (engineRef.current) {engineRef.current.holdWork = false;engineRef.current.releaseAttack();}
                 },
               )}
+              onPointerCancel={()=>{const e=engineRef.current;if(e){e.holdWork=false;e.releaseAttack(true);}}}
               className="flex size-full touch-none items-center justify-center rounded-full bg-accent text-bg active:scale-95"
             >
               {hud?.build ? (
@@ -699,7 +714,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
               )}
               className="flex size-full touch-none items-center justify-center rounded-full border border-line bg-bg/85 text-fg active:scale-95"
             >
-              {hud?.swim ? <ArrowDown className="size-6" /> : <RotateCw className="size-6" />}
+              {hud?.swim ? <ArrowDown className="size-6" /> : hud?.rollCd ? hud.rollCd.toFixed(1) : <RotateCw className="size-6" />}
             </button>
           </Pad>
           <Pad x={180} y={52} size={46}>
@@ -782,6 +797,9 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       {panel === "menu" && (
         <Menu
           save={save}
+          hud={hud}
+          onHunt={(region,mode)=>{closePanel();engineRef.current?.startHunt(region,mode);}}
+          onExitHunt={()=>{closePanel();engineRef.current?.leaveHunt();}}
           prefs={engineRef.current?.prefs}
           noGpu={engineRef.current?.noGpu ?? false}
           onQuality={() => engineRef.current?.retune()}
@@ -1306,6 +1324,7 @@ function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose
 
 function Menu({
   save,
+  hud, onHunt, onExitHunt,
   prefs,
   noGpu,
   onQuality,
@@ -1317,6 +1336,9 @@ function Menu({
   onReborn,
 }: {
   save: Save;
+  hud: HudSnap | null;
+  onHunt: (region: HudSnap["biomeId"],mode: Mode)=>void;
+  onExitHunt: ()=>void;
   prefs: Prefs | undefined;
   noGpu: boolean;
   onQuality: () => void;
@@ -1354,6 +1376,26 @@ function Menu({
         </button>
         {failed && <p role="alert" className="text-sm text-[#ff957a]">Falha ao salvar. A partida continua aberta. Verifique o espaço e o acesso ao armazenamento deste aparelho.</p>}
 
+        <details className="rounded-lg border border-line bg-[#1d1913] px-3" open={!!hud?.hunt}>
+          <summary className="cursor-pointer py-3 font-semibold text-[#ffd28f]">Caçadas · {save.victories?.length??0}/7 · {save.trophies??0} troféus</summary>
+          <p className="pb-3 text-sm text-muted">Na fogueira, escolha um duelo, chefe ou revanche. Segure a espada, o clique ou F por 0,38 s e solte. Esquive no instante do golpe para contra-atacar.</p>
+          {hud?.hunt && <button className="mb-3 rounded-lg bg-accent p-3 font-semibold text-bg" onClick={onExitHunt}>Voltar à fogueira</button>}
+          {hud?.refuge && save.victories?.includes("sagrado") && <button className="mb-3 rounded-lg bg-accent p-3 font-semibold text-bg" onClick={()=>onHunt("sagrado","training")}>{save.bell?"Treinar com o Sacristão":"Instalar Badalo e treinar"}</button>}
+          {regions.map(region=>{
+            const h=hunts[region],r=save.rivals?.[region];
+            return <div key={region} className="border-t border-line py-3">
+              <p className="text-xs font-semibold text-accent">{BIOMES.find(b=>b.id===region)?.name}</p>
+              <p className="text-sm font-semibold">{huntList[h.kind].name}</p>
+              <p className="mt-1 text-xs text-muted">{save.victories?.includes(region)?"✓ ":""}{h.reward} · {h.effect}</p>
+              {r&&<p className="text-xs text-[#e0baff]">{r.name} {r.rank} · nv {r.level} · {Math.floor(r.x)}, {Math.floor(r.z)}</p>}
+              {hud?.refuge&&!hud.dead&&!hud.hunt&&<div className="mt-2 flex flex-wrap gap-2 text-sm">
+                <button className="rounded-lg border border-line px-3 py-2" onClick={()=>onHunt(region,"lesson")}>{huntList[h.lesson].name}{save.lessons?.[region]===1?" · dupla":""}</button>
+                <button className="rounded-lg border border-[#bc945f] px-3 py-2 text-[#ffd28f]" onClick={()=>onHunt(region,"boss")}>Chefe</button>
+                {r&&<button className="rounded-lg border border-line px-3 py-2" onClick={()=>onHunt(region,"rival")}>Revanche</button>}
+              </div>}
+            </div>;
+          })}
+        </details>
         <section>
           <h3 className="text-sm font-semibold text-fg">Mecânica</h3>
           <p className="mt-1 text-sm leading-snug text-muted">

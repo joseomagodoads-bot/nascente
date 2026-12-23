@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { Encounters, type Mode } from "./hunts/encounters";
+import { capacity, hunts, sourceOf, type Source, type Position } from "./hunts/rules";
+import type { BiomeId } from "./content";
 import type { AudioBus } from "@/game/audio";
 import {
   BOSSES, CAVE_SPAWNS, CLASSES, MAX_LEVEL, MONSTER_KINDS, RANKS, RANK_COLOR, SECRET_BOSSES, SPAWNS, STAGES, defOf, mobDmg, mobHp, rankIndex, rollLevel, rollRank, stageIndex,
@@ -27,6 +30,7 @@ type Act = {
 };
 
 export type Mob = {
+  guard?: number;
   id: number;
   kind: string;
   name: string;
@@ -156,6 +160,7 @@ const enum Zs {
 }
 
 type Zone = {
+  source: Source;
   shape: Zs;
   owner: Mob;
   team: "wild" | "ally";
@@ -195,6 +200,7 @@ type Zone = {
 };
 
 type Shot = {
+  source: Source;
   alive: boolean;
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
@@ -224,7 +230,8 @@ export type Stage = {
   /** Barulho que o herói faz: 0 parado, 0.5 andando, 1 correndo, 1.6 lutando. */
   noise(): number;
   /** `soft`: veneno e queimadura, sem empurrão nem instante intocável. */
-  hurtHero(amount: number, by: Mob | null, soft?: boolean): void;
+  hurtHero(amount: number, by: Mob | null, soft?: boolean, source?: Source): void;
+  protectedAt(p: Position): boolean;
   hurtMob(m: Mob, dmg: number, kx: number, kz: number): number;
   killMob(m: Mob, byPlayer: boolean): void;
   slide(b: { x: number; y: number; z: number }, dx: number, dz: number, r: number): void;
@@ -252,7 +259,6 @@ export type HudBoss = {
 
 export type Banner = { title: string; sub: string; kind: "boss" | "forma" | "vitoria" };
 
-const MOB_POOL = 16;
 const MOB_R = 0.34;
 const DYING = 1.25;
 /** Descanso de um boss vencido, em minutos. */
@@ -270,6 +276,7 @@ const PACKS: Record<string, number> = {
 
 export class Horde {
   readonly mobs: Mob[] = [];
+  readonly hunts: Encounters;
   readonly fx: HordeFx;
   private bakeT = 0;
   private tick = 0;
@@ -294,11 +301,12 @@ export class Horde {
   private readonly dir = new THREE.Vector3();
 
   constructor(private readonly on: Stage) {
+    this.hunts = new Encounters(on, this.mobs);
     this.fx = new HordeFx(on.scene);
   }
 
   dispose() {
-    for (const m of this.mobs) m.rig.dispose();
+    this.clearPopulation();
     this.gemGeo.dispose();
     this.fx.dispose();
     clearKit();
@@ -324,7 +332,7 @@ export class Horde {
 
   /** O boss da luta em curso. */
   rival(): Mob | null {
-    return this.fight?.boss ?? null;
+    return this.hunts.active?.enemy ?? this.fight?.boss ?? null;
   }
 
   /** Está fora de alcance: debaixo da terra, no alto ou sumido. */
@@ -333,6 +341,12 @@ export class Horde {
   }
 
   bossHud(): HudBoss | null {
+    const hunt = this.hunts.active;
+    if (hunt) {
+      const m = hunt.enemy;
+      return { name: m.name, title: hunt.mode === "rival" ? "revanche" : hunt.mode === "training" ? "treino" : hunt.mode === "lesson" ? "duelo" : `fase ${m.phase2 ? 2 : 1}`,
+        rank: m.rank, hp: Math.max(0, m.hp), max: m.max, form: "", strain: m.strain / 100, dazed: m.daze > 0 };
+    }
     const m = this.fight?.boss;
     if (!m?.boss) return null;
     return {
@@ -360,6 +374,50 @@ export class Horde {
 
   /* ---------- nascer ---------- */
 
+  clearPopulation() {
+    this.hunts.clear();
+    for (const m of this.mobs) {
+      m.alive = false;
+      m.mesh.removeFromParent();
+      (m.gem.material as THREE.Material).dispose();
+      m.rig.dispose();
+    }
+    this.mobs.length = this.zones.length = this.shots.length = 0;
+    this.fight = null;
+    this.banner = null;
+    this.wallOn = 0;
+    for (const k of Object.keys(this.ail) as Ail[]) this.ail[k] = 0;
+  }
+
+  beginHunt(region: BiomeId, mode: Mode, origin: Position) {
+    const h = hunts[region];
+    const saved = mode === "rival" ? this.on.save.rivals?.[region] : null;
+    const kind = saved?.kind ?? (mode === "lesson" ? h.lesson : h.kind);
+    this.clearPopulation();
+    const enemy = this.createMob(kind, saved?.rank ?? "C", "wild");
+    this.mobs.push(enemy);
+    this.placeMob(enemy, kind, enemy.rank, "wild", origin.x, origin.y, origin.z, saved?.name, saved?.level);
+    this.hunts.active = { region, mode, enemy, center: origin };
+    this.hunts.attach(enemy);
+    enemy.cd = 1.2;
+    enemy.yaw = enemy.face = Math.atan2(enemy.x - this.on.hero.x, enemy.z - this.on.hero.z);
+    enemy.aggro = true;
+    enemy.mind = "caca";
+    if (mode === "lesson" && this.on.save.lessons?.[region] === 1) {
+      const x = origin.x + 3;
+      const y = this.on.world.standY(x, origin.z);
+      if (y !== null && Math.abs(y - origin.y) <= 1) {
+        const mate = this.createMob("bandido", "D", "wild");
+        this.placeMob(mate, "bandido", "D", "wild", x, y, origin.z);
+        mate.cd = 3.3;
+        this.mobs.push(mate);
+      }
+    }
+    if (mode !== "rival") for (const [dx,dz] of [[-3,2],[3,-2],[0,7],[0,-6]]) {
+      this.hunts.pillar({x: origin.x+dx,z:origin.z+dz},region === "floresta" ? "tronco" : region === "deserto" ? "argila" : "pilar");
+    }
+  }
+
   createMob(kind: string, rank: Rank, team: "wild" | "ally"): Mob {
     const def = defOf(kind);
     const rig = makeMonster(def.kind, def.look);
@@ -383,6 +441,8 @@ export class Horde {
   }
 
   placeMob(m: Mob, kind: string, rank: Rank, team: "wild" | "ally", x: number, y: number, z: number, name?: string, level = 1) {
+    m.id = this.nextId++;
+    m.guard = 0;
     const def = defOf(kind);
     if (m.kind !== kind) {
       m.gem.removeFromParent();
@@ -460,9 +520,10 @@ export class Horde {
   }
 
   private free(): Mob | null {
+    if (this.hunts.active) return null;
     const old = this.mobs.find((m) => m.team === "wild" && !m.boss && !m.alive && m.dying <= 0 && m.wait <= 0);
     if (old) return old;
-    if (this.mobs.filter((m) => m.team === "wild" && !m.boss).length >= MOB_POOL) return null;
+    if (this.mobs.filter((m) => m.team === "wild" && !m.boss).length >= capacity(this.on.hero.level)) return null;
     const m = this.createMob("slime", "F", "wild");
     this.mobs.push(m);
     return m;
@@ -474,7 +535,7 @@ export class Horde {
     let best: Mob | null = null;
     let bd = 26;
     for (const m of this.mobs) {
-      if (m.team !== "wild" || m.boss || m.minion || m.mind === "caca") continue;
+      if (!m.alive || m.team !== "wild" || m.boss || m.minion || m.mind === "caca") continue;
       const d = Math.hypot(m.x - p.x, m.z - p.z);
       if (d > bd) {
         bd = d;
@@ -485,12 +546,13 @@ export class Horde {
   }
 
   spawnWild(first = false) {
-    if (this.fight) return;
+    if (this.fight || this.hunts.active) return;
     const m = this.free();
     if (m) this.relocate(m, first);
   }
 
   relocate(m: Mob, first = false) {
+    if (this.hunts.active || this.fight) return;
     const spot = this.on.findSpot(first);
     if (!spot || this.inLair(spot.x, spot.z, 3)) {
       m.alive = false;
@@ -516,6 +578,11 @@ export class Horde {
       }
     }
     const place = (who: Mob, x: number, y: number, z: number) => {
+      if (Math.hypot(x-this.on.hero.x,z-this.on.hero.z) < defOf(row.kind).aggro * 1.8 || this.on.protectedAt({x,y,z}) || this.inLair(x,z,2)) {
+        who.alive = false;
+        who.wait = 1;
+        return;
+      }
       const threat = this.on.save.threat[MONSTER_KINDS.indexOf(row.kind)] ?? 0;
       const hero = this.on.hero.level;
       this.placeMob(who, row.kind, rollRank(row.min, row.max, threat, hero), "wild", x, y, z, undefined, rollLevel(hero));
@@ -523,6 +590,7 @@ export class Horde {
       who.cap = Math.min(RANKS.length - 1, rankIndex(row.max) + 1);
     };
     place(m, spot.x, spot.y, spot.z);
+    if (!m.alive) return;
     const mates = Math.floor(Math.random() * ((PACKS[row.kind] ?? 0) + 1));
     for (let i = 0; i < mates; i++) {
       const a = Math.random() * TAU;
@@ -598,6 +666,12 @@ export class Horde {
 
   /** Depois do golpe entrar: reage, avisa o bando, perde a postura. */
   struck(m: Mob, dealt: number) {
+    if (this.hunts.custom(m)) return;
+    if (m.kind === "esqueleto" && m.act && m.act.t < m.act.wind) {
+      this.cancel(m);
+      m.cd = 1.1;
+      this.on.say("Disparo interrompido");
+    }
     this.notice(m, 0);
     m.blind = 0;
     m.lastX = this.on.hero.x;
@@ -701,8 +775,12 @@ export class Horde {
       this.bannerT -= dt;
       if (this.bannerT <= 0) this.banner = null;
     }
-    this.stepLairs(dt);
-    for (const m of this.mobs) this.stepMob(m, dt);
+    if (!this.hunts.active) this.stepLairs(dt);
+    this.hunts.tick(dt);
+    for (const m of this.mobs) {
+      if (this.hunts.custom(m)) { if (m.alive) this.hunts.update(m, dt); }
+      else this.stepMob(m, dt);
+    }
     this.stepZones(dt);
     this.stepShots(dt);
     this.stepAil(dt);
@@ -749,10 +827,7 @@ export class Horde {
       m.wait -= dt;
       m.alt = Math.max(0, m.alt - dt * 5);
       m.under = Math.max(0, m.under - dt * 3);
-      if (m.team === "wild" && !m.boss && m.wait <= 0 && m.dying <= 0 && !this.fight) {
-        if (m.minion) m.minion = false;
-        this.relocate(m);
-      }
+      // Waiting slots are filled only by spawnWild; no second respawn clock.
       return;
     }
     m.age += dt;
@@ -804,7 +879,7 @@ export class Horde {
     if (m.gazeT > 0) this.watch(m, dt);
 
     // Envelhece no mundo: quem sobrevive perto do herói evolui sozinho.
-    if (!m.boss && m.team === "wild" && !m.minion) {
+    if (!this.hunts.active && !m.boss && m.team === "wild" && !m.minion) {
       m.growT -= dt * (m.aggro ? 2 : 1);
       if (m.growT <= 0) {
         m.growT = 45 + Math.random() * 60;
@@ -929,6 +1004,7 @@ export class Horde {
   }
 
   private move(m: Mob, dx: number, dz: number) {
+    if (m.team === "wild" && this.on.protectedAt({ x: m.x+dx, y: m.y, z: m.z+dz })) return;
     const x = m.x;
     const z = m.z;
     this.on.slide(m, dx, dz, MOB_R);
@@ -940,6 +1016,7 @@ export class Horde {
 
   private targetOf(m: Mob): { x: number; y: number; z: number; mob: Mob | null } | null {
     const p = this.on.hero;
+    if (m.team === "wild" && this.on.protectedAt(p)) return null;
     let best: Mob | null = null;
     let bd = m.team === "ally" ? 17 : 14;
     for (const o of this.mobs) {
@@ -966,7 +1043,7 @@ export class Horde {
     const d = Math.hypot(dx, dz);
     if (Math.abs(ty - m.y) > 9) return false;
     // Luta de boss não tem plateia: quem ficou fora da névoa não percebe nada.
-    if (this.fight && m.team === "wild" && !m.minion && ty === this.on.hero.y) return false;
+    if (this.fight && m.team === "wild" && !m.minion) return false;
     const base = m.def.aggro * (1 + rankIndex(m.rank) * 0.04);
     const hunting = m.mind === "caca" || m.mind === "busca";
     // Cego: não vê nada, mas ouve de longe. Parado, o herói some para ele.
@@ -983,7 +1060,7 @@ export class Horde {
 
   /** Percebeu. Avisa os parecidos em volta, que percebem um instante depois. */
   private notice(m: Mob, delay: number, spread = true) {
-    if (m.team !== "wild" || m.mind === "caca" || m.boss) return;
+    if (m.team !== "wild" || m.mind === "caca" || m.mind === "casa" || m.boss) return;
     const first = m.mind !== "busca";
     m.mind = "caca";
     m.aggro = true;
@@ -1037,7 +1114,6 @@ export class Horde {
         m.lastZ = target.z;
         m.blind = 0;
         if (m.mind === "calmo" || m.mind === "busca") this.notice(m, 0);
-        else if (m.mind === "casa" && Math.hypot(target.x - m.x, target.z - m.z) < 5) this.notice(m, 0);
       }
     }
     if (!m.sees) m.blind += dt;
@@ -1045,7 +1121,7 @@ export class Horde {
     const home = Math.hypot(m.x - m.homeX, m.z - m.homeZ);
 
     if (m.mind === "caca") {
-      if (!target || (home > 40 && m.blind > 1)) {
+      if (!target || home > 26) {
         this.goHome(m);
         return;
       }
@@ -1169,11 +1245,13 @@ export class Horde {
     if (m.hopT > 0) return;
 
     const level = Math.abs(target.y - m.y) < 2.6 + m.scale * 0.4;
-    let busy = 0;
-    for (const o of this.mobs) if (o !== m && o.alive && o.team === m.team && o.act && !o.def.shoots && !o.boss) busy++;
-    const turn = !!m.boss || m.team === "ally" || m.def.shoots || busy < 2;
+    const busy = new Set<number>();
+    for (const o of this.mobs) if (o !== m && o.alive && o.team === "wild" && o.act?.mv.fx.length) busy.add(o.id);
+    for (const shot of this.shots) if (shot.alive && shot.team === "wild") busy.add(shot.source.id);
+    for (const z of this.zones) if (z.team === "wild" && z.dmg && z.delay > 0) busy.add(z.source.id);
+    const turn = !!m.boss || m.team === "ally" || (!busy.has(m.id) && busy.size < (this.on.save.kills ? 2 : 1));
 
-    if (m.pickT <= 0 && m.after <= 0 && m.cd <= 0 && (level || m.def.shoots)) {
+    if (turn && m.pickT <= 0 && m.after <= 0 && m.cd <= 0 && (level || m.def.shoots)) {
       m.pickT = 0.16;
       const mv = this.choose(m, d, cls.skills, turn, near);
       if (mv) {
@@ -1232,7 +1310,7 @@ export class Horde {
     const life = m.hp / m.max;
     let sum = 0;
     const can: { i: number; w: number }[] = [];
-    const n = m.boss ? list.length : m.team === "ally" ? Math.min(1, open) : open;
+    const n = m.boss ? list.length : Math.min(list.length, m.team === "ally" ? Math.min(1, open) : open);
     for (let i = 0; i < n; i++) {
       const s = list[i];
       if (m.skillCd[i] > 0 || d < s.min || d > s.max + grow || (s.below !== undefined && life > s.below)) continue;
@@ -1271,7 +1349,7 @@ export class Horde {
       const shot = def.shoots && anim !== "garra" && anim !== "estocada" && anim !== "abraco";
       const heavy = anim === "cutelo" || anim === "pancada";
       return {
-        name: "", anim, wind: shot ? 0.55 : heavy ? slow * 1.35 : slow, act: 0.16, rest: heavy ? 0.5 : 0.34, min: 0, max: def.range, cd: 0,
+        name: def.kind === "esqueleto" && shot ? "Arco · interrompa o disparo" : def.kind === "arvore" ? "Raiz erguida · pule" : "", anim, wind: shot ? 0.55 : heavy ? slow * 1.35 : slow, act: 0.16, rest: heavy ? 0.5 : 0.34, min: 0, max: def.range, cd: 0,
         fx: [[0, shot ? { k: "bolts", n: 1, fan: 0, spd: 10.5, m: 1 } : { k: "cone", r: def.shoots ? 2.2 : def.range, arc: anim === "estocada" ? 1.1 : 1.7, m: heavy ? 1.3 : 1 }]],
       };
     });
@@ -1407,6 +1485,7 @@ export class Horde {
 
   private zone(m: Mob, z: Partial<Zone> & { shape: Zs; delay: number; dmg: number }): Zone {
     const made: Zone = {
+      source: sourceOf(m, m.act?.mv.name || "Golpe"),
       owner: m, team: m.team, x: m.x, y: m.y, z: m.z, yaw: m.yaw, r: 1, arc: 1.6, w: 1, full: Math.max(0.01, z.delay), dur: 0.1, live: 0, tick: 0, next: 0, hits: new Set(), el: m.def.el,
       show: 1, follow: 0, lock: 0.18, ahead: 0, hold: 0, puddle: false, soft: false, loud: true, ail: true, turn: 0, wall: false, safe: null, ...z,
     };
@@ -1419,7 +1498,7 @@ export class Horde {
     const p = this.power(m);
     const infused = !basic || !!CLASSES[m.rank].infused;
     const size = m.boss ? 1 : 0.6 + m.scale * 0.4;
-    if (f.k === "cone") this.zone(m, { shape: Zs.Cone, delay, dmg: p * f.m, r: f.r * size, arc: f.arc, follow: 1, show: f.tell ? 0.75 : 0, loud: !!f.tell, ail: infused });
+    if (f.k === "cone") this.zone(m, { shape: Zs.Cone, delay, dmg: p * f.m, r: f.r * size, arc: f.arc, follow: 1, show: f.tell ? 0.75 : 0.42, loud: !!f.tell, ail: infused });
     else if (f.k === "disc") {
       this.zone(m, { shape: Zs.Disc, delay, dmg: p * f.m, r: f.r * (f.at === "alvo" ? 1 : size), follow: f.at === "alvo" ? 2 : 1, ahead: f.at === "frente" ? (f.ahead ?? 1) : 0, lock: f.at === "alvo" ? Math.min(0.45, delay * 0.5) : 0.12, hold: f.hold ?? 0 });
     } else if (f.k === "line") this.zone(m, { shape: Zs.Line, delay, dmg: p * f.m, r: f.len, w: f.w, follow: 1, lock: 0.2 });
@@ -1568,6 +1647,7 @@ export class Horde {
         this.fx.bursts.emit(m.x, m.y + 0.2, m.z, { n: 18, color: 0xd8d0c0, size: 0.4, speed: 4, up: 0.8, life: 0.6, spread: 0.8 * m.scale });
         return;
       case "summon":
+        if (this.hunts.active) return;
         for (let i = 0; i < f.n; i++) {
           const a = m.yaw + (i % 2 ? 1 : -1) * (1.2 + i * 0.4);
           const d = 1.6 + m.scale * 0.6;
@@ -1749,13 +1829,13 @@ export class Horde {
     let s = this.shots.find((o) => !o.alive);
     if (!s) {
       if (this.shots.length >= 90) return;
-      s = { alive: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spd: 0, homing: 0, life: 0, size: 1, dmg: 0, el: "corte", owner: m, team: "wild", ail: false };
+      s = { source: sourceOf(m, "Disparo"), alive: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spd: 0, homing: 0, life: 0, size: 1, dmg: 0, el: "corte", owner: m, team: "wild", ail };
       this.shots.push(s);
     }
     const out = 0.35 + m.scale * 0.3;
     const dx = -Math.sin(a);
     const dz = -Math.cos(a);
-    Object.assign(s, { alive: true, x: m.x + dx * out, y, z: m.z + dz * out, vx: dx * spd, vy: rise * spd, vz: dz * spd, spd, homing, life: homing ? 4.2 : 2.4, size, dmg, el: m.def.el, owner: m, team: m.team, ail });
+    Object.assign(s, { source: sourceOf(m, m.act?.mv.name || "Disparo"), alive: true, x: m.x + dx * out, y, z: m.z + dz * out, vx: dx * spd, vy: rise * spd, vz: dz * spd, spd, homing, life: homing ? 4.2 : 2.4, size, dmg, el: m.def.el, owner: m, team: m.team, ail });
   }
 
   /* ---------- áreas e projéteis ---------- */
@@ -1769,6 +1849,8 @@ export class Horde {
       return Math.abs(d - at) < 0.5 + pad * 0.3 && y - z.y < 0.55 && y - z.y > -1.5;
     }
     if (Math.abs(y - z.y) > (z.owner.boss ? 4 : 2.6)) return false;
+    if (z.source.kind === "arvore" && z.shape === Zs.Cone && y - z.y > 0.4) return false;
+    if ((z.shape === Zs.Cone || z.shape === Zs.Line) && !this.on.world.sees(z.x,z.y+0.9,z.z,x,y+0.9,zz)) return false;
     if (z.shape === Zs.Doom) return !z.safe!.some((s) => Math.hypot(x - s.x, zz - s.z) < s.r + 0.25);
     if (z.shape === Zs.Disc) return d < z.r + pad * 0.5;
     const fx = -Math.sin(z.yaw);
@@ -1784,7 +1866,7 @@ export class Horde {
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
       const m = z.owner;
-      if (z.dur < 0 || (!m.alive && !z.puddle && z.live <= 0 && z.follow)) {
+      if (z.dur < 0 || ((!m.alive || m.id !== z.source.id) && !z.puddle && z.live <= 0 && z.follow)) {
         this.zones.splice(i, 1);
         continue;
       }
@@ -1840,10 +1922,11 @@ export class Horde {
     if (z.team === "wild") {
       if (!p.dead && !z.hits.has(-1) && this.inside(z, p.x, p.y, p.z, 0.35)) {
         const before = p.hp;
-        this.on.hurtHero(z.dmg, m.alive ? m : null, z.soft);
+        const author = m.alive && m.id === z.source.id ? m : null;
+        this.on.hurtHero(z.dmg, author, z.soft, z.source);
+        z.hits.add(-1);
         if (p.hp < before) {
-          z.hits.add(-1);
-          this.feed(m, before - p.hp);
+          if (author) this.feed(author, before - p.hp);
           if (z.ail) this.afflict(z.el, z.dmg, z.hold);
         }
       }
@@ -1951,7 +2034,7 @@ export class Horde {
     for (const s of this.shots) {
       if (!s.alive) continue;
       s.life -= dt;
-      if (s.homing > 0 && s.life > 0.6) {
+      if (s.homing > 0 && s.life > 0.6 && s.owner.id === s.source.id) {
         const t = this.targetOf(s.owner);
         if (t) {
           const dx = t.x - s.x;
@@ -1972,11 +2055,11 @@ export class Horde {
       if (!hit && s.team === "wild") {
         if (!p.dead && Math.hypot(p.x - s.x, p.z - s.z) < reach && Math.abs(p.y + 0.9 - s.y) < 1.15) {
           const before = p.hp;
-          this.on.hurtHero(s.dmg, s.owner.alive ? s.owner : null);
-          // Quem rola passa por dentro do tiro.
+          const author = s.owner.alive && s.owner.id === s.source.id ? s.owner : null;
+          this.on.hurtHero(s.dmg, author, false, s.source);
+          hit = true;
           if (p.hp < before) {
-            hit = true;
-            this.feed(s.owner, before - p.hp);
+            if (author) this.feed(author, before - p.hp);
             if (s.ail) this.afflict(s.el, s.dmg, 0);
           }
         }
@@ -2106,15 +2189,17 @@ export class Horde {
 
   private wake(m: Mob, lair: Lair) {
     this.fight = { boss: m, lair, y: m.y };
+    this.zones.length = 0;
+    for (const shot of this.shots) shot.alive = false;
     m.aggro = true;
     m.mind = "caca";
     // Encontrou: o secreto passa a existir no mapa e no bestiário.
     if (m.boss!.secret) (this.on.save.bosses ??= {})[m.kind] ??= { n: 0, at: 0 };
     for (const o of this.mobs) {
       if (!o.alive || o.team !== "wild" || o.boss) continue;
+      this.cancel(o);
       if (Math.hypot(o.x - lair.x, o.z - lair.z) < lair.r + 6) this.on.killMob(o, false);
       else if (o.aggro) {
-        this.cancel(o);
         this.goHome(o);
       }
     }
@@ -2154,7 +2239,9 @@ export class Horde {
   /** `hide`: além desta distância nada é desenhado. */
   pose(dt: number, a: number, hide: number, eye?: Eye) {
     this.tick += 1;
+    this.hunts.render(dt, this.t);
     for (const m of this.mobs) {
+      if (this.hunts.custom(m)) continue;
       const g = m.mesh;
       g.visible = this.inView(m, hide, eye);
       // Fora da cena quem ninguém vê: escondido, ainda custaria a conta de cada osso.

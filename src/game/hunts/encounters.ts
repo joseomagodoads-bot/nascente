@@ -1,0 +1,588 @@
+import * as THREE from "three";
+import type { Mob, Stage as Arena } from "../horde";
+import type { BiomeId } from "../content";
+import { cellKey } from "../world";
+import { rankIndex } from "../bestiary";
+import {
+  hunts,
+  stage,
+  plan,
+  offset,
+  distance,
+  facing,
+  inArc,
+  inLine,
+  wolf,
+  type Plan,
+  type Position,
+  type Point,
+} from "./rules.ts";
+import { Warnings } from "./warnings.ts";
+import { makeCreature, poseCreature, type CreatureRig } from "./creatures.ts";
+import { disposeModel } from "./sculpt.ts";
+import { MONSTERS } from "./rules.ts";
+
+type Action = Plan & {
+  t: number;
+  origin: Position;
+  target: Position;
+  yaw: number;
+  hit: Set<number>;
+  path: Position[];
+  block: Position | null;
+  limit: number;
+};
+type Hazard = Position & {
+  source: Mob;
+  life: number;
+  delay: number;
+  radius: number;
+  type: "ice" | "magma" | "burst" | "log";
+  hit: boolean;
+};
+export type Mode = "lesson" | "boss" | "training" | "rival";
+export type Hunter = Mob & {
+  model: CreatureRig;
+  action: Action | null;
+  turn: number;
+  signal: number;
+  secondBell: number;
+};
+type Material = "tronco" | "argila" | "pilar" | "escoria" | "rachada";
+export class Encounters {
+  private warnings: Warnings;
+  private history: Position[] = [];
+  private hazards: Hazard[] = [];
+  private cover = new Map<number, Material>();
+  private pillars = new Map<string, THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>>();
+  private on: Arena;
+  private mobs: Mob[];
+  active: { region: BiomeId; mode: Mode; enemy: Mob; center: Point } | null = null;
+  constructor(on: Arena, mobs: Mob[]) {
+    this.on = on;
+    this.mobs = mobs;
+    this.warnings = new Warnings(on.scene);
+  }
+  private floor(q: Point) {
+    return { x: q.x, z: q.z, y: this.on.world.floorY(q.x, q.z, this.on.hero.y + 1.05) };
+  }
+  private canReach(a: Position, b: Position) {
+    return (
+      Math.abs(a.y - b.y) < 1.6 && this.on.world.sees(a.x, a.y + 0.9, a.z, b.x, b.y + 0.9, b.z)
+    );
+  }
+  private walk(m: Mob, dest: Point, speed: number) {
+    const d = distance(m, dest);
+    if (d < 0.001) return true;
+    const q = offset(m, facing(m, dest), Math.min(speed, d));
+    const w = this.on.world,
+      x = Math.floor(q.x),
+      z = Math.floor(q.z),
+      y = w.floorY(q.x, q.z, m.y + 1.05);
+    if (y > m.y + 1.05 || y < m.y - 2 || w.solid(x, y, z) || w.solid(x, y + 1, z)) return false;
+    m.x = q.x;
+    m.z = q.z;
+    m.y = y;
+    return true;
+  }
+  pillar(q: Point, material: Material) {
+    const w = this.on.world,
+      x = Math.floor(q.x),
+      z = Math.floor(q.z),
+      y = w.standY(q.x, q.z);
+    if (
+      y === null ||
+      distance(q, this.on.hero) < 1.1 ||
+      this.mobs.some((m) => m.alive && distance(q, m) < 1)
+    )
+      return;
+    for (let j = 0; j < 3; j++)
+      if (w.solid(x, y + j, z) || w.carved.has(cellKey(x, y + j, z))) return;
+    for (let j = 0; j < 3; j++) {
+      const k = cellKey(x, y + j, z);
+      this.cover.set(k, material);
+      w.blockers.add(k);
+    }
+    const color = {
+      tronco: 0x704832,
+      argila: 0xb97044,
+      pilar: 0x635b57,
+      escoria: 0x234c68,
+      rachada: 0xee8a47,
+    }[material];
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 3, 1),
+      new THREE.MeshStandardMaterial({ color }),
+    );
+    mesh.position.set(x + 0.5, y + 1.5, z + 0.5);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.pillars.set(x + "," + z, mesh);
+    this.on.scene.add(mesh);
+  }
+  private removePillar(q: Point, crack = false) {
+    const x = Math.floor(q.x),
+      z = Math.floor(q.z),
+      key = x + "," + z,
+      mesh = this.pillars.get(key);
+    if (!mesh) return;
+    for (let j = 0; j < 3; j++) {
+      const k = cellKey(x, mesh.position.y - 1.5 + j, z);
+      if (crack) this.cover.set(k, "rachada");
+      else {
+        this.cover.delete(k);
+        this.on.world.blockers.delete(k);
+      }
+    }
+    if (crack) mesh.material.color.set(0xee8a47);
+    else {
+      mesh.removeFromParent();
+      mesh.material.dispose();
+      mesh.geometry.dispose();
+      this.pillars.delete(key);
+    }
+  }
+  attach(m: Mob) {
+    const def = MONSTERS[m.kind];
+    if (!def) return;
+    const { group, rig, crown } = makeCreature(m.kind, def.color, def.accent);
+    m.mesh.removeFromParent();
+    m.mesh = group;
+    m.crown = crown;
+    Object.assign(m, { model: rig, action: null, turn: 0, signal: 0, secondBell: 0, phase: 1 });
+    m.hp = m.max = def.hp;
+    m.scale = def.scale;
+    m.age = 1;
+    this.on.scene.add(group);
+  }
+  custom(m: Mob): m is Hunter {
+    return "model" in m;
+  }
+  clear() {
+    this.active = null;
+    this.history.length = this.hazards.length = 0;
+    this.warnings.clear();
+    for (const mesh of this.pillars.values()) this.removePillar(mesh.position);
+    for (const m of this.mobs)
+      if (this.custom(m)) {
+        m.mesh.removeFromParent();
+        disposeModel(m.mesh);
+      }
+  }
+  dispose() {
+    this.clear();
+    this.warnings.dispose();
+  }
+  tick(dt: number) {
+    if (!this.active) return;
+    const p = this.on.hero;
+    this.history.push({ x: p.x, y: p.y, z: p.z });
+    if (this.history.length > 180) this.history.shift();
+    this.tickHazards(dt);
+  }
+  update(m: Hunter, dt: number) {
+    const encounter = this.active,
+      p = this.on.hero;
+    if (!encounter || p.dead) return;
+    m.ox = m.x;
+    m.oy = m.y;
+    m.oz = m.z;
+    m.signal = Math.max(0, m.signal - dt);
+    if (m.secondBell > 0) {
+      m.secondBell -= dt;
+      if (m.secondBell <= 0) this.signal(m, "bell");
+    }
+    for (const key of ["slow", "hurt", "cd", "stun", "daze"] as const)
+      m[key] = Math.max(0, m[key] - dt);
+    if (m.daze > 0 || m.stun > 0) return;
+    if (m.action) this.advanceAction(m, m.action, dt);
+    else {
+      if (m.phase === 1 && m.hp / m.max < hunts[encounter.region].phase) {
+        m.phase = 2;
+        m.phase2 = true;
+        m.cd = 0.95;
+        this.signal(m, "bell");
+        m.secondBell = 0.36;
+        this.on.say("Fase 2 · novo padrão");
+      }
+      m.yaw = facing(m, p);
+      const spec = plan(m.kind, m.rank, m.turn, m.phase);
+      const reach = spec.move === "wave" ? 5.8 : MONSTERS[m.kind].range;
+      if (distance(m, p) > reach) this.walk(m, p, dt * m.def.speed * (m.slow ? 0.45 : 1));
+      else if (m.cd <= 0) this.startAction(m, spec);
+    }
+    m.model.moving = distance(m, { x: m.ox, z: m.oz }) > 0.002;
+  }
+  render(dt: number, t: number) {
+    const w = this.warnings;
+    w.clear();
+    if (!this.active) return;
+    for (const h of this.hazards)
+      w.draw(
+        h,
+        h.delay > 0 ? 0xffde89 : h.type === "ice" ? 0x88eaff : 0xff642e,
+        h.radius,
+        h.delay > 0 ? "ring" : "disk",
+        0,
+        1,
+        0.6,
+      );
+    for (const m of this.mobs)
+      if (this.custom(m)) {
+        m.mesh.visible = m.alive;
+        if (!m.alive) continue;
+        m.mesh.position.set(m.x, m.y, m.z);
+        m.mesh.rotation.y = m.yaw + Math.PI;
+        m.mesh.scale.setScalar(m.scale);
+        poseCreature(m.model, t, dt, true, m.hurt > 0);
+        this.drawSignals(m);
+      }
+  }
+
+  private signal(m: Hunter, kind: "bell" | "hoof" | "howl" | "crack") {
+    this.on.audio.signal(kind);
+    m.signal = 0.186;
+  }
+
+  private startAction(m: Hunter, spec: Plan) {
+    const p = this.on.hero;
+    const a: Action = {
+      ...spec,
+      origin: { x: m.x, y: m.y, z: m.z },
+      yaw: m.yaw,
+      t: 0,
+      target: this.floor(p),
+      hit: new Set(),
+      path: spec.move === "shadow" ? this.history.slice().reverse() : [],
+      block: null,
+      limit: spec.range,
+    };
+    m.action = a;
+    m.turn++;
+    if (a.move === "cut") {
+      this.signal(m, "bell");
+      if (a.echo) m.secondBell = 0.34;
+    }
+    if (m.kind === "cabra") this.signal(m, "hoof");
+    if (a.move === "spear") {
+      const wall = offset(m, a.yaw, Math.max(2, distance(p, m) * 0.53));
+      this.pillar(wall, "argila");
+    }
+    if (a.move === "jump") a.limit = Math.min(a.range, distance(m, p) + 0.3);
+  }
+
+  private hazard(
+    q: Position,
+    m: Hunter,
+    type: Hazard["type"],
+    radius: number,
+    life: number,
+    delay = 0,
+  ) {
+    this.hazards.push({
+      x: q.x,
+      y: q.y,
+      z: q.z,
+      source: m,
+      type,
+      radius,
+      life,
+      delay,
+      hit: false,
+    });
+  }
+  private tickHazards(dt: number) {
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      if (h.delay > 0) {
+        h.delay -= dt;
+        continue;
+      }
+      h.life -= dt;
+      if (h.life <= 0) {
+        this.hazards.splice(i, 1);
+        continue;
+      }
+      const p = this.on.hero;
+      if (
+        !h.hit &&
+        distance(h, p) < h.radius &&
+        Math.abs(h.y - p.y) < (h.type === "burst" ? 1.4 : 0.41)
+      ) {
+        h.hit = true;
+        this.on.hurtHero(h.source.def.dmg * 0.65, h.source);
+        if (p.dead) return;
+      }
+    }
+  }
+
+  private advanceAction(m: Hunter, a: Action, dt: number) {
+    const p = this.on.hero,
+      prev = stage(a, a.t);
+    a.t += dt;
+    const now = stage(a, a.t);
+    if (now === "fim") {
+      m.action = null;
+      m.cd = 0.32;
+      return;
+    }
+    if (now === "preparar") {
+      a.target = this.floor(p);
+      a.yaw = m.yaw = facing(m, p);
+      if (a.move === "jump") a.limit = Math.min(a.range, distance(m, p) + 0.3);
+    }
+    if (prev !== now && now === "travar" && m.kind === "cabra") this.signal(m, "hoof");
+    if (prev !== now && now === "eco" && a.move === "jump") {
+      this.signal(m, "howl");
+      a.target = this.floor(p);
+      a.origin = { x: m.x, y: m.y, z: m.z };
+      a.yaw = facing(m, p);
+      a.limit = Math.min(4.15, distance(m, p) + 0.75);
+      a.block = null;
+    }
+    if (now === "recuperar" || now === "eco") return;
+    if (now !== "impacto" && now !== "repetir") return;
+    const repeat = now === "repetir",
+      first = prev !== now;
+    const elapsed = Math.max(0, a.t - a.wind - (repeat ? a.echo : 0));
+    const progress = Math.min(1, (elapsed + dt) / a.active);
+    const source = m;
+    const dmg = m.def.dmg;
+    if (first) {
+      a.hit.clear();
+      m.model.strike = 1;
+      if (a.move === "blink" || (repeat && a.move === "cut")) this.signal(m, "bell");
+
+      if (a.move === "jump" && repeat) m.yaw = a.yaw;
+      if (a.move === "pool" || a.move === "swamp") {
+        if (this.canReach(m, a.target)) Object.assign(m, a.target);
+        if (m.name === "Slime de Magma") this.hazard(a.target, m, "magma", 0.56, 2);
+        if (
+          a.move === "swamp" &&
+          !this.on.world.isWater(
+            Math.floor(a.target.x),
+            Math.floor(a.target.y),
+            Math.floor(a.target.z),
+          )
+        )
+          a.recover = 1.75;
+      }
+      if (a.move === "ridge" || a.move === "blink") {
+        const stop = offset(m, a.yaw, Math.max(0, Math.min(a.range, distance(m, a.target)) - 0.82));
+        if (this.canReach(m, this.floor(stop))) Object.assign(m, this.floor(stop));
+      }
+    }
+    if (a.move === "shot") return;
+    if (["jump", "charge", "thrust"].includes(a.move) && !(repeat && m.kind === "viuvaLago")) {
+      const dest = offset(a.origin, a.yaw, a.limit * progress);
+      if (
+        !a.block &&
+        distance(dest, m) > 0.001 &&
+        !this.walk(m, dest, (a.limit * dt) / a.active + 0.02)
+      ) {
+        a.block = { ...dest, y: m.y };
+        const x = Math.floor(dest.x),
+          z = Math.floor(dest.z);
+        const tree =
+          this.on.world.treeAt(x, z) || this.cover.get(cellKey(x, Math.floor(m.y), z)) === "tronco";
+        if (a.move === "charge" && tree) {
+          if (m.kind === "galhardo" && m.phase === 2) {
+            this.removePillar(dest);
+            this.hazard(m, m, "log", 3.25, 0.34, 0.49);
+          }
+          m.daze = 1.2;
+          m.action = null;
+          m.cd = 1.2;
+          this.on.say("Preso no tronco · ataque!");
+          return;
+        }
+      }
+      if (a.move === "jump" && rankIndex(m.rank) >= 7 && progress >= 1 && !a.hit.has(-1)) {
+        a.hit.add(-1);
+        this.hazard(m, m, "ice", 1.25, 1.64);
+      }
+    }
+    if ((a.move === "fire" || a.move === "spear") && !a.block) {
+      for (let d = 0.18; d < a.range; d += 0.14) {
+        const q = offset(a.origin, a.yaw, d),
+          x = Math.floor(q.x),
+          z = Math.floor(q.z),
+          y = Math.floor(m.y + 0.9);
+        if (!this.on.world.solid(x, y, z)) continue;
+        const material = this.cover.get(cellKey(x, y, z));
+        if (material === "rachada" && a.move === "spear" && m.phase === 2) {
+          this.removePillar(q);
+          continue;
+        }
+        a.block = { ...q, y: m.y };
+        a.limit = d;
+        if (material === "escoria" && a.move === "fire") this.removePillar(q);
+        else if (material === "argila") this.removePillar(q, true);
+        else if (a.move === "fire" && (m.phase === 2 || m.kind === "caramujo")) {
+          this.signal(m, "crack");
+          this.hazard(a.block, m, "burst", 1.95, 0.29, 0.91);
+        }
+        break;
+      }
+    }
+    for (const victim of [p, ...this.mobs.filter((o) => o.alive && o.team === "ally")]) {
+      const id = "id" in victim ? victim.id : 0;
+      if (a.hit.has(id)) continue;
+      let contact = false,
+        from = a.origin;
+      switch (a.move) {
+        case "cut":
+        case "bite":
+        case "strike":
+        case "sweep":
+          contact =
+            inArc(from, a.yaw, victim, a.range, a.width) &&
+            (a.move !== "sweep" || victim.y < from.y + 0.38);
+          break;
+        case "wave":
+          contact =
+            Math.abs(distance(from, victim) - progress * a.range) < 0.58 && victim.y < from.y + 0.4;
+          break;
+        case "jump":
+        case "charge":
+        case "thrust":
+          if (repeat && m.kind === "viuvaLago")
+            contact =
+              inLine(from, a.yaw, victim, a.limit, a.width) &&
+              Math.abs(distance(from, victim) - (1 - progress) * a.limit) < 0.89;
+          else {
+            from = m;
+            contact = distance(m, victim) < 1.05;
+          }
+          break;
+        case "swamp":
+        case "pool":
+          from = a.target;
+          contact = distance(from, victim) < a.range && distance(m, from) < 0.8;
+          break;
+        case "ridge":
+        case "blink":
+          from = m;
+          contact = inArc(m, a.yaw, victim, 1.94, 100);
+          break;
+        case "shadow": {
+          const q = a.path[Math.min(a.path.length - 1, Math.floor(progress * a.path.length))] ?? m;
+          from = q;
+          contact = distance(q, victim) < 0.88;
+          if (
+            m.phase === 2 &&
+            elapsed >= 1.38 &&
+            elapsed < 1.61 &&
+            inArc(m, a.yaw, victim, 3.5, 110)
+          ) {
+            from = m;
+            contact = true;
+          }
+          break;
+        }
+        default:
+          contact = inLine(from, a.yaw, victim, a.limit, a.width);
+      }
+      if (!contact || !this.canReach(from, victim)) continue;
+      a.hit.add(id);
+      if ("id" in victim) {
+        victim.hp -= dmg;
+        if (victim.hp <= 0) this.on.killMob(victim, false);
+      } else this.on.hurtHero(dmg, source);
+      if (p.dead) return;
+    }
+  }
+
+  private drawSignals(m: Hunter) {
+    const a = m.action,
+      r = m.model,
+      w = this.warnings;
+    const state = a ? stage(a, a.t) : "fim";
+    const preparing = state === "preparar" || state === "travar";
+    const active = state === "impacto" || state === "repetir";
+    const color = active
+      ? 0xff421e
+      : state === "eco"
+        ? 0xffeca4
+        : state === "travar"
+          ? 0xff8038
+          : 0xffc875;
+    r.root.visible = true;
+    r.root.rotation.x = 0;
+    if (r.head && m.kind === "sacristao") r.head.position.y = m.daze > 0 ? 1.72 : 1.536;
+    if (r.signal) {
+      r.signal.visible =
+        !(m.kind === "vigia" && preparing) &&
+        !(m.kind === "colecionador" && (!a || a.t < a.wind + 1.14 || a.t > a.wind + 1.62));
+      r.signal.scale.setScalar(m.signal > 0 ? 1.75 : preparing ? 1.32 : 1);
+    }
+    if (r.shell) r.shell.rotation.x = preparing || active ? -0.56 : 0;
+    if (m.daze > 0 || state === "recuperar") {
+      w.draw(m, 0x94eeaa, 0.75 * m.scale);
+      r.root.rotation.x = 0.16;
+      if (m.kind === "sacristao" && a?.move === "wave") r.root.scale.y = 0.73;
+    }
+    if (!a || state === "recuperar") return;
+    const q = a.origin;
+    if (preparing && r.arms[1])
+      r.arms[1].rotation.x =
+        -(a.move === "thrust" ? 0.42 : 1.84) * Math.min(1, a.t / Math.max(0.2, a.lock));
+    if (preparing && a.move === "thrust")
+      w.draw({ ...offset(q, a.yaw, 0.91), y: q.y + 1.36 }, 0xffed93, 0.123, "orb");
+    if (a.move === "frost" && active)
+      for (let i = 0.26; i < a.limit; i += 0.4)
+        w.draw(this.floor(offset(q, a.yaw, i)), 0xaee7ff, 0.36, "orb");
+    if (a.move === "thrust" && state === "repetir")
+      w.draw(
+        { ...offset(q, a.yaw, a.limit * (1 - (a.t - a.wind - a.echo) / a.active)), y: q.y + 0.22 },
+        0xaee7ff,
+        0.46,
+        "orb",
+      );
+    if (preparing && r.head && (wolf(m.kind) || a.move === "charge")) r.head.rotation.x = 0.4;
+    if (preparing && a.move === "jump" && m.rank === "S")
+      r.root.rotation.x = Math.sin(a.t * 9) * 0.19;
+    if (preparing && m.kind === "slime") r.root.scale.multiplyScalar(1 + a.t * 0.22);
+    if (preparing && a.move === "charge")
+      for (const leg of r.legs) leg.limb.rotation.x = Math.sin(a.t * 39) * 0.22 * leg.side;
+    if (preparing && a.move === "sweep" && r.arms[0]) r.arms[0].rotation.x = -1.44;
+    if (active && a.move === "jump")
+      r.root.position.y =
+        0.53 * Math.sin(((a.t - a.wind - (state === "repetir" ? a.echo : 0)) * Math.PI) / a.active);
+    if (a.move === "cut" || a.move === "bite" || a.move === "sweep" || a.move === "strike") {
+      w.draw(q, color, a.range, "arc", a.yaw, a.width, active ? 0.73 : 0.38);
+      if (state === "eco")
+        for (let i = -1; i <= 1; i++) w.draw(q, color, a.range, "line", a.yaw + i * 0.65, 0.038);
+    } else if (a.move === "wave") {
+      w.draw(q, color, active ? Math.max(0.24, ((a.t - a.wind) / a.active) * a.range) : a.range);
+    } else if (a.move === "pool" || a.move === "swamp") {
+      w.draw(a.target, color, a.range, "disk", 0, 1, 0.33);
+      if (m.phase === 2) {
+        const fake = this.floor(offset(a.target, a.yaw + 1.57, 2.81));
+        w.draw(fake, color, a.range, "disk", 0, 1, 0.33);
+      }
+      for (let i = 0; i < 3; i++) {
+        const pos = offset(a.target, i * 2.094, (1 - (a.t % 0.65) / 0.65) * a.range);
+        w.draw({ ...pos, y: a.target.y + 0.11 }, 0x9cf9ed, 0.12, "orb");
+      }
+    } else if (a.move === "shadow") {
+      for (let i = 0; i < a.path.length; i += 12) w.draw(a.path[i], 0xd7b3ff, 0.119, "disk");
+      const trace = a.path[Math.max(0, Math.floor((a.t - a.wind) * 60))];
+      if (trace && active) w.draw({ ...trace, y: trace.y + 0.47 }, 0xc881ff, 0.52, "orb");
+      if (m.phase === 2 && a.t > a.wind + 0.58 && a.t < a.wind + 1.62)
+        w.draw(m, 0xffae59, 3.5, "arc", a.yaw, 110, 0.41);
+    } else {
+      w.draw(q, color, a.limit, "line", a.yaw, a.width, active ? 0.63 : 0.31);
+      if (a.move === "blink" || a.move === "ridge") {
+        if (preparing) r.root.visible = false;
+        for (let i = 0.3; i < Math.min(a.range, distance(q, a.target)); i += 0.47) {
+          const pos = this.floor(offset(q, a.yaw, i));
+          w.draw(pos, color, 0.13, a.move === "ridge" ? "orb" : "disk");
+        }
+      }
+      if (a.move === "fire" && active)
+        for (let i = 0.5; i < a.limit; i += 0.51)
+          w.draw({ ...offset(q, a.yaw, i), y: q.y + 0.68 }, 0xff7936, 0.39, "orb", 0, 1, 0.77);
+    }
+  }
+}

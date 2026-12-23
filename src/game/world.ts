@@ -1425,6 +1425,7 @@ export class World {
   /** Chão e construção. A câmera atravessa árvore, mas não parede. */
   wall(x: number, y: number, z: number): boolean {
     if (y < 0) return true;
+    if (this.blockers.size && this.blockers.has(cellKey(x,y,z))) return true;
     const m = this.cell(x, y, z);
     if (!m) return false;
     const kind = DEFS[m].kind;

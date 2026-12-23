@@ -36,7 +36,8 @@ export type Host = {
   arm: () => Arm | null;
   /** Velocidade de agora no chão, em blocos por segundo. */
   pace: () => number;
-  hurtMob: (m: Mob, dmg: number, kx: number, kz: number) => number;
+  hurtMob: (m: Mob, dmg: number, kx: number, kz: number, basic?: boolean, heavy?: boolean) => number;
+  canReach: (m: Mob) => boolean;
   pushMob: (m: Mob, dx: number, dz: number) => void;
   slide: (dx: number, dz: number) => void;
   floor: (x: number, z: number, y: number) => number;
@@ -283,14 +284,14 @@ export class Combat {
   }
 
   /** O golpe básico passa: corta em volta ou solta o tiro. */
-  land(i: number, aim: { fx: number; fz: number; dist: number; x: number; z: number } | null = null) {
+  land(i: number, aim: { fx: number; fz: number; dist: number; x: number; z: number } | null = null, strength = 1) {
     const { p, vfx } = this.h;
     const b = this.basic;
     const fx = -Math.sin(p.yaw);
     const fz = -Math.cos(p.yaw);
-    let mul = b.mul[i % b.mul.length] * (this.faint ? 0.55 : 1);
+    let mul = b.mul[i % b.mul.length] * (this.faint ? 0.55 : 1) * strength;
     const aimed = aim !== null && aim.dist < 20 && aim.fx * fx + aim.fz * fz > 0.2;
-    const src: Src = { power: this.basePower(), dom: false, ult: false, hue: this.cls.hue, fx: aimed ? aim.fx : fx, fz: aimed ? aim.fz : fz, ax: aim?.x ?? 0, az: aim?.z ?? 0, aimed };
+    const src: Src = { power: this.basePower(), dom: false, ult: false, hue: this.cls.hue, fx: aimed ? aim.fx : fx, fz: aimed ? aim.fz : fz, ax: aim?.x ?? 0, az: aim?.z ?? 0, aimed, charged: strength > 2 };
     if (this.enchanted > 0) {
       this.enchanted--;
       mul *= 1.7;
@@ -307,6 +308,7 @@ export class Combat {
     }
     let n = 0;
     for (const m of this.inside(p.x, p.z, b.range, b.arc, fx, fz)) {
+      if (!this.h.canReach(m)) continue;
       this.strike(m, src, mul * (n > 2 ? 0.7 : 1), { basic: true, first: n === 0, st: blow ? "stun" : b.st, t: blow ? 1 : undefined });
       n++;
     }
@@ -353,6 +355,14 @@ export class Combat {
     const { p, vfx } = this.h;
     const dom = this.doms[i];
     if (this.again(i)) return this.follow(dom, aim);
+    const finisher = dom.acts.find(a => a.k === "execute");
+    if (finisher) {
+      const range = Math.max(finisher.r ?? 3.5, dom.acts.find(a => a.k === "blink")?.d ?? 0);
+      if (!this.inside(p.x,p.z,range,-1,aim.fx,aim.fz).some(m=>this.h.canReach(m))) {
+        this.h.say(`Sem alvo livre a ${range.toLocaleString("pt-BR")} blocos.`);
+        return true;
+      }
+    }
     this.stages = null;
     const cost = this.costOf(i);
     if (!this.canPay(i)) {
@@ -484,7 +494,7 @@ export class Combat {
       }
       case "execute": {
         const hits = this.inside(p.x, p.z, a.r ?? 3.5, a.look === "spin" ? -1 : 0, fx, fz).sort((x, y) => x.hp / x.max - y.hp / y.max).slice(0, a.n ?? 1);
-        for (const o of hits) this.strike(o, src, m * (o.hp / o.max < 0.35 ? 2 : 1), a);
+        for (const o of hits) if (this.h.canReach(o)) this.strike(o, src, m * (o.hp / o.max < 0.4 ? 2 : 1), a);
         if (hits.length) {
           this.h.freezeFrame(0.09);
           this.h.shake(0.3);
@@ -733,7 +743,8 @@ export class Combat {
     if (o.basic && o.first && (id === "paladino" || id === "runico")) this.gainPip(1);
     if (id === "monge") this.gainPip(o.basic ? 1 : 0, 2.2);
     const knock = (o.knock ?? 0) * (1 - poise * 0.85);
-    const dealt = this.h.hurtMob(m, src.power * k, kx, kz);
+    const dealt = this.h.hurtMob(m, src.power * k, kx, kz, o.basic, src.charged);
+    if (dealt <= 0) return 0;
     this.arts.felt(m, dealt);
     if (o.up && m.alive) this.arts.toss(m, o.up, src);
     if (o.basic && o.first) this.arts.struck(m);

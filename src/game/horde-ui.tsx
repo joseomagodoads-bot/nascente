@@ -74,6 +74,9 @@ function bloodWord(n: number): string {
 
 function Species({ row, save }: { row: SpawnRow; save: Save }) {
   const m = MONSTERS[row.kind];
+  const threat = save.threat[MONSTER_KINDS.indexOf(row.kind)] ?? 0;
+  const ceiling = Math.min(RANKS.length-1,RANKS.indexOf(row.max)+Math.min(3,Math.floor(threat/6)));
+  const next = [6,8,12,18].find(n=>n>threat && ceiling < RANKS.length-1);
   return (
     <li className="border-t border-line py-2">
       <p className="flex justify-between gap-2 text-sm text-fg">
@@ -87,7 +90,7 @@ function Species({ row, save }: { row: SpawnRow; save: Save }) {
       <p className="text-xs leading-snug text-muted">{m.line}</p>
       <p className="mt-0.5 text-xs leading-snug text-fg/75">{m.skills.map((s) => s.name).join(" · ")}</p>
       {m.blind && <p className="mt-0.5 text-xs text-muted">Cego: caça só pelo barulho. Pare e ele perde você.</p>}
-      <p className="mt-0.5 text-xs text-accent">{bloodWord(save.threat[MONSTER_KINDS.indexOf(row.kind)] ?? 0)}</p>
+      <p className="mt-0.5 text-xs text-accent">Ameaça {threat} · {bloodWord(threat)} · até {RANKS[ceiling]}{next ? ` · ${next===8?"bônus":"teto"} em ${next}` : ""}</p>
     </li>
   );
 }

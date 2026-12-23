@@ -43,6 +43,14 @@ export function createAudio() {
     hit() {
       tone(210, 0.07, "square", 0.035);
     },
+    signal(kind: "bell" | "hoof" | "howl" | "crack") {
+      if (kind === "bell") {
+        tone(586, 0.58, "sine", 0.09);
+        tone(1181, 0.39, "sine", 0.034);
+      } else if (kind === "howl") tone(234, 0.54, "triangle", 0.06, 247);
+      else if (kind === "hoof") tone(134, 0.13, "square", 0.038, -74);
+      else tone(185, 0.22, "sawtooth", 0.044, -126);
+    },
     swing(heavy: boolean) {
       tone(heavy ? 240 : 330, heavy ? 0.16 : 0.1, "sine", 0.03, heavy ? -160 : -200);
     },

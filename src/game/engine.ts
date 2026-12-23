@@ -24,6 +24,9 @@ import { SITES } from "@/game/structures";
 import { MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, LIMIT, World } from "@/game/world";
 import { CLASSES, MONSTER_KINDS, RANK_COLOR, STAGES, defOf, lootOf, mobXp, stageIndex } from "@/game/bestiary";
 import { Horde, type Mob } from "@/game/horde";
+import { capacity, distance, facing, hunts, offset, refuge, stage, type Source } from "./hunts/rules";
+import type { Mode } from "./hunts/encounters";
+import type { BiomeId } from "./content";
 import { Works, type Done, type Target } from "@/game/works";
 import { dropGroup } from "@/game/props";
 import { classById } from "@/game/classes";
@@ -89,7 +92,7 @@ const MOB_SIGHT = 88;
 const MOB_OPEN = 80;
 const RUN_SPEED = 5.7;
 const HERO_R = 0.3;
-const MOB_POOL = 22;
+const CAMP = { x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z };
 /** Raio de paz em volta da fogueira. */
 const CAMP_R = 13;
 /** Por quanto tempo um botão apertado cedo demais ainda vale. */
@@ -109,7 +112,7 @@ const SPRINT_COST = 17;
 /** Cor do respingo e das bolhas. */
 const FOAM = 0xdff4f8;
 
-type Wish = { kind: "attack" | "skill" | "jump" | "dodge"; until: number; skill: number; aim: { x: number; y: number } | null };
+type Wish = { kind: "attack" | "skill" | "jump" | "dodge"; charged?: boolean; until: number; skill: number; aim: { x: number; y: number } | null };
 
 export class NascenteEngine {
   readonly save: Save;
@@ -154,6 +157,12 @@ export class NascenteEngine {
   private readonly bursts: Bursts;
   private readonly fireLight: THREE.PointLight;
   private wish: Wish | null = null;
+  private chargeStart: number | null = null;
+  private charged = false;
+  private strength = 1;
+  private precision = 0;
+  private relicReady = 0;
+  private pendingReturn = "";
   private camPitch = CAM_PITCH;
   private camSide = 0;
   private camLift = 0;
@@ -228,9 +237,6 @@ export class NascenteEngine {
   private readonly req = { attack: false, skill: -1, jump: false, place: false, brk: false, build: false, dodge: false, lock: false };
   private velX = 0;
   private velZ = 0;
-  private lastIX = 0;
-  private lastIY = 0;
-  private lastStickAt = -1;
   private dodgeAim: { x: number; y: number } | null = null;
   private readonly trail: { age: number; tip: THREE.Vector3; mid: THREE.Vector3 }[] = [];
   private trailGeo!: THREE.BufferGeometry;
@@ -419,7 +425,8 @@ export class NascenteEngine {
       hero: this.player,
       bait: (x, z) => this.combat?.arts.bait(x, z) ?? null,
       noise: () => (this.player.poseT > 0 || this.player.rollT > 0 || this.sprinting ? 1.6 : Math.min(1, this.planar / RUN_SPEED)),
-      hurtHero: (amount, by, soft) => this.hurtPlayer(amount, by, soft),
+      hurtHero: (amount, by, soft, source) => this.hurtPlayer(amount, by, soft, undefined, source),
+      protectedAt: (point) => refuge(point, CAMP),
       hurtMob: (m, dmg, kx, kz) => this.hurtMob(m, dmg, kx, kz),
       killMob: (m, byPlayer) => this.killMob(m, byPlayer),
       slide: (b, dx, dz, r) => this.slide(b, dx, dz, r),
@@ -525,7 +532,8 @@ export class NascenteEngine {
       soul: () => this.save.soul,
       arm: () => this.arm,
       pace: () => this.planar,
-      hurtMob: (m, dmg, kx, kz) => this.hurtMob(m, dmg, kx, kz),
+      canReach: (m) => Math.abs(this.player.y - m.y - m.alt) < 1.65 && this.inSight(m),
+      hurtMob: (m, dmg, kx, kz, basic, heavy) => this.hurtMob(m, dmg, kx, kz, basic, heavy),
       pushMob: (m, dx, dz) => this.pushMob(m, dx, dz),
       slide: (dx, dz) => this.slide(this.player, dx, dz, HERO_R),
       floor: (x, z, y) => this.world.floorY(x, z, y + 1.05),
@@ -610,11 +618,16 @@ export class NascenteEngine {
     this.rehearsal = new Rehearsal(this.scene, [defOf("lobo").look, defOf("fantasma").look]);
 
     this.onKeyDown = (e) => {
+      if (e.code === "KeyF" && !e.repeat && !this.paused) this.beginAttack();
       if (e.code === "Space" || e.code.startsWith("Arrow") || e.code === "KeyB") e.preventDefault();
       this.keys.add(e.code);
     };
-    this.onKeyUp = (e) => this.keys.delete(e.code);
+    this.onKeyUp = (e) => {
+      this.keys.delete(e.code);
+      if (e.code === "KeyF") this.releaseAttack();
+    };
     this.onBlur = () => {
+      this.resetIntent();
       this.keys.clear();
       this.holdRun = this.holdWork = this.holdMain = this.holdJump = false;
       this.mouseEdge = 0;
@@ -686,12 +699,13 @@ export class NascenteEngine {
       else this.req.attack = true;
     };
     this.onMouseUp = (e) => {
-      if (e.button === 0) this.holdMain = false;
+      if (e.button === 0) {this.holdMain = false; this.releaseAttack();}
     };
     this.onMouseDown = (e) => {
       if (e.button === 0) this.holdMain = true;
       if (!this.mouseHeld && !this.mouseFree) return;
       e.preventDefault();
+      if (e.button === 0 && !this.build) {this.beginAttack();return;}
       this.mouseAct(e.button);
     };
     this.onMouseLock = () => {
@@ -751,7 +765,7 @@ export class NascenteEngine {
     this.resize();
     this.timer.connect(document);
     this.terrain.warm(this.player.x, this.player.z);
-    for (let i = 0; i < 14; i++) this.horde.spawnWild(true);
+    for (let i = 0; i < capacity(this.player.level); i++) this.horde.spawnWild(true);
     window.__controlsTest = {
       getYaw: this.boundYaw,
       getSpeed: () => this.planar,
@@ -850,6 +864,23 @@ export class NascenteEngine {
   requestAttack() {
     this.req.attack = true;
   }
+  private resetIntent() {
+    this.wish = this.dodgeAim = this.chargeStart = null;
+    this.req.attack = this.req.dodge = this.charged = false;
+    this.precision = 0;
+  }
+  beginAttack() {
+    if (this.paused || this.player.dead || this.build) return;
+    if (this.works.target && this.lock < 0) this.requestAttack();
+    else this.chargeStart ??= this.t;
+  }
+  releaseAttack(cancel = false) {
+    if (this.chargeStart !== null && !cancel && !this.paused && !this.build) {
+      this.charged = this.t - this.chargeStart >= 0.38;
+      this.requestAttack();
+    }
+    this.chargeStart = null;
+  }
   requestSkill(i: number) {
     this.req.skill = i;
   }
@@ -944,6 +975,8 @@ export class NascenteEngine {
   }
 
   reborn(soul: Soul) {
+    this.horde.clearPopulation();
+    this.build = false;
     this.save.soul = soul;
     this.save.level = 1;
     this.save.xp = 0;
@@ -1119,6 +1152,7 @@ export class NascenteEngine {
   }
 
   private putPlayer(x: number, z: number) {
+    this.resetIntent();
     const p = this.player;
     p.x = p.ox = x;
     p.z = p.oz = z;
@@ -1174,7 +1208,7 @@ export class NascenteEngine {
       this.camYaw -= 1.7 * dt;
       this.camFree = 0.35;
     }
-    if (this.edge("KeyF")) this.req.attack = true;
+    if (this.edge("KeyF") && this.probe) this.req.attack = true;
     for (let i = 0; i < 9; i++) {
       if (!this.edge(`Digit${i + 1}`)) continue;
       if (this.build) this.selectBlock(i);
@@ -1198,6 +1232,8 @@ export class NascenteEngine {
     if (this.build && this.edge("KeyT") && !this.works.mine()) this.claimHere();
 
     if (this.req.build) {
+      this.resetIntent();
+      this.player.striking = false;
       this.build = !this.build;
       this.say(this.build ? "Construção" : "Combate");
     }
@@ -1255,11 +1291,12 @@ export class NascenteEngine {
       }
     }
     this.updateBolts(dt);
+    const hunt = this.horde.hunts.active;
+    if (hunt && !p.dead && (this.pendingReturn || distance(hunt.center, p) > 12)) this.leaveHunt();
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
       this.spawnT = 1.1;
-      const cap = 14 + Math.min(MOB_POOL - 14, Math.floor(p.level / 2));
-      if (this.horde.wildCount() < cap) this.horde.spawnWild();
+      if (!p.dead && this.horde.wildCount() < capacity(p.level)) this.horde.spawnWild();
     }
 
     this.req.attack = false;
@@ -1314,10 +1351,11 @@ export class NascenteEngine {
    */
   private takeWish() {
     const until = this.t + BUFFER;
-    if (this.req.attack) this.wish = { kind: "attack", until, skill: 0, aim: null };
+    if (this.req.attack) this.wish = { kind: "attack", charged: this.charged, until, skill: 0, aim: null };
+    this.charged = false;
     if (this.req.skill >= 0) this.wish = { kind: "skill", until, skill: this.req.skill, aim: null };
     if (this.req.jump) this.wish = { kind: "jump", until, skill: 0, aim: null };
-    if (this.req.dodge) this.wish = { kind: "dodge", until, skill: 0, aim: this.dodgeAim };
+    if (this.req.dodge) this.wish = { kind: "dodge", until: this.t + 0.12, skill: 0, aim: this.dodgeAim ?? this.readStick() };
     this.dodgeAim = null;
     const w = this.wish;
     if (!w) return;
@@ -1326,7 +1364,7 @@ export class NascenteEngine {
       return;
     }
     let done = false;
-    if (w.kind === "attack") done = this.basicAttack();
+    if (w.kind === "attack") done = this.basicAttack(w.charged);
     else if (w.kind === "skill") done = this.cast(w.skill);
     else if (w.kind === "dodge") done = this.startRoll(w.aim);
     else done = this.jump();
@@ -1418,11 +1456,6 @@ export class NascenteEngine {
     const p = this.player;
     const race = raceById(this.save.soul.race);
     const inp = this.readStick();
-    if (inp.len > 0.2) {
-      this.lastIX = inp.x;
-      this.lastIY = inp.y;
-      this.lastStickAt = this.t;
-    }
     const ox = p.x;
     const oz = p.z;
     const oldYaw = p.yaw;
@@ -1646,9 +1679,9 @@ export class NascenteEngine {
     const aloft = p.air > 0.12;
     if (aloft && (p.airDodge || p.leapT > 0 || this.combat.casting)) return false;
     // Um dom pode ser cortado depois que a primeira parte já saiu; golpe comum, só no fim.
-    if (p.poseT > 0.24 && p.poseT < CANCEL_AT) return false;
-    let dir = aim ?? this.readStick();
-    if (Math.hypot(dir.x, dir.y) < 0.22 && this.t - this.lastStickAt < 0.18) dir = { x: this.lastIX, y: this.lastIY };
+    if (!p.striking && p.poseT > 0.24 && p.poseT < CANCEL_AT) return false;
+    this.chargeStart = null;
+    const dir = aim ?? this.readStick();
     if (this.swim.afloat) return this.dart(dir);
     const still = Math.hypot(dir.x, dir.y) < 0.22;
     p.rollBack = still && !aloft;
@@ -1867,7 +1900,7 @@ export class NascenteEngine {
   }
 
   /** Arma o golpe. O dano só sai quando a lâmina passa, em `landStrike`. */
-  private basicAttack(): boolean {
+  private basicAttack(charged = false): boolean {
     const p = this.player;
     if (this.works.target && !this.build && this.lock < 0) return this.startWork();
     if (p.attackCd > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || this.combat.casting || this.combat.arts.busy) return false;
@@ -1887,14 +1920,18 @@ export class NascenteEngine {
     const see = basic.shot ? basic.range : Math.max(3.6, basic.range + 1.2);
     const aim = this.facePrey(see);
     if (aim.dist < see) p.yaw = Math.atan2(-aim.fx, -aim.fz);
-    this.playClip(blow.clip, blow.dur);
+    const counter = this.precision > this.t && !charged;
+    this.strength = charged ? 2.1 : counter ? 1.55 : 1;
+    this.precision = 0;
+    this.playClip(blow.clip, blow.dur * (counter ? 0.7 : 1));
     p.left = blow.left;
     this.swingAt = blow.i;
     if (blow.stam) this.spend(blow.stam);
-    this.audio.swing(blow.heavy);
+    this.audio.swing(blow.heavy || charged);
     this.toil = null;
     p.striking = true;
     p.lunge = basic.shot ? 0 : aim.dist < see ? Math.max(0, Math.min(1.4, aim.dist - basic.range * 0.55)) : 0.45;
+    if (counter && !basic.shot) p.lunge += 0.75;
     p.lungeX = aim.fx;
     p.lungeZ = aim.fz;
     return true;
@@ -1904,7 +1941,8 @@ export class NascenteEngine {
     const p = this.player;
     p.striking = false;
     const c = this.combat;
-    c.land(this.swingAt, c.basic.shot ? this.facePrey(c.basic.range + 1) : null);
+    c.land(this.swingAt, c.basic.shot ? this.facePrey(c.basic.range + 1) : null, this.strength);
+    this.strength = 1;
   }
 
   private cast(index: number): boolean {
@@ -1943,8 +1981,25 @@ export class NascenteEngine {
     b.mesh.visible = true;
   }
 
-  private hurtMob(m: Mob, dmg: number, kx: number, kz: number): number {
-    if (!m.alive || m.team !== "wild") return 0;
+  private hurtMob(m: Mob, dmg: number, kx: number, kz: number, basic = false, heavy = false): number {
+    if (!m.alive || m.team !== "wild" || refuge(this.player,CAMP) || refuge(m,CAMP)) return 0;
+    if (m.kind === "bandido" && basic) {
+      if (heavy) {
+        if ((m.guard ?? 0) >= 2) {m.stun = 0.85; this.say("Guarda quebrada");}
+        m.guard = 0;
+      } else if ((m.guard ?? 0) >= 2) {this.say("Segure e solte o ataque para quebrar a guarda.");return 0;}
+      else m.guard = (m.guard ?? 0) + 1;
+    }
+    if (this.horde.hunts.custom(m)) {
+      if (m.daze > 0 && m.kind === "sacristao") { dmg *= 2.3; m.daze = 0; this.say("Crítico no elmo"); }
+      else if (m.action && stage(m.action, m.action.t) === "recuperar") {
+        dmg *= 1.25;
+        if (heavy && m.kind === "sacristao" && (m.strain += 35) >= 100) {
+          m.strain = 0; m.daze = 1.8; m.action = null; this.audio.stagger();
+        }
+      }
+      if (this.horde.hunts.active?.mode === "training") {m.hurt = 0.12;return 0;}
+    }
     const real = this.horde.soften(m, dmg);
     if (real <= 0) return 0;
     const dealt = Math.max(1, real);
@@ -1952,7 +2007,7 @@ export class NascenteEngine {
     m.hurt = 0.12;
     const len = Math.hypot(kx, kz) || 1;
     const push = 0.35 * (1 - m.poise);
-    this.pushMob(m, (kx / len) * push, (kz / len) * push);
+    if (!this.horde.hunts.custom(m)) this.pushMob(m, (kx / len) * push, (kz / len) * push);
     this.horde.struck(m, dealt);
     this.bursts.emit(m.x, m.y + m.alt + m.crown * m.scale * 0.55, m.z, { n: 7, color: 0xffe2b0, size: 0.09, speed: 3.4, up: 2, life: 0.32, spread: 0.2, fall: 7 });
     this.floatAt(m.x, m.y + m.alt + m.crown * m.scale * (m.boss ? 0.6 : 1), m.z, `${Math.round(dealt)}`, m.daze > 0 ? "#ffe7a3" : "#f3ead7");
@@ -1978,10 +2033,10 @@ export class NascenteEngine {
     this.floatAt(m.x, m.y + m.crown * m.scale * 0.8 + 0.3, m.z, `+${gain} xp`, "#e2b341");
     const ix = Math.floor(m.x);
     const iz = Math.floor(m.z);
-    const drop = blockIndex(biomeDrop(this.world.biomeId(ix, iz)));
-    this.save.bag[drop] = Math.min(200, (this.save.bag[drop] ?? 0) + (race === "goblin" ? 2 : 1));
-    if (Math.random() < 0.45) this.save.bag[1] = Math.min(200, this.save.bag[1] + 1);
-    if (Math.random() < 0.3) this.save.bag[2] = Math.min(200, this.save.bag[2] + 1);
+    const drop = biomeDrop(this.world.biomeId(ix, iz));
+    give(this.save, `b:${drop}`, race === "goblin" ? 2 : 1);
+    if (Math.random() < 0.45) give(this.save,"b:madeira",1);
+    if (Math.random() < 0.3) give(this.save,"b:pedra",1);
     if (!m.minion) {
       const deep = this.world.caveAt(m.x, m.y + 0.5, m.z);
       lootOf(m.def, m.rank, deep, m.boss).forEach((l, i) => this.works.gain(l.ore, l.n, m.x, m.y + 1.2 + i * 0.4, m.z));
@@ -1991,16 +2046,37 @@ export class NascenteEngine {
     this.gainXp(gain);
     if (this.arm?.perk === "sol") this.combat.mend(this.player.maxHp * 0.08);
     if (!m.boss) m.wait = 7 + Math.random() * 6;
+    const duel = this.horde.hunts.active;
+    if (duel?.enemy === m) {
+      const {region, mode} = duel;
+      this.pendingReturn = "Duelo concluído";
+      if (mode === "boss") {
+        const wins = this.save.victories ??= [];
+        if (!wins.includes(region)) wins.push(region);
+        this.pendingReturn = `Vitória · ${hunts[region].reward}`;
+      } else if (mode === "lesson") {
+        const lessons = this.save.lessons ??= {};
+        lessons[region] = (lessons[region] ?? 0) + 1;
+      } else if (mode === "rival") {
+        delete this.save.rivals?.[region];
+        this.save.trophies = (this.save.trophies ?? 0) + 1;
+        const index = MONSTER_KINDS.indexOf(m.kind);
+        if (index >= 0) this.save.threat[index] = Math.max(0,this.save.threat[index]-2);
+        this.pendingReturn = "Revanche · troféu obtido";
+      }
+    }
   }
 
   /** `soft`: veneno, fogo e sopro. Dói sem empurrar nem dar o instante intocável. */
-  private hurtPlayer(amount: number, killer: Mob | null, soft = false, cause = "O veneno") {
+  private hurtPlayer(amount: number, killer: Mob | null, soft = false, cause = "O veneno", source?: Source) {
     const p = this.player;
-    if (p.dead) return;
-    if (killer && this.rollSafe()) {
+    if (p.dead || refuge(p, CAMP) || this.pendingReturn) return;
+    if ((killer || source) && this.rollSafe()) {
+      if (!soft) this.precision = this.t + 0.86;
       if (!soft) this.combat.dodged();
       return;
     }
+    if (this.horde.hunts.active?.mode === "training") {this.say("Treino · golpe recebido");return;}
     if (!soft && this.combat.arts.parried(killer)) return;
     if (p.invuln > 0 && !soft) return;
     const dealt = this.combat.absorb(amount, soft ? null : killer);
@@ -2029,24 +2105,31 @@ export class NascenteEngine {
     }
     if (p.hp <= 0 && this.combat.refuseDeath()) return;
     if (p.hp <= 0) {
-      const name = killer ? (killer.boss ? killer.name : `${killer.name} ${killer.rank}`) : cause;
+      const name = source ? `${source.name} ${source.rank} · ${source.move}` : killer ? (killer.boss ? killer.name : `${killer.name} ${killer.rank}`) : cause;
+      if (source || killer) this.onPlayerKilledBy(killer, source);
       this.killPlayer(`${name} ficou com você.`);
-      if (killer) this.onPlayerKilledBy(killer);
     }
   }
 
-  private onPlayerKilledBy(killer: Mob) {
-    const idx = MONSTER_KINDS.indexOf(killer.kind);
+  private onPlayerKilledBy(killer: Mob | null, source?: Source) {
+    const idx = MONSTER_KINDS.indexOf(source?.kind ?? killer?.kind ?? "");
     if (idx < 0) return;
     this.save.threat[idx] = (this.save.threat[idx] ?? 0) + 1;
     // Quem mata um herói evolui na hora.
+    if (!killer?.alive || killer.boss || this.horde.hunts.custom(killer)) return;
     this.horde.heroFell(killer);
+    const region = this.horde.hunts.active?.region ?? killer.def.biome;
+    const rivals = this.save.rivals ??= {};
+    if (!rivals[region] || this.horde.hunts.active?.mode === "rival") {
+      rivals[region] = { kind:killer.kind, rank:killer.rank, level:killer.level, x:killer.x, z:killer.z, name:rivals[region]?.name ?? `${killer.name} · Cicatriz ${killer.id}` };
+    }
   }
 
   private killPlayer(text: string) {
     const p = this.player;
     if (p.dead) return;
     p.dead = true;
+    this.resetIntent();
     p.hp = 0;
     p.deadT = 2.6;
     p.fall = DEATHS[Math.floor(Math.random() * DEATHS.length)];
@@ -2061,6 +2144,7 @@ export class NascenteEngine {
   }
 
   private respawn() {
+    if (this.horde.hunts.active) this.horde.clearPopulation();
     const p = this.player;
     p.dead = false;
     p.hp = p.maxHp;
@@ -2077,6 +2161,7 @@ export class NascenteEngine {
   }
 
   private pushMob(m: Mob, dx: number, dz: number) {
+    if (this.horde.hunts.custom(m)) return;
     this.slide(m, dx, dz, MOB_R);
   }
 
@@ -2092,6 +2177,7 @@ export class NascenteEngine {
       const iz = Math.floor(b.z);
       let dead = b.life <= 0 || this.world.solid(ix, iy, iz);
       for (const m of this.mobs) {
+        if (dead) break;
         if (!m.alive || m.team !== "wild" || this.horde.gone(m)) continue;
         if (Math.hypot(m.x - b.x, m.z - b.z) < b.radius + m.scale * 0.35 && Math.abs(m.y + m.alt * 0.5 + 0.8 * Math.max(1, m.scale * 0.8) - b.y) < 1.2 + m.scale * 0.4 + m.alt * 0.5) {
           this.hurtMob(m, b.dmg, b.vx, b.vz);
@@ -2212,7 +2298,7 @@ export class NascenteEngine {
     if (!law.ok) return this.refuse(law.why);
     const got = this.world.breakCell(cell.x, cell.y, cell.z);
     if (got === null) return;
-    this.save.bag[got] = Math.min(200, (this.save.bag[got] ?? 0) + 1);
+    give(this.save, `b:${BLOCKS[got].id}`, 1);
     this.terrain.touch(cell.x, cell.z);
     this.audio.place();
   }
@@ -2435,7 +2521,7 @@ export class NascenteEngine {
 
     // Alvo grande pede mais distância; a queda também se afasta um pouco.
     const tall = foe ? foe.crown * foe.scale : 0;
-    const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9) + (p.dead ? 1.2 : 0);
+    const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9) + (p.dead ? 1.2 : this.horde.hunts.active ? 1.45 : 0);
     this.camFar += (far - this.camFar) * ease(3);
     this.camSlope += (this.slopeAhead(x, y, z) - this.camSlope) * ease(2.2);
 
@@ -2837,11 +2923,22 @@ export class NascenteEngine {
     ctx.fillStyle = "#2c6076";
     ctx.fillRect(0, 0, w, w);
     this.terrain.drawMap(ctx, left, top, MAP_SPAN, w);
+    for (const r of Object.values(this.save.rivals ?? {})) {
+      if (!r) continue;
+      ctx.strokeStyle = "#f8adff";
+      ctx.strokeRect((r.x-left)*k-3,(r.z-top)*k-3,6,6);
+      if (this.save.victories?.includes("trevas")) {
+        ctx.beginPath();ctx.moveTo(w/2,w/2);ctx.lineTo((r.x-left)*k,(r.z-top)*k);ctx.stroke();
+      }
+    }
     for (const m of this.mobs) {
       // O secreto não se entrega no mapa enquanto dorme.
       if (!m.alive || m.team !== "wild" || (m.boss?.secret && m.asleep > 0.5)) continue;
       ctx.fillStyle = RANK_COLOR[m.rank];
       ctx.fillRect((m.x - left) * k - 1.5, (m.z - top) * k - 1.5, 3, 3);
+      if (refuge(p,CAMP) && this.save.victories?.includes("floresta") && m.kind.startsWith("lobo")) {
+        ctx.strokeStyle="#ffcd87";ctx.beginPath();ctx.moveTo(w/2,w/2);ctx.lineTo((m.x-left)*k,(m.z-top)*k);ctx.stroke();
+      }
     }
     // Covis perto daqui: losango cheio se o boss está lá, escuro se foi vencido há pouco.
     for (const l of this.horde.lairs()) {
@@ -2921,6 +3018,72 @@ export class NascenteEngine {
     return this.horde.lairs();
   }
 
+  startHunt(region: BiomeId, mode: Mode) {
+    const p = this.player;
+    if (p.dead || this.horde.rival() || !refuge(p,CAMP)) return;
+    if (mode === "training" && !this.save.victories?.includes("sagrado")) return;
+    if (mode === "training") {region = "sagrado";this.save.bell = true;}
+    const rival = mode === "rival" ? this.save.rivals?.[region] : undefined;
+    if (mode === "rival" && !rival) return;
+    const lair = this.world.lairs.find(l=>l.biome===region)!;
+    // Reuse the flat biome arena, never the obsolete 112-block map coordinates.
+    const center = {x:lair.x+0.5,z:lair.z+0.5};
+    const clear = (q:{x:number;z:number}) => {
+      const y = this.world.standY(q.x,q.z);
+      return y!==null && !this.world.isWater(Math.floor(q.x),y,Math.floor(q.z)) ? {...q,y} : null;
+    };
+    const origin = clear(center);
+    const directions = [0,1,-1,2,-2,3,-3,4];
+    const entry = origin && directions.map(i=>clear(offset(center,Math.PI+i*Math.PI/4,4.5)))
+      .find(q=>q && Math.abs(q.y-origin.y)<=1 && this.world.sees(q.x,q.y+1,q.z,origin.x,origin.y+1,origin.z));
+    if (!origin || !entry) {this.say("A entrada da arena está obstruída.");return;}
+    this.build = false;
+    this.combat.clear();
+    for (const bolt of this.bolts) bolt.alive = false;
+    this.holdTool(null);
+    this.terrain.warm(entry.x,entry.z);
+    this.putPlayer(entry.x,entry.z);
+    p.yaw = p.face = this.camYaw = facing(entry, origin);
+    this.camPitch=0.42;
+    this.horde.beginHunt(region,mode,origin);
+    this.lock = this.horde.rival()!.id;
+    this.rival = this.lock;
+    this.hidden=0;
+    this.pace.hush(3);
+    this.say(mode === "lesson" ? "Segure o ataque e solte para um golpe pesado" : mode === "training" ? "Treino sem dano" : this.horde.rival()!.name);
+    this.persist();
+  }
+
+  leaveHunt() {
+    if (!this.horde.hunts.active || this.player.dead) return;
+    this.horde.clearPopulation();
+    this.build = false;
+    this.travel(SPAWN_X,SPAWN_Z,0);
+    const result=this.pendingReturn;
+    this.pendingReturn="";
+    this.say(result || "De volta à fogueira");
+  }
+
+  useRelic(region: BiomeId) {
+    if (!this.build || this.t < this.relicReady || !this.save.victories?.includes(region)) return;
+    const p=this.player;
+    const q=offset(p,p.yaw,2);
+    if (region === "vulcao" || region === "deserto") {
+      if (!this.horde.hunts.active) return this.say("Use a cobertura em uma caçada.");
+      this.horde.hunts.pillar(q,region === "vulcao" ? "escoria" : "argila");
+    } else if (region === "pantano" || region === "gelo") {
+      for(let i=1;i<=(region === "gelo"?1:3);i++) {
+        const x=Math.floor(p.x)-Math.round(Math.sin(p.yaw))*i;
+        const z=Math.floor(p.z)-Math.round(Math.cos(p.yaw))*i;
+        const y=Math.floor(p.y);
+        if(!this.works.may("place",x,y,z).ok)break;
+        if(this.world.placeCell(x,y,z,blockIndex(region === "gelo" ? "gelo" : "madeira"))) this.terrain.touch(x,z);
+      }
+    }
+    this.relicReady=this.t+3;
+    this.say(hunts[region].reward);
+  }
+
   nearby() {
     if (this.player.dead || this.build || this.horde.rival()) return undefined;
     return contactAt(this.world, this.player);
@@ -2988,6 +3151,13 @@ export class NascenteEngine {
     const biomeId = this.world.biomeId(p.x, p.z);
     const biome = BIOMES.find((b) => b.id === biomeId) ?? BIOMES[0];
     const target = p.dead ? null : this.focusMob();
+    const duel = this.horde.hunts.active;
+    const enemy = duel?.enemy ?? target;
+    const hunter = enemy && this.horde.hunts.custom(enemy) ? enemy : null;
+    const action = hunter?.action;
+    const warning = enemy?.daze ? "Vulnerável · ataque agora" : action ?
+      (stage(action,action.t)==="recuperar" ? "Guarda baixa · ataque" : stage(action,action.t)==="eco" ? "Eco · saia da marca" : action.label) :
+      enemy?.guard && enemy.guard>=2 ? "Guarda · use golpe pesado" : enemy?.act?.mv.name ?? "";
     const skills = this.combat.doms.map((def, i) => ({
       name: def.name,
       rank: this.save.soul.ranks[i],
@@ -2999,6 +3169,9 @@ export class NascenteEngine {
       paid: this.combat.again(i) || this.combat.canPay(i),
     }));
     this.onHud({
+      refuge:refuge(p,CAMP),hunt:duel?({training:"Treino",lesson:"Duelo",boss:"Caçada",rival:"Revanche"})[duel.mode]:"",
+      warning,flash:!!hunter && hunter.signal>0,
+      charge:this.chargeStart===null?0:Math.min(1,(this.t-this.chargeStart)/0.38),rollCd:p.rollCd,counter:this.precision>this.t,
       hp: Math.max(0, p.hp),
       maxHp: p.maxHp,
       stamina: p.stamina / this.combat.stamMax,
@@ -3053,9 +3226,10 @@ export class NascenteEngine {
     this.save.level = p.level;
     this.save.xp = p.xp;
     this.save.hp = p.hp;
-    this.save.x = p.x;
-    this.save.y = p.y;
-    this.save.z = p.z;
+    const home = !!this.horde.hunts.active || p.dead;
+    this.save.x = home ? SPAWN_X : p.x;
+    this.save.y = home ? SPAWN_Y : p.y;
+    this.save.z = home ? SPAWN_Z : p.z;
     this.save.yaw = p.yaw;
     this.save.cam = this.camYaw;
     // Mundo muito construído pesa: as obras só vão para o disco quando mudam.

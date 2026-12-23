@@ -2,6 +2,7 @@ import type { OreId } from "@/game/ores";
 import type { BiomeId } from "@/game/content";
 import type { Look } from "@/game/monster-kit";
 import type { Anim } from "@/game/monster-pose";
+import { hunts, regions, MONSTERS as HUNT_DEFS } from "@/game/hunts/rules";
 import {
   beam, blink, breath, burrow, burst, charge, dive, erupt, flurry, gale, leap, mend, nova, pool, rage, rain, seek, slam, snare, spin, summon, sweep, volley, ward, wave,
   type Element, type Fx, type Move,
@@ -358,6 +359,15 @@ sp("vulcao", "dracoCego", "Dragonete Cego", "Os olhos foram embora. O fogo ficou
   { a: "dragao", c: 0x9a8a80, b: 0xd8c0b0, g: 0xff7a40 }, ["bote", "garra", "cauda"],
   [breath("Fogo às Cegas", 6, 0.6), sweep("Cauda na Parede", 3.6, 1.5, { anim: "cauda" }), charge("Disparada", 9, 1.7), rain("Teto Abaixo", 10, 1.4)], { blind: true });
 
+// Append only: older Valdória saves address the original species by position.
+for (const biome of regions) {
+  const h = hunts[biome];
+  for (const id of [h.lesson, h.kind]) {
+    const d = HUNT_DEFS[id];
+    sp(biome, id, d.name, h.effect, "corte", [d.hp, d.dmg, d.speed, d.range, d.aggro, d.xp, d.scale],
+      {a:"gente", c:d.color, b:d.accent, g:d.accent}, ["corteD"], []);
+  }
+}
 export const MONSTERS: Record<string, MonsterDef> = Object.fromEntries(list.map((m) => [m.kind, m]));
 export const MONSTER_KINDS: string[] = list.map((m) => m.kind);
 

@@ -25,7 +25,7 @@ function archive(key: string) {
   if (!Array.isArray(parts) || parts.length !== KEYS.length || !parts[0] ||
       !parts.every((p) => p === null || typeof p === "string")) throw new Error("Cópia incompleta.");
   const { seed, level, v, landmarks } = JSON.parse(parts[0]) as Save;
-  if (v !== 1 || !Number.isInteger(seed) || !Number.isInteger(level)) throw new Error("Cópia inválida.");
+  if (![1,2].includes(v) || !Number.isInteger(seed) || !Number.isInteger(level)) throw new Error("Cópia inválida.");
   return { parts, info: { key, seed, level, landmarks: landmarks === true, at: Number(key.slice(PREFIX.length)) } };
 }
 

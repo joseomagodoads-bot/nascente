@@ -1,4 +1,5 @@
-import { MONSTER_KINDS, OLD_KINDS } from "@/game/bestiary";
+import { MONSTER_KINDS, OLD_KINDS, type Rank } from "@/game/bestiary";
+import type { BiomeId } from "@/game/content";
 import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
 import { CLASSES } from "@/game/classes";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION, rekey } from "@/game/world";
@@ -7,6 +8,12 @@ import { BLOCKS, mendSoul, type BlockId, type Soul } from "@/game/content";
 export const SAVE_KEY = "nascente-save-v1";
 
 export type Save = {
+  victories?: BiomeId[];
+  lessons?: Partial<Record<BiomeId, number>>;
+  trophies?: number;
+  bell?: boolean;
+  rivals?: Partial<Record<BiomeId, { kind: string; name: string; x: number; z: number; rank: Rank; level: number }>>;
+  threatByKind?: Record<string, number>;
   v: 1;
   seed: number;
   /** Seleção de estruturas por mundo. Ausência mantém o terreno dos saves anteriores. */
@@ -54,14 +61,32 @@ export function loadSave(): Save | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    const data = JSON.parse(raw) as Save;
-    if (!data || data.v !== 1 || !data.soul) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || ![1,2].includes(parsed.v) || !parsed.soul) return null;
+    if (parsed.v === 2) {
+      // The 112-block edition used species IDs and incompatible cell coordinates.
+      if (!Array.isArray(parsed.soul.skills) || !parsed.threat || Array.isArray(parsed.threat)) return null;
+      if (!localStorage.getItem("nascente-backup-combate-v2")) localStorage.setItem("nascente-backup-combate-v2", raw);
+      parsed.v = 1;
+      parsed.landmarks = true;
+      parsed.threatByKind = parsed.threat;
+      parsed.threatByKind.viuvaLago = parsed.threat.viuva ?? 0;
+      delete parsed.threatByKind.viuva;
+      parsed.threat = emptyThreat();
+      parsed.lessons = parsed.lesson ? { floresta: 1 } : {};
+      for (const entry of Object.values(parsed.rivals ?? {}) as {kind:string;level?: number}[]) {
+        if (entry.kind === "viuva") entry.kind = "viuvaLago";
+        entry.level ??= 1;
+      }
+    }
+    const data = parsed as Save;
     joinEdits(data);
     const soul = mendSoul(data.soul);
     if (!soul) return null;
     data.unborn = !CLASSES.some((c) => c.id === (data.soul as Partial<Soul>).cls);
     data.soul = soul;
     if (data.bag.length !== BLOCKS.length) data.bag = emptyBag();
+    if (data.threatByKind) data.threat = MONSTER_KINDS.map(k => data.threatByKind?.[k] ?? 0);
     if (data.threat.length !== MONSTER_KINDS.length) {
       // Save de antes de cada bioma ter os próprios monstros: leva a ameaça das doze espécies antigas.
       const old = data.threat;
@@ -83,7 +108,7 @@ export function loadSave(): Save | null {
     }
     if (data.map !== WORLD_VERSION) {
       // O mapa cresceu: a alma continua, as obras antigas voltam para a mochila.
-      for (const p of data.placed ?? []) if (data.bag[p.t] !== undefined) data.bag[p.t] = Math.min(200, data.bag[p.t] + 1);
+      for (const p of data.placed ?? []) if (data.bag[p.t] !== undefined) data.bag[p.t] += 1;
       data.placed = [];
       data.carved = [];
       data.flooded = [];
@@ -106,6 +131,7 @@ type Edits = { seed: number; placed: number[]; carved: number[]; flooded: number
 export function writeSave(save: Save, built = true) {
   const { placed, carved, flooded = [] } = save;
   try {
+    save.threatByKind = Object.fromEntries(MONSTER_KINDS.map((kind, i) => [kind, save.threat[i] ?? 0]));
     const slim = { ...save, unborn: undefined, placed: [], carved: [], flooded: [], apart: true };
     if (built) {
       const edits: Edits = { seed: save.seed, placed: placed.flatMap((p) => [p.k, p.t]), carved, flooded };

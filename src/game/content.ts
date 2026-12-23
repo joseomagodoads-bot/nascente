@@ -229,6 +229,13 @@ export type HudTarget = {
 };
 
 export type HudSnap = {
+  refuge: boolean;
+  hunt: string;
+  warning: string;
+  flash: boolean;
+  charge: number;
+  rollCd: number;
+  counter: boolean;
   hp: number;
   maxHp: number;
   /** 0 a 1, e quanto cabe. */

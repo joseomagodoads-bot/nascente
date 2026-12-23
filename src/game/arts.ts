@@ -11,7 +11,7 @@ import { haloAt, type Live } from "@/game/vfx";
  * raça, classe e estado valham igual em tudo.
  */
 
-export type Src = { power: number; dom: boolean; ult: boolean; hue: number; fx: number; fz: number; ax: number; az: number; aimed: boolean; echo?: boolean };
+export type Src = { power: number; dom: boolean; ult: boolean; hue: number; fx: number; fz: number; ax: number; az: number; aimed: boolean; echo?: boolean; charged?: boolean };
 export type Hit = { basic?: boolean; first?: boolean; ranged?: boolean; st?: Act["st"]; t?: number; knock?: number; heal?: number; k?: string; label?: string; up?: number; stT?: number };
 type Spot = { x: number; z: number };
 
