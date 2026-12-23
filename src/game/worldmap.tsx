@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { LocateFixed, Minus, Plus, X } from "lucide-react";
 import { RANK_COLOR } from "@/game/bestiary";
 import { SITE_COLOR, type NascenteEngine } from "@/game/engine";
+import { GATES } from "@/game/crossroads";
 import { SITES } from "@/game/structures";
 import { SPAWN_X, SPAWN_Z, WORLD } from "@/game/world";
 
@@ -17,7 +18,7 @@ const STOPS: Stop[] = [
 
 function Row({ stop, onGo }: { stop: Stop; onGo: () => void }) {
   return (
-    <button type="button" onClick={onGo} className="flex min-h-11 items-center gap-3 rounded-lg border border-line bg-bg px-3 py-2 text-left">
+    <button type="button" onClick={onGo} className="flex min-h-11 shrink-0 items-center gap-3 rounded-lg border border-line bg-bg px-3 py-2 text-left">
       <span className="size-3 shrink-0 rotate-45" style={{ background: stop.color }} />
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-fg">{stop.name}</span>
@@ -111,6 +112,15 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
         ctx.fillText(s.name, x, Z(s.z) + 44);
       }
       ctx.save();
+      for (const gate of GATES) {
+        ctx.beginPath();
+        ctx.arc(X(gate.x), Z(gate.z), 8, 0, Math.PI * 2);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "#" + gate.color.toString(16).padStart(6, "0");
+        ctx.fillStyle = "#161211";
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.translate(X(v.x), Z(v.z));
       ctx.rotate(-v.yaw);
       ctx.fillStyle = "#fff";
@@ -130,7 +140,10 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
     draw();
     // O mapa ainda pode estar sendo desenhado nos primeiros segundos.
     id = window.setInterval(draw, 400);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      engine.closeAtlas();
+    };
   }, [engine, bosses]);
 
   const zoom = (f: number) => {
@@ -163,14 +176,14 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
 
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center overflow-y-auto bg-bg/95 p-4" role="dialog" aria-label="Mapa do mundo">
-      <div className="flex max-h-full w-full max-w-md flex-col gap-3 landscape:max-w-3xl landscape:flex-row">
-        <div className="relative shrink-0">
+      <div className="flex max-h-full w-full max-w-md flex-col gap-3 landscape:max-w-5xl landscape:flex-row">
+        <div className="relative shrink-0 landscape:max-w-[54vw]">
           <canvas
             ref={ref}
             width={SIZE}
             height={SIZE}
             aria-label="Mapa. Arraste para ver outros lugares."
-            className="aspect-square w-full cursor-grab touch-none rounded-lg border border-line landscape:h-[80vh] landscape:w-auto"
+            className="mx-auto aspect-square w-full max-w-[54vh] cursor-grab landscape:max-w-[54vw] touch-none rounded-lg border border-line landscape:h-[min(54vw,80vh)] landscape:w-auto"
             onPointerDown={(e) => {
               drag.current = { x: e.clientX, y: e.clientY };
               e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -188,14 +201,15 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
             ))}
           </div>
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-2 landscape:max-h-[80vh] landscape:overflow-y-auto">
+        <div className="sheet-scroll flex min-h-32 min-w-0 flex-1 flex-col gap-2 overflow-y-auto landscape:max-h-[80vh]">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl text-fg">Viajar</h2>
+            <div><h2 className="font-display text-xl text-fg">Viajar</h2><p className="text-xs text-muted">Semente {engine.save.seed}</p></div>
             <button type="button" aria-label="Fechar o mapa" onClick={onClose} className="flex size-11 items-center justify-center rounded-lg border border-line bg-bg text-fg">
               <X className="size-5" />
             </button>
           </div>
-          <p className="text-xs text-muted">Os arcos escuros são bocas de caverna e os círculos são covis de boss. A boca mais perto fica a poucos passos da fogueira. Fora do continente o mundo não acaba: o mapa guarda por onde você passou.</p>
+          {engine.save.dispatch === "levando" && <p className="text-sm text-[#ffd28f]">Leve a carta a Dário no castelo. Use o portal ao lado da fogueira.</p>}
+          <p className="text-xs text-muted">Anéis finos marcam portais, círculos grossos indicam chefes e arcos escuros são cavernas. No minimapa, os pontos claros são moradores.</p>
           {STOPS.map((s) => (
             <Row key={s.name} stop={s} onGo={go(s)} />
           ))}

@@ -5,6 +5,7 @@ import {
   Axe,
   Backpack,
   Crosshair,
+  Copy,
   Maximize2,
   Minimize2,
   RotateCw,
@@ -72,36 +73,51 @@ import {
   BLOCKS,
   type HudSnap,
   type Soul,
+  SKILL_MUL,
+  skillRankIndex,
 } from "@/game/content";
 import { BagPanel } from "@/game/bag-ui";
 import { Birth } from "@/game/birth";
-import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
+import { CLASSES, classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
 import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
 import { Breath, DESK_KEYS, DeskHud, Sight, Key, KeyList } from "@/game/desk-hud";
 import { forceDevice, useDevice } from "@/game/device";
 import { TIERS, type QualityPref } from "@/game/quality";
 import { LOOK_MAX, LOOK_MIN, savePrefs, type DevicePref, type Prefs } from "@/game/prefs";
-import { raceById } from "@/game/races";
-import { freshSave, loadSave, type Save } from "@/game/save";
+import { RACES, raceById } from "@/game/races";
+import { BOSS_BY_KIND, MONSTER_KINDS } from "@/game/bestiary";
+import { parseSeed, randomSeed, switchWorld, worldShelf, type Archive } from "@/game/seed";
+import { freshSave, type Save } from "@/game/save";
 import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
+import { VisitPanel, VisitPrompt } from "@/game/crossroads-ui";
+import { SeedMap } from "@/game/seed-map";
 import { WorldMap } from "@/game/worldmap";
 
 type Phase = "gate" | "birth" | "choose" | "world";
 
 /** Painéis que pausam o jogo e soltam o mouse. */
-type Panel = "none" | "menu" | "map" | "mochila" | "fabricar";
-const PANEL_KEYS: Record<string, Panel> = { KeyM: "menu", KeyN: "map", KeyI: "mochila", Tab: "mochila", KeyC: "fabricar" };
+type Panel = "none" | "visit" | "menu" | "map" | "mochila" | "fabricar";
+const PANEL_KEYS: Record<string, Panel> = { KeyV: "visit", KeyM: "menu", KeyN: "map", KeyI: "mochila", Tab: "mochila", KeyC: "fabricar" };
 
 export function NascenteApp() {
   const [phase, setPhase] = useState<Phase>("gate");
-  const [existing, setExisting] = useState<Save | null>(null);
+  const [shelf, setShelf] = useState<ReturnType<typeof worldShelf> | null>(null);
+  const [error, setError] = useState("");
+  const [seed, setSeed] = useState("");
+  const [same, setSame] = useState(false);
   const saveRef = useRef<Save | null>(null);
+  const existing = shelf?.save;
 
   useEffect(() => {
-    setExisting(loadSave());
+    try {
+      setShelf(worldShelf());
+      setSeed(randomSeed());
+    } catch {
+      setError("Não foi possível ler os dados locais. O progresso foi preservado. Verifique o armazenamento e recarregue o jogo.");
+    }
   }, []);
 
   function enter(save: Save) {
@@ -109,97 +125,179 @@ export function NascenteApp() {
     setPhase("world");
   }
 
-  /** Alma nova no mundo que já existe, ou num mundo novo. */
+  function activate(next: Save | Archive, preserveMap = false) {
+    if (!shelf) return;
+    try {
+      const save = switchWorld(shelf.current, next, preserveMap);
+      if (save.unborn) {
+        setShelf(worldShelf());
+        setPhase("choose");
+      } else enter(save);
+    } catch (e) {
+      setError(e instanceof DOMException
+        ? "Sem acesso ou espaço para guardar a cópia. A troca foi cancelada."
+        : e instanceof Error ? e.message : "Não foi possível trocar de mundo.");
+      setPhase("gate");
+    }
+  }
+
   function born(soul: Soul) {
-    const prev = loadSave();
-    if (!prev) {
-      enter(freshSave(Math.floor(Math.random() * 1_000_000_000), soul, SPAWN_X, SPAWN_Y, SPAWN_Z));
+    if (same && existing) {
+      activate({ ...existing, soul, level: 1, xp: 0, hp: 9999, x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z, yaw: 0, cam: 0 }, true);
       return;
     }
-    prev.soul = soul;
-    prev.level = 1;
-    prev.xp = 0;
-    prev.hp = 9999;
-    prev.x = SPAWN_X;
-    prev.y = SPAWN_Y;
-    prev.z = SPAWN_Z;
-    prev.yaw = 0;
-    prev.cam = 0;
-    enter(prev);
+    const n = parseSeed(seed);
+    if (n !== null) activate(freshSave(n, soul, SPAWN_X, SPAWN_Y, SPAWN_Z));
   }
 
   return (
     <div className="fixed inset-0 overflow-y-auto bg-bg text-fg">
       {phase === "gate" ? (
-        <Gate existing={existing} onContinue={() => existing && (existing.unborn ? setPhase("choose") : enter(existing))} onBorn={() => setPhase("birth")} />
+        <>
+          {error && <p role="alert" className="mx-auto max-w-xl px-5 pt-4 text-sm text-accent">{error}</p>}
+          {shelf ? (
+            <Gate
+              existing={shelf.save}
+              copies={shelf.copies}
+              seed={seed}
+              onSeed={setSeed}
+              onRestore={activate}
+              onContinue={() => existing && (existing.unborn ? setPhase("choose") : enter(existing))}
+              onBorn={(keep) => { setError(""); setSame(keep); setPhase("birth"); }}
+            />
+          ) : !error && <p className="p-6 text-muted">Abrindo o mundo…</p>}
+        </>
       ) : phase === "birth" ? (
-        <Birth onBorn={born} onBack={() => setPhase("gate")} />
+        <Birth note={same ? "Nova alma na semente " + existing?.seed : "Semente " + parseSeed(seed)} onBorn={born} onBack={() => setPhase("gate")} />
       ) : phase === "choose" && existing ? (
         <Birth
           from={existing.soul}
-          note={`Agora existem classes. Escolha a sua: o nível ${existing.level} continua.`}
+          note={`Escolha uma classe. Você mantém o nível ${existing.level}.`}
           onBorn={(soul) => enter({ ...existing, soul, unborn: false })}
           onBack={() => setPhase("gate")}
         />
       ) : (
-        <World save={saveRef.current!} />
+        <World save={saveRef.current!} onWorlds={() => {
+          setShelf(worldShelf());
+          setSeed(randomSeed());
+          setError("");
+          setPhase("gate");
+        }} />
       )}
     </div>
   );
 }
 
-function Gate({
-  existing,
-  onBorn,
-  onContinue,
-}: {
+function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: {
   existing: Save | null;
-  onBorn: () => void;
+  copies: Archive[];
+  seed: string;
+  onSeed: (seed: string) => void;
+  onRestore: (copy: Archive) => void;
+  onBorn: (keep: boolean) => void;
   onContinue: () => void;
 }) {
   const who = existing?.unborn ? "Escolher a classe" : existing ? `${classById(existing.soul.cls).name}, ${raceById(existing.soul.race).name}` : null;
   const desk = useDevice() === "desk";
+  const [action, setAction] = useState<"new" | "same" | Archive | null>(null);
+  const [copyMessage, setCopyMessage] = useState("");
+  const code = useRef<HTMLInputElement>(null);
+  const create = action === "new" || (!existing && !action);
+  const candidate = parseSeed(seed);
+  const valid = candidate !== null;
+  const restoring = action && typeof action === "object" ? action : null;
+  const preview = create ? candidate : restoring?.seed ?? existing?.seed ?? null;
+  const secondary = "flex min-h-12 items-center justify-center gap-2 rounded-lg border border-line px-3 text-sm font-medium text-fg";
+  const primary = "min-h-14 rounded-lg bg-accent px-3 py-2 text-base font-semibold text-bg disabled:opacity-50";
+
+  async function copySeed() {
+    if (!existing) return;
+    try {
+      await navigator.clipboard.writeText(String(existing.seed));
+      setCopyMessage("Semente copiada.");
+    } catch {
+      code.current?.focus();
+      code.current?.select();
+      setCopyMessage("Selecione o número e use Copiar no seu aparelho.");
+    }
+  }
+
   return (
-    <main className={`safe-t safe-b mx-auto flex min-h-full w-full max-w-xl flex-col px-5 pt-6 pb-4 ${desk ? "justify-center" : ""}`}>
+    <main className={`safe-t safe-b mx-auto flex min-h-full w-full max-w-xl flex-col px-5 pt-6 pb-4 md:grid md:max-w-5xl md:grid-cols-[0.9fr_1.1fr] md:content-center md:gap-x-10 md:px-8 ${desk ? "justify-center" : ""}`}>
       <div>
         <p className="text-xs font-medium tracking-widest text-accent uppercase">Mundo aberto</p>
         <h1 className="mt-2 font-display text-5xl leading-none font-medium text-fg">Nascente</h1>
         <p className="mt-3 max-w-sm text-base leading-relaxed text-muted">
-          A sorte dá sua raça, sua classe, seu rosto e um dom só seu. Ninguém nasce igual.
+          Escolha sua raça, classe e aparência ou deixe a sorte decidir.
         </p>
       </div>
 
-      <div className="sticky bottom-3 z-10 mt-5 flex flex-col gap-2 bg-bg/95 py-2">
-        {existing ? (
+      <SeedMap seed={preview} landmarks={create || (restoring ?? existing)?.landmarks === true} />
+
+      <div className="mt-4 flex min-w-0 flex-col gap-2 py-2 md:col-start-1 md:row-start-2">
+        {existing && !action && (
           <>
-            <button
-              type="button"
-              onClick={onContinue}
-              className="h-14 rounded-lg bg-accent px-5 text-base font-semibold text-bg"
-            >
+            <button type="button" onClick={onContinue} className={primary}>
               Continuar
-              <span className="mt-0.5 block text-xs font-medium opacity-80">
-                {who} · nível {existing.level}
-              </span>
+              <span className="mt-0.5 block text-xs font-medium opacity-80">{who} · nível {existing.level}</span>
             </button>
-            <button
-              type="button"
-              onClick={onBorn}
-              className="h-12 rounded-lg border border-line px-5 text-sm font-medium text-fg"
-            >
-              Nova alma no mesmo mundo
-            </button>
+            <div className="flex items-center gap-2 py-1">
+              <label htmlFor="current-seed" className="text-sm text-muted">Semente</label>
+              <input id="current-seed" ref={code} readOnly value={existing.seed} onFocus={(e) => e.currentTarget.select()} className="min-w-0 flex-1 select-all bg-transparent text-base font-semibold tabular-nums" />
+              <button type="button" onClick={copySeed} className={secondary}><Copy className="size-4 text-accent" /> Copiar</button>
+            </div>
+            {copyMessage && <p role="status" className="text-xs text-accent">{copyMessage}</p>}
+            <button type="button" onClick={() => setAction("new")} className={secondary}>Novo mundo</button>
+            <button type="button" onClick={() => setAction("same")} className={secondary}>Nova alma no mesmo mundo</button>
           </>
-        ) : (
-          <button type="button" onClick={onBorn} className="h-14 w-full rounded-lg bg-accent px-5 text-lg font-semibold text-bg">
-            Entrar no mundo
+        )}
+        {create && (
+          <>
+            <label htmlFor="world-seed" className="text-sm font-semibold text-fg">Semente do mundo</label>
+            <div className="flex gap-2">
+              <input id="world-seed" inputMode="numeric" autoComplete="off" value={seed} onChange={(e) => onSeed(e.target.value)}
+                onFocus={(e) => e.currentTarget.select()} aria-invalid={!valid} aria-describedby="seed-help"
+                className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-base tabular-nums focus:border-accent focus:outline-none" />
+              <button type="button" onClick={() => onSeed(randomSeed())} className={secondary}><Dices className="size-5 text-accent" /> Sortear</button>
+            </div>
+            <p id="seed-help" className={valid ? "text-sm text-muted" : "text-sm text-accent"}>
+              {valid ? "A mesma semente recria o terreno. Sua alma e suas construções ficam no mundo original." : "Digite de 1 a 9 algarismos, de 0 a 999999999."}
+            </p>
+          </>
+        )}
+        {action && (
+          <p className="rounded-lg border border-line p-3 text-sm leading-relaxed">
+            {action === "same" ? "Você volta ao nível 1 com nova alma. Construções, mochila e ameaça continuam. " :
+              action === "new" ? "Ao nascer, você começa outro mundo no nível 1. " :
+              `Ativar a semente ${action.seed} com o personagem de nível ${action.level}? `}
+            {existing && "O mundo e o personagem atuais ficam guardados em Mundos salvos neste aparelho."}
+          </p>
+        )}
+        {action && typeof action === "object" ? (
+          <button type="button" className={primary} onClick={() => onRestore(action)}>Ativar mundo salvo</button>
+        ) : (create || action === "same") && (
+          <button type="button" className={primary} disabled={create && !valid} onClick={() => onBorn(action === "same")}>
+            {existing ? "Confirmar e criar personagem" : "Entrar no mundo"}
           </button>
+        )}
+        {action && <button type="button" onClick={() => setAction(null)} className={secondary}>Cancelar</button>}
+        {!action && copies.length > 0 && (
+          <details className="rounded-lg border border-line px-3 text-sm">
+            <summary className="cursor-pointer py-4 font-medium text-accent">Mundos salvos neste aparelho ({copies.length})</summary>
+            {copies.map((copy) => (
+              <button key={copy.key} type="button" onClick={() => setAction(copy)}
+                className="flex min-h-14 w-full flex-wrap items-center justify-between gap-1 border-t border-line py-2 text-left">
+                <span>Semente {copy.seed} · nível {copy.level}</span>
+                <span className="text-xs text-muted">{new Date(copy.at).toLocaleString("pt-BR")}</span>
+              </button>
+            ))}
+          </details>
         )}
       </div>
 
-      <ul className="mt-2 flex flex-col gap-3">
-        <Fact icon={<Trees className="size-5" />} title="20 raças, 30 classes" text="Cada uma com corpo, arma, golpes, fôlego, mana e mecânica próprios." />
-        <Fact icon={<Swords className="size-5" />} title="Classes até SSS+" text="69 monstros que evoluem, um boss em cada bioma e três que ninguém anuncia." />
+      <ul className="mt-2 flex flex-col gap-3 md:col-span-2 md:mt-7 md:grid md:grid-cols-2">
+        <Fact icon={<Trees className="size-5" />} title={`${RACES.length} raças, ${CLASSES.length} classes`} text="Cada uma com corpo, arma, golpes, fôlego, mana e mecânica próprios." />
+        <Fact icon={<Swords className="size-5" />} title="Monstros de F a SSS+" text={`${MONSTER_KINDS.length} espécies e ${Object.keys(BOSS_BY_KIND).length} chefes pelo mundo.`} />
         <Fact icon={<Pickaxe className="size-5" />} title="Minerar e forjar" text="Onze minérios, ferramentas e armas feitas na bigorna." />
         <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text={desk ? "Em quase todo lugar. A tecla B troca a espada pelo martelo." : "Em quase todo lugar. O martelo troca a luta pela construção."} />
       </ul>
@@ -219,7 +317,7 @@ function Fact({ icon, title, text }: { icon: ReactNode; title: string; text: str
   );
 }
 
-function World({ save }: { save: Save }) {
+function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<HTMLCanvasElement>(null);
@@ -301,6 +399,7 @@ function World({ save }: { save: Save }) {
       if (e.code === "KeyC" && engineRef.current?.swimming) return;
       const want = e.code === "Escape" ? (panel === "none" ? "menu" : panel) : PANEL_KEYS[e.code];
       if (!want) return;
+      if (want === "visit" && panel !== "visit" && (panel !== "none" || !engineRef.current?.nearby())) return;
       e.preventDefault();
       // A mochila abre por duas teclas, e as duas fecham.
       const same = panel === want || (bag && (want === "mochila" || want === "fabricar"));
@@ -484,6 +583,10 @@ function World({ save }: { save: Save }) {
         </div>
       </header>
 
+      {panel === "visit" && engineRef.current && <VisitPanel engine={engineRef.current} onClose={closePanel} />}
+      {panel === "none" && !sheet && !birth && hud?.contact && (
+        <VisitPrompt id={hud.contact} station={atStation} desk={desk} onOpen={() => openPanel("visit")} />
+      )}
       {panel === "map" && engineRef.current && <WorldMap engine={engineRef.current} onClose={closePanel} />}
 
       {hud?.boss ? <BossBar boss={hud.boss} desk={desk} /> : hud?.target && <TargetBar target={hud.target} desk={desk} />}
@@ -686,6 +789,10 @@ function World({ save }: { save: Save }) {
           confirm={asking}
           onClose={closePanel}
           onAsk={() => setAsking(true)}
+          onWorlds={() => {
+            if (!engineRef.current?.persist()) return false;
+            try { onWorlds(); return true; } catch { return false; }
+          }}
           onReborn={() => {
             setPanel("none");
             setBirth(true);
@@ -1125,7 +1232,7 @@ function ScreenPrefs({ prefs, noGpu, onChange }: { prefs: Prefs; noGpu: boolean;
         </p>
       )}
       <Toggle
-        label="Mostrar quadros por segundo"
+        label="Mostrar FPS e chunks ativos"
         on={meter}
         onChange={(v) => {
           setMeter(v);
@@ -1206,6 +1313,7 @@ function Menu({
   confirm,
   onClose,
   onAsk,
+  onWorlds,
   onReborn,
 }: {
   save: Save;
@@ -1216,8 +1324,10 @@ function Menu({
   confirm: boolean;
   onClose: () => void;
   onAsk: () => void;
+  onWorlds: () => boolean;
   onReborn: () => void;
 }) {
+  const [failed, setFailed] = useState(false);
   const race = raceById(save.soul.race);
   const cls = classById(save.soul.cls);
   const doms = domsOf(save.soul.cls, save.soul.dom);
@@ -1238,6 +1348,12 @@ function Menu({
           </button>
         </div>
 
+        <button type="button" onClick={() => setFailed(!onWorlds())}
+          className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg">
+          <LogOut className="size-4" /> Salvar e voltar aos mundos
+        </button>
+        {failed && <p role="alert" className="text-sm text-[#ff957a]">Falha ao salvar. A partida continua aberta. Verifique o espaço e o acesso ao armazenamento deste aparelho.</p>}
+
         <section>
           <h3 className="text-sm font-semibold text-fg">Mecânica</h3>
           <p className="mt-1 text-sm leading-snug text-muted">
@@ -1250,13 +1366,19 @@ function Menu({
 
         <section>
           <h3 className="text-sm font-semibold text-fg">Dons</h3>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            O grau de cada dom vai de F a S e afeta potência e recarga. As letras dos inimigos indicam outra escala, descrita no bestiário.
+          </p>
           <ul className="mt-2 flex flex-col gap-2">
             {doms.map((def, i) => {
               return (
                 <li key={i} className="rounded-lg border border-line px-3 py-2">
                   <p className="text-sm font-semibold text-fg">
-                    {def.name} <span className="text-accent">{save.soul.ranks[i]}</span>
+                    {def.name} <span className="text-[#ffbd8d]"> · grau {save.soul.ranks[i]}</span>
                     {i === 3 ? " · ult" : i === 2 ? " · da alma" : ""}
+                  </p>
+                  <p className="my-1 text-xs text-fg/80">
+                    Potência ×{SKILL_MUL[save.soul.ranks[i]].toLocaleString("pt-BR")} · recarga do grau {((1 - skillRankIndex(save.soul.ranks[i]) * 0.025) * 100).toLocaleString("pt-BR")}% da base
                   </p>
                   <p className="text-xs leading-snug text-muted">{def.blurb}</p>
                 </li>

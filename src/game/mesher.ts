@@ -396,40 +396,43 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
     }
     return;
   }
+  // Manchas contínuas cruzam bordas dos pedaços. Cada detalhe substitui um
+  // tufo ou uma pedra que já existia, sem novos vértices nem colisão.
+  const patch = smooth(x * 0.095, z * 0.095, s + 321);
   if (top === M.GRASS && biome === 0) {
     const lush = fbm(x * 0.07, z * 0.07, s + 61);
     const meadow = smooth(x * 0.045, z * 0.045, s + 64);
     if (roll < 0.3 + lush * 0.75) tuft(px, y, pz, 1.05, 0.34 + lush * 0.36, spin, SPRITE.grass, c, light);
     if (lush > 0.52 && rnd(6) < 0.42) tuft(x + rnd(7), y, z + rnd(8), 1.1, 0.7 + rnd(9) * 0.4, spin + 1, SPRITE.tall, c, light);
-    if (rnd(10) < step01(0.6, 0.85, meadow) * 0.3) tuft(x + rnd(11), y, z + rnd(12), 0.9, 0.6, spin, rnd(13) < 0.5 ? SPRITE.poppy : SPRITE.daisy, flower, light);
+    if (rnd(10) < step01(0.6, 0.85, meadow) * 0.3) tuft(x + rnd(11), y, z + rnd(12), 0.9, 0.6, spin, patch + rnd(13) * 0.18 < 0.59 ? SPRITE.poppy : SPRITE.daisy, flower, light);
     else if (rnd(10) > 0.965) tuft(px, y, pz, 1.4, 0.7, spin, SPRITE.fern, c, light);
     if (rnd(14) < 0.012) pebble(px, y, pz, 0.18 + rnd(4) * 0.3, M.STONE, light);
   } else if (biome === 1) {
     if (roll < 0.34) tuft(px, y, pz, 1.05, 0.5 + rnd(4) * 0.5, spin, SPRITE.tall, c, light);
     else if (roll < 0.4) tuft(px, y, pz, 1, 1.4 + rnd(4) * 0.5, spin, SPRITE.reed, flower, light);
     else if (roll > 0.97) tuft(px, y, pz, 1.4, 0.8, spin, SPRITE.fern, c, light);
-    else if (roll > 0.955) pebble(px, y, pz, 0.2 + rnd(4) * 0.25, M.STONE, light);
+    else if (roll > 0.955) pebble(px, y, pz, 0.2 + rnd(4) * 0.25, patch > 0.57 ? M.GLOW : M.MOSS, light, patch > 0.57 ? 1.3 : 0.7);
   } else if (biome === 2) {
-    if (roll < 0.03) tuft(px, y, pz, 1.1, 0.8, spin, SPRITE.dry, flower, light, 0.5);
+    if (roll < 0.03) tuft(px, y, pz, 1.1, 0.8, spin, SPRITE.dry, patch > 0.55 ? [1, 0.64, 0.38] : flower, light, 0.5);
     else if (roll < 0.045) tuft(px, y, pz, 0.8, 0.5, spin, SPRITE.grass, [0.75, 0.62, 0.3], light);
-    else if (roll > 0.982) pebble(px, y, pz, 0.16 + rnd(4) * 0.36, M.SANDSTONE, light);
+    else if (roll > 0.982) pebble(px, y, pz, 0.16 + rnd(4) * 0.36, patch > 0.55 ? M.CLAY : M.SANDSTONE, light);
     else if (roll > 0.978) for (let i = 0; i < 4; i++) pebble(x + i * 0.27, y, z + 0.5, 0.07, M.BONE, light, 7 - Math.abs(i - 1.5) * 2);
   } else if (biome === 3) {
     if (roll < 0.012) pebble(px, y, pz, 0.14, M.CRYSTAL, light, 3 + rnd(4) * 3);
-    else if (roll < 0.03) pebble(px, y, pz, 0.2 + rnd(4) * 0.4, M.STONE, light);
+    else if (roll < 0.03) pebble(px, y, pz, 0.2 + rnd(4) * 0.4, patch > 0.45 ? M.ICE : M.STONE, light, 0.6 + patch * 0.8);
     else if (roll > 0.982 && top === M.SNOW) tuft(px, y, pz, 0.9, 0.5, spin, SPRITE.dry, [0.85, 0.92, 1], light, 0.5);
   } else if (biome === 4) {
     if (roll < 0.2) tuft(px, y, pz, 1.1, 0.5 + rnd(4) * 0.8, spin, SPRITE.thorn, [0.9, 0.8, 1], light, 0.7);
     else if (top === M.GRASS && roll < 0.6) tuft(px, y, pz, 1, 0.5, spin, SPRITE.grass, c, light);
-    else if (roll > 0.988) pebble(px, y, pz, 0.15, M.RUNE, light, 3 + rnd(4) * 3);
+    else if (roll > 0.988) pebble(px, y, pz, 0.15, patch > 0.52 ? M.GLOOMCAP : M.RUNE, light, 3 + rnd(4) * 3);
     else if (roll > 0.978) for (let i = 0; i < 4; i++) pebble(x + i * 0.27, y, z + 0.5, 0.07, M.BONE, light, 7 - Math.abs(i - 1.5) * 2);
   } else if (biome === 5) {
     if (top !== M.HOLY && top !== M.GRASS) return;
     if (roll < 0.46) tuft(px, y, pz, 1, 0.3 + rnd(4) * 0.3, spin, SPRITE.grass, c, light);
-    else if (roll < 0.52) tuft(px, y, pz, 0.95, 0.6, spin, SPRITE.bell, flower, light);
+    else if (roll < 0.52) tuft(px, y, pz, 0.95, 0.5 + patch * 0.36, spin, patch > 0.65 ? SPRITE.daisy : SPRITE.bell, flower, light);
     else if (roll > 0.985) pebble(px, y, pz, 0.18 + rnd(4) * 0.2, M.LIME, light);
   } else if (biome === 6) {
-    if (roll < 0.05) pebble(px, y, pz, 0.16 + rnd(4) * 0.36, M.BASALT, light);
+    if (roll < 0.05) pebble(px, y, pz, 0.16 + rnd(4) * 0.36, patch > 0.65 ? M.OBSIDIAN : M.BASALT, light, 0.4 + patch);
     else if (roll > 0.98) pebble(px, y, pz, 0.18, M.OBSIDIAN, light, 3 + rnd(4) * 4);
     else if (roll > 0.955) tuft(px, y, pz, 1, 0.6, spin, SPRITE.dry, [0.34, 0.27, 0.25], light, 0.5);
   }

@@ -1,7 +1,7 @@
 import { BIOMES, type BiomeId } from "@/game/content";
 import { DEFS, M, ORES, ORE_BLOCK, PLACED, type Rgb, type VeinOre } from "@/game/blocks";
 import { clamp, fbm, h32, hash01, ridge, rng, smooth, step01 } from "@/game/noise";
-import { Blueprint, CARVE, CITY_WALL, DEMON_YARD, HOLY_YARD, MINIS, SITES, type Site, SMITHY as SMITHY_LOT } from "@/game/structures";
+import { Blueprint, CARVE, CITY_WALL, DEMON_YARD, HOLY_YARD, LANDMARKS, MINIS, SITES, type Site, SMITHY as SMITHY_LOT } from "@/game/structures";
 
 /** Lado do continente central, desenhado à mão: cidade, castelo, covis e fogueira. */
 export const WORLD = 1024;
@@ -109,7 +109,7 @@ export type Chunk = {
 export type Edit = { k: number; t: number; cut: boolean } | { tree: number; down: boolean };
 
 export type Tree = { x: number; z: number; y: number; kind: number; h: number; r: number; log: number; leaf: number; roll: number };
-type MiniSpot = { x: number; z: number; y: number; r: number; name: string; plan: () => Blueprint };
+type MiniSpot = { x: number; z: number; y: number; r: number; name: string; landmark?: boolean; plan: () => Blueprint };
 
 const SPAN = 2 ** 20;
 const HALF = SPAN / 2;
@@ -153,6 +153,8 @@ type Centre = { x: number; z: number; b: number };
 
 export class World {
   readonly seed: number;
+  /** Só mapas novos recebem marcos regionais. As obras nos mapas anteriores ficam intactas. */
+  readonly useLandmarks: boolean;
   readonly placed = new Map<number, number>();
   readonly carved = new Set<number>();
   /** Células cavadas onde a água entrou. */
@@ -201,8 +203,9 @@ export class World {
   private pVz = VOLCANO.z;
   private readonly pW = new Float32Array(7);
 
-  constructor(seed: number) {
+  constructor(seed: number, useLandmarks = false) {
     this.seed = seed;
+    this.useLandmarks = useLandmarks;
     this.lairY = this.lairs.map((l) => {
       this.climate(l.x, l.z);
       return clamp(Math.floor(this.shape(l.x, l.z)), WATER + 2, BASE + 40);
@@ -514,8 +517,44 @@ export class World {
         spot = { x, z, y: Math.max(y, WATER + 1), r: kind.r, name: kind.name, plan: () => this.plan(`m${key}`, () => kind.make()(rng(seed))) };
       }
     }
+    // O sorteio original tem precedência, inclusive na mesma seed.
+    if (!spot && this.useLandmarks) spot = this.landmarkIn(gx, gz, key);
     this.minis.set(key, spot);
     return spot;
+  }
+
+  /** 32 blocos até a borda da quadra. A clareira não toca nem a maior vila vizinha. */
+  private landmarkIn(gx: number, gz: number, key: number): MiniSpot | null {
+    const s = this.seed;
+    // Quadras alternadas preservam trechos de mata livre entre as construções.
+    if ((gx + gz + h32(0, 0, s + 510)) & 1) return null;
+    const x = gx * GRID + 32 + Math.floor(hash01(gx, gz, s + 511) * (GRID - 64));
+    const z = gz * GRID + 32 + Math.floor(hash01(gx, gz, s + 512) * (GRID - 64));
+    this.climate(x, z);
+    const kind = LANDMARKS[BIOMES[this.pB].id];
+    const y = Math.floor(this.shape(x, z));
+    const margin = kind.r + 10;
+    const near = (cx: number, cz: number, r: number) => Math.hypot(x - cx, z - cz) <= margin + r;
+    if (
+      (this.pB === B.pantano ? y < WATER - 3 : y < WATER + 2) ||
+      y > BASE + 60 ||
+      near(SPAWN_X, SPAWN_Z, 40) ||
+      (this.pB === B.vulcao && near(this.pVx, this.pVz, 40)) ||
+      SITES.some((t) => near(t.x, t.z, t.flat + 34)) ||
+      this.lairs.some((l) => near(l.x, l.z, 28)) ||
+      this.secretLairs.some((l) => near(l.x, l.z, 56)) ||
+      // A curva da estrada pode sair até nove blocos do segmento central.
+      ROADS.some((road) => road.some(([ax, az], i) => {
+        if (!i) return false;
+        const dx = road[i - 1][0] - ax;
+        const dz = road[i - 1][1] - az;
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+        return near(ax + t * dx, az + t * dz, 25);
+      })) ||
+      this.linksNear(0, x, z, margin + 24).length
+    ) return null;
+    const seed = h32(gx, gz, s + 513);
+    return { x, z, y: Math.max(y, WATER + 1), r: kind.r, name: kind.name, landmark: true, plan: () => this.plan(`m${key}`, () => kind.make()(rng(seed))) };
   }
 
   private readonly nearBuf: MiniSpot[] = [];
@@ -556,6 +595,17 @@ export class World {
     return out;
   }
 
+  /** Guia regional. Consulta apenas a grade, sem montar moldes ou pedaços de terreno. */
+  landmarksNear(x: number, z: number): { name: string; x: number; z: number; r: number }[] {
+    if (!this.useLandmarks) return [];
+    const radius = 550;
+    const d2 = (m: MiniSpot) => (m.x - x) ** 2 + (m.z - z) ** 2;
+    return this.minisIn(x - radius, z - radius, x + radius, z + radius)
+      .filter((m) => m.landmark && d2(m) <= radius * radius && Math.max(Math.abs(m.x), Math.abs(m.z)) + m.r + 4 < LIMIT)
+      .sort((a, b) => d2(a) - d2(b))
+      .map(({ name, x, z, r }) => ({ name, x, z, r }));
+  }
+
   /** A grande construção neste ponto, se houver. */
   placeAt(x: number, z: number): Site | null {
     for (const s of SITES) if (Math.hypot(x - s.x, z - s.z) < s.r) return s;
@@ -582,7 +632,11 @@ export class World {
     const b = this.pB;
     if (this.pRoad < 6 || h < WATER) return null;
     if (b === B.floresta && this.farm(x, z) && Math.hypot(x - CITY.x, z - CITY.z) < 190) return null;
-    for (const m of this.minisNear(x, z)) if (Math.max(Math.abs(x - m.x), Math.abs(z - m.z)) < m.r + 4) return null;
+    for (const m of this.minisNear(x, z)) {
+      if (Math.max(Math.abs(x - m.x), Math.abs(z - m.z)) < m.r + 4) return null;
+      // A câmera de chegada fica ao sul. Evita copas diante do portão.
+      if (m.landmark && Math.abs(x - m.x) <= 7 && z > m.z && z <= m.z + m.r + 14) return null;
+    }
     const wood = fbm(x * 0.02, z * 0.02, s + 11);
     const roll = hash01(x, z, s + 205);
     const size = hash01(x, z, s + 206);
@@ -1144,6 +1198,11 @@ export class World {
     return this.chunks.has(chunkId(Math.floor(x) >> 4, Math.floor(z) >> 4));
   }
 
+  /** Pedaços de colisão ativos nesta cópia. O horizonte é uma malha separada. */
+  get activeChunks() {
+    return this.chunks.size;
+  }
+
   /** Recebe um pedaço gerado em outra cópia deste mundo. */
   adopt(c: Chunk) {
     this.chunks.set(chunkId(c.cx, c.cz), c);
@@ -1156,6 +1215,16 @@ export class World {
     const cz = z / CHUNK;
     this.last = null;
     for (const [id, c] of this.chunks) if (Math.max(Math.abs(c.cx - cx), Math.abs(c.cz - cz)) >= keep) this.chunks.delete(id);
+    // Guarde a localização, libere a planta quando o sítio ficar fora do horizonte.
+    for (const site of SITES) {
+      if (Math.hypot(site.x - x, site.z - z) > 416 + site.r) this.plans.delete(site.id);
+    }
+    const reach = keep * CHUNK + 32;
+    for (const key of this.plans.keys()) {
+      if (!key.startsWith("m")) continue;
+      const m = this.minis.get(Number(key.slice(1)));
+      if (!m || Math.max(Math.abs(m.x - x), Math.abs(m.z - z)) > reach) this.plans.delete(key);
+    }
     // Quem anda muito não pode encher a memória com sorteios já feitos: eles se repetem iguais.
     if (this.minis.size > 3000) {
       this.minis.clear();
@@ -1257,9 +1326,9 @@ export class World {
     };
     for (const m of this.minisIn(x0, z0, x0 + CHUNK - 1, z0 + CHUNK - 1)) stamp(m.plan(), m.x, m.y - 1, m.z);
     if (beyond(x0, z0) < 0) for (const s of SITES) {
-      const p = this.sitePlan(s);
-      if (s.x + p.r < x0 || s.x - p.r > x0 + CHUNK || s.z + p.r < z0 || s.z - p.r > z0 + CHUNK) continue;
-      stamp(p, s.x, s.y, s.z);
+      // A clareira contém todo o molde. Não alocar três cidades ao abrir a fogueira.
+      if (s.x + s.flat < x0 || s.x - s.flat >= x0 + CHUNK || s.z + s.flat < z0 || s.z - s.flat >= z0 + CHUNK) continue;
+      stamp(this.sitePlan(s), s.x, s.y, s.z);
     }
 
     const at = (k: number) => {

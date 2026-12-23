@@ -455,7 +455,7 @@ export class Works {
     const x = Math.floor(p.x);
     const z = Math.floor(p.z);
     const place = this.host.world.guard(x, z);
-    if (place) return `${place} · protegido`;
+    if (place) return `${place} · obras bloqueadas`;
     const plot = plotAt(this.gear.plots, x, z);
     if (!plot) return "";
     return plot.owner === this.gear.me ? "Seu terreno" : `Terreno de ${plot.ownerName}`;

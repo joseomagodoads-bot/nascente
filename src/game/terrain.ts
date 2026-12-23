@@ -91,7 +91,8 @@ export class Terrain {
   private wantData: number[] = [];
   /** Quadros do mapa a pintar quando sobrar tempo. */
   private wantMap: number[] = [];
-  private wantSite = SITES.map((_, i) => i);
+  private wantSite: number[] = [];
+  private atlasBounds = "";
   private readonly pages = new Map<number, Page>();
   /** Quadros já vistos fora do continente, para o mapa lembrar por onde se andou. */
   readonly seen = new Set<number>();
@@ -156,13 +157,8 @@ export class Terrain {
 
     this.group.add(this.sites);
     scene.add(this.group, this.water, this.beam);
-    // O continente central aparece inteiro no mapa grande; fora dele, só o que já se viu.
-    const side = WORLD / TILE;
-    for (let z = 0; z < side; z++) for (let x = 0; x < side; x++) this.wantMap.push(chunkId(x, z));
-    for (const id of seen) {
-      this.seen.add(id);
-      this.wantMap.push(id);
-    }
+    // O minimapa usa o retrato do horizonte. O mapa grande pede só a janela aberta.
+    for (const id of seen) this.seen.add(id);
     this.forge = new Forge(world, typeof Worker === "undefined" ? null : () => new ForgeCrew(), () => {
       this.tileBusy.clear();
       this.at = "";
@@ -299,6 +295,10 @@ export class Terrain {
         if (!this.near.has(id)) continue;
         job = this.nearJob(id);
         if (this.caves.has(id) && !this.wantCave.includes(id)) this.wantCave.push(id);
+      } else if (this.wantMap.length) {
+        const id = this.wantMap.pop()!;
+        if (this.painted.has(id) || this.tileBusy.has(id)) continue;
+        job = { t: "map", x: chunkX(id), z: chunkZ(id) };
       } else if (this.wantCave.length) {
         const id = this.wantCave.shift()!;
         job = { t: "cave", x: chunkX(id), z: chunkZ(id) };
@@ -313,10 +313,6 @@ export class Terrain {
         const id = this.wantData.shift()!;
         if (this.world.has(chunkX(id) * CHUNK, chunkZ(id) * CHUNK)) continue;
         job = { t: "data", x: chunkX(id), z: chunkZ(id) };
-      } else if (this.wantMap.length) {
-        const id = this.wantMap.shift()!;
-        if (this.painted.has(id)) continue;
-        job = { t: "map", x: chunkX(id), z: chunkZ(id) };
       } else return;
       if (!this.forge.busy.has(jobId(job))) this.forge.give(job);
     }
@@ -326,14 +322,18 @@ export class Terrain {
     const { job } = made;
     const id = chunkId(job.x, job.z);
     if (job.t === "site") {
-      if (!made.mesh) return;
+      const site = SITES[job.x];
+      if (!made.mesh || Math.hypot(site.x - x, site.z - z) > this.detail.far + site.r + 80) return;
       const m = this.mesh(made.mesh, this.far, false);
       m.userData.site = SITES[job.x];
       this.sites.add(m);
       return this.showSites(x, z);
     }
     if (job.t === "far" || job.t === "map") {
-      this.tileBusy.delete(id);
+      if (job.t === "far") {
+        this.tileBusy.delete(id);
+        if (reach(id, x, z) >= this.detail.far + 80) return;
+      }
       if (made.paint) this.paint(job.x, job.z, made.paint);
       if (job.t === "map" || this.tiles.has(id)) return;
       const mesh = made.mesh ? this.mesh(made.mesh, this.far, false) : null;
@@ -450,6 +450,19 @@ export class Terrain {
       this.tiles.delete(id);
       this.wet(chunkX(id), chunkZ(id));
     }
+    // Uma cidade só precisa de silhueta ao entrar no horizonte. Há uma margem
+    // de descarte para não refazer a malha ao caminhar junto ao limite.
+    this.wantSite = [];
+    SITES.forEach((s, i) => {
+      const mesh = this.sites.children.find((m) => m.userData.site === s) as THREE.Mesh | undefined;
+      const distance = Math.hypot(s.x - x, s.z - z) - s.r;
+      if (mesh && distance > far + 80) {
+        mesh.removeFromParent();
+        mesh.geometry.dispose();
+      } else if (!mesh && distance < far + 24 && !this.forge.busy.has(jobId({ t: "site", x: i, z: 0 }))) {
+        this.wantSite.push(i);
+      }
+    });
     this.showSites(x, z);
     this.world.forget(x, z, ring + 5);
     this.forge?.forget(x, z, ring + 7);
@@ -521,6 +534,29 @@ export class Terrain {
     img.data.set(px);
     for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
     page.ctx.putImageData(img, (tx & (PAGE - 1)) * PAINT, (tz & (PAGE - 1)) * PAINT);
+  }
+
+  closeAtlas() {
+    this.atlasBounds = "";
+    this.wantMap = [];
+  }
+
+  drawAtlas(ctx: CanvasRenderingContext2D, x: number, z: number, side: number, size: number) {
+    const ax = Math.floor(x / TILE), az = Math.floor(z / TILE);
+    const bx = Math.ceil((x + side) / TILE), bz = Math.ceil((z + side) / TILE);
+    const bounds = [ax, az, bx, bz].join("/");
+    if (bounds !== this.atlasBounds) {
+      this.atlasBounds = bounds;
+      this.wantMap = [];
+      for (let j = az; j < bz; j++) for (let i = ax; i < bx; i++) {
+        const id = chunkId(i, j);
+        const home = i >= 0 && j >= 0 && i < PAGE && j < PAGE;
+        if (!this.painted.has(id) && (home || this.seen.has(id))) this.wantMap.push(id);
+      }
+      const dist = (id: number) => Math.hypot(chunkX(id) - (ax + bx - 1) / 2, chunkZ(id) - (az + bz - 1) / 2);
+      this.wantMap.sort((a, b) => dist(b) - dist(a));
+    }
+    this.drawMap(ctx, x, z, side, size);
   }
 
   /** Desenha num quadrado de `size` pontos o mapa de `side` blocos a partir de (x, z). */

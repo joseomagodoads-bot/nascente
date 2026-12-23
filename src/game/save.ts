@@ -9,6 +9,9 @@ export const SAVE_KEY = "nascente-save-v1";
 export type Save = {
   v: 1;
   seed: number;
+  /** Seleção de estruturas por mundo. Ausência mantém o terreno dos saves anteriores. */
+  landmarks?: boolean;
+  dispatch?: import("@/game/crossroads").Dispatch;
   /** Versão do mapa em que as posições e as obras foram gravadas. */
   map?: number;
   soul: Soul;
@@ -109,8 +112,9 @@ export function writeSave(save: Save, built = true) {
       localStorage.setItem(EDITS_KEY, JSON.stringify(edits));
     }
     localStorage.setItem(SAVE_KEY, JSON.stringify(slim));
+    return true;
   } catch {
-    /* sem espaço: o mundo segue rodando, e vale o último save */
+    return false;
   }
 }
 
@@ -129,6 +133,7 @@ function joinEdits(data: Save & { apart?: boolean }) {
 const SEEN_KEY = "nascente-mapa-v1";
 /** Quadros do mapa que o save guarda: os vistos por último. */
 const SEEN_MAX = 4000;
+let seenRef: Set<number> | undefined;
 let seenSize = -1;
 
 /** Por onde se andou fora do continente, para o mapa lembrar. */
@@ -142,12 +147,14 @@ export function loadSeen(seed: number): number[] {
 }
 
 export function saveSeen(seed: number, seen: Set<number>) {
-  if (seen.size === seenSize) return;
-  seenSize = seen.size;
+  if (seen === seenRef && seen.size === seenSize) return true;
   try {
     localStorage.setItem(SEEN_KEY, JSON.stringify({ seed, ids: [...seen].slice(-SEEN_MAX) }));
+    seenRef = seen;
+    seenSize = seen.size;
+    return true;
   } catch {
-    /* o mapa se repinta ao passar de novo */
+    return false;
   }
 }
 
@@ -155,6 +162,7 @@ export function freshSave(seed: number, soul: Soul, x: number, y: number, z: num
   return {
     v: 1,
     map: WORLD_VERSION,
+    landmarks: true,
     seed,
     soul,
     level: 1,

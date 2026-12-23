@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { BiomeDetails } from "@/game/biome-details";
+import { CONTACTS, GATES, arrive, contactAt, landing, routes, transact } from "@/game/crossroads";
+import { TravelersView } from "@/game/travelers-view";
 import {
   BIOMES,
   BLOCKS,
@@ -370,6 +373,9 @@ export class NascenteEngine {
     killer: -1,
   };
 
+  private readonly travelers: TravelersView;
+  private readonly biomeDetails: BiomeDetails;
+
   constructor(
     canvas: HTMLCanvasElement,
     floatRoot: HTMLElement,
@@ -382,12 +388,14 @@ export class NascenteEngine {
     this.mapCanvas = mapCanvas;
     this.save = save;
     this.onHud = onHud;
-    this.world = new World(save.seed);
+    this.world = new World(save.seed, save.landmarks === true);
+    this.travelers = new TravelersView(this.scene);
+    this.biomeDetails = new BiomeDetails(this.scene, this.world);
     this.world.loadEdits(save.placed, save.carved, save.flooded);
     this.audio = createAudio();
-    this.player.x = save.x || SPAWN_X;
+    this.player.x = Number.isFinite(save.x) ? save.x : SPAWN_X;
     this.player.y = save.y || SPAWN_Y;
-    this.player.z = save.z || SPAWN_Z;
+    this.player.z = Number.isFinite(save.z) ? save.z : SPAWN_Z;
     this.player.yaw = this.player.face = save.yaw || 0;
     this.camYaw = save.cam || 0;
     this.player.level = save.level || 1;
@@ -690,6 +698,11 @@ export class NascenteEngine {
       const held = document.pointerLockElement === this.canvas;
       if (held === this.mouseHeld) return;
       this.mouseHeld = held;
+      // O ponteiro pode chegar depois de outro painel abrir, especialmente no primeiro quadro.
+      if (held && (this.paused || this.veiled)) {
+        this.releaseMouse();
+        return;
+      }
       this.mouseSince = performance.now();
       this.mouseFree = false;
       this.mouseEdge = 0;
@@ -740,7 +753,7 @@ export class NascenteEngine {
     this.terrain.warm(this.player.x, this.player.z);
     for (let i = 0; i < 14; i++) this.horde.spawnWild(true);
     window.__controlsTest = {
-      getYaw: () => this.player.yaw,
+      getYaw: this.boundYaw,
       getSpeed: () => this.planar,
       setKeys: (codes) => {
         this.probe = new Set(codes);
@@ -894,18 +907,22 @@ export class NascenteEngine {
 
   use(id: ItemId): Done {
     const p = this.player;
-    const share = id === "fruta" ? 0.18 : id === "pocao" ? 0.5 : 0;
+    const share = id === "fruta" ? 0.18 : id === "pocao" ? 0.5 : id === "pao" ? 0.4 : id === "tonico" ? 0.6 : 0;
     if (!share) return { ok: false, text: "Isso não se usa assim." };
     if (p.dead) return { ok: false, text: "Tarde demais." };
     if (countOf(this.save, id) <= 0) return { ok: false, text: `Sem ${itemDef(id).name.toLowerCase()}.` };
     if (this.drinkCd > 0) return { ok: false, text: `Espere ${Math.ceil(this.drinkCd)} s.` };
-    if (p.hp >= p.maxHp) return { ok: false, text: "Vida já está cheia." };
+    if (id === "tonico") {
+      if (p.stamina >= this.combat.stamMax) return { ok: false, text: "Fôlego já está cheio." };
+    } else if (p.hp >= p.maxHp) return { ok: false, text: "Vida já está cheia." };
     give(this.save, id, -1);
     this.drinkCd = 6;
-    this.combat.mend(p.maxHp * share);
+    if (id === "tonico") p.stamina = Math.min(this.combat.stamMax, p.stamina + this.combat.stamMax * share);
+    else this.combat.mend(p.maxHp * share);
+    this.persist();
     this.audio.loot();
     this.pushHud(true);
-    return { ok: true, text: `${itemDef(id).name} usada.` };
+    return { ok: true, text: `Você usou ${itemDef(id).name.toLowerCase()}.` };
   }
 
   private applyArm() {
@@ -972,6 +989,8 @@ export class NascenteEngine {
     if (window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
     this.works.dispose();
     this.pool.dispose();
+    this.travelers.dispose();
+    this.biomeDetails.dispose();
     this.terrain.dispose();
     this.air.dispose();
     this.bursts.dispose();
@@ -2216,6 +2235,9 @@ export class NascenteEngine {
     this.placeCamera(dt, x, y, z);
     this.air.update(dt, this.t, biome.id, this.camera.position, x, y, z, this.camSnap, this.world.caveAt(p.x, p.y + 0.5, p.z), this.terrain.sight, this.sunk());
     this.terrain.update(x, z, this.camera.position, dt, p.y);
+    const objective = this.save.dispatch === "levando" ? "dario" : this.save.dispatch ? "" : "lia";
+    this.travelers.update(CONTACTS, x, z, this.t, objective);
+    this.biomeDetails.update(x, y, z, TIERS[this.tier].rich);
     this.camSnap = false;
     this.bursts.update(dt);
     this.vfx.update(dt);
@@ -2770,7 +2792,10 @@ export class NascenteEngine {
     let n = 0;
     const cx = w * 0.5;
     const cy = h * 0.4;
-    for (const { m } of ranked) {
+    // Na fogueira os inimigos distantes já aparecem no minimapa. Quem persegue continua marcado.
+    const camp = Math.hypot(this.player.x - SPAWN_X, this.player.z - SPAWN_Z) < CAMP_R;
+    for (const { m, d } of ranked) {
+      if (camp && d > CAMP_R && !m.aggro && !m.boss) continue;
       if (n >= this.pings.length) break;
       this.proj.set(m.x, m.y + 1.2, m.z).project(this.camera);
       const sx = (this.proj.x * 0.5 + 0.5) * w;
@@ -2856,6 +2881,18 @@ export class NascenteEngine {
       ctx.restore();
     }
     ctx.save();
+    for (const c of CONTACTS) {
+      const x = (c.x - left) * k, y = (c.z - top) * k;
+      if (x < 3 || y < 3 || x > w - 3 || y > w - 3) continue;
+      const portal = c.kind === "gate";
+      ctx.beginPath();
+      ctx.arc(x, y, portal ? 4 : 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = portal ? "#191212" : c.id === "dario" && this.save.dispatch === "levando" ? "#ffb84d" : "#fff4c9";
+      ctx.strokeStyle = portal ? "#" + c.color.toString(16).padStart(6, "0") : "#201a15";
+      ctx.lineWidth = portal ? 2 : 1;
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.translate(w / 2, w / 2);
     ctx.rotate(-p.yaw);
     ctx.fillStyle = "#fff";
@@ -2872,12 +2909,41 @@ export class NascenteEngine {
 
   /** O que o mapa grande precisa para se desenhar. */
   mapView() {
-    return { paint: this.terrain.drawMap.bind(this.terrain), caves: (this.mouthList ??= this.world.entrances()), x: this.player.x, z: this.player.z, yaw: this.player.yaw };
+    return { paint: this.terrain.drawAtlas.bind(this.terrain), caves: (this.mouthList ??= this.world.entrances()), x: this.player.x, z: this.player.z, yaw: this.player.yaw };
+  }
+
+  closeAtlas() {
+    this.terrain.closeAtlas();
   }
 
   /** Covis de boss que o mapa mostra. */
   lairs() {
     return this.horde.lairs();
+  }
+
+  nearby() {
+    if (this.player.dead || this.build || this.horde.rival()) return undefined;
+    return contactAt(this.world, this.player);
+  }
+
+  excursions() {
+    const source = this.nearby();
+    return source?.kind === "gate" ? routes(this.world, source) : [];
+  }
+
+  interact(id: string, destination?: string): Done {
+    const source = this.nearby();
+    if (!source || source.id !== id) return { ok: false, text: "Aproxime-se novamente." };
+    if (source.kind !== "gate") return this.act(() => transact(source, this.save));
+    const target = GATES.find((g) => g.id === destination && g !== source)
+      ?? routes(this.world, source).find((r) => r.id === destination);
+    if (!target) return { ok: false, text: "Escolha outro destino." };
+    const point = "r" in target ? arrive(this.world, target) : landing(this.world, target);
+    if (!point) return { ok: false, text: "A saída deste portal está obstruída." };
+    this.travel(point.x, point.z, point.yaw);
+    this.audio.loot();
+    this.say(target.name);
+    return { ok: true, text: target.name };
   }
 
   /** Leva o herói até um lugar do mapa. */
@@ -2887,6 +2953,8 @@ export class NascenteEngine {
       this.say("A névoa não deixa sair");
       return;
     }
+    this.combat.clear();
+    for (const bolt of this.bolts) bolt.alive = false;
     this.terrain.warm(x, z);
     this.putPlayer(x, z);
     this.horde.bakeAll();
@@ -2975,11 +3043,12 @@ export class NascenteEngine {
       swim: !this.swim.afloat || p.dead ? "" : this.swim.below ? "fundo" : "tona",
       breath: this.swim.breath / BREATH,
       aimAt: p.dead ? "" : this.sightOn,
-      perf: this.prefs.meter ? `${Math.round(this.fps)} FPS · ${TIERS[this.tier].name}` : "",
+      contact: this.nearby()?.id,
+      perf: this.prefs.meter ? `${Math.round(this.fps)} FPS · ${TIERS[this.tier].name} · ${this.world.activeChunks} chunks` : "",
     });
   }
 
-  private persist() {
+  persist() {
     const p = this.player;
     this.save.level = p.level;
     this.save.xp = p.xp;
@@ -2992,9 +3061,9 @@ export class NascenteEngine {
     // Mundo muito construído pesa: as obras só vão para o disco quando mudam.
     const built = this.world.changes !== this.kept;
     if (built) Object.assign(this.save, this.world.exportEdits());
+    if (!writeSave(this.save, built)) return false;
     this.kept = this.world.changes;
-    writeSave(this.save, built);
-    saveSeen(this.save.seed, this.terrain.seen);
+    return saveSeen(this.save.seed, this.terrain.seen);
   }
 }
 

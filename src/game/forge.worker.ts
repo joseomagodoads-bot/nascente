@@ -9,7 +9,7 @@ let n = 0;
 port.onmessage = (e) => {
   const o = e.data;
   if (o.t === "start") {
-    world = new World(o.seed);
+    world = new World(o.seed, o.useLandmarks);
     world.loadEdits(o.placed, o.carved);
     for (const id of o.felled) world.felled.add(id);
     return;

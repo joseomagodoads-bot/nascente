@@ -284,5 +284,6 @@ export type HudSnap = {
   /** O que está no centro da mira. */
   aimAt: "" | "cria" | "bloco" | "nao";
   /** Quadros por segundo e qualidade, quando o medidor está ligado. */
+  contact?: string;
   perf: string;
 };

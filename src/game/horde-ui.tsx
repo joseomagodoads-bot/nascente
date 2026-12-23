@@ -97,11 +97,12 @@ export function Bestiary({ save }: { save: Save }) {
     <section>
       <h3 className="text-sm font-semibold text-fg">Bestiário</h3>
       <p className="mt-1 text-xs leading-relaxed text-muted">
-        A classe diz o quanto o monstro é especial. O nível, de 1 a 10, diz o quanto ele é forte e em que estágio está. Quem sobrevive ou mata você evolui. No nível 10, ascende.
+        A classe do monstro define quais golpes e vantagens ele tem. O nível vai de 1 a 10 dentro de cada classe.
+        Os losangos cheios na barra do alvo indicam quantas habilidades estão disponíveis. Chefes têm fases próprias.
       </p>
 
       <details className="mt-2 rounded-lg border border-line px-3 py-2">
-        <summary className="cursor-pointer py-1 text-sm text-fg">Classes, de F a SSS+</summary>
+        <summary className="cursor-pointer py-1 text-sm text-fg">Classes dos monstros · F a SSS+</summary>
         <ul className="mt-1 flex flex-col">
           {RANKS.map((r) => (
             <li key={r} className="flex gap-3 border-t border-line py-1.5 text-xs leading-snug">
@@ -110,6 +111,12 @@ export function Bestiary({ save }: { save: Save }) {
               </span>
               <span className="text-muted">
                 <span className="font-semibold text-fg">{CLASSES[r].title}.</span> {CLASSES[r].line}
+                <span className="mt-0.5 block text-fg/80">
+                  {CLASSES[r].skills} {CLASSES[r].skills === 1 ? "habilidade" : "habilidades"}
+                  {CLASSES[r].aura && " · aura"}
+                  {CLASSES[r].fury && " · fúria abaixo de 40% de vida"}
+                  {CLASSES[r].second && " · uma segunda vida"}
+                </span>
               </span>
             </li>
           ))}

@@ -755,3 +755,191 @@ export const MINIS: Record<BiomeId, Mini[]> = {
   sagrado: [mini("Templo", 10, 16, M.MBRICK, shrine), mini("Círculo de luz", 8, 12, M.LIME, obelisks(M.MARBLE, M.HOLYLAMP)), mini("Ruína clara", 7, 12, M.LIME, ruin(M.MARBLE, M.MBRICK, M.HOLYLAMP))],
   vulcao: [mini("Forja abandonada", 7, 14, M.BASALT, forge), mini("Garras de obsidiana", 8, 20, M.BASALT, spire(M.OBSIDIAN, M.LAVA))],
 };
+
+/** Fortim com pátio, portão, adarve acessível por duas escadas e salão ao fundo. */
+const fort = (b: Blueprint, rnd: () => number) => {
+  const blue = rnd() < 0.5;
+  const roof = blue ? M.ROOFBLUE : M.ROOFRED;
+  const flag = blue ? M.CLOTHBLUE : M.CLOTHRED;
+  b.box(-10, 0, -10, 10, 0, 10, M.COBBLE);
+  b.box(-8, 0, -8, 8, 0, 8, M.GRASS);
+  b.box(-2, 0, -3, 2, 0, 13, M.BRICK);
+  b.shell(-10, 1, -10, 10, 5, 10, M.BRICK);
+  b.crown(-10, -10, 10, 10, 6, M.COBBLE);
+  b.box(-2, 1, 10, 2, 3, 10, CARVE);
+  b.box(-1, 4, 10, 1, 4, 10, CARVE);
+  b.set(0, 5, 10, M.GOLD);
+  b.box(-9, 5, 8, 9, 5, 9, M.PLANK);
+  for (const side of [-1, 1]) {
+    const x = side * 10;
+    for (const z of [-10, 10]) {
+      b.ring(x, z, 0, 3, 0, 0, M.COBBLE);
+      b.tower(x, z, 3, z < 0 ? 13 : 9, M.BRICK, M.WINDOW, z < 0 ? roof : 0, 5);
+      b.box(x - side * 2, 1, z - Math.sign(z) * 2, x - side * 2, 3, z - Math.sign(z) * 2, CARVE);
+    }
+    const a = side * 5;
+    for (let i = 1; i <= 5; i++) b.box(a - 1, 1, 2 + i, a + 1, i, 2 + i, M.COBBLE);
+    b.box(a, 6, 9, a, 12, 9, M.BEAM);
+    b.box(a + 1, 10, 9, a + 3, 12, 9, flag);
+    b.set(a + 1, 9, 9, flag);
+    b.set(side * 3, 0, 12, M.COBBLE);
+    b.lampPost(side * 3, 12, M.BEAM);
+  }
+  house(b, 0, -6, 5, 3, 2, { wall: M.TIMBER, beam: M.BEAM, foot: M.BRICK, roof }, 0, rnd);
+  b.box(0, 8, -6, 0, 11, -6, M.BEAM);
+};
+
+/** Moinho sobre estacas. A roda, o passadiço e o canal continuam na mesma grade. */
+const mill = (b: Blueprint, rnd: () => number) => {
+  b.box(-8, 0, -6, 8, 0, 6, M.MUD);
+  b.box(4, 0, -8, 7, 0, 8, M.FOUNT);
+  for (const x of [-6, -2, 2]) for (const z of [-4, 0, 5]) b.box(x, 0, z, x, 2, z, M.DEADLOG);
+  b.box(-7, 3, -5, 3, 3, 6, M.PLANK);
+  b.shell(-6, 4, -4, 2, 7, 3, M.TIMBER);
+  b.box(-3, 4, 3, -1, 6, 3, CARVE);
+  for (const x of [-6, 2]) {
+    b.box(x, 4, -4, x, 7, -4, M.DEADLOG);
+    b.box(x, 4, 3, x, 7, 3, M.DEADLOG);
+    b.lampPost(x, 5, M.BEAM, M.GLOW);
+  }
+  for (let i = 0; i < 3; i++) b.box(-3, 0, 9 - i, -1, 1 + i, 9 - i, M.PLANK);
+  for (let i = 0; i <= 5; i++) b.box(-7 + i, 8 + i, -5, 3 - i, 8 + i, 4, i % 2 ? M.ROOFBROWN : M.HAY);
+  b.box(2, 5, 0, 7, 5, 0, M.BEAM);
+  const angle = rnd() * Math.PI / 4;
+  for (let i = 0; i < 8; i++) {
+    const a = angle + i * Math.PI / 4;
+    for (let r = 0; r <= 4; r += 0.5) b.set(5, 5 + r * Math.sin(a), r * Math.cos(a), M.DEADLOG);
+    const y = 5 + Math.round(4 * Math.sin(a));
+    const z = Math.round(4 * Math.cos(a));
+    b.box(4, y, z, 6, y, z, M.PLANK);
+  }
+  for (let i = 0; i < 48; i++) b.set(5, 5 + 3.5 * Math.sin(i * Math.PI / 24), 3.5 * Math.cos(i * Math.PI / 24), M.BEAM);
+};
+
+/** Pouso de caravanas, com cisterna aberta e tendas listradas. */
+const caravan = (b: Blueprint, rnd: () => number) => {
+  b.box(-9, 0, -8, 9, 0, 8, M.SANDSTONE);
+  b.shell(-9, 1, -8, 9, 2, 8, M.CLAY);
+  b.box(-2, 1, 8, 2, 2, 8, CARVE);
+  b.box(-4, 7, 7, 4, 8, 8, M.LIME);
+  b.ring(0, -2, 0, 3, 0, 0, M.MBRICK);
+  b.ring(0, -2, 0, 2, 0, 0, M.FOUNT);
+  const shade = rnd() < 0.5 ? M.CLOTHRED : M.CLOTHBLUE;
+  for (const side of [-1, 1]) {
+    const x = side * 6;
+    b.box(x - 2, 1, 7, x + 2, 9, 8, M.SANDSTONE);
+    b.box(x - 3, 10, 6, x + 3, 10, 9, M.LIME);
+    b.box(x - 1, 5, 9, x + 1, 9, 9, shade);
+    b.set(x, 7, 9, M.GOLD);
+    b.set(x - 2 * side, 6, 8, M.LAMP);
+    for (const z of [-6, 4]) for (const dx of [-2, 2]) b.box(x + dx, 1, z, x + dx, 4, z, M.BEAM);
+    b.box(x, 5, -6, x, 5, 4, M.BEAM);
+    for (let z = -6; z <= 4; z++) {
+      const y = z % 5 === 0 ? 6 : 5;
+      b.box(x - 3, y, z, x + 3, y, z, z % 2 ? shade : M.PLASTER);
+    }
+    b.box(x - 1, 1, -3, x + 1, 1, 1, M.PLANK);
+    b.box(x, 2, -2, x + 1, 2, -1, M.HAY);
+  }
+};
+
+/** Abrigo alpino, com vigas inclinadas, chaminé e átrio de gelo. */
+const snowHall = (b: Blueprint, rnd: () => number) => {
+  b.box(-6, 0, -8, 6, 0, 8, M.COBBLE);
+  b.box(-5, 0, -7, 5, 0, 7, M.PLANK);
+  b.shell(-6, 1, -8, 6, 4, 8, M.LOG);
+  b.box(-1, 1, 8, 1, 4, 8, CARVE);
+  for (let i = 0; i <= 7; i++) {
+    const y = i + 4;
+    for (const z of [-8, 8]) b.box(-7 + i, y, z, 7 - i, y, z, M.TIMBER);
+    for (const side of [-1, 1]) {
+      const x = side * (7 - i);
+      b.box(x, y, -9, x, y, 9, M.ROOFBLUE);
+      b.box(x, y + 1, -9, x, y + 1, 9, M.SNOW);
+    }
+  }
+  for (const x of [-3, 3]) {
+    b.box(x, 2, 8, x, 3, 8, M.WINDOW);
+    b.box(x, 1, 9, x, 5, 9, M.ICE);
+    b.set(x, 6, 9, M.CRYSTAL);
+  }
+  b.box(-3, 5, 9, 3, 5, 9, M.BIRCH);
+  b.box(0, 7, 8, 0, 9, 8, M.CRYSTAL);
+  const x = rnd() < 0.5 ? -3 : 3;
+  b.box(x - 1, 1, -6, x + 1, 13, -5, M.COBBLE);
+  b.box(x - 1, 1, -4, x + 1, 1, -4, M.BRICK);
+  b.set(x, 2, -4, M.LAMP);
+};
+
+/** Costelas de uma fera antiga formam uma nave sobre uma estrada de basalto. */
+const boneVault = (b: Blueprint, rnd: () => number) => {
+  b.box(-6, 0, -9, 6, 0, 9, M.DBRICK);
+  b.box(-2, 0, -9, 2, 0, 9, M.OBSIDIAN);
+  for (let z = -8; z <= 8; z += 4) {
+    const h = z === 0 ? 10 : 10 - Math.abs(z) / 4;
+    for (const side of [-1, 1]) {
+      const x = side * 6;
+      b.box(x - 1, 0, z - 1, x + 1, 2, z + 1, M.OBSIDIAN);
+      b.set(x, 2, z + 1, M.RUNE);
+      const broken = z !== 0 && rnd() < 0.3;
+      for (let i = 0; i <= (broken ? 2 : 6); i++) {
+        const a = side * (6 - i);
+        b.box(a, i === 0 ? 3 : h - 6 + i, z, a, h - 5 + i, z + 1, M.BONE);
+      }
+    }
+  }
+  b.box(-1, 1, -7, 1, 2, -6, M.OBSIDIAN);
+  b.set(0, 3, -6, M.GLOOMCAP);
+};
+
+/** Campanário aberto de Elísia, com sino suspenso e escadaria circular. */
+const belfry = (b: Blueprint, rnd: () => number) => {
+  for (let i = 0; i <= 2; i++) b.ring(0, 0, 0, 8 - i, i, i, i === 1 ? M.MBRICK : M.MARBLE);
+  for (const x of [-4, 4]) for (const z of [-4, 4]) {
+    b.box(x - 1, 3, z - 1, x + 1, 3, z + 1, M.MBRICK);
+    b.box(x, 4, z, x, 11, z, M.MARBLE);
+    b.box(x - 1, 12, z - 1, x + 1, 12, z + 1, M.GOLD);
+    b.set(x, 4, z, M.HOLYLAMP);
+  }
+  b.box(-5, 13, -5, 5, 13, 5, M.MBRICK);
+  b.cone(0, 0, 6, 14, 5, rnd() < 0.5 ? M.ROOFBLUE : M.MARBLE);
+  b.box(0, 19, 0, 0, 21, 0, M.GOLD);
+  b.set(0, 22, 0, M.HOLYLAMP);
+  b.box(0, 9, 0, 0, 12, 0, M.BEAM);
+  b.ring(0, 0, 0, 1, 8, 10, M.GOLD);
+  b.ring(0, 0, 1, 2, 7, 8, M.GOLD);
+  b.set(0, 7, 0, M.GOLD);
+  b.set(0, 6, 0, M.HOLYLAMP);
+};
+
+/** Fundição com duas chaminés, bica de lava e passagem central de pedra. */
+const smelter = (b: Blueprint, rnd: () => number) => {
+  b.box(-8, 0, -7, 8, 0, 7, M.BASALT);
+  b.box(-2, 0, -7, 2, 0, 7, M.DBRICK);
+  for (const side of [-1, 1]) {
+    const x = side * 5;
+    const h = 12 + Math.floor(rnd() * 5);
+    b.box(x - 2, 1, -6, x + 2, 6, -2, M.OBSIDIAN);
+    b.box(x - 1, 7, -5, x + 1, h, -3, M.CLAY);
+    for (const y of [6, 9, h]) b.box(x - 2, y, -6, x + 2, y, -2, M.DBRICK);
+    b.set(x, h, -4, M.LAVA);
+    b.box(x - 1, 2, -2, x + 1, 3, -2, M.DWINDOW);
+    b.box(x, 0, -1, x, 2, -1, M.LAVA);
+    b.box(x, 0, 0, x, 0, 6, M.LAVA);
+    for (const i of [-1, 1]) b.box(x + i, 1, -1, x + i, 1, 6, M.OBSIDIAN);
+    b.lampPost(side * 3, 5, M.BASALT, M.RUNE);
+  }
+  b.box(-3, 6, -5, 3, 7, -3, M.DBRICK);
+  b.set(0, 5, -4, M.LAMP);
+};
+
+/** Tabela separada para nunca mudar o sorteio original de MINIS. */
+export const LANDMARKS: Record<BiomeId, Mini> = {
+  floresta: mini("Forte do Carvalho", 16, 24, M.COBBLE, fort),
+  pantano: mini("Moinho do Brejo", 10, 15, M.DEADLOG, mill),
+  deserto: mini("Pouso das Caravanas", 11, 12, M.SANDSTONE, caravan),
+  gelo: mini("Salão da Geada", 10, 15, M.COBBLE, snowHall),
+  trevas: mini("Ossário das Feras", 10, 13, M.BASALT, boneVault),
+  sagrado: mini("Campanário de Elísia", 9, 24, M.MARBLE, belfry),
+  vulcao: mini("Fundição dos Gêmeos", 10, 18, M.BASALT, smelter),
+};

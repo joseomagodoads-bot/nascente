@@ -14,15 +14,16 @@ export function Key({ children }: { children: string }) {
 export const DESK_KEYS: [string[], string][] = [
   [["W", "A", "S", "D"], "Andar"],
   [["Mouse"], "Olhar em volta"],
-  [["Clique"], "Golpe; segurar minera e corta"],
-  [["Shift"], "Rolar; segurar corre"],
-  [["Espaço"], "Pular; na água, segurar sobe"],
+  [["Clique"], "Atacar ou segurar para minerar e cortar"],
+  [["Shift"], "Rolar ou segurar para correr"],
+  [["Espaço"], "Pular ou segurar para subir na água"],
   [["1", "2", "3"], "Dons"],
   [["4"], "Ult"],
   [["Botão direito"], "Travar no alvo"],
   [["Roda"], "Aproximar a câmera"],
+  [["V"], "Conversar ou usar portal"],
   [["I"], "Mochila"],
-  [["C"], "Fabricar perto da bancada; na água, segurar afunda"],
+  [["C"], "Fabricar na bancada ou mergulhar na água"],
   [["B"], "Construir"],
   [["N"], "Mapa"],
   [["M"], "Menu"],
@@ -97,10 +98,10 @@ export function DeskHud({
   held: boolean;
   quiet: boolean;
 }) {
-  const [hints, setHints] = useState(true);
+  const [hints, setHints] = useState<boolean | null>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => setHints(false), 20_000);
+    const timer = setTimeout(() => setHints((v) => v ?? false), 12_000);
     const onKey = (e: KeyboardEvent) => {
       if (e.code === "KeyH" && !e.repeat) setHints((v) => !v);
     };
@@ -117,6 +118,11 @@ export function DeskHud({
       <div className="pointer-events-none absolute bottom-4 left-4 z-20 rounded-lg bg-bg/75 px-3 py-2.5">
         {hud.build ? (
           <KeyList rows={BUILD_KEYS} />
+        ) : hints === null ? (
+          <>
+            <KeyList rows={DESK_KEYS.slice(0, 4)} />
+            <p className="mt-2 flex items-center gap-2 text-xs text-muted"><Key>H</Key> Todas as teclas</p>
+          </>
         ) : hints ? (
           <>
             <KeyList rows={DESK_KEYS} />

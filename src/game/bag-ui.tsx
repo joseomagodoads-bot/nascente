@@ -219,10 +219,10 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
       <>
         <p className="font-display text-lg leading-tight text-fg">{weaponName(w, works.held())}</p>
         <p className="text-sm" style={{ color: QUALITY[w.quality].color }}>
-          {QUALITY[w.quality].name}
+          Qualidade da forja · {QUALITY[w.quality].name} · ×{QUALITY[w.quality].mul.toLocaleString("pt-BR")}
         </p>
         <p className="mt-1 text-sm text-fg">
-          Dano +{Math.round((s.dmg - 1) * 100)}% · ritmo {Math.round(s.speed * 100)}%
+          Dano {s.dmg > 1 ? "+" : ""}{Math.round((s.dmg - 1) * 100)}% · ritmo {Math.round(s.speed * 100)}%
         </p>
         <p className="mt-1 text-sm text-muted">{EDGE[w.metal].text}</p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -574,7 +574,14 @@ function ItemIcon({ item }: { item: ItemDef }) {
         <path d="m10 12 4-2 2 4-4 3zM19 11l4 2-1 5-5-2zM13 20l5-1 1 5-5 1z" fill={c} />
       </Svg>
     );
-  if (item.id === "pocao")
+  if (item.id === "pao")
+    return (
+      <Svg>
+        <path d="M3 19C3 6 28 4 29 18Q29 25 22 25H9Q3 25 3 19" fill={c} />
+        <path d="m11 12 3 5m2-7 3 5m2-5 3 4" stroke="#ffe5b6" strokeWidth="2" strokeLinecap="round" />
+      </Svg>
+    );
+  if (item.id === "pocao" || item.id === "tonico")
     return (
       <Svg>
         <path d="M13 4h6v7l6 10c1.5 4-1 7-4 7H11c-3 0-5.5-3-4-7l6-10z" fill="rgba(243,234,215,.22)" stroke="#a89880" />

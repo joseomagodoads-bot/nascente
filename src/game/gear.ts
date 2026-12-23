@@ -6,11 +6,13 @@ import type { Plot } from "@/game/rules";
 /* ------------------------------- itens ------------------------------- */
 
 export type BarId = `barra_${Exclude<OreId, "carvao">}`;
-export type ItemId = OreId | BarId | "fruta" | "pocao" | `b:${BlockId}`;
+export type ItemId = OreId | BarId | "fruta" | "pocao" | "pao" | "tonico" | `b:${BlockId}`;
 
 export type ItemDef = { id: ItemId; name: string; color: number; group: "bloco" | "minerio" | "barra" | "uso"; text: string };
 
 export const ITEMS: ItemDef[] = [
+  { id: "pao", name: "Pão de viagem", color: 0xe2a251, group: "uso", text: "Recupera 40% da vida. Feito por Rute na feira de Valdória." },
+  { id: "tonico", name: "Tônico de hortelã", color: 0x5ccdaa, group: "uso", text: "Recupera 60% do fôlego. Vendido por Íris na feira de Valdória." },
   { id: "fruta", name: "Fruta", color: 0xc8483c, group: "uso", text: "Cai das árvores. Cura 18% da vida." },
   { id: "pocao", name: "Poção", color: 0xe0476a, group: "uso", text: "Cura 50% da vida." },
   ...ORE_IDS.map((id): ItemDef => ({
@@ -321,7 +323,8 @@ export function countOf(s: Pack, id: ItemId): number {
 /** Guarda e devolve quanto coube na pilha. */
 export function give(s: Pack, id: ItemId, n: number): number {
   const had = countOf(s, id);
-  const now = Math.max(0, Math.min(STACK, had + n));
+  // Devolver uma obra pode deixar a pilha acima do limite. Não descarte o excedente.
+  const now = n <= 0 ? Math.max(0, had + n) : Math.max(had, Math.min(STACK, had + n));
   if (id.startsWith("b:")) s.bag[blockIndex(id.slice(2) as BlockId)] = now;
   else s.gear.items[id] = now;
   return now - had;

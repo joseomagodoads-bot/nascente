@@ -25,6 +25,18 @@ Mineração e forja: perto de um veio ou de uma árvore, o botão laranja (ou F)
 
 Construção: vale em qualquer lugar aberto do mundo. O martelo (ou B) entra no modo de construção; a mira no centro da tela escolhe o bloco. "Fincar marco aqui" abre um terreno, onde só o dono mexe. Fogueira, ferraria e terreno alheio não quebram; veios e árvores renascem. As regras ficam em `src/game/rules.ts`, sem depender da tela, para um servidor de multiplayer aplicar as mesmas.
 
+## Caminhos de Valdória
+
+Escolha uma semente de 0 a 999999999. O mapa da tela inicial mostra uma faixa do continente. Os losangos pequenos indicam construções regionais. A mesma semente reproduz o terreno para o mesmo gerador. Seu personagem, as obras e a exploração pertencem à partida.
+
+Para ver os novos pontos, crie um mundo com a semente 42. Fale com Lia na fogueira, pegue a carta e siga até o arco. Use **V** no teclado ou toque no aviso de interação. Escolha o castelo e entregue a carta ao capitão com o marcador dourado. Na feira, Rute e Íris trocam mantimentos por materiais. O pão restaura 40% da vida e o tônico recupera 60% do fôlego. Abra a mochila com **I**.
+
+Há cinco portais permanentes. A lista de construções próximas mostra o exemplar mais próximo por tipo no raio de 550 blocos. São viagens de ida. Para voltar, abra o mapa com **N** ou toque no minimapa e escolha a fogueira. Durante um combate de chefe, a névoa bloqueia a viagem.
+
+**M** abre o menu. Em Qualidade da imagem, ative a medição de FPS e chunks ativos. A contagem se refere aos pedaços do mundo no motor principal. Em Salvar e voltar aos mundos, escolha outra partida ou crie uma nova. Antes da troca o jogo arquiva a partida atual no armazenamento local. Os saves de mapa v4 sem a opção `landmarks` mantêm a geração anterior e recebem os moradores e os cinco portais fixos.
+
+Para verificar o terreno com Node 24, use `node --test src/game/*.test.ts` e `node scripts/medir-nascente.mjs`. A simulação mede apenas os arrays de blocos e de plantas das construções. O uso total de memória depende da máquina, do navegador, da qualidade e da renderização.
+
 ## Mundo
 
 - `src/game/world.ts`: relevo, biomas, estradas, árvores e consultas de colisão. O continente do centro tem 1024×1024 blocos, com a fogueira onde se nasce; dali para fora o mundo não acaba, e os biomas são sorteados pela semente. Tudo é gerado em pedaços de 16×16 conforme o jogador anda, e o que ficou para trás é esquecido. Só o que foi colocado ou tirado vai para o save, numa chave própria.
