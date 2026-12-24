@@ -5,6 +5,8 @@ on:
   push:
     paths:
       - "desktop/**"
+      - "src/**"
+      - "package.json"
       - ".github/workflows/windows.yml"
 
 permissions:
