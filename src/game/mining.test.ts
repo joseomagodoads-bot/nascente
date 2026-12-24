@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { test } from "node:test";
+
+registerHooks({
+  resolve(spec, context, next) {
+    return next(
+      spec.startsWith("@/") ? new URL(`../${spec.slice(2)}.ts`, import.meta.url).href : spec,
+      context,
+    );
+  },
+});
+
+const { M } = await import("./blocks.ts");
+const { BLOCKS, blockIndex } = await import("./content.ts");
+const { digPlan, digRate, followSeam, sameDig } = await import("./mining.ts");
+const {
+  batchLimit,
+  countOf,
+  emptyGear,
+  give,
+  makeBatch,
+  patchTool,
+  readGear,
+  RECIPES,
+  STACK,
+  TOOL_LIFE,
+} = await import("./gear.ts");
+const pack = () => ({ bag: BLOCKS.map(() => 0), gear: emptyGear() });
+const recipe = (id: string) => RECIPES.find((r) => r.id === id)!;
+
+test("quebra depende do material, da ferramenta e da origem do bloco", () => {
+  const g = emptyGear();
+  assert.equal(digPlan(g, M.STONE).seconds, Infinity);
+  assert.equal(digPlan(g, M.STONE, blockIndex("pedra")).seconds, 0.16);
+  assert.equal(digPlan(g, M.DIRT).label, "À mão");
+  assert.equal(digPlan(g, M.LOG).tool, "machado");
+  const bare = digPlan(g, M.SAND).seconds;
+  g.tools.pa = 1;
+  assert.ok(digPlan(g, M.SAND).seconds < bare);
+  g.tools.picareta = 1;
+  assert.equal(digPlan(g, M.IRON).seconds, Infinity);
+  g.tools.picareta = 2;
+  assert.equal(digPlan(g, M.IRON).seconds, 1.1);
+  g.tools.picareta = 3;
+  assert.ok(digPlan(g, M.IRON).seconds < 1.1);
+  assert.equal(digPlan(g, M.BEDROCK).seconds, Infinity);
+  g.wear.picareta = TOOL_LIFE[3];
+  assert.equal(digPlan(g, M.IRON).seconds, Infinity);
+});
+
+test("Maré compensa a imersão mas não um salto, nem uma ferramenta gasta", () => {
+  const g = emptyGear();
+  g.tools.pa = 2;
+  assert.equal(digRate(g, "pa", true, false), 0.35);
+  g.charms.pa.mare = 3;
+  assert.equal(digRate(g, "pa", true, false), 1);
+  assert.equal(digRate(g, "pa", true, true), 0.45);
+  g.wear.pa = TOOL_LIFE[2];
+  assert.equal(digRate(g, "pa", true, false), 0.35);
+});
+
+test("rachadura só continua na mesma célula com material, origem e ferramenta iguais", () => {
+  const g = emptyGear();
+  g.tools.picareta = 2;
+  const c = { x: 17, y: 12, z: 10 };
+  const d = { ...c, plan: digPlan(g, M.STONE), beat: 0.1, progress: 0.54 };
+  assert.ok(sameDig(d, c, M.STONE, undefined, g));
+  assert.ok(!sameDig(d, { ...c, x: 18 }, M.STONE, undefined, g));
+  assert.ok(!sameDig(d, c, M.IRON, undefined, g));
+  assert.ok(!sameDig(d, c, M.STONE, 2, g));
+  assert.ok(!sameDig(d, null, M.STONE, undefined, g));
+  g.tools.picareta++;
+  assert.ok(!sameDig(d, c, M.STONE, undefined, g));
+});
+
+test("Ressonância limita o veio e não atravessa células recusadas ou diagonais", () => {
+  const first = { x: 0, y: 4, z: 0 };
+  for (const level of [0, 1, 2, 3, 99]) {
+    const found = new Set<string>();
+    const cells = followSeam(first, level, (x, y, z) => {
+      const key = [x, y, z].join(",");
+      assert.ok(!found.has(key));
+      found.add(key);
+      return true;
+    });
+    assert.equal(cells.length, 1 + Math.min(3, level) * 2);
+    assert.equal(found.size, cells.length - 1);
+  }
+  const short = followSeam(first, 3, (x, y, z) => y === 4 && z === 0 && x > 0 && x !== 2);
+  assert.deepEqual(short, [first, { x: 1, y: 4, z: 0 }]);
+});
+
+test("kit recupera usos no campo sem desperdiçar o segundo nem apagar encantamentos", () => {
+  const s = pack();
+  const g = s.gear;
+  g.tools.picareta = 3;
+  g.charms.picareta.ressonancia = 1;
+  give(s, "reparo", 2);
+  assert.equal(patchTool(s, "picareta"), 0);
+  g.wear.picareta = TOOL_LIFE[3];
+  assert.equal(patchTool(s, "picareta"), 112);
+  assert.equal(countOf(s, "reparo"), 1);
+  const copy = readGear(JSON.parse(JSON.stringify(g)));
+  assert.equal(copy.wear.picareta, 208);
+  assert.equal(copy.charms.picareta.ressonancia, 1);
+  assert.equal(copy.items.reparo, 1);
+  g.wear.picareta = 9;
+  assert.equal(patchTool(s, "picareta"), 9);
+  assert.equal(g.wear.picareta, 0);
+  assert.equal(countOf(s, "reparo"), 0);
+});
+
+test("fabrica o lote exato que cabe na pilha e recusa sobras sem cobrar", () => {
+  const s = pack();
+  const r = recipe("b_vidro");
+  give(s, "b:areia", 40);
+  give(s, "carvao", 7);
+  assert.equal(batchLimit(s, r), 7);
+  give(s, "b:vidro", STACK - 9);
+  assert.equal(batchLimit(s, r), 2);
+  for (const n of [-1, 0, 1.5, 3, Infinity]) assert.equal(makeBatch(s, r, n), 0);
+  assert.equal(countOf(s, "carvao"), 7);
+  assert.equal(makeBatch(s, r, 2), 8);
+  assert.equal(countOf(s, "b:vidro"), STACK - 1);
+  assert.equal(makeBatch(s, r, 1), 0);
+  assert.equal(countOf(s, "carvao"), 5);
+  assert.equal(countOf(s, "b:areia"), 32);
+});
+
+test("carvoaria, fundição e reciclagem conservam as quantidades e não duplicam metal", () => {
+  const s = pack();
+  give(s, "b:madeira", 8);
+  give(s, "cobre", 4);
+  assert.equal(makeBatch(s, recipe("carvoaria"), 2), 2);
+  assert.equal(makeBatch(s, recipe("fundir_cobre"), 2), 2);
+  assert.equal(makeBatch(s, recipe("b_bloco_cobre"), 1), 2);
+  assert.equal(makeBatch(s, recipe("reciclar_cobre"), 2), 2);
+  for (const id of ["b:madeira", "carvao", "cobre", "b:bloco_cobre"] as const)
+    assert.equal(countOf(s, id), 0);
+  assert.equal(countOf(s, "barra_cobre"), 2);
+});

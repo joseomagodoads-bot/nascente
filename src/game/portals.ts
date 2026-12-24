@@ -159,6 +159,15 @@ export class Portals {
     return this.list[(this.list.indexOf(p) + 1) % this.list.length];
   }
 
+  /** Reconfere apenas molduras que possam cruzar o terreno restaurado. */
+  recheck(plot: { x: number; z: number; r: number }) {
+    const extent = plot.r + WIDE + 1;
+    for (const p of [...this.list]) {
+      if (Math.abs(p.x - plot.x) > extent || Math.abs(p.z - plot.z) > extent) continue;
+      if (!this.whole(p)) this.drop(p);
+    }
+  }
+
   /** O destino longe daqui caiu enquanto ninguém olhava. */
   drop(p: Portal) {
     const i = this.list.indexOf(p);
@@ -176,4 +185,41 @@ export class Portals {
     (this.mesh.material as THREE.Material).dispose();
     this.mesh.dispose();
   }
+}
+
+/**
+ * Coordenadas relativas ao vão, adaptadas à escala e aos eixos de Valdória.
+ * Um quarto de volta muda o eixo e mantém o lado de entrada. O piso da própria
+ * moldura serve de apoio, mesmo sobre um precipício. Não desembarca em um bloqueador.
+ */
+export function portalExit(
+  from: Portal,
+  to: Portal,
+  hero: { x: number; y: number; z: number; yaw: number },
+  blocked: (x: number, y: number, z: number) => boolean,
+  radius = 0.3,
+) {
+  const pad = radius + 0.01;
+  const height = 1.86;
+  const fraction = (n: number, space: number) => Math.min(1, Math.max(0, n / Math.max(0.01, space)));
+  const lateral = fraction(hero[from.along] - from[from.along] - pad, from.w - pad * 2);
+  const vertical = fraction(hero.y - from.y, from.h - height);
+  const across = pad + lateral * (to.w - pad * 2);
+  const up = vertical * (to.h - height);
+  const rotation = from.along === to.along ? 0 : from.along === "x" ? -Math.PI / 2 : Math.PI / 2;
+  // Dá preferência ao ponto equivalente. A segunda opção é a célula livre mais próxima.
+  const alternatives = Array.from({ length: to.w }, (_, i) => i + 0.5)
+    .sort((a, b) => Math.abs(a - across) - Math.abs(b - across));
+  for (const [offset, lift] of [[across, up], ...alternatives.map(i => [i, 0])]) {
+    const x = to.x + (to.along === "x" ? offset : 0.5);
+    const y = to.y + lift;
+    const z = to.z + (to.along === "z" ? offset : 0.5);
+    let clear = true;
+    for (let ix = Math.floor(x - radius); ix <= Math.floor(x + radius); ix++)
+      for (let iz = Math.floor(z - radius); iz <= Math.floor(z + radius); iz++)
+        for (let iy = Math.floor(y); iy <= Math.floor(y + height - 0.001); iy++)
+          if (blocked(ix, iy, iz)) clear = false;
+    if (clear) return { x, y, z, yaw: hero.yaw + rotation };
+  }
+  return null;
 }

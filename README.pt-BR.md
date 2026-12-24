@@ -4,6 +4,18 @@
 
 Para jogar sem instalação, abra `Nascente.html` no Chrome ou Edge com WebGL 2. Esta edição une o continente, a missão da carta e as caçadas na mesma partida. Na fogueira, abra **M → Caçadas**. Segure o ataque por 0,38 s e solte para um golpe pesado. Uma esquiva precisa libera o contra-ataque. A vitória sobre o Sacristão libera o treino com o Badalo Oco.
 
+## Som e controles
+
+Abra **Configurações → Som → Testar som**. Cada toque alterna entre espada, picareta e portal. O áudio começa no primeiro toque ou tecla. As barras de efeitos, ambiente e música ficam salvas no aparelho. Você pode ajustá-las na pausa. Em **Imagem**, ajuste o campo de visão ou reduza os tremores. Em **Controles**, escolha o tipo de comando e a sensibilidade da câmera.
+
+## Do primeiro terreno à oficina
+
+Fora da área protegida, entre em **Construir** e escolha **Fincar marco aqui**. Com dez blocos de madeira, olhe para um espaço livre no seu terreno e abra **Mochila → Fabricar → Casa e poções**. Monte a bancada à mão. Perto dela, monte outras estações e prepare kits de reparo. Cada kit recupera até 35% da durabilidade da ferramenta. A forja permite reciclar blocos de metal.
+
+O encantamento **Ressonância** segue o veio de minério pelas faces vizinhas. **Maré** ajuda a cavar debaixo d’água. No celular, segure **Tirar bloco** para escavar e use o martelo para colocar o bloco selecionado. Para escapar de criaturas, quebre a linha de visão e evite correr perto delas. Os arqueiros podem mudar de posição para encontrar um ângulo de tiro.
+
+## Meus mundos
+
 O progresso é local ao navegador. Mudar de arquivo, perfil ou aplicativo pode mudar o armazenamento disponível. A migração do mapa de 112 blocos preserva uma cópia dos dados originais no navegador, devolve os materiais das obras à mochila e pede uma classe. Não transporta o relevo antigo para o continente.
 
 Mundo aberto 3D para celular e PC. Você nasce com raça, classe, rosto e quatro dons sorteados. Sete biomas, monstros com rank de F até SSS+, construção no chão e câmera atrás do personagem.

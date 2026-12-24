@@ -365,6 +365,7 @@ export type HudSnap = {
   threat: number[];
   /** Veio ou árvore ao alcance. O botão de ataque vira ferramenta. */
   work: WorkHud;
+  excavation: { name: string; tool: string; progress: number; why: string } | null;
   /** O que a cura rápida vai usar. `wait` de 1 a 0 é a recarga. */
   food: { name: string; n: number; wait: number; left: number } | null;
   /** Bancada, forja, bigorna ou mesa de encantar ao alcance. */
@@ -379,6 +380,7 @@ export type HudSnap = {
   /** Ar que resta, de 0 a 1. */
   breath: number;
   /** O que está no centro da mira. */
+  rift: number;
   aimAt: "" | "cria" | "bloco" | "nao";
   /** Quadros por segundo e qualidade, quando o medidor está ligado. */
   contact?: string;

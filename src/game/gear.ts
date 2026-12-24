@@ -6,7 +6,7 @@ import type { Plot } from "@/game/rules";
 /* ------------------------------- itens ------------------------------- */
 
 export type BarId = `barra_${Exclude<OreId, "carvao">}`;
-export type ItemId = OreId | BarId | "fruta" | "pocao" | "pao" | "tonico" | `b:${BlockId}`;
+export type ItemId = OreId | BarId | "fruta" | "pocao" | "pao" | "tonico" | "reparo" | `b:${BlockId}`;
 
 export type ItemDef = { id: ItemId; name: string; color: number; group: "bloco" | "minerio" | "barra" | "uso"; text: string };
 
@@ -30,6 +30,7 @@ export const ITEMS: ItemDef[] = [
   { id: "tonico", name: "Tônico de hortelã", color: 0x5ccdaa, group: "uso", text: "Recupera 60% do fôlego. Vendido por Íris na feira de Valdória." },
   { id: "fruta", name: "Fruta", color: 0xc8483c, group: "uso", text: "Cai das árvores. Cura 18% da vida." },
   { id: "pocao", name: "Poção", color: 0xe0476a, group: "uso", text: "Cura 50% da vida." },
+  { id: "reparo", name: "Kit de reparo", color: 0xc5864a, group: "uso", text: "Recupera 35% da durabilidade sem voltar à oficina. Escolha a ferramenta na mochila para aplicar." },
   ...ORE_IDS.map((id): ItemDef => ({
     id,
     name: id === "carvao" ? ORES[id].name : `Minério de ${ORES[id].name.toLowerCase()}`,
@@ -83,7 +84,7 @@ export const TOOL_LIFE = [0, 90, 180, 320, 620, 1000];
 
 /* ----------------------------- encantamentos --------------------------- */
 
-export type ToolCharm = "presteza" | "firmeza" | "fartura";
+export type ToolCharm = "presteza" | "firmeza" | "fartura" | "ressonancia" | "mare";
 export type ArmCharm = "fio" | "impeto" | "sede";
 export type CharmId = ToolCharm | ArmCharm;
 export const CHARM_MAX = 3;
@@ -93,6 +94,8 @@ export const CHARMS: Record<CharmId, { name: string; text: string; on: ToolKind[
   presteza: { name: "Presteza", text: "Trabalha 35% mais rápido por nível.", on: ["picareta", "machado", "pa"] },
   firmeza: { name: "Firmeza", text: "Gasta bem menos: metade no nível I, um quarto no III.", on: ["picareta", "machado", "pa"] },
   fartura: { name: "Fartura", text: "Chance de minério a mais, 25% por nível.", on: ["picareta"] },
+  ressonancia: { name: "Ressonância", text: "Na construção, solta até dois blocos vizinhos do mesmo minério por nível. Cada bloco gasta um uso.", on: ["picareta"] },
+  mare: { name: "Maré", text: "Reduz a lentidão ao cavar debaixo d’água. No nível III, cava no ritmo de terra firme.", on: ["picareta", "pa", "machado"] },
   fio: { name: "Fio", text: "5% mais dano por nível.", on: "arma" },
   impeto: { name: "Ímpeto", text: "Golpeia 4% mais rápido por nível.", on: "arma" },
   sede: { name: "Sede", text: "O golpe comum devolve 2% do dano em vida por nível.", on: "arma" },
@@ -297,6 +300,11 @@ function buildRecipes(): Recipe[] {
   block("bloco_ferro", 2, "bigorna", [["barra_ferro", 2]]);
   block("bloco_ouro", 2, "bigorna", [["barra_ouro", 2]]);
   out.push(
+    { id: "reparo", at: "bancada", tab: "ferramentas", make: { kind: "item", id: "reparo", n: 1 }, cost: [["barra_cobre", 1], ["b:madeira", 2]] },
+    { id: "carvoaria", at: "forja", tab: "fundir", make: { kind: "item", id: "carvao", n: 1 }, cost: [["b:madeira", 4]] },
+    { id: "reciclar_cobre", at: "forja", tab: "fundir", make: { kind: "item", id: "barra_cobre", n: 1 }, cost: [["b:bloco_cobre", 1]] },
+    { id: "reciclar_ferro", at: "forja", tab: "fundir", make: { kind: "item", id: "barra_ferro", n: 1 }, cost: [["b:bloco_ferro", 1]] },
+    { id: "reciclar_ouro", at: "forja", tab: "fundir", make: { kind: "item", id: "barra_ouro", n: 1 }, cost: [["b:bloco_ouro", 1]] },
     { id: "tijolo", at: "forja", tab: "blocos", make: { kind: "item", id: "b:tijolo", n: 4 }, cost: [["b:terra", 4], ["carvao", 1]] },
     { id: "pocao", at: "bancada", tab: "casa", make: { kind: "item", id: "pocao", n: 1 }, cost: [["fruta", 3]] },
     { id: "c_bancada", at: "bancada", tab: "casa", make: { kind: "station", station: "bancada" }, cost: [["b:madeira", 10]] },
@@ -321,6 +329,17 @@ export function mendCost(g: Gear, tool: ToolKind): Cost {
 export function toolLeft(g: Gear, tool: ToolKind): number {
   const life = TOOL_LIFE[g.tools[tool]];
   return life ? Math.max(0, 1 - g.wear[tool] / life) : 0;
+}
+
+/** O kit é de uso único. Uma ferramenta inteira não consome material. */
+export function patchTool(s: Pack, tool: ToolKind): number {
+  const g = s.gear;
+  const life = TOOL_LIFE[g.tools[tool]];
+  if (!life || !g.wear[tool] || countOf(s, "reparo") < 1) return 0;
+  const fixed = Math.min(g.wear[tool], Math.ceil(life * 0.35));
+  give(s, "reparo", -1);
+  g.wear[tool] -= fixed;
+  return fixed;
 }
 
 /** Ferramenta gasta não some: trabalha como a de pedra, e na metade do ritmo, até o conserto. */
@@ -394,12 +413,24 @@ export function readGear(raw: Partial<Gear> | undefined): Gear {
   const base = emptyGear();
   if (!raw || typeof raw !== "object") return base;
   const list = <T,>(v: unknown, or: T[]): T[] => (Array.isArray(v) ? (v as T[]) : or);
+  for (const tool of TOOL_KINDS) {
+    const level = raw.tools?.[tool] ?? 0;
+    const used = raw.wear?.[tool] ?? 0;
+    base.tools[tool] = Number.isInteger(level) && TOOL_METALS[level] ? level : 0;
+    base.wear[tool] = Number.isFinite(used) ? Math.max(0, Math.min(TOOL_LIFE[base.tools[tool]], Math.floor(used))) : 0;
+    for (const id of CHARM_IDS) {
+      const allowed = CHARMS[id].on;
+      if (allowed === "arma" || !allowed.includes(tool)) continue;
+      const n = raw.charms?.[tool]?.[id as ToolCharm] ?? 0;
+      if (Number.isInteger(n) && n > 0) base.charms[tool][id as ToolCharm] = Math.min(n, CHARM_MAX);
+    }
+  }
   return {
     me: typeof raw.me === "string" && raw.me ? raw.me : base.me,
     items: raw.items && typeof raw.items === "object" ? raw.items : base.items,
-    tools: { ...base.tools, ...raw.tools },
-    wear: { ...base.wear, ...raw.wear },
-    charms: { ...base.charms, ...raw.charms },
+    tools: base.tools,
+    wear: base.wear,
+    charms: base.charms,
     weapons: list(raw.weapons, base.weapons).filter((w) => w && EDGE[w.metal] && QUALITY[w.quality] && FAMILY_NAME[w.family]),
     equipped: typeof raw.equipped === "number" ? raw.equipped : -1,
     nextWeapon: typeof raw.nextWeapon === "number" ? raw.nextWeapon : 1,
@@ -448,4 +479,24 @@ export function pay(s: Pack, cost: Cost): boolean {
   if (!canPay(s, cost)) return false;
   for (const [id, n] of cost) give(s, id, -n);
   return true;
+}
+
+/** Contabiliza cada ingrediente uma única vez e reserva espaço para o resultado inteiro. */
+export function batchLimit(s: Pack, r: Recipe): number {
+  const made = r.make;
+  if (made.kind !== "item") return canPay(s, r.cost) ? 1 : 0;
+  const free = Math.max(0, STACK - countOf(s, made.id));
+  let n = Math.floor(free / made.n);
+  const cost = new Map<ItemId, number>();
+  for (const [id, amount] of r.cost) cost.set(id, (cost.get(id) ?? 0) + amount);
+  for (const [id, amount] of cost) n = Math.min(n, Math.floor(countOf(s, id) / amount));
+  return n;
+}
+
+/** A chamada é atômica, inclusive quando o botão de lote é tocado duas vezes. */
+export function makeBatch(s: Pack, r: Recipe, times: number): number {
+  const made = r.make;
+  if (made.kind !== "item" || !Number.isSafeInteger(times) || times < 1 || times > batchLimit(s, r)) return 0;
+  for (const [id, amount] of r.cost) give(s, id, -amount * times);
+  return give(s, made.id, made.n * times);
 }

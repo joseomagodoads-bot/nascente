@@ -49,7 +49,7 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
   }
 
   return (
-    <main className="game-lock absolute inset-0 flex flex-col bg-bg landscape:flex-row">
+    <main className="game-lock nv-birth absolute inset-0 flex flex-col bg-bg landscape:flex-row">
       <div className="relative min-h-0 flex-[1.05] landscape:flex-1">
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none" />
         {fail && <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-muted">Este aparelho não abriu o 3D.</p>}

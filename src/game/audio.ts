@@ -1,220 +1,150 @@
-import type { Matter } from "@/game/blocks";
-/** Por material: centro e largura do ruído, duração, nota do corpo e quanto ela soa. */
-const GRAIN: Record<Matter, [number, number, number, number, number]> = {
-  terra: [520, 0.8, 0.13, 95, 0.07],
-  areia: [2600, 0.6, 0.16, 0, 0],
-  pedra: [1500, 1.1, 0.1, 190, 0.06],
-  madeira: [820, 1.6, 0.11, 240, 0.08],
-  folha: [3800, 0.5, 0.14, 0, 0],
-  vidro: [5200, 1.4, 0.12, 1900, 0.16],
-  metal: [2900, 2.2, 0.09, 880, 0.2],
+import type { Matter } from "./blocks";
+import { createMixer } from "./sound/mixer";
+import { clamp, surfaces, type Cue, type Footing } from "./sound/scene";
+
+// O título, os mundos e a pausa compartilham o contexto autorizado pelo
+// primeiro toque. Trocar de partida não interrompe o som nem carrega tudo de novo.
+const mixer = createMixer();
+const { play, ...controls } = mixer;
+const vary = (base = 1) => base * (0.93 + Math.random() * 0.14);
+const uiSounds = { click: "click", open: "open", back: "back", confirm: "chime" } as const;
+
+function contact(material: Footing, strength: number, pace = 1) {
+  if (material === "agua") {
+    play("glug", strength * 0.73, vary(1.54), 0.19);
+    return;
+  }
+  const sample = surfaces[material][0];
+  play(sample, strength, vary(pace), 0.11);
+  if (sample !== "boot") play("boot", strength * 0.52, vary(0.96), 0.11);
+  else play("rustle", strength * 0.32, vary(1.46), 0.11);
+}
+
+export const gameAudio = {
+  ...controls,
+  ui(action: keyof typeof uiSounds) {
+    controls.unlock();
+    play(uiSounds[action], action === "confirm" ? 0.26 : 0.29);
+  },
+  step(material: Footing, sprint = false) {
+    contact(material, sprint ? 0.26 : 0.18, sprint ? 1.08 : 0.97);
+  },
+  jump() {
+    play("rustle", 0.22, vary(1.14));
+  },
+  land(material: Footing) {
+    play("land", 0.43, vary(0.87));
+    contact(material, 0.21);
+  },
+  roll() {
+    play("roll", 0.44, vary(1.13));
+  },
+  splash(power: number) {
+    play("splash", 0.24 + clamp(power) * 0.32, vary(1.35 - 0.5 * clamp(power)), 0.15);
+  },
+  hit() {
+    play("hit", 0.62, vary());
+  },
+  swing(heavy: boolean) {
+    play("swing", heavy ? 0.54 : 0.38, vary(heavy ? 0.7 : 1.2));
+    if (heavy) play("rush", 0.19, 1.74, 0.37);
+  },
+  lock() {
+    play("click", 0.32, 1.47);
+  },
+  hurt() {
+    play("thud", 0.66, vary(0.84));
+    play("splinter", 0.23, vary(0.86));
+  },
+  cast(ult: boolean) {
+    play("spark", 0.4, vary(1.28));
+    play(ult ? "portal" : "rush", ult ? 0.51 : 0.29, ult ? 1.37 : 1.82);
+  },
+  signal(kind: "bell" | "hoof" | "howl" | "crack") {
+    play(kind === "crack" ? "splinter" : kind, 0.42, vary(), 0.19);
+  },
+  alert() {
+    play("growl", 0.3, vary(1.3), 1.1);
+  },
+  warn() {
+    play("parry", 0.38, 0.69, 0.28);
+  },
+  shot() {
+    play("bow", 0.4, vary(1.23), 0.11);
+    play("swing", 0.19, vary(1.7), 0.11);
+  },
+  boom(pitch: number) {
+    play("blast", 0.55, vary(pitch), 0.2);
+  },
+  blink() {
+    play("rush", 0.4, 1.8, 0.24);
+  },
+  breath(dur: number) {
+    play("fireball", 0.5, Math.min(1.55, 1.86 / Math.max(0.1, dur)), 0.26);
+  },
+  roar(pitch: number) {
+    play("roar", 0.4, 0.42 + pitch * 0.66, 0.86);
+  },
+  stagger() {
+    play("parry", 0.62, vary(1.06));
+  },
+  drum(fast: boolean) {
+    play("drum", 0.3, fast ? 1.32 : 0.89, 0.2);
+  },
+  triumph() {
+    play("shine", 0.45, 0.88);
+    play("bell", 0.3, 1.4);
+  },
+  die() {
+    play("drum", 0.42, 0.64);
+    play("rush", 0.39, 0.58);
+  },
+  level() {
+    play("shine", 0.47, 1.19);
+  },
+  place() {
+    play("land", 0.31, vary(1.23));
+  },
+  chip(metal: boolean) {
+    play(metal ? "pick" : "thud", 0.44, vary(1.12));
+    if (!metal) play("splinter", 0.19, vary(1.3));
+  },
+  block(what: Matter, hard: number) {
+    const [touch, strike, fracture] = surfaces[what];
+    const sample: Cue = hard >= 0.9 ? fracture : hard < 0.4 ? strike : touch;
+    play(sample, 0.19 + clamp(hard) * 0.31, vary(hard < 0.4 ? 1.25 : 1));
+    if (hard >= 0.9 && what === "metal") play("anvil", 0.32, vary(0.78));
+    if (hard >= 0.4 && hard < 0.9) play("land", 0.22, vary(1.08));
+  },
+  snap() {
+    play("splinter", 0.58, vary(0.84));
+  },
+  portal() {
+    play("portal", 0.46, 1, 0.5);
+  },
+  loot() {
+    play("coin", 0.33, vary(), 0.15);
+  },
+  forge() {
+    play("anvil", 0.52, vary(0.84));
+  },
+  deny() {
+    play("back", 0.41, 0.56, 0.15);
+  },
+  consume() {
+    play("glug", 0.31, vary(1.23));
+    play("chime", 0.16, 1.59);
+  },
+  talk() {
+    play("open", 0.24, 0.92);
+  },
+  trade() {
+    play("coin", 0.38, 1.39);
+    play("chime", 0.17, 1.15);
+  },
 };
 
 export function createAudio() {
-  let ctx: AudioContext | null = null;
-  let hiss: AudioBuffer | null = null;
-  let falls: GainNode | null = null;
-
-  function noise(c: AudioContext) {
-    const b = c.createBuffer(1, c.sampleRate, c.sampleRate);
-    const d = b.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    return b;
-  }
-
-  function ac(): AudioContext | null {
-    try {
-      if (!ctx) ctx = new AudioContext();
-      if (ctx.state === "suspended") void ctx.resume();
-      return ctx;
-    } catch {
-      return null;
-    }
-  }
-
-  function tone(freq: number, dur: number, type: OscillatorType, gain: number, slide = 0) {
-    const c = ac();
-    if (!c) return;
-    const t = c.currentTime;
-    const o = c.createOscillator();
-    const g = c.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, t);
-    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t + dur);
-    g.gain.setValueAtTime(gain, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g);
-    g.connect(c.destination);
-    o.start(t);
-    o.stop(t + dur + 0.02);
-  }
-
-  return {
-    unlock() {
-      ac();
-    },
-    hit() {
-      tone(210, 0.07, "square", 0.035);
-    },
-    signal(kind: "bell" | "hoof" | "howl" | "crack") {
-      if (kind === "bell") {
-        tone(586, 0.58, "sine", 0.09);
-        tone(1181, 0.39, "sine", 0.034);
-      } else if (kind === "howl") tone(234, 0.54, "triangle", 0.06, 247);
-      else if (kind === "hoof") tone(134, 0.13, "square", 0.038, -74);
-      else tone(185, 0.22, "sawtooth", 0.044, -126);
-    },
-    swing(heavy: boolean) {
-      tone(heavy ? 240 : 330, heavy ? 0.16 : 0.1, "sine", 0.03, heavy ? -160 : -200);
-    },
-    roll() {
-      tone(130, 0.18, "sine", 0.05, -70);
-    },
-    /** Água batendo: chiado que abre e fecha, mais grave quanto maior a queda. */
-    splash(power: number) {
-      const c = ac();
-      if (!c) return;
-      const t = c.currentTime;
-      const dur = 0.22 + power * 0.22;
-      hiss ??= noise(c);
-      const s = c.createBufferSource();
-      s.buffer = hiss;
-      const f = c.createBiquadFilter();
-      f.type = "bandpass";
-      f.frequency.setValueAtTime(2400 - power * 600, t);
-      f.frequency.exponentialRampToValueAtTime(420, t + dur);
-      const g = c.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.05 + power * 0.05, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      s.connect(f);
-      f.connect(g);
-      g.connect(c.destination);
-      s.start(t);
-      s.stop(t + dur);
-    },
-    /** Cachoeira por perto: chiado contínuo. `near` de 0 a 1. Não abre o som sozinho. */
-    falls(near: number) {
-      const c = ctx;
-      if (!c || c.state !== "running" || (!falls && near <= 0)) return;
-      if (!falls) {
-        hiss ??= noise(c);
-        const s = c.createBufferSource();
-        s.buffer = hiss;
-        s.loop = true;
-        const f = c.createBiquadFilter();
-        f.type = "lowpass";
-        f.frequency.value = 900;
-        falls = c.createGain();
-        falls.gain.value = 0;
-        s.connect(f);
-        f.connect(falls);
-        falls.connect(c.destination);
-        s.start();
-      }
-      falls.gain.setTargetAtTime(near * near * 0.07, c.currentTime, 0.25);
-    },
-    lock() {
-      tone(660, 0.05, "triangle", 0.03, 180);
-    },
-    hurt() {
-      tone(110, 0.14, "sawtooth", 0.04, -60);
-    },
-    cast(ult: boolean) {
-      tone(ult ? 180 : 320, ult ? 0.28 : 0.12, "triangle", 0.04, ult ? 220 : 80);
-    },
-    level() {
-      tone(392, 0.12, "triangle", 0.04);
-      setTimeout(() => tone(523, 0.16, "triangle", 0.04), 90);
-    },
-    place() {
-      tone(480, 0.05, "square", 0.025);
-    },
-    alert() {
-      tone(620, 0.07, "square", 0.016, 160);
-    },
-    warn() {
-      tone(190, 0.22, "triangle", 0.035, 130);
-    },
-    shot() {
-      tone(520, 0.12, "triangle", 0.022, -260);
-    },
-    boom(pitch: number) {
-      tone(95 * pitch, 0.26, "sine", 0.09, -50);
-      tone(60 * pitch, 0.2, "sawtooth", 0.02, -15);
-    },
-    blink() {
-      tone(900, 0.16, "sine", 0.025, -700);
-    },
-    breath(dur: number) {
-      tone(85, dur, "sawtooth", 0.028, 45);
-    },
-    roar(pitch: number) {
-      tone(210 * pitch, 0.75, "sawtooth", 0.05, -120 * pitch);
-      tone(138 * pitch, 0.95, "square", 0.028, -70 * pitch);
-    },
-    stagger() {
-      tone(760, 0.3, "triangle", 0.05, -420);
-    },
-    drum(fast: boolean) {
-      tone(fast ? 74 : 62, 0.2, "sine", 0.07, -20);
-    },
-    triumph() {
-      [262, 330, 392, 523].forEach((f, i) => setTimeout(() => tone(f, 0.5, "triangle", 0.045), i * 170));
-    },
-    /** Picareta na rocha ou machado no tronco. */
-    chip(metal: boolean) {
-      tone(metal ? 940 : 190, metal ? 0.07 : 0.09, metal ? "triangle" : "square", 0.035, metal ? -380 : -90);
-    },
-    /** Bloco batido (`hard` baixo), quebrado ou posto. Cada material tem seu ruído e sua nota. */
-    block(what: Matter, hard: number) {
-      const c = ac();
-      if (!c) return;
-      const [pitch, wide, dur, note, ring] = GRAIN[what];
-      const t = c.currentTime;
-      const long = dur * (0.7 + hard * 0.8);
-      const sway = 0.92 + Math.random() * 0.16;
-      hiss ??= noise(c);
-      const s = c.createBufferSource();
-      s.buffer = hiss;
-      const f = c.createBiquadFilter();
-      f.type = "bandpass";
-      f.Q.value = wide;
-      f.frequency.setValueAtTime(pitch * sway, t);
-      f.frequency.exponentialRampToValueAtTime(pitch * sway * 0.55, t + long);
-      const g = c.createGain();
-      g.gain.setValueAtTime(0.05 + hard * 0.09, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + long);
-      s.connect(f);
-      f.connect(g);
-      g.connect(c.destination);
-      s.start(t, Math.random() * 0.2);
-      s.stop(t + long);
-      if (note) tone(note * sway, ring * (0.6 + hard), what === "metal" || what === "vidro" ? "triangle" : "sine", 0.018 + hard * 0.02, -note * 0.3);
-    },
-    /** A ferramenta acabou. */
-    snap() {
-      tone(1400, 0.05, "square", 0.03, -900);
-      tone(240, 0.2, "sawtooth", 0.035, -140);
-    },
-    portal() {
-      tone(110, 0.7, "sine", 0.05, 240);
-      tone(330, 0.55, "triangle", 0.02, 330);
-    },
-    loot() {
-      tone(620, 0.07, "triangle", 0.035);
-      setTimeout(() => tone(930, 0.1, "triangle", 0.03), 60);
-    },
-    forge() {
-      tone(1250, 0.22, "triangle", 0.04, -300);
-    },
-    deny() {
-      tone(150, 0.1, "square", 0.022, -30);
-    },
-    die() {
-      tone(180, 0.35, "sawtooth", 0.045, -120);
-    },
-  };
+  return gameAudio;
 }
-
-export type AudioBus = ReturnType<typeof createAudio>;
+export type AudioBus = typeof gameAudio;

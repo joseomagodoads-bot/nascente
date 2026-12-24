@@ -1,0 +1,127 @@
+import { DEFS, M } from "@/game/blocks";
+import { BLOCKS } from "@/game/content";
+import { diggerFor, toolLeft, toolLevel, TOOL_NAME, type Gear, type ToolKind } from "@/game/gear";
+import { ORES } from "@/game/ores";
+
+/** O motor e a mira consultam a mesma regra. Uma obra é sempre devolvida por inteiro. */
+export type DigPlan = {
+  material: number;
+  placed: number | undefined;
+  tool: ToolKind;
+  level: number;
+  seconds: number;
+  name: string;
+  label: string;
+  why: string;
+};
+
+type Cell = { x: number; y: number; z: number };
+export type Dig = Cell & { plan: DigPlan; progress: number; beat: number };
+
+export function toolRate(g: Gear, tool: ToolKind): number {
+  if (!g.tools[tool]) return 1;
+  if (toolLeft(g, tool) === 0) return 0.5;
+  return 1 + (g.charms[tool].presteza ?? 0) * 0.35;
+}
+
+/** O primeiro nível de picareta que extrai cada minério é o ponto de partida da velocidade. */
+export function digPlan(g: Gear, material: number, placed?: number): DigPlan {
+  const def = DEFS[material];
+  const ore = def?.ore && ORES[def.ore];
+  const drop = placed ?? def?.drop;
+  const tool = ore ? "picareta" : diggerFor(drop);
+  const level = toolLevel(g, tool);
+  const name = ore?.name ?? BLOCKS[drop]?.name ?? "Bloco";
+  const worn = !!g.tools[tool] && !toolLeft(g, tool);
+  let label = level ? TOOL_NAME[tool] + (worn ? " gasta" : " · nv. " + level) : "À mão";
+  let why = "";
+  let seconds = def?.hard ?? 0;
+  if (placed !== undefined) {
+    seconds = 0.16;
+    label = "Recolher";
+  } else if (!def || material === M.AIR) {
+    why = "Saia da construção para interagir.";
+  } else if (material === M.BEDROCK) {
+    why = "Rocha-mãe indestrutível.";
+  } else if (tool === "picareta" && level < (ore?.need ?? 1) && def.hard > 0.2) {
+    why = worn
+      ? "Conserte a picareta na mochila."
+      : level
+        ? "Requer picareta de nível " + ore!.need + "."
+        : "Faça uma picareta na bancada.";
+  } else if (!level) {
+    seconds *= def.hard > 0.2 ? 2.4 : 1;
+  } else {
+    const bonus = Math.max(0, level - (ore?.need ?? 1));
+    seconds /= (1 + 0.45 * bonus) * toolRate(g, tool);
+  }
+  return {
+    material,
+    placed,
+    tool,
+    level,
+    seconds: why ? Infinity : Math.max(0.09, seconds),
+    name,
+    label,
+    why,
+  };
+}
+
+/** Trocar de alvo, de material na mesma posição ou de ferramenta reinicia as rachaduras. */
+export function sameDig(
+  dig: Dig,
+  cell: Cell | null,
+  material: number,
+  placed: number | undefined,
+  g: Gear,
+): boolean {
+  const plan = dig.plan;
+  return (
+    !!cell &&
+    dig.x === cell.x &&
+    dig.y === cell.y &&
+    dig.z === cell.z &&
+    plan.material === material &&
+    plan.placed === placed &&
+    plan.level === toolLevel(g, plan.tool)
+  );
+}
+
+/** A fração conquistada antes de pular ou mergulhar não muda retroativamente. */
+export function digRate(g: Gear, tool: ToolKind, submerged: boolean, airborne: boolean): number {
+  const tide = toolLeft(g, tool) > 0 ? (g.charms[tool].mare ?? 0) : 0;
+  return (submerged ? 0.35 + (0.65 * tide) / 3 : 1) * (airborne ? 0.45 : 1);
+}
+
+const FACES = [
+  [0, 1, 0],
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+  [0, -1, 0],
+];
+
+/**
+ * Ressonância. Só segue faces efetivamente quebradas. O chamador confere o veio,
+ * a permissão, a mochila e a ferramenta a cada bloco antes de removê-lo.
+ */
+export function followSeam(
+  first: Cell,
+  level: number,
+  extract: (x: number, y: number, z: number) => boolean,
+): Cell[] {
+  const cells = [first];
+  const limit = 1 + Math.min(3, Math.max(0, Math.floor(level))) * 2;
+  for (let i = 0; i < cells.length && cells.length < limit; i++) {
+    for (const [dx, dy, dz] of FACES) {
+      const x = cells[i].x + dx;
+      const y = cells[i].y + dy;
+      const z = cells[i].z + dz;
+      if (cells.some((c) => c.x === x && c.y === y && c.z === z) || !extract(x, y, z)) continue;
+      cells.push({ x, y, z });
+      if (cells.length === limit) break;
+    }
+  }
+  return cells;
+}

@@ -10,7 +10,7 @@ import {
 import type { MobFx } from "@/game/combat";
 import { HordeFx, Mark } from "@/game/horde-fx";
 import { bake, clearKit, makeMonster, type MonsterRig } from "@/game/monster-kit";
-import { findPath, lineOfSight, temperOf, type Temper } from "@/game/monster-mind";
+import { findPath, flankGoal, lineOfSight, openGround, perceive, retreat, temperOf, type Temper } from "@/game/monster-mind";
 import { poseMonster, type Anim } from "@/game/monster-pose";
 import { ELEMENTS, type Ail, type Element, type Fx, type Move } from "@/game/moves";
 import type { Save } from "@/game/save";
@@ -18,7 +18,11 @@ import type { World } from "@/game/world";
 
 type Mind = "calmo" | "caca" | "busca" | "casa" | "fuga";
 
+type Prey = Position & { mob: Mob | null; bait?: boolean };
+
 type Act = {
+  /** Posição travada ao fim da preparação de um disparo. */
+  aim?: Position;
   mv: Move;
   t: number;
   wind: number;
@@ -80,6 +84,8 @@ export type Mob = {
   temper: Temper;
   mind: Mind;
   sees: boolean;
+  /** Id positivo para criatura, -1 para o herói, -2 para a isca. */
+  focus: number;
   senseT: number;
   /** Onde viu ou ouviu o alvo pela última vez, e há quanto tempo. */
   lastX: number;
@@ -240,6 +246,7 @@ export type Stage = {
   shake(n: number): void;
   /** Longe demais, e sem ninguém vendo: pode ir nascer noutro canto. */
   lost(m: Mob): boolean;
+  canSpawnAt?(p: Position): boolean;
   findSpot(first: boolean): { x: number; y: number; z: number } | null;
 };
 
@@ -285,6 +292,7 @@ export class Horde {
   private readonly zones: Zone[] = [];
   private readonly shots: Shot[] = [];
   private readonly basics = new Map<string, Move[]>();
+  private readonly busy = new Set<number>();
   private nextId = 1;
   private t = 0;
   private bannerT = 0;
@@ -430,7 +438,7 @@ export class Horde {
       x: 0, y: 0, z: 0, yaw: 0, hp: 1, max: 1, alive: false, cd: 0, slow: 0, stun: 0, poise: 0, aggro: false, homeX: 0, homeZ: 0,
       hurt: 0, dying: 0, wait: 0, ally: 0, mesh: rig.group, rig, crown: rig.height, scale: 1, gem,
       ox: 0, oy: 0, oz: 0, lift: 0, face: 0, phase: 0, speed: 0, age: 0,
-      boss: null, def, temper: "frente", mind: "calmo", sees: false, senseT: 0, lastX: 0, lastZ: 0, blind: 0, mindT: 0, react: 0,
+      boss: null, def, temper: "frente", mind: "calmo", sees: false, focus: 0, senseT: 0, lastX: 0, lastZ: 0, blind: 0, mindT: 0, react: 0,
       orbit: 1, orbitT: 0, wx: 0, wz: 0, path: [], pathT: 0, stuck: 0, hopT: 0, hopX: 0, hopZ: 0, dodgeCd: 0,
       act: null, after: 0, lastAnim: null, lastSince: 0, skillCd: [], pickT: 0, combo: 0, dashT: 0, dashV: 0, leap: null,
       alt: 0, oalt: 0, soarT: 0, soarH: 0, under: 0, sink: 0, ghost: 0, sweep: null,
@@ -477,6 +485,7 @@ export class Horde {
     m.leap = null;
     m.sweep = null;
     m.path = [];
+    m.focus = m.pickT = m.pathT = m.orbitT = 0;
     m.mind = "calmo";
     m.mindT = 1 + Math.random() * 2;
     m.senseT = Math.random() * 0.2;
@@ -578,7 +587,14 @@ export class Horde {
       }
     }
     const place = (who: Mob, x: number, y: number, z: number) => {
-      if (Math.hypot(x-this.on.hero.x,z-this.on.hero.z) < defOf(row.kind).aggro * 1.8 || this.on.protectedAt({x,y,z}) || this.inLair(x,z,2)) {
+      const at = { x, y, z };
+      if (
+        Math.hypot(x - this.on.hero.x, z - this.on.hero.z) < defOf(row.kind).aggro * 1.8 ||
+        this.on.protectedAt(at) || this.inLair(x, z, 2) || !openGround(this.on.world, x, y, z) ||
+        this.on.canSpawnAt?.(at) === false ||
+        (who !== m && this.mobs.some((o) =>
+          o.alive && Math.abs(o.y - y) < 2 && Math.hypot(o.x - x, o.z - z) < 1.35))
+      ) {
         who.alive = false;
         who.wait = 1;
         return;
@@ -673,6 +689,7 @@ export class Horde {
       this.on.say("Disparo interrompido");
     }
     this.notice(m, 0);
+    m.senseT = 0;
     m.blind = 0;
     m.lastX = this.on.hero.x;
     m.lastZ = this.on.hero.z;
@@ -755,8 +772,7 @@ export class Horde {
     for (const m of this.mobs) {
       if (m.boss || !m.alive) continue;
       this.cancel(m);
-      m.mind = "casa";
-      m.aggro = false;
+      this.goHome(m);
       if (m.minion) this.on.killMob(m, false);
     }
   }
@@ -1004,7 +1020,18 @@ export class Horde {
   }
 
   private move(m: Mob, dx: number, dz: number) {
-    if (m.team === "wild" && this.on.protectedAt({ x: m.x+dx, y: m.y, z: m.z+dz })) return;
+    if (m.team === "wild" && this.on.protectedAt({ x: m.x + dx, y: m.y, z: m.z + dz })) {
+      m.stuck++;
+      return;
+    }
+    // A perseguição, o cerco e o recuo nunca jogam o corpo em uma ravina.
+    // Saltos, escavação e investidas especiais continuam seguindo a própria trajetória.
+    if (!m.def.fly && !m.act && !m.leap && !m.under &&
+      (Math.floor(m.x + dx) !== Math.floor(m.x) || Math.floor(m.z + dz) !== Math.floor(m.z)) &&
+      this.on.world.floorY(m.x + dx, m.z + dz, m.y + 1.05) < m.y - 3) {
+      m.stuck++;
+      return;
+    }
     const x = m.x;
     const z = m.z;
     this.on.slide(m, dx, dz, MOB_R);
@@ -1014,7 +1041,7 @@ export class Horde {
 
   /* ---------- sentidos ---------- */
 
-  private targetOf(m: Mob): { x: number; y: number; z: number; mob: Mob | null } | null {
+  private targetOf(m: Mob): Prey | null {
     const p = this.on.hero;
     if (m.team === "wild" && this.on.protectedAt(p)) return null;
     let best: Mob | null = null;
@@ -1033,33 +1060,31 @@ export class Horde {
     if (p.dead) return null;
     // Isca no chão: ele vai no boneco. Boss não cai nessa.
     const bait = m.boss ? null : this.on.bait(m.x, m.z);
-    return bait ? { x: bait.x, y: bait.y, z: bait.z, mob: null } : { x: p.x, y: p.y, z: p.z, mob: null };
+    return bait ? { x: bait.x, y: bait.y, z: bait.z, mob: null, bait: true } : { x: p.x, y: p.y, z: p.z, mob: null };
   }
 
-  /** Dentro do alcance percebe na hora, de qualquer lado; à frente, enxerga mais longe. Correr e bater denunciam. */
-  private sense(m: Mob, tx: number, ty: number, tz: number): boolean {
-    const dx = tx - m.x;
-    const dz = tz - m.z;
-    const d = Math.hypot(dx, dz);
-    if (Math.abs(ty - m.y) > 9) return false;
-    // Luta de boss não tem plateia: quem ficou fora da névoa não percebe nada.
-    if (this.fight && m.team === "wild" && !m.minion) return false;
+  /** Sensores escalonados. Um ruído atrás da parede dá uma pista, nunca uma mira. */
+  private observe(m: Mob, target: Prey | null, dt: number) {
+    const focus = target ? target.mob?.id ?? (target.bait ? -2 : -1) : 0;
+    m.senseT -= dt;
+    if (m.senseT > 0 && m.focus === focus) return;
+    m.senseT = 0.12 + Math.random() * 0.08;
+    m.focus = focus;
+    m.sees = false;
+    if (!target || m.age < 0.4 || (this.fight && !m.minion)) return;
+    const noise = target.mob ? Math.min(1, target.mob.speed / 4) : target.bait ? 1 : this.on.noise();
     const base = m.def.aggro * (1 + rankIndex(m.rank) * 0.04);
-    const hunting = m.mind === "caca" || m.mind === "busca";
-    // Cego: não vê nada, mas ouve de longe. Parado, o herói some para ele.
-    if (m.def.blind) return d < 1.8 || d < base * (hunting ? 1.7 : 1.3) * this.on.noise();
-    if (m.temper === "tocaia" && !hunting) return d < base * 0.62 && lineOfSight(this.on.world, { x: m.x, y: m.y + 1.2, z: m.z }, { x: tx, y: ty + 1.3, z: tz });
-    // Ouvir atravessa parede, mas de mais perto.
-    if (d < 2.4 || d < base * 0.62 * this.on.noise()) return true;
-    const reach = base * (hunting ? 1.9 : 1.35);
-    if (d > reach) return false;
-    const dot = (-Math.sin(m.yaw) * dx - Math.cos(m.yaw) * dz) / (d || 1);
-    if (!hunting && d > base && dot < -0.05) return false;
-    return lineOfSight(this.on.world, { x: m.x, y: m.y + 1.3 + Math.min(2, m.alt), z: m.z }, { x: tx, y: ty + 1.4, z: tz });
+    const contact = perceive(this.on.world, m, target, noise, base, m.mind === "caca" || m.mind === "busca");
+    if (!contact) return;
+    m.sees = contact === "direto";
+    m.lastX = target.x;
+    m.lastZ = target.z;
+    m.blind = 0;
+    if (m.mind === "calmo" || m.mind === "busca") this.notice(m, 0, true, target);
   }
 
   /** Percebeu. Avisa os parecidos em volta, que percebem um instante depois. */
-  private notice(m: Mob, delay: number, spread = true) {
+  private notice(m: Mob, delay: number, spread = true, source: {x: number; z: number} = this.on.hero) {
     if (m.team !== "wild" || m.mind === "caca" || m.mind === "casa" || m.boss) return;
     const first = m.mind !== "busca";
     m.mind = "caca";
@@ -1067,17 +1092,19 @@ export class Horde {
     m.blind = 0;
     m.path = [];
     m.react = delay + 0.22;
-    m.lastX = this.on.hero.x;
-    m.lastZ = this.on.hero.z;
+    m.lastX = source.x;
+    m.lastZ = source.z;
     if (first) {
       this.on.float(m.x, m.y + m.crown * m.scale + m.alt + 0.35, m.z, "!", "#ffcf4a");
-      this.on.audio.alert();
+      if (spread && m.kind.startsWith("lobo")) this.on.audio.signal("howl");
+      else if (spread) this.on.audio.alert();
     }
     if (!spread) return;
     for (const o of this.mobs) {
       if (o === m || !o.alive || o.team !== "wild" || o.boss || o.mind === "caca") continue;
       const near = Math.hypot(o.x - m.x, o.z - m.z);
-      if (near < (o.kind === m.kind ? 13 : 5)) this.notice(o, 0.15 + near * 0.05, false);
+      if (Math.abs(o.y - m.y) < 4 && near < (o.kind === m.kind ? 13 : 5))
+        this.notice(o, 0.15 + near * 0.05, false, source);
     }
   }
 
@@ -1105,17 +1132,7 @@ export class Horde {
       return;
     }
 
-    m.senseT -= dt;
-    if (m.senseT <= 0) {
-      m.senseT = 0.12 + Math.random() * 0.08;
-      m.sees = !!target && m.age > 0.4 && this.sense(m, target.x, target.y, target.z);
-      if (m.sees && target) {
-        m.lastX = target.x;
-        m.lastZ = target.z;
-        m.blind = 0;
-        if (m.mind === "calmo" || m.mind === "busca") this.notice(m, 0);
-      }
-    }
+    this.observe(m, target, dt);
     if (!m.sees) m.blind += dt;
     m.mindT -= dt;
     const home = Math.hypot(m.x - m.homeX, m.z - m.homeZ);
@@ -1126,7 +1143,7 @@ export class Horde {
         return;
       }
       if (m.react > 0) {
-        this.turn(m, target.x, target.z, dt, 14);
+        this.turn(m, m.lastX, m.lastZ, dt, 14);
         return;
       }
       // Cria fraca e ferida foge para o bando.
@@ -1137,14 +1154,15 @@ export class Horde {
         this.on.float(m.x, m.y + m.crown * m.scale + 0.3, m.z, "foge", "#c9d6a4");
         return;
       }
-      if (m.blind > 1.1) {
+      if (!m.sees) {
         // Perdeu de vista: vai até onde viu por último.
         const d = Math.hypot(m.lastX - m.x, m.lastZ - m.z);
-        if (d > 1.4 && m.blind < 9) {
-          this.go(m, m.lastX, m.lastZ, m.def.speed * this.pace(m), dt);
+        if (d > 0.7 && m.blind < 7.5) {
+          this.go(m, m.lastX, m.lastZ, m.def.speed * this.pace(m), dt, true);
           return;
         }
         m.mind = "busca";
+        m.path = [];
         m.mindT = 4.5;
         m.wx = m.x;
         m.wz = m.z;
@@ -1156,21 +1174,21 @@ export class Horde {
     }
 
     if (m.mind === "fuga") {
-      const buddy = this.mobs.find((o) => o !== m && o.alive && o.team === "wild" && !o.boss && Math.hypot(o.x - m.x, o.z - m.z) < 18 && Math.hypot(o.x - p.x, o.z - p.z) > 6);
-      const ax = m.x - p.x;
-      const az = m.z - p.z;
+      const buddy = this.mobs.find((o) => o !== m && o.alive && o.team === "wild" && !o.boss && Math.abs(o.y - m.y) < 4 && Math.hypot(o.x - m.x, o.z - m.z) < 18 && Math.hypot(o.x - m.lastX, o.z - m.lastZ) > 6);
+      const ax = m.x - m.lastX;
+      const az = m.z - m.lastZ;
       const d = Math.hypot(ax, az) || 1;
       const tx = buddy ? buddy.x : m.x + (ax / d) * 6;
       const tz = buddy ? buddy.z : m.z + (az / d) * 6;
       this.go(m, tx, tz, m.def.speed * 1.12, dt);
       if (buddy && Math.hypot(buddy.x - m.x, buddy.z - m.z) < 2.6) {
-        this.notice(buddy, 0.1);
+        this.notice(buddy, 0.1, true, {x:m.lastX, z:m.lastZ});
         m.mindT = 0;
       }
       if (m.mindT <= 0) {
         m.hp = Math.min(m.max, m.hp + m.max * 0.15);
         m.mind = "calmo";
-        this.notice(m, 0);
+        this.notice(m, 0, false, {x:m.lastX, z:m.lastZ});
       }
       return;
     }
@@ -1209,6 +1227,8 @@ export class Horde {
 
   private goHome(m: Mob) {
     m.mind = "casa";
+    m.sees = false;
+    m.focus = m.pathT = 0;
     m.aggro = false;
     m.path = [];
   }
@@ -1217,8 +1237,37 @@ export class Horde {
     return (0.96 + rankIndex(m.rank) * 0.025) * (m.slow > 0 ? 0.42 : 1) * (m.fury ? 1.16 : 1) * (m.rageT > 0 ? 1.3 : 1) * (m.phase2 ? 1.12 : 1);
   }
 
+  /** A matilha divide a aproximação e conserva as posições mesmo com a câmera girando. */
+  private packGoal(m: Mob, target: Prey, near: number) {
+    const packmate = (o: Mob) => o !== m && o.alive && o.team === m.team && o.kind === m.kind &&
+      o.mind === "caca" && o.focus === m.focus && Math.abs(o.y - m.y) < 3 &&
+      Math.hypot(o.x - target.x, o.z - target.z) <= 14;
+    let lead = m;
+    for (const o of this.mobs) if (o.id < lead.id && packmate(o)) lead = o;
+    if (lead === m) return target;
+    // O mais à direita vai pela direita. Assim dois lobos não precisam atravessar um ao outro.
+    const side = (o: Mob) => (target.x - lead.x) * (o.z - lead.z) - (target.z - lead.z) * (o.x - lead.x);
+    let before = 0;
+    let after = 0;
+    const at = side(m);
+    for (const o of this.mobs) {
+      if (o === lead || !packmate(o)) continue;
+      const pos = side(o);
+      if (pos < at || (pos === at && o.id < m.id)) before++;
+      else after++;
+    }
+    const right = before > after || (before === after && at >= 0);
+    const slot = 2 * Math.min(before, after) + (right ? 1 : 2);
+    return flankGoal(lead, target, slot, near + 1.55);
+  }
+
+  private canShoot(m: Mob, target: Position) {
+    const y = m.y + m.alt + 1.05 * Math.max(0.8, m.scale);
+    return lineOfSight(this.on.world, {x:m.x, y, z:m.z}, {x:target.x, y:target.y + 0.95, z:target.z});
+  }
+
   /** A luta: escolhe golpe, distância, lado e hora de se esquivar. */
-  private duel(m: Mob, target: { x: number; y: number; z: number; mob: Mob | null }, dt: number) {
+  private duel(m: Mob, target: Prey, dt: number) {
     const p = this.on.hero;
     const dx = target.x - m.x;
     const dz = target.z - m.z;
@@ -1228,8 +1277,23 @@ export class Horde {
     const near = m.def.shoots ? 1.6 + m.scale * 0.5 : reach;
     this.turn(m, target.x, target.z, dt, m.boss ? 3.6 : 8);
 
+    // Sob pressão o arqueiro recua para um ângulo de tiro, se houver espaço.
+    if (m.team === "wild" && !m.boss && m.def.shoots && d < 3.25 &&
+      m.dodgeCd <= 0 && m.hopT <= 0 && m.slow <= 0) {
+      const step = retreat(this.on.world, m, target, m.orbit, (q) => this.on.protectedAt(q));
+      m.dodgeCd = step ? 3.4 : 0.7;
+      if (step) {
+        m.hopT = 0.3;
+        m.hopX = step.x / m.hopT;
+        m.hopZ = step.z / m.hopT;
+        m.lift += 0.18;
+        this.on.audio.jump();
+        return;
+      }
+    }
+
     // Esquiva: lê o golpe do herói. Só as classes altas são boas nisso.
-    if (!m.boss && !target.mob && m.team === "wild" && p.striking && p.poseT < 0.35 && d < 3.4 && m.dodgeCd <= 0 && m.temper !== "vazio" && m.temper !== "tocaia") {
+    if (!m.boss && !target.mob && !target.bait && m.team === "wild" && p.striking && p.poseT < 0.35 && d < 3.4 && m.dodgeCd <= 0 && m.temper !== "vazio" && m.temper !== "tocaia") {
       m.dodgeCd = 1.1;
       const facing = (-Math.sin(p.yaw) * -dx - Math.cos(p.yaw) * -dz) / d;
       if (facing > 0.6 && Math.random() < 0.06 + rankIndex(m.rank) * 0.065) {
@@ -1245,7 +1309,8 @@ export class Horde {
     if (m.hopT > 0) return;
 
     const level = Math.abs(target.y - m.y) < 2.6 + m.scale * 0.4;
-    const busy = new Set<number>();
+    const busy = this.busy;
+    busy.clear();
     for (const o of this.mobs) if (o !== m && o.alive && o.team === "wild" && o.act?.mv.fx.length) busy.add(o.id);
     for (const shot of this.shots) if (shot.alive && shot.team === "wild") busy.add(shot.source.id);
     for (const z of this.zones) if (z.team === "wild" && z.dmg && z.delay > 0) busy.add(z.source.id);
@@ -1253,7 +1318,14 @@ export class Horde {
 
     if (turn && m.pickT <= 0 && m.after <= 0 && m.cd <= 0 && (level || m.def.shoots)) {
       m.pickT = 0.16;
-      const mv = this.choose(m, d, cls.skills, turn, near);
+      if (!m.boss && m.def.shoots && !this.canShoot(m, target)) {
+        m.orbit *= -1;
+        m.orbitT = 0.8;
+        m.pickT = 0.45;
+        return;
+      }
+      const vulnerable = !target.mob && !target.bait && m.team === "wild" && p.stamina <= 0;
+      const mv = this.choose(m, d, cls.skills, near, vulnerable);
       if (mv) {
         this.start(m, mv.mv, mv.basic);
         return;
@@ -1287,7 +1359,9 @@ export class Horde {
       circle = 0.3;
     }
     if (d > want + 1.6) {
-      this.go(m, target.x, target.z, speed, dt);
+      const dest = m.team === "wild" && m.temper === "bando" && d < 13 && d > near + 2.15
+        ? this.packGoal(m, target, near) : target;
+      this.go(m, dest.x, dest.z, speed, dt);
       this.turn(m, target.x, target.z, dt, m.boss ? 3 : 7);
       return;
     }
@@ -1304,7 +1378,7 @@ export class Horde {
   }
 
   /** Pesa os golpes possíveis nesta distância e sorteia um. */
-  private choose(m: Mob, d: number, open: number, turn: boolean, near: number): { mv: Move; basic: boolean } | null {
+  private choose(m: Mob, d: number, open: number, near: number, vulnerable: boolean): { mv: Move; basic: boolean } | null {
     const grow = m.boss ? 0 : Math.max(0, (m.scale - 1) * 0.6);
     const list = m.def.skills;
     const life = m.hp / m.max;
@@ -1317,15 +1391,16 @@ export class Horde {
       const stage = m.phase3 ? 3 : m.phase2 ? 2 : 1;
       if (s.phase && (s.phase > stage || (s.phase === 1 && stage > 1))) continue;
       if (s.fx.some(([, f]) => f.k === "summon") && this.mobs.filter((o) => o.minion && o.alive).length >= 3) continue;
-      // Cambaleante, cansado ou curando: o golpe de longe castiga.
-      const w = (s.weight ?? 1) * (m.boss ? 1 : 1.4) * (d > near && s.max > near + 1 ? 1.5 : 1);
+      // Se a presa ficou sem fôlego, há uma abertura para uma investida.
+      const punish = vulnerable && !m.boss && s.fx.some(([, f]) => f.k === "dash" || f.k === "leap");
+      const w = (s.weight ?? 1) * (m.boss ? 1 : 1.4) * (d > near && s.max > near + 1 ? 1.5 : 1) * (punish ? 2 : 1);
       can.push({ i, w });
       sum += w;
     }
-    const basic = !m.boss && turn && d < (m.def.shoots ? m.def.range : near * 1.02);
+    const basic = !m.boss && d < (m.def.shoots ? m.def.range : near * 1.02);
     const wb = basic ? 1.5 : 0;
     // Longe e sem golpe básico, a cria nem sempre gasta a habilidade: fecha a distância.
-    if (!m.boss && !basic && sum > 0 && Math.random() > 0.3) return null;
+    if (!m.boss && !basic && sum > 0 && Math.random() > (vulnerable ? 0.55 : 0.3)) return null;
     if (sum + wb <= 0) return null;
     let r = Math.random() * (sum + wb);
     for (const c of can) {
@@ -1338,6 +1413,13 @@ export class Horde {
     if (!basic) return null;
     const hits = this.basicOf(m.def);
     m.combo = (m.combo + 1 + Math.floor(Math.random() * 1.4)) % hits.length;
+    if (m.def.shoots && hits.length > 1) {
+      // Quem tem arco e garras só tenta arranhar de perto.
+      const close = d < 2.1;
+      const suited = hits.find((hit) => hit.fx[0][1].k === (close ? "cone" : "bolts"));
+      if (suited) return { mv: suited, basic: true };
+      if (!close) return null;
+    }
     return { mv: hits[m.combo], basic: true };
   }
 
@@ -1366,24 +1448,20 @@ export class Horde {
     m.yaw += Math.max(-most, Math.min(most, diff));
   }
 
-  /** Vai em linha reta; se emperrar, pensa um caminho em volta. */
-  private go(m: Mob, x: number, z: number, speed: number, dt: number) {
-    let tx = x;
-    let tz = z;
-    if (m.path.length) {
-      const n = m.path[0];
-      if (Math.hypot(n.x - m.x, n.z - m.z) < 0.55) m.path.shift();
-      if (m.path.length) {
-        tx = m.path[0].x;
-        tz = m.path[0].z;
-      }
-    }
-    if (m.stuck > 8 && m.pathT <= 0 && this.pathBudget > 0) {
+  /** Um único A* por quadro. A rota dura até chegar ou até a presa mudar de lugar. */
+  private go(m: Mob, x: number, z: number, speed: number, dt: number, track = false) {
+    const end = m.path[m.path.length - 1];
+    if (end && m.pathT <= 0 && Math.hypot(end.x - x, end.z - z) > 2.5) m.path = [];
+    if ((m.stuck > 5 || (track && !m.path.length)) && m.pathT <= 0 && this.pathBudget > 0) {
       this.pathBudget--;
-      m.pathT = 1.1;
+      m.pathT = 0.75 + (m.id % 4) * 0.08;
       m.stuck = 0;
-      m.path = findPath(this.on.world, m.x, m.y, m.z, x, z);
-    } else if (m.path.length && m.pathT <= 0) m.path = [];
+      m.path = findPath(this.on.world, m.x, m.y, m.z, x, z, 132,
+        m.team === "wild" ? (q) => this.on.protectedAt(q) : undefined);
+    }
+    while (m.path.length && Math.hypot(m.path[0].x - m.x, m.path[0].z - m.z) < 0.24) m.path.shift();
+    const tx = m.path[0]?.x ?? x;
+    const tz = m.path[0]?.z ?? z;
     const dx = tx - m.x;
     const dz = tz - m.z;
     const d = Math.hypot(dx, dz);
@@ -1458,6 +1536,8 @@ export class Horde {
       this.turn(m, target.x, target.z, dt, m.boss ? 4.2 : 6);
       // Passo à frente para o golpe seguinte do combo alcançar.
       const f = a.mv.fx[a.next][1];
+      // A seta sai na direção anunciada, mesmo se o jogador rolar no último instante.
+      if (f.k === "bolts" && !m.boss) a.aim = { x: target.x, y: target.y, z: target.z };
       const span = f.k === "cone" ? f.r : f.k === "disc" && f.at === "frente" ? (f.ahead ?? 1) + f.r * 0.6 : 0;
       const d = Math.hypot(target.x - m.x, target.z - m.z);
       if (span && next < 0.5 && d > span * 0.7) {
@@ -1468,11 +1548,16 @@ export class Horde {
     while (a.next < a.mv.fx.length && a.mv.fx[a.next][0] <= strike) {
       const f = a.mv.fx[a.next][1];
       a.next++;
-      this.fire(m, f, target, a.basic);
+      if (f.k === "bolts" && !m.boss) {
+        const aim = a.aim ?? target;
+        a.aim = undefined;
+        if (aim && this.canShoot(m, aim)) this.fire(m, f, { ...aim, mob: null }, a.basic);
+      } else this.fire(m, f, target, a.basic);
       if (!m.alive || m.act !== a) return;
     }
     if (a.t >= a.total) {
       m.act = null;
+      m.senseT = 0;
       m.lastAnim = null;
       m.cd = m.boss ? (m.phase2 ? 0.25 : 0.55) + Math.random() * 0.5 : (0.5 + Math.random() * 0.8) * this.haste(m) + (a.basic ? 0 : 0.5);
     }
@@ -1530,7 +1615,7 @@ export class Horde {
     const ty = (target?.y ?? m.y) + 0.95;
     switch (f.k) {
       case "cone":
-        if (m.boss || !basic) this.on.audio.swing(true);
+        this.on.audio.swing(!!m.boss || !basic);
         return;
       case "wave":
         this.zone(m, { shape: Zs.Ring, delay: 0, dmg: p * f.m, r: f.r, dur: f.r / 8.5 });
@@ -1654,6 +1739,7 @@ export class Horde {
           const x = m.x + Math.sin(a) * d;
           const z = m.z + Math.cos(a) * d;
           const y = this.ground(x, z, m.y, 1.5);
+          if (this.on.protectedAt({x, y, z}) || !openGround(this.on.world, x, y, z)) continue;
           const slot = Math.abs(y - m.y) > 2 ? null : (this.free() ?? this.spare());
           if (!slot) continue;
           this.placeMob(slot, f.kind, RANKS[Math.max(0, Math.min(4, rankIndex(m.rank) - 3))], "wild", x, y, z, undefined, 1 + Math.floor(Math.random() * 3));
@@ -1684,7 +1770,7 @@ export class Horde {
         for (const o of this.mobs) {
           if (o === m || !o.alive || o.team !== m.team || o.boss || Math.hypot(o.x - m.x, o.z - m.z) > 14) continue;
           if (o.kind === m.kind) o.rageT = f.t;
-          this.notice(o, 0.3, false);
+          this.notice(o, 0.3, false, {x:m.lastX, z:m.lastZ});
         }
         return;
       case "orbit": {

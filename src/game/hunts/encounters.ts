@@ -3,6 +3,7 @@ import type { Mob, Stage as Arena } from "../horde";
 import type { BiomeId } from "../content";
 import { cellKey } from "../world";
 import { rankIndex } from "../bestiary";
+import { findPath } from "../monster-mind";
 import {
   hunts,
   stage,
@@ -85,6 +86,21 @@ export class Encounters {
     m.y = y;
     return true;
   }
+  /** Só busca um desvio durante a aproximação. Uma investida já anunciada
+   * não muda de rota, para que o jogador possa atrair o inimigo a um tronco. */
+  private approach(m: Hunter, target: Point, speed: number) {
+    const end = m.path[m.path.length - 1];
+    if (end && m.pathT <= 0 && distance(end, target) > 2) m.path = [];
+    while (m.path.length && distance(m, m.path[0]) < 0.2) m.path.shift();
+    const goal = m.path[0] ?? target;
+    m.yaw = facing(m, goal);
+    if (this.walk(m, goal, speed) || m.pathT > 0) return;
+    m.pathT = 0.65;
+    m.path = findPath(this.on.world, m.x, m.y, m.z, target.x, target.z, 84, (q) =>
+      this.on.protectedAt(q),
+    );
+  }
+
   pillar(q: Point, material: Material) {
     const w = this.on.world,
       x = Math.floor(q.x),
@@ -192,7 +208,7 @@ export class Encounters {
       m.secondBell -= dt;
       if (m.secondBell <= 0) this.signal(m, "bell");
     }
-    for (const key of ["slow", "hurt", "cd", "stun", "daze"] as const)
+    for (const key of ["slow", "hurt", "cd", "stun", "daze", "pathT"] as const)
       m[key] = Math.max(0, m[key] - dt);
     if (m.daze > 0 || m.stun > 0) return;
     if (m.action) this.advanceAction(m, m.action, dt);
@@ -208,8 +224,19 @@ export class Encounters {
       m.yaw = facing(m, p);
       const spec = plan(m.kind, m.rank, m.turn, m.phase);
       const reach = spec.move === "wave" ? 5.8 : MONSTERS[m.kind].range;
-      if (distance(m, p) > reach) this.walk(m, p, dt * m.def.speed * (m.slow ? 0.45 : 1));
-      else if (m.cd <= 0) this.startAction(m, spec);
+      const contact =
+        spec.move === "cut" ||
+        spec.move === "thrust" ||
+        spec.move === "swamp" ||
+        spec.move === "pool" ||
+        spec.move === "ridge" ||
+        spec.move === "blink";
+      if (distance(m, p) > reach || (contact && !this.canReach(m, p))) {
+        this.approach(m, p, dt * m.def.speed * (m.slow ? 0.45 : 1));
+      } else if (m.cd <= 0) {
+        m.path = [];
+        this.startAction(m, spec);
+      }
     }
     m.model.moving = distance(m, { x: m.ox, z: m.oz }) > 0.002;
   }
@@ -351,6 +378,15 @@ export class Encounters {
     if (first) {
       a.hit.clear();
       m.model.strike = 1;
+      const sound = this.on.audio;
+      if (a.move === "fire") sound.breath(a.active);
+      else if (a.move === "pool" || a.move === "swamp") sound.splash(0.75);
+      else if (a.move === "charge") sound.signal("hoof");
+      else if (a.move === "wave" || a.move === "ridge") sound.boom(1.15);
+      else if (a.move === "spear" || a.move === "shot") sound.shot();
+      else if (a.move === "shadow" || a.move === "blink") sound.blink();
+      else if (a.move === "frost") sound.cast(false);
+      else sound.swing(!repeat && m.scale > 1.2);
       if (a.move === "blink" || (repeat && a.move === "cut")) this.signal(m, "bell");
 
       if (a.move === "jump" && repeat) m.yaw = a.yaw;
@@ -386,6 +422,7 @@ export class Encounters {
         const tree =
           this.on.world.treeAt(x, z) || this.cover.get(cellKey(x, Math.floor(m.y), z)) === "tronco";
         if (a.move === "charge" && tree) {
+          this.signal(m, "crack");
           if (m.kind === "galhardo" && m.phase === 2) {
             this.removePillar(dest);
             this.hazard(m, m, "log", 3.25, 0.34, 0.49);

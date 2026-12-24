@@ -32,7 +32,8 @@ export function firstRung(touch: boolean, soft: boolean): number {
   const nav = navigator as Navigator & { deviceMemory?: number };
   const weak = (nav.deviceMemory ?? 8) <= 3 || (nav.hardwareConcurrency ?? 8) <= 2;
   if (weak) return 4;
-  return touch ? 2 : 0;
+  // Telas de alta densidade pedem mais memória na primeira carga, antes da amostragem de FPS.
+  return touch ? ((window.devicePixelRatio || 1) >= 2.5 ? 4 : 2) : 0;
 }
 
 /** Computador sem placa de vídeo ativa: o navegador desenha tudo no processador. */

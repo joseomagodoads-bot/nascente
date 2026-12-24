@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks, stripTypeScriptTypes } from "node:module";
+import { test } from "node:test";
+import { Scene } from "three";
+import type { Stage } from "./horde.ts";
+
+// O motor usa enums e propriedades de construtor. Transformar os módulos do jogo
+// mantém a suíte executável pelo mesmo "node --test" usado nas regras puras.
+const base = new URL("./", import.meta.url);
+registerHooks({
+  resolve(spec, context, next) {
+    if (spec.startsWith("@/")) return next(new URL(`../${spec.slice(2)}.ts`, base).href, context);
+    if (context.parentURL?.startsWith(base.href) && /^\.\.?\/[^.]+$/.test(spec)) spec += ".ts";
+    return next(spec, context);
+  },
+  load(url, context, next) {
+    if (!url.startsWith(base.href) || !url.endsWith(".ts")) return next(url, context);
+    const source = stripTypeScriptTypes(readFileSync(new URL(url), "utf8"), { mode: "transform", sourceUrl: url });
+    return { shortCircuit: true, format: "module", source };
+  },
+});
+
+const { World, cellKey } = await import("./world.ts");
+const { Works } = await import("./works.ts");
+const { Horde } = await import("./horde.ts");
+const { freshSave } = await import("./save.ts");
+const { blockIndex, rollSoul } = await import("./content.ts");
+const { countOf, give, STACK } = await import("./gear.ts");
+const { M } = await import("./blocks.ts");
+
+function field() {
+  const player = { x: 520.5, y: 64, z: 530.5, yaw: 0 };
+  const save = freshSave(17, rollSoul(() => 0.5), player.x, player.y, player.z);
+  const world = new World(save.seed, true);
+  const scene = new Scene();
+  const noop = () => {};
+  const works = new Works({
+    world, save, player, scene, mark: noop, say: noop, float: noop, chips: noop,
+    gainXp: noop, worn: noop, held: () => "sword", busy: () => false,
+  });
+  return { player, save, world, works };
+}
+
+test("a primeira bancada é montada à mão no terreno e libera a mesa de encantar", (t) => {
+  const { player, works, save } = field();
+  t.after(() => works.dispose());
+  const wood = countOf(save, "b:madeira");
+  give(save, "b:obsidiana", 4);
+  give(save, "b:ametista", 2);
+  give(save, "b:estante", 1);
+  assert.deepEqual(works.nearStations(), []);
+  assert.equal(works.craft("c_bancada").ok, false);
+  assert.equal(countOf(save, "b:madeira"), wood);
+  assert.ok(works.claim().ok);
+  assert.equal(works.craft("c_mesa").ok, false);
+  assert.ok(works.craft("c_bancada").ok);
+  assert.equal(countOf(save, "b:madeira"), wood - 10);
+  assert.deepEqual(works.nearStations(), ["bancada"]);
+  assert.equal(works.craft("c_mesa").ok, false);
+  assert.equal(countOf(save, "b:estante"), 1);
+  player.yaw = Math.PI / 2;
+  assert.ok(works.craft("c_mesa").ok);
+  assert.deepEqual(works.nearStations(), ["bancada", "mesa"]);
+  assert.equal(countOf(save, "b:estante"), 0);
+});
+
+test("pilha cheia impede extrair bloco natural ou minério e permite recolher obra", (t) => {
+  const { works, save, world } = field();
+  t.after(() => works.dispose());
+  const [x, y, z] = [520, 63, 530];
+  give(save, "b:terra", STACK);
+  assert.equal(works.may("dig", x, y, z).ok, false);
+  give(save, "b:terra", -1);
+  assert.ok(works.may("dig", x, y, z).ok);
+  give(save, "b:terra", 1);
+  assert.notEqual(world.breakCell(x, y, z), null);
+  assert.ok(world.placeCell(x, y, z, blockIndex("terra")));
+  assert.ok(works.may("dig", x, y, z).ok);
+  world.placed.delete(cellKey(x, y, z));
+  t.mock.method(world, "cell", () => M.IRON);
+  save.gear.tools.picareta = 2;
+  give(save, "ferro", STACK);
+  assert.equal(works.may("dig", x, y, z).ok, false);
+  give(save, "ferro", -1);
+  assert.ok(works.may("dig", x, y, z).ok);
+});
+
+test("a criatura inicial da caverna também respeita o terreno e a iluminação", (t) => {
+  const spot = { x: 100, y: 12, z: 100 };
+  const canSpawnAt = t.mock.fn(() => false);
+  const horde = new Horde({
+    scene: new Scene(),
+    hero: { x: 0, y: 12, z: 0, level: 1 },
+    world: {
+      lairs: [], secretLairs: [], caveAt: () => 1,
+      solid: (_x: number, y: number) => y < 12,
+      isWater: () => false,
+    },
+    findSpot: () => spot,
+    protectedAt: () => false,
+    canSpawnAt,
+  } as unknown as Stage);
+  t.after(() => horde.dispose());
+  horde.spawnWild(true);
+  assert.equal(canSpawnAt.mock.callCount(), 1);
+  assert.equal(horde.wildCount(), 0);
+});

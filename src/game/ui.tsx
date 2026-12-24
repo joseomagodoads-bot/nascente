@@ -6,7 +6,9 @@ import {
   Axe,
   Backpack,
   Crosshair,
-  Copy,
+  Settings,
+  BookMarked,
+  UserRound,
   Maximize2,
   Minimize2,
   RotateCw,
@@ -66,7 +68,6 @@ import {
   type LucideIcon,
   Sword,
   Swords,
-  Trees,
   X,
 } from "lucide-react";
 import {
@@ -81,22 +82,22 @@ import {
 import { BlockIcon } from "@/game/block-icon";
 import { BagPanel } from "@/game/bag-ui";
 import { Birth } from "@/game/birth";
-import { CLASSES, classById, domsOf, type ActKind, type Dom } from "@/game/classes";
+import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
 import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
-import { Breath, DESK_KEYS, DeskHud, Sight, Key, KeyList } from "@/game/desk-hud";
-import { forceDevice, useDevice } from "@/game/device";
-import { TIERS, type QualityPref } from "@/game/quality";
-import { LOOK_MAX, LOOK_MIN, savePrefs, type DevicePref, type Prefs } from "@/game/prefs";
-import { RACES, raceById } from "@/game/races";
-import { BOSS_BY_KIND, MONSTER_KINDS } from "@/game/bestiary";
+import { Breath, DeskHud, Sight, Key } from "@/game/desk-hud";
+import { useDevice } from "@/game/device";
+import { loadPrefs, type Prefs } from "@/game/prefs";
+import { raceById } from "@/game/races";
+import { gameAudio } from "@/game/audio";
+import { Gate, Guide } from "@/game/gate";
+import { Options } from "@/game/options";
 import { parseSeed, randomSeed, switchWorld, worldShelf, type Archive } from "@/game/seed";
 import { freshSave, type Save } from "@/game/save";
 import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
 import { VisitPanel, VisitPrompt } from "@/game/crossroads-ui";
-import { SeedMap } from "@/game/seed-map";
 import { WorldMap } from "@/game/worldmap";
 import { hunts, regions, MONSTERS as huntList } from "./hunts/rules";
 import type { Mode } from "./hunts/encounters";
@@ -118,12 +119,39 @@ export function NascenteApp() {
 
   useEffect(() => {
     try {
+      gameAudio.mix(loadPrefs());
       setShelf(worldShelf());
       setSeed(randomSeed());
     } catch {
       setError("Não foi possível ler os dados locais. O progresso foi preservado. Verifique o armazenamento e recarregue o jogo.");
     }
   }, []);
+
+  useEffect(() => {
+    const unlock = () => gameAudio.unlock();
+    const sound = (e: Event) => {
+      if (!(e.target instanceof Element)) return;
+      const control = e.target.closest<HTMLElement>("button,summary");
+      if (!control || control.closest(".touch-bar, .nv-tools")) return;
+      if (phase === "world" && !control.closest(".nv-pause, .nv-birth, [role=dialog]")) return;
+      const label = control.getAttribute("aria-label") || control.innerText;
+      const effect = control.dataset.sound;
+      if (effect === "preview") return;
+      gameAudio.ui(effect === "confirm" || /^(Nascer|Continuar)$/.test(label) ? "confirm"
+        : /^(Voltar|Fechar|Cancelar)/.test(label) ? "back"
+        : control.closest(".nv-links") ? "open" : "click");
+    };
+    window.addEventListener("pointerdown", unlock, true);
+    window.addEventListener("touchend", unlock, true);
+    window.addEventListener("keydown", unlock, true);
+    window.addEventListener("click", sound, true);
+    return () => {
+      window.removeEventListener("pointerdown", unlock, true);
+      window.removeEventListener("touchend", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
+      window.removeEventListener("click", sound, true);
+    };
+  }, [phase]);
 
   function enter(save: Save) {
     saveRef.current = save;
@@ -156,10 +184,10 @@ export function NascenteApp() {
   }
 
   return (
-    <div className="fixed inset-0 overflow-y-auto bg-bg text-fg">
+    <div className="nv-game fixed inset-0 overflow-y-auto bg-bg text-fg">
       {phase === "gate" ? (
         <>
-          {error && <p role="alert" className="mx-auto max-w-xl px-5 pt-4 text-sm text-accent">{error}</p>}
+          {error && <p role="alert" className="absolute inset-x-0 bottom-0 z-50 mx-auto max-w-xl bg-bg p-3 text-sm text-fg">{error}</p>}
           {shelf ? (
             <Gate
               existing={shelf.save}
@@ -193,135 +221,6 @@ export function NascenteApp() {
   );
 }
 
-function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: {
-  existing: Save | null;
-  copies: Archive[];
-  seed: string;
-  onSeed: (seed: string) => void;
-  onRestore: (copy: Archive) => void;
-  onBorn: (keep: boolean) => void;
-  onContinue: () => void;
-}) {
-  const who = existing?.unborn ? "Escolher a classe" : existing ? `${classById(existing.soul.cls).name}, ${raceById(existing.soul.race).name}` : null;
-  const desk = useDevice() === "desk";
-  const [action, setAction] = useState<"new" | "same" | Archive | null>(null);
-  const [copyMessage, setCopyMessage] = useState("");
-  const code = useRef<HTMLInputElement>(null);
-  const create = action === "new" || (!existing && !action);
-  const candidate = parseSeed(seed);
-  const valid = candidate !== null;
-  const restoring = action && typeof action === "object" ? action : null;
-  const preview = create ? candidate : restoring?.seed ?? existing?.seed ?? null;
-  const secondary = "flex min-h-12 items-center justify-center gap-2 rounded-lg border border-line px-3 text-sm font-medium text-fg";
-  const primary = "min-h-14 rounded-lg bg-accent px-3 py-2 text-base font-semibold text-bg disabled:opacity-50";
-
-  async function copySeed() {
-    if (!existing) return;
-    try {
-      await navigator.clipboard.writeText(String(existing.seed));
-      setCopyMessage("Semente copiada.");
-    } catch {
-      code.current?.focus();
-      code.current?.select();
-      setCopyMessage("Selecione o número e use Copiar no seu aparelho.");
-    }
-  }
-
-  return (
-    <main className={`safe-t safe-b mx-auto flex min-h-full w-full max-w-xl flex-col px-5 pt-6 pb-4 md:grid md:max-w-5xl md:grid-cols-[0.9fr_1.1fr] md:content-center md:gap-x-10 md:px-8 ${desk ? "justify-center" : ""}`}>
-      <div>
-        <p className="text-xs font-medium tracking-widest text-accent uppercase">Caminhos de Valdória</p>
-        <h1 className="mt-2 font-display text-5xl leading-none font-medium text-fg">Nascente</h1>
-        <p className="mt-3 max-w-sm text-base leading-relaxed text-muted">
-          Escolha sua raça, classe e aparência ou deixe a sorte decidir.
-        </p>
-      </div>
-
-      <SeedMap seed={preview} landmarks={create || (restoring ?? existing)?.landmarks === true} />
-
-      <div className="mt-4 flex min-w-0 flex-col gap-2 py-2 md:col-start-1 md:row-start-2">
-        {existing && !action && (
-          <>
-            <button type="button" onClick={onContinue} className={primary}>
-              Continuar
-              <span className="mt-0.5 block text-xs font-medium opacity-80">{who} · nível {existing.level}</span>
-            </button>
-            <div className="flex items-center gap-2 py-1">
-              <label htmlFor="current-seed" className="text-sm text-muted">Semente</label>
-              <input id="current-seed" ref={code} readOnly value={existing.seed} onFocus={(e) => e.currentTarget.select()} className="min-w-0 flex-1 select-all bg-transparent text-base font-semibold tabular-nums" />
-              <button type="button" onClick={copySeed} className={secondary}><Copy className="size-4 text-accent" /> Copiar</button>
-            </div>
-            {copyMessage && <p role="status" className="text-xs text-accent">{copyMessage}</p>}
-            <button type="button" onClick={() => setAction("new")} className={secondary}>Novo mundo</button>
-            <button type="button" onClick={() => setAction("same")} className={secondary}>Nova alma no mesmo mundo</button>
-          </>
-        )}
-        {create && (
-          <>
-            <label htmlFor="world-seed" className="text-sm font-semibold text-fg">Semente do mundo</label>
-            <div className="flex gap-2">
-              <input id="world-seed" inputMode="numeric" autoComplete="off" value={seed} onChange={(e) => onSeed(e.target.value)}
-                onFocus={(e) => e.currentTarget.select()} aria-invalid={!valid} aria-describedby="seed-help"
-                className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-base tabular-nums focus:border-accent focus:outline-none" />
-              <button type="button" onClick={() => onSeed(randomSeed())} className={secondary}><Dices className="size-5 text-accent" /> Sortear</button>
-            </div>
-            <p id="seed-help" className={valid ? "text-sm text-muted" : "text-sm text-accent"}>
-              {valid ? "A mesma semente recria o terreno. Sua alma e suas construções ficam no mundo original." : "Digite de 1 a 9 algarismos, de 0 a 999999999."}
-            </p>
-          </>
-        )}
-        {action && (
-          <p className="rounded-lg border border-line p-3 text-sm leading-relaxed">
-            {action === "same" ? "Você volta ao nível 1 com nova alma. Construções, mochila e ameaça continuam. " :
-              action === "new" ? "Ao nascer, você começa outro mundo no nível 1. " :
-              `Ativar a semente ${action.seed} com o personagem de nível ${action.level}? `}
-            {existing && "O mundo e o personagem atuais ficam guardados em Mundos salvos neste aparelho."}
-          </p>
-        )}
-        {action && typeof action === "object" ? (
-          <button type="button" className={primary} onClick={() => onRestore(action)}>Ativar mundo salvo</button>
-        ) : (create || action === "same") && (
-          <button type="button" className={primary} disabled={create && !valid} onClick={() => onBorn(action === "same")}>
-            {existing ? "Confirmar e criar personagem" : "Entrar no mundo"}
-          </button>
-        )}
-        {action && <button type="button" onClick={() => setAction(null)} className={secondary}>Cancelar</button>}
-        {!action && copies.length > 0 && (
-          <details className="rounded-lg border border-line px-3 text-sm">
-            <summary className="cursor-pointer py-4 font-medium text-accent">Mundos salvos neste aparelho ({copies.length})</summary>
-            {copies.map((copy) => (
-              <button key={copy.key} type="button" onClick={() => setAction(copy)}
-                className="flex min-h-14 w-full flex-wrap items-center justify-between gap-1 border-t border-line py-2 text-left">
-                <span>Semente {copy.seed} · nível {copy.level}</span>
-                <span className="text-xs text-muted">{new Date(copy.at).toLocaleString("pt-BR")}</span>
-              </button>
-            ))}
-          </details>
-        )}
-      </div>
-
-      <ul className="mt-2 flex flex-col gap-3 md:col-span-2 md:mt-7 md:grid md:grid-cols-2">
-        <Fact icon={<Trees className="size-5" />} title={`${RACES.length} raças, ${CLASSES.length} classes`} text="Cada uma com corpo, arma, golpes, fôlego, mana e mecânica próprios." />
-        <Fact icon={<Swords className="size-5" />} title="Monstros de F a SSS+" text={`${MONSTER_KINDS.length-regions.length} espécies, ${Object.keys(BOSS_BY_KIND).length} chefes do mundo e ${regions.length} chefes de caçada.`} />
-        <Fact icon={<Pickaxe className="size-5" />} title="Minerar e forjar" text="Onze minérios, ferramentas e armas feitas na bigorna." />
-        <Fact icon={<Mountain className="size-5" />} title="Cavar e erguer" text={desk ? "Em quase todo lugar. A tecla B troca a espada pelo martelo." : "Em quase todo lugar. O martelo troca a luta pela construção."} />
-      </ul>
-    </main>
-  );
-}
-
-function Fact({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
-  return (
-    <li className="flex gap-3 rounded-lg border border-line px-3 py-3">
-      <span className="mt-0.5 text-accent">{icon}</span>
-      <span>
-        <span className="block text-sm font-semibold text-fg">{title}</span>
-        <span className="mt-0.5 block text-sm leading-snug text-muted">{text}</span>
-      </span>
-    </li>
-  );
-}
-
 function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
@@ -332,6 +231,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
   const [sheet, setSheet] = useState(false);
   const [panel, setPanel] = useState<Panel>("none");
   const [asking, setAsking] = useState(false);
+  const [huntFirst, setHuntFirst] = useState(false);
   const [birth, setBirth] = useState(false);
   const [full, setFull] = useState(false);
   const [held, setHeld] = useState(false);
@@ -343,11 +243,14 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
 
   const atStation = (hud?.stations.length ?? 0) > 0;
   const near = useRef(false);
-  near.current = atStation;
+  near.current = atStation || !!hud?.hasPlot;
   const dead = useRef(false);
   dead.current = hud?.dead ?? false;
 
-  const openPanel = useCallback((next: Panel) => {
+  const openPanel = useCallback((next: Panel, showHunts = false) => {
+    setHuntFirst(showHunts);
+    if (next === "visit" && engineRef.current?.nearby()?.kind !== "gate") gameAudio.talk();
+    else gameAudio.ui("open");
     const engine = engineRef.current;
     if (engine) {
       engine.paused = true;
@@ -359,6 +262,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
   }, []);
 
   const closePanel = useCallback(() => {
+    gameAudio.ui("back");
     const engine = engineRef.current;
     if (engine) {
       engine.paused = false;
@@ -386,7 +290,10 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
         engineRef.current = null;
       };
     } catch (err) {
-      setFail(err instanceof Error ? err.message : "Não foi possível abrir o mundo.");
+      const message = err instanceof Error ? err.message : "Não foi possível abrir o mundo.";
+      setFail(/webgl/i.test(message)
+        ? "O navegador não conseguiu iniciar o 3D. Feche outras abas e tente de novo em um navegador com WebGL 2. No iPhone, abra o jogo no Safari."
+        : message);
     }
   }, [save, openPanel]);
 
@@ -398,7 +305,8 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (birth || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (fail || birth || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === "Tab" && (panel !== "none" || sheet)) return;
       const bag = panel === "mochila" || panel === "fabricar";
       // Na água o C afunda, não abre a bancada.
       if (e.code === "KeyC" && engineRef.current?.swimming) return;
@@ -415,7 +323,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [panel, sheet, birth, openPanel, closePanel]);
+  }, [panel, sheet, birth, fail, openPanel, closePanel]);
 
   useEffect(() => {
     if (engineRef.current) engineRef.current.veiled = birth;
@@ -425,6 +333,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
     const app = shell();
     if (app) return app.onFull(setFull);
     const sync = () => setFull(document.fullscreenElement != null);
+    sync();
     document.addEventListener("fullscreenchange", sync);
     return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
@@ -454,19 +363,21 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
           ? "vignette-vulcao"
           : "vignette";
 
+  if (fail) return (
+        <div role="alert" className="nv-gate absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-bg px-6 text-center">
+          <h2 className="font-display text-2xl">Não foi possível abrir o mundo</h2>
+          <p className="max-w-sm text-center text-sm text-fg">{fail}</p>
+          <button className="nv-line" onClick={onWorlds}>Voltar ao início</button>
+        </div>
+  );
+
   return (
-    <div className="game-lock absolute inset-0">
+    <div className="game-lock nv-run absolute inset-0">
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none" />
       <div ref={floatRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
       <div className={`pointer-events-none absolute inset-0 ${vignette} ${hud && hud.hurt > 0 ? "hurt-flash" : ""}`} />
 
       <div className="hud-scrim pointer-events-none absolute inset-x-0 top-0 h-36" />
-
-      {fail && (
-        <div className="absolute inset-0 flex items-center justify-center px-6">
-          <p className="max-w-sm text-center text-sm text-fg">{fail}</p>
-        </div>
-      )}
 
       <header className="safe-t pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 px-3 pt-3">
         <div className="min-w-0 flex-1 sm:max-w-[34%]">
@@ -523,7 +434,8 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
               <button
                 type="button"
                 aria-label={full ? "Sair da tela cheia" : "Tela cheia"}
-                onClick={toggleFull}
+                hidden={!shell() && !document.fullscreenEnabled}
+              onClick={toggleFull}
                 className="flex size-8 items-center justify-center rounded-lg bg-bg/75 text-fg hover:bg-bg"
               >
                 {full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
@@ -550,6 +462,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
             <button
               type="button"
               aria-label={full ? "Sair da tela cheia" : "Tela cheia"}
+              hidden={!shell() && !document.fullscreenEnabled}
               onClick={toggleFull}
               className="flex size-11 items-center justify-center rounded-lg border border-line bg-bg text-fg"
             >
@@ -606,8 +519,8 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       {hud?.boss ? <BossBar boss={hud.boss} desk={desk} /> : hud?.target && <TargetBar target={hud.target} desk={desk} />}
       {hud && panel==="none" && !hud.dead && !sheet && !birth && (
         <>
-          {hud.refuge && !hud.build && <button type="button" onClick={()=>openPanel("menu")} className="absolute bottom-48 left-3 z-20 rounded-lg border border-[#bc945f] bg-bg/90 px-3 py-2 text-sm text-[#ffd28f] sm:bottom-32">Caçadas</button>}
-          {!!hud.hunt && <button type="button" className="absolute bottom-48 left-3 z-20 rounded-lg border border-line bg-bg/90 px-3 py-2 text-sm text-fg sm:bottom-32" onClick={()=>engineRef.current?.leaveHunt()}>Sair · {hud.hunt}</button>}
+          {hud.refuge && !hud.build && <button type="button" onClick={()=>openPanel("menu", true)} className="hunt-button absolute bottom-48 left-3 z-20 rounded-lg border border-[#bc945f] bg-bg/90 px-3 py-2 text-sm text-[#ffd28f] sm:bottom-32">Caçadas</button>}
+          {!!hud.hunt && <button type="button" className="hunt-button absolute bottom-48 left-3 z-20 rounded-lg border border-line bg-bg/90 px-3 py-2 text-sm text-fg sm:bottom-32" onClick={()=>engineRef.current?.leaveHunt()}>Sair · {hud.hunt}</button>}
           {(hud.warning || hud.counter || hud.charge>0) && <div className={`pointer-events-none absolute top-[13.5rem] left-1/2 z-10 w-max max-w-[94%] -translate-x-1/2 rounded-lg border px-3 py-1.5 text-center text-xs font-semibold sm:top-24 ${hud.flash?"border-white bg-amber-200 text-black":"border-line bg-bg/90 text-[#ffd28f]"}`}>
             {hud.warning}{hud.counter?" · Estocar!":hud.charge>0?` · Pesado ${Math.round(hud.charge*100)}%`:""}
           </div>}
@@ -640,6 +553,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       {hud?.work && !hud.build && (
         <div className="pointer-events-none absolute top-40 left-3 w-44 rounded-lg bg-bg/85 px-3 py-2 sm:top-20 sm:left-1/2 sm:-translate-x-1/2">
           <p className="text-sm font-semibold text-fg">{hud.work.name}</p>
+          {!hud.work.why && <p className="text-xs text-[#f1cc85]">{hud.work.detail}</p>}
           {hud.work.why ? (
             <p className="text-xs leading-snug text-danger">{hud.work.why}</p>
           ) : (
@@ -650,6 +564,20 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
         </div>
       )}
 
+      {!!hud?.rift && panel === "none" && (
+        <div className="nv-dig">
+          <strong>Atravessando o portal</strong>
+          <span>Saia do arco para cancelar</span>
+          <progress aria-label="Travessia" max={1} value={hud.rift} />
+        </div>
+      )}
+      {hud?.build && !hud.rift && hud.excavation && !hud.denied && panel === "none" && !hud.toast && (
+        <div className="nv-dig">
+          <strong>{hud.excavation.name}</strong>
+          <span>{hud.excavation.why || hud.excavation.tool}</span>
+          {!hud.excavation.why && <progress aria-label="Escavação" max={1} value={hud.excavation.progress} />}
+        </div>
+      )}
       {hud?.denied && !hud.toast && <p className="pointer-events-none absolute top-64 left-1/2 w-64 -translate-x-1/2 rounded-lg bg-bg/85 px-3 py-2 text-center text-sm text-fg">{hud.denied}</p>}
 
       {hud && !hud.dead && panel === "none" && !sheet && !birth && (
@@ -663,7 +591,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       {desk && <DeskHud hud={hud} held={held} quiet={panel !== "none" || sheet || birth || hud?.dead === true} />}
 
       {!desk && (
-      <div className="safe-b pointer-events-none absolute inset-x-0 bottom-0 z-20">
+      <div className="touch-bar safe-b pointer-events-none absolute inset-x-0 bottom-0 z-20">
         <div className="relative h-44" {...look}>
           <Stick
             onChange={(x, y) => {
@@ -822,6 +750,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
 
       {panel === "menu" && (
         <Menu
+          huntFirst={huntFirst}
           save={save}
           hud={hud}
           onHunt={(region,mode)=>{closePanel();engineRef.current?.startHunt(region,mode);}}
@@ -1170,141 +1099,6 @@ function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void;
   );
 }
 
-const DEVICES: [DevicePref, string][] = [
-  ["auto", "Automático"],
-  ["touch", "Toque"],
-  ["desk", "Teclado"],
-];
-
-function ControlPrefs({ prefs }: { prefs: Prefs }) {
-  const [look, setLook] = useState(prefs.look);
-  const [invertY, setInvertY] = useState(prefs.invertY);
-  const [follow, setFollow] = useState(prefs.follow);
-  const [device, setDevice] = useState(prefs.device);
-  function save(next: Partial<Prefs>) {
-    Object.assign(prefs, next);
-    savePrefs(prefs);
-  }
-  return (
-    <section>
-      <h3 className="text-sm font-semibold text-fg">Controles</h3>
-      <div className="mt-2 flex h-11 items-center justify-between gap-4 text-sm text-fg">
-        <span id="aparelho">Jogar com</span>
-        <div role="radiogroup" aria-labelledby="aparelho" className="flex rounded-lg border border-line p-0.5">
-          {DEVICES.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={device === id}
-              onClick={() => {
-                setDevice(id);
-                save({ device: id });
-                forceDevice(id);
-              }}
-              className={`h-9 rounded-md px-3 text-xs font-medium ${device === id ? "bg-accent text-bg" : "text-fg"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <label className="mt-2 flex h-11 items-center justify-between gap-4 text-sm text-fg">
-        Sensibilidade da câmera
-        <input
-          type="range"
-          min={LOOK_MIN}
-          max={LOOK_MAX}
-          step={0.1}
-          value={look}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            setLook(v);
-            save({ look: v });
-          }}
-          className="w-44 accent-accent"
-        />
-      </label>
-      <Toggle
-        label="Inverter para cima e para baixo"
-        on={invertY}
-        onChange={(v) => {
-          setInvertY(v);
-          save({ invertY: v });
-        }}
-      />
-      <Toggle
-        label="Girar junto ao correr de lado"
-        on={follow}
-        onChange={(v) => {
-          setFollow(v);
-          save({ follow: v });
-        }}
-      />
-    </section>
-  );
-}
-
-const QUALITIES: [QualityPref, string][] = [["auto", "Auto"], ...TIERS.map((t): [QualityPref, string] => [t.id, t.name])];
-
-/** Qualidade da imagem. No automático o jogo procura o melhor que o aparelho aguenta. */
-function ScreenPrefs({ prefs, noGpu, onChange }: { prefs: Prefs; noGpu: boolean; onChange: () => void }) {
-  const [quality, setQuality] = useState(prefs.quality);
-  const [meter, setMeter] = useState(prefs.meter);
-  return (
-    <section>
-      <h3 id="qualidade" className="text-sm font-semibold text-fg">
-        Qualidade da imagem
-      </h3>
-      <div role="radiogroup" aria-labelledby="qualidade" className="mt-2 flex rounded-lg border border-line p-0.5">
-        {QUALITIES.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={quality === id}
-            onClick={() => {
-              setQuality(id);
-              prefs.quality = id;
-              savePrefs(prefs);
-              onChange();
-            }}
-            className={`h-10 flex-1 rounded-md px-1 text-xs font-medium ${quality === id ? "bg-accent text-bg" : "text-fg"}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <p className="mt-2 text-xs leading-snug text-muted">
-        {quality === "auto" ? "O jogo ajusta sozinho para rodar liso neste aparelho." : "Se travar, escolha uma opção mais leve ou volte para Auto."}
-      </p>
-      {noGpu && (
-        <p className="mt-2 text-xs leading-snug text-danger">
-          Este navegador está sem a placa de vídeo. Ligue a aceleração de hardware nas configurações dele para o jogo ficar muito mais rápido.
-        </p>
-      )}
-      <Toggle
-        label="Mostrar FPS e chunks ativos"
-        on={meter}
-        onChange={(v) => {
-          setMeter(v);
-          prefs.meter = v;
-          savePrefs(prefs);
-        }}
-      />
-    </section>
-  );
-}
-
-function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex h-11 items-center justify-between gap-4 text-sm text-fg">
-      {label}
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="size-5 accent-accent" />
-    </label>
-  );
-}
-
 function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose: () => void }) {
   const race = raceById(save.soul.race);
   const cls = classById(save.soul.cls);
@@ -1357,7 +1151,7 @@ function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose
 }
 
 function Menu({
-  save,
+  huntFirst, save,
   hud, onHunt, onExitHunt,
   prefs,
   noGpu,
@@ -1370,6 +1164,7 @@ function Menu({
   onReborn,
 }: {
   save: Save;
+  huntFirst: boolean;
   hud: HudSnap | null;
   onHunt: (region: HudSnap["biomeId"],mode: Mode)=>void;
   onExitHunt: ()=>void;
@@ -1384,52 +1179,44 @@ function Menu({
   onReborn: () => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const pause = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = pause.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  const pages = [
+    ["soul", "Personagem", UserRound], ["hunts", "Caçadas", Swords],
+    ["book", "Guia", BookMarked], ["options", "Configurações", Settings],
+  ] as const;
+  const [page, setPage] = useState<typeof pages[number][0]>(huntFirst || hud?.hunt ? "hunts" : "soul");
   const race = raceById(save.soul.race);
   const cls = classById(save.soul.cls);
   const doms = domsOf(save.soul.cls, save.soul.dom);
   return (
-    <div className="absolute inset-0 z-40 overflow-y-auto bg-bg px-4 py-5">
-      <div className="mx-auto flex max-w-md flex-col gap-5">
-        <div className="flex items-start justify-between">
+    <dialog ref={pause} className="nv-pause" aria-label="Jogo pausado" onCancel={event => { event.preventDefault(); onClose(); }}>
+      <div className="nv-panel">
+        <header>
           <div>
-            <p className="text-xs tracking-widest text-accent uppercase">Nascente</p>
-            <h2 className="font-display text-3xl text-fg">{cls.name}</h2>
-            <p className="text-sm text-fg">{race.name}</p>
-            <p className="text-sm text-muted">
-              Nível {save.level} · {save.kills} abates · {save.deaths} quedas
-            </p>
+            <p className="nv-caption">Jogo pausado · {hud?.biome}</p>
+            <h2>{cls.name} <small> Nv. {save.level}</small></h2>
           </div>
-          <button type="button" aria-label="Fechar" onClick={onClose} className="flex size-11 items-center justify-center rounded-lg border border-line">
-            <X className="size-5" />
-          </button>
+          <button type="button" className="nv-icon" aria-label="Fechar" onClick={onClose}><X /></button>
+        </header>
+        <div className="nv-tabs" role="group" aria-label="Menu de pausa">
+          {pages.map(([id, name, Icon]) => <button type="button" key={id} title={name} aria-label={name}
+            aria-pressed={page === id} onClick={() => setPage(id)}><Icon size={19}/><span>{name}</span></button>)}
         </div>
-
+        <div key={page} className="nv-inner">
+        {page === "soul" && <>
+        <p className="text-sm text-muted">{race.name} · {save.kills} abates · {save.deaths} quedas</p>
         <button type="button" onClick={() => setFailed(!onWorlds())}
           className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg">
           <LogOut className="size-4" /> Salvar e voltar aos mundos
         </button>
         {failed && <p role="alert" className="text-sm text-[#ff957a]">Falha ao salvar. A partida continua aberta. Verifique o espaço e o acesso ao armazenamento deste aparelho.</p>}
 
-        <details className="rounded-lg border border-line bg-[#1d1913] px-3" open={!!hud?.hunt}>
-          <summary className="cursor-pointer py-3 font-semibold text-[#ffd28f]">Caçadas · {save.victories?.length??0}/7 · {save.trophies??0} troféus</summary>
-          <p className="pb-3 text-sm text-muted">Na fogueira, escolha um duelo, chefe ou revanche. Segure a espada, o clique ou F por 0,38 s e solte. Esquive no instante do golpe para contra-atacar.</p>
-          {hud?.hunt && <button className="mb-3 rounded-lg bg-accent p-3 font-semibold text-bg" onClick={onExitHunt}>Voltar à fogueira</button>}
-          {hud?.refuge && save.victories?.includes("sagrado") && <button className="mb-3 rounded-lg bg-accent p-3 font-semibold text-bg" onClick={()=>onHunt("sagrado","training")}>{save.bell?"Treinar com o Sacristão":"Instalar Badalo e treinar"}</button>}
-          {regions.map(region=>{
-            const h=hunts[region],r=save.rivals?.[region];
-            return <div key={region} className="border-t border-line py-3">
-              <p className="text-xs font-semibold text-accent">{BIOMES.find(b=>b.id===region)?.name}</p>
-              <p className="text-sm font-semibold">{huntList[h.kind].name}</p>
-              <p className="mt-1 text-xs text-muted">{save.victories?.includes(region)?"✓ ":""}{h.reward} · {h.effect}</p>
-              {r&&<p className="text-xs text-[#e0baff]">{r.name} {r.rank} · nv {r.level} · {Math.floor(r.x)}, {Math.floor(r.z)}</p>}
-              {hud?.refuge&&!hud.dead&&!hud.hunt&&<div className="mt-2 flex flex-wrap gap-2 text-sm">
-                <button className="rounded-lg border border-line px-3 py-2" onClick={()=>onHunt(region,"lesson")}>{huntList[h.lesson].name}{save.lessons?.[region]===1?" · dupla":""}</button>
-                <button className="rounded-lg border border-[#bc945f] px-3 py-2 text-[#ffd28f]" onClick={()=>onHunt(region,"boss")}>Chefe</button>
-                {r&&<button className="rounded-lg border border-line px-3 py-2" onClick={()=>onHunt(region,"rival")}>Revanche</button>}
-              </div>}
-            </div>;
-          })}
-        </details>
+
         <section>
           <h3 className="text-sm font-semibold text-fg">Mecânica</h3>
           <p className="mt-1 text-sm leading-snug text-muted">
@@ -1463,18 +1250,6 @@ function Menu({
           </ul>
         </section>
 
-        {prefs && <ScreenPrefs prefs={prefs} noGpu={noGpu} onChange={onQuality} />}
-        {prefs && <ControlPrefs prefs={prefs} />}
-
-        {desk && (
-          <section>
-            <h3 className="mb-2 text-sm font-semibold text-fg">Teclas</h3>
-            <KeyList rows={DESK_KEYS} />
-          </section>
-        )}
-
-        <Bestiary save={save} />
-
         {confirm ? (
           <div className="rounded-lg border border-line px-3 py-3">
             <p className="text-sm text-fg">Renascer zera o nível. Você sorteia ou escolhe a alma nova. O mundo e o sangue ficam.</p>
@@ -1503,7 +1278,35 @@ function Menu({
             Salvar e sair
           </button>
         )}
+        </>}
+        {page === "hunts" && <>
+        <details className="rounded-lg border border-line bg-[#1d1913] px-3" open>
+          <summary className="cursor-pointer py-3 font-semibold text-[#ffd28f]">Caçadas · {save.victories?.length??0}/7 · {save.trophies??0} troféus</summary>
+          <p className="pb-3 text-sm text-muted">Na fogueira, escolha um duelo, chefe ou revanche. Segure a espada, o clique ou F por 0,38 s e solte. Esquive no instante do golpe para contra-atacar.</p>
+          {hud?.hunt && <button className="mb-3 rounded-lg bg-accent p-3 font-semibold text-bg" onClick={onExitHunt}>Voltar à fogueira</button>}
+          {hud?.refuge && save.victories?.includes("sagrado") && <button className="mb-3 rounded-lg bg-accent p-3 font-semibold text-bg" onClick={()=>onHunt("sagrado","training")}>{save.bell?"Treinar com o Sacristão":"Instalar Badalo e treinar"}</button>}
+          {regions.map(region=>{
+            const h=hunts[region],r=save.rivals?.[region];
+            return <div key={region} className="border-t border-line py-3">
+              <p className="text-xs font-semibold text-accent">{BIOMES.find(b=>b.id===region)?.name}</p>
+              <p className="text-sm font-semibold">{huntList[h.kind].name}</p>
+              <p className="mt-1 text-xs text-muted">{save.victories?.includes(region)?"✓ ":""}{h.reward} · {h.effect}</p>
+              {r&&<p className="text-xs text-[#e0baff]">{r.name} {r.rank} · nv {r.level} · {Math.floor(r.x)}, {Math.floor(r.z)}</p>}
+              {hud?.refuge&&!hud.dead&&!hud.hunt&&<div className="mt-2 flex flex-wrap gap-2 text-sm">
+                <button className="rounded-lg border border-line px-3 py-2" onClick={()=>onHunt(region,"lesson")}>{huntList[h.lesson].name}{save.lessons?.[region]===1?" · dupla":""}</button>
+                <button className="rounded-lg border border-[#bc945f] px-3 py-2 text-[#ffd28f]" onClick={()=>onHunt(region,"boss")}>Chefe</button>
+                {r&&<button className="rounded-lg border border-line px-3 py-2" onClick={()=>onHunt(region,"rival")}>Revanche</button>}
+              </div>}
+            </div>;
+          })}
+        </details>
+          <Bestiary save={save} />
+        </>}
+        {page === "book" && <Guide desk={desk} />}
+        {page === "options" && prefs && <Options prefs={prefs} noGpu={noGpu} refresh={onQuality} />}
+        </div>
+        <footer><button type="button" className="nv-primary" onClick={onClose}><span>Voltar ao jogo</span></button></footer>
       </div>
-    </div>
+    </dialog>
   );
 }
