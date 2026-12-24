@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { BookOpen, ChevronLeft, Compass, Copy, Dices, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
 import { gameAudio } from "./audio";
 import { classById } from "./classes";
-import { DESK_KEYS, KeyList } from "./desk-hud";
+import { DESK_KEYS } from "./desk-keys";
+import { KeyList } from "./desk-hud";
 import { useDevice } from "./device";
 import { applyOptions, Options } from "./options";
 import { loadPrefs } from "./prefs";
@@ -54,6 +55,15 @@ export function Guide({ desk }: { desk: boolean }) {
     <h3><Waves /> Água e canais</h3>
     <p>{desk ? "Na construção, pressione U. Clique na água para recolher e use o botão direito para despejar." : "Em Construir, escolha Água. Mire no rio e toque em Recolher água. Mire no chão e toque nas ondas para despejar."} Você pode recolher água de rios, lagos e nascentes. Em uma queda, procure a origem da correnteza.</p>
     <p>Para fazer um canal, cave até um rio abaixo da linha da água. Feche a passagem com blocos para secar o trecho sem outra entrada. Segure {desk ? "Espaço" : "Pular"} para subir pela cachoeira.</p>
+    <h3><Flame /> Balde e lava</h3>
+    <p>Na bancada, use três barras de ferro para fazer um balde. {desk ? "Na construção, pressione L. Clique na fonte de lava para encher o balde. Use o botão direito para despejar." : "Em Construir, selecione Lava. Toque em Recolher lava na fonte e na chama para despejar."} O balde volta vazio. Ao tocar a água, uma fonte despejada vira obsidiana e a corrente vira basalto.</p>
+    <p>Procure lava nas encostas do vulcão. Se o gás amarelo começar a subir pelas cinzas, afaste-se. O enxofre causa náusea e o jato pode lançar você para cima. A água sobre um bloco de magma também gera um impulso.</p>
+    <h3><BookOpen /> Oficina e defesa</h3>
+    <p>Em Fabricar, abra Bancada 3 × 3. Escolha um modelo e use Preencher ou posicione os ingredientes. Só a fabricação consome material. Use a bigorna para produzir proteção. Na mochila, vista as peças ou equipe o amuleto no lugar do escudo para sobreviver a um golpe fatal.</p>
+    <p>Se faltar espaço em uma pilha, confira o alforje. As infusões usam frascos de vidro e água. Beber devolve o frasco. Abra a pausa para ver a hora e a fase da Lua.</p>
+    <p>Na mesa de encantamentos, Fogo incendeia o alvo por quatro segundos a cada nível. A água apaga as chamas. Para minerar debaixo d’água, apoie os pés no fundo e encante a picareta com Maré.</p>
+    <h3><Compass /> Arcos de obsidiana</h3>
+    <p>Feche uma moldura vertical com um vão de 2 a 21 blocos de largura e 3 a 21 de altura. Deixe a saída livre e seca. Dois arcos da mesma cor formam um par. Fique dentro do arco por 1,5 segundo. Um arco sozinho leva à fogueira.</p>
     {desk && <><h3>Teclas</h3><KeyList rows={DESK_KEYS} /></>}
   </div>;
 }

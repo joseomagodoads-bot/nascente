@@ -27,6 +27,7 @@ export type Fighter = {
 
 /** O pedaço do motor de que o combate precisa. */
 export type Host = {
+  portalShot: (shot: Bolt, dt: number) => void;
   immersed: (x: number, y: number, z: number) => boolean;
   p: Fighter;
   mobs: Mob[];
@@ -731,7 +732,8 @@ export class Combat {
     if (fx.dots.curse) k *= 1.12;
     if (this.arts.aloft(m)) k *= 1.2;
     // O metal da arma forjada só fala no golpe comum.
-    const perk = o.basic ? this.h.arm()?.perk : undefined;
+    const arm = o.basic ? this.h.arm() : null;
+    const perk = arm?.perk;
     if (perk === "luz" && unholy(m.kind)) k *= 1.35;
     else if (perk === "fortuna" && !crit && Math.random() < 0.15) {
       k *= 2;
@@ -760,14 +762,16 @@ export class Combat {
     for (const b of this.buffs) steal += b.heal;
     if (id === "hemomante") steal += o.basic ? 0.12 + (1 - low) * 0.3 : 0.05;
     if (perk === "vampiro") steal += 0.06;
-    if (o.basic) steal += this.h.arm()?.thirst ?? 0;
+    steal += arm?.thirst ?? 0;
     if (steal > 0) this.mend(dealt * steal, false);
     if (m.alive) {
       if (perk === "gelo") this.status(m, "slow", 1.6, src.power);
       else if (perk === "peso") this.status(m, "stun", 0.35, src.power);
-      else if (perk === "brasa") this.status(m, "burn", 3, src.power);
-      if (o.st) this.status(m, o.st, o.t, src.power);
-      if (src.dom && this.race.id === "draconato" && o.st !== "burn") this.status(m, "burn", 3, src.power * 0.7);
+      // Uma só queimadura por impacto, mesmo que arma e golpe tragam fogo.
+      const ignite = Math.max(arm?.ignite ?? 0, o.st === "burn" ? o.t ?? 3 : 0);
+      if (ignite > 0) this.status(m, "burn", ignite, src.power);
+      if (o.st && o.st !== "burn") this.status(m, o.st, o.t, src.power);
+      if (src.dom && this.race.id === "draconato" && !ignite) this.status(m, "burn", 3, src.power * 0.7);
       if (o.basic && id === "eletromante" && o.first) {
         this.gainPip(1);
         if (this.pips >= 5) {
@@ -801,7 +805,11 @@ export class Combat {
     };
     switch (st) {
       case "burn": {
-        const d = dot("burn", 0.2, t ?? 3, 3);
+        if (this.h.immersed(m.x, m.y + m.alt + 0.4 * m.crown * m.scale, m.z)) {
+          delete fx.dots.burn;
+          break;
+        }
+        const d = dot("burn", 0.2, Math.max(fx.dots.burn?.t ?? 0, t ?? 3), 3);
         if (this.cls.id === "piromante" && d.n >= 3) {
           delete fx.dots.burn;
           this.h.vfx.ring(m.x, m.y, m.z, 2.6, 0xff7a2a, 0.4);
@@ -953,6 +961,7 @@ export class Combat {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.z += b.vz * dt;
+      if (b.life > 0 && !b.back) this.h.portalShot(b, dt);
       vfx.moveShot(b.shot, b.x, b.y, b.z, b.vx, b.vy, b.vz, dt);
       let end = b.life <= 0 || (!b.back && this.h.solid(b.x, b.y, b.z));
       for (const m of this.h.mobs) {
@@ -1489,8 +1498,8 @@ export class Combat {
       }
       if (fx.dots.burn && this.h.immersed(m.x, m.y + m.alt + 0.4 * m.crown * m.scale, m.z)) delete fx.dots.burn;
       fx.tick -= dt;
-      const beat = fx.tick <= 0;
-      if (beat) fx.tick = 0.5;
+      const beat = fx.tick < 1e-9;
+      if (beat) fx.tick += 0.5;
       let sum = 0;
       for (const id of ["burn", "poison", "bleed", "curse"] as const) {
         const d = fx.dots[id];
@@ -1502,7 +1511,7 @@ export class Combat {
           if (id === "curse" && this.cls.id === "bruxo") this.mend(dmg * 0.35, false);
           vfx.bursts.emit(m.x, m.y + m.crown * m.scale * 0.5, m.z, { n: 3, color: HUES[id]!, size: 0.17, speed: 0.7, up: 1.6, life: 0.55, spread: 0.35 });
         }
-        if (d.t <= 0) delete fx.dots[id];
+        if (d.t < 1e-9) delete fx.dots[id];
       }
       if (sum > 0) this.h.hurtMob(m, sum, 0, 0);
     }

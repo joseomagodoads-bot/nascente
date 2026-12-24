@@ -1,6 +1,7 @@
+import { DESK_KEYS } from "@/game/desk-keys";
 import { useEffect, useState } from "react";
 import { BlockIcon } from "@/game/block-icon";
-import { BLOCKS, WATER_BLOCK, shelfPage, type HudSnap } from "@/game/content";
+import { BLOCKS, LAVA_BLOCK, WATER_BLOCK, shelfPage, type HudSnap } from "@/game/content";
 
 /** Tecla desenhada, para ler o atalho sem abrir o menu. */
 export function Key({ children }: { children: string }) {
@@ -11,31 +12,10 @@ export function Key({ children }: { children: string }) {
   );
 }
 
-/** Tudo que o PC faz, na ordem em que se aprende. Também aparece no menu. */
-export const DESK_KEYS: [string[], string][] = [
-  [["W", "A", "S", "D"], "Andar"],
-  [["Mouse"], "Olhar em volta"],
-  [["Clique"], "Atacar ou segurar para minerar e cortar"],
-  [["Shift"], "Rolar ou segurar para correr"],
-  [["Espaço"], "Pular ou segurar para subir na água"],
-  [["1", "2", "3"], "Dons"],
-  [["4"], "Ult"],
-  [["Botão direito"], "Travar no alvo"],
-  [["Roda"], "Aproximar a câmera"],
-  [["Z"], "Comer ou beber para curar"],
-  [["V"], "Conversar ou usar portal"],
-  [["I"], "Mochila"],
-  [["C"], "Fabricar na bancada ou mergulhar na água"],
-  [["B"], "Construir"],
-  [["U"], "Selecionar água na construção"],
-  [["N"], "Mapa"],
-  [["M"], "Menu"],
-];
-
 const BUILD_KEYS: [string[], string][] = [
   [["Segurar clique"], "Tirar bloco"],
   [["Botão direito"], "Colocar bloco"],
-  [["U"], "Selecionar água"],
+  [["U", "L"], "Água e lava"],
   [["Roda"], "Trocar de bloco"],
   [["T"], "Fincar o marco"],
   [["B"], "Voltar à luta"],
@@ -44,6 +24,14 @@ const BUILD_KEYS: [string[], string][] = [
 const WATER_KEYS: [string[], string][] = [
   [["Clique"], "Recolher água"],
   [["Botão direito"], "Despejar água"],
+  [["Roda"], "Trocar de bloco"],
+  [["B"], "Voltar à luta"],
+];
+
+const LAVA_KEYS: [string[], string][] = [
+  [["Clique"], "Encher balde com lava"],
+  [["Botão direito"], "Despejar lava"],
+  [["U"], "Selecionar água"],
   [["Roda"], "Trocar de bloco"],
   [["B"], "Voltar à luta"],
 ];
@@ -128,7 +116,7 @@ export function DeskHud({
     <>
       <div className="pointer-events-none absolute bottom-4 left-4 z-20 rounded-lg bg-bg/75 px-3 py-2.5">
         {hud.build ? (
-          <KeyList rows={hud.block === WATER_BLOCK ? WATER_KEYS : BUILD_KEYS} />
+          <KeyList rows={hud.block === LAVA_BLOCK ? LAVA_KEYS : hud.block === WATER_BLOCK ? WATER_KEYS : BUILD_KEYS} />
         ) : hints === null ? (
           <>
             <KeyList rows={DESK_KEYS.slice(0, 4)} />

@@ -155,7 +155,8 @@ export type BlockId =
   | "feno"
   | "magma"
   | "pedra_esculpida"
-  | "agua";
+  | "agua"
+  | "lava";
 
 export const BLOCKS: { id: BlockId; name: string; color: number }[] = [
   { id: "terra", name: "Terra", color: 0x6b4a2e },
@@ -204,7 +205,9 @@ export const BLOCKS: { id: BlockId; name: string; color: number }[] = [
   { id: "pedra_esculpida", name: "Pedra esculpida", color: 0x8f8f92 },
   // Não é bloco: vira nascente em `flow.ts`. Bloco novo entra depois dela, e PLACED precisa de um lugar vago (M.AIR) nesta posição.
   { id: "agua", name: "Água", color: 0x3f9fc4 },
+  { id: "lava", name: "Lava", color: 0xff7023 },
 ];
+export const LAVA_BLOCK = BLOCKS.findIndex((b) => b.id === "lava");
 export const WATER_BLOCK = BLOCKS.findIndex((b) => b.id === "agua");
 
 /** O que aparece na barra de construção: o que há na mochila, o que está na mão e a água, que se colhe no rio. */
@@ -372,6 +375,7 @@ export type HudSnap = {
   stations: StationKind[];
   /** Dono do chão onde o jogador está. */
   zone: string;
+  clockLabel: string;
   hasPlot: boolean;
   /** Por que a mira de construção não vale aqui. */
   denied: string;

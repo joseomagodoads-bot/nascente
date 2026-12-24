@@ -13,7 +13,7 @@ registerHooks({
 
 const { M } = await import("./blocks.ts");
 const { BLOCKS, blockIndex } = await import("./content.ts");
-const { digPlan, digRate, followSeam, sameDig } = await import("./mining.ts");
+const { breakTicks, digPlan, digRate, followSeam, sameDig } = await import("./mining.ts");
 const {
   batchLimit,
   countOf,
@@ -52,12 +52,12 @@ test("quebra depende do material, da ferramenta e da origem do bloco", () => {
 test("Maré compensa a imersão mas não um salto, nem uma ferramenta gasta", () => {
   const g = emptyGear();
   g.tools.pa = 2;
-  assert.equal(digRate(g, "pa", true, false), 0.35);
+  assert.equal(digRate(g, "pa", true, false), 0.2);
   g.charms.pa.mare = 3;
   assert.equal(digRate(g, "pa", true, false), 1);
-  assert.equal(digRate(g, "pa", true, true), 0.45);
+  assert.equal(digRate(g, "pa", true, true), 0.2);
   g.wear.pa = TOOL_LIFE[2];
-  assert.equal(digRate(g, "pa", true, false), 0.35);
+  assert.equal(digRate(g, "pa", true, false), 0.2);
 });
 
 test("rachadura só continua na mesma célula com material, origem e ferramenta iguais", () => {
@@ -172,4 +172,19 @@ test("migrar o mapa devolve todos os componentes das estações, inclusive com b
   assert.equal(countOf(s, "barra_ferro"), STACK + 4);
   assert.equal(give(s, "barra_ferro", 1), 0);
   assert.equal(give(s, "barra_ferro", -5), -5);
+});
+
+test("passos de mineração respeitam dureza, ferramenta, eficiência, pressa e fadiga", () => {
+  assert.equal(breakTicks(-1, true, 12), Infinity);
+  assert.equal(breakTicks(0, false, 1), 1);
+  assert.equal(breakTicks(1.5, false, 1), 150);
+  assert.deepEqual([2,4,6,8,9,12].map(speed => breakTicks(1.5,true,speed)), [23,12,8,6,5,4]);
+  const g = emptyGear();
+  g.tools.picareta = 2;
+  assert.equal(digPlan(g, M.STONE).seconds, 12/20);
+  assert.equal(digPlan(g, M.LAVA).seconds, Infinity);
+  g.charms.picareta.presteza = 1;
+  assert.equal(digPlan(g, M.STONE).seconds, 8/20);
+  assert.equal(digRate(g,"picareta",true,true), 1/25);
+  assert.ok(Math.abs(digRate(g,"picareta",false,false,1.4,0.3) - 0.42) < 1e-6);
 });

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { SkyUniforms } from "@/game/atmosphere";
-import { bindBlockPixels } from "@/game/block-icon";
+import { bindBlockPixels } from "@/game/block-image";
 import { makeBlockTextures, makeNoiseTexture, makeSprites, type BlockTextures } from "@/game/textures";
 import { Forge, jobId, work, type Job, type Made } from "@/game/forge";
 import ForgeCrew from "@/game/forge.worker?worker&inline";

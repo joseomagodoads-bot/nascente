@@ -1748,10 +1748,11 @@ export class World {
   }
 
   placeCell(x: number, y: number, z: number, block: number): boolean {
-    if (!this.inBounds(x, y, z)) return false;
+    // Água e lava não são blocos sólidos. Um índice inválido nunca vira terra.
+    if (!Number.isInteger(block) || block < 0 || block >= PLACED.length || !this.inBounds(x, y, z)) return false;
     if (this.guarded(x, z)) return false;
     if (this.solid(x, y, z)) return false;
-    if (y > 0 && !this.solid(x, y - 1, z) && !this.solid(x + 1, y, z) && !this.solid(x - 1, y, z) && !this.solid(x, y, z + 1) && !this.solid(x, y, z - 1)) {
+    if (y > 0 && !this.solid(x, y - 1, z) && !this.solid(x, y + 1, z) && !this.solid(x + 1, y, z) && !this.solid(x - 1, y, z) && !this.solid(x, y, z + 1) && !this.solid(x, y, z - 1)) {
       return false;
     }
     const k = cellKey(x, y, z);

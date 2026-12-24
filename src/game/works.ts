@@ -26,6 +26,7 @@ import {
   STATION_NAME,
   STACK,
   refundStation,
+  stow,
   TOOL_NAME,
   toolLeft,
   toolLevel,
@@ -46,6 +47,10 @@ import {
   type ToolCharm,
   type ToolKind,
 } from "@/game/gear";
+import {
+  armorFor, BREWS, BREW_WAIT, guardHit, guardPercent, INFUSIONS, isBrew, RUNES,
+  rollTreasure, strength, weaponLife, type ArmorId, type Rune,
+} from "@/game/kit";
 import { digPlan, toolRate } from "@/game/mining";
 import { ORE_IDS, ORES, type OreId, type Vein } from "@/game/ores";
 import { dropGroup, makeFalling, makeFence, makeMarker, makeStation, makeTool, veinOreGeo, veinRockGeo } from "@/game/props";
@@ -384,6 +389,125 @@ export class Works {
     };
   }
 
+  /** O tempo dos efeitos corre apenas nos passos de jogo, nunca no menu. */
+  tickKit(dt: number) {
+    const kit = this.gear.kit;
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    if (kit.wait > 0) kit.wait = Math.max(0, kit.wait - dt);
+    for (const b of BREWS) if (kit.left[b] > 0) kit.left[b] = Math.max(0, kit.left[b] - dt);
+  }
+
+  miningBoost(): number {
+    const left = this.gear.kit.left;
+    return left.pressa_forte > 0 ? 1.4 : left.pressa > 0 ? 1.2 : 1;
+  }
+
+  drink(id: ItemId): Done {
+    const { save } = this.host;
+    const kit = this.gear.kit;
+    if (!isBrew(id) || !countOf(save, id)) return fail("Infusão indisponível.");
+    if (kit.wait > 0) return fail(`Espere ${Math.ceil(kit.wait)} s antes de beber outra infusão.`);
+    if (kit.left[id] > 0 || (id === "pressa" && kit.left.pressa_forte > 0)) return fail("Esse efeito já está ativo.");
+    if (countOf(save, "frasco") >= STACK) return fail("Libere espaço para o frasco vazio.");
+    give(save, id, -1);
+    give(save, "frasco", 1);
+    if (id === "pressa_forte") kit.left.pressa = 0;
+    kit.left[id] = INFUSIONS[id].seconds;
+    kit.wait = BREW_WAIT;
+    return done(`${INFUSIONS[id].name} · ${INFUSIONS[id].seconds} s. Frasco recuperado.`);
+  }
+
+  /** Aplica somente em dano direto que já passou pela esquiva e pelo bloqueio. */
+  protect(damage: number): number {
+    return guardHit(this.gear, damage, (name) => this.host.say(`${name} sem durabilidade. Repare na mochila.`));
+  }
+
+  dress(id: ArmorId): Done {
+    const a = armorFor(id);
+    const { kit } = this.gear;
+    if (!a || !countOf(this.host.save, id)) return fail("Peça ausente.");
+    if (kit.worn[a.slot] === id) {
+      delete kit.worn[a.slot];
+      return done("Peça guardada.");
+    }
+    if (!strength(this.gear, a)) return fail("Conserte a peça antes de usar.");
+    if (a.slot === "escudo") kit.amulet = false;
+    kit.worn[a.slot] = id;
+    return done(`${a.name} · defesa total de ${guardPercent(this.gear)}%.`);
+  }
+
+  amulet(): Done {
+    if (!countOf(this.host.save, "amuleto")) return fail("Falta o amuleto.");
+    const kit = this.gear.kit;
+    kit.amulet = !kit.amulet;
+    if (kit.amulet) delete kit.worn.escudo;
+    return done(kit.amulet ? "Amuleto na mão livre." : "Amuleto guardado.");
+  }
+
+  revive(): boolean {
+    if (!this.gear.kit.amulet || !countOf(this.host.save, "amuleto")) return false;
+    give(this.host.save, "amuleto", -1);
+    this.host.say("O amuleto se desfez. Você recuperou 30% da vida.");
+    return true;
+  }
+
+  inscribe(id: ArmorId, rune: Rune): Done {
+    const p = this.gear.kit.pieces[id];
+    if (!p || !Object.hasOwn(RUNES, rune) || !countOf(this.host.save, id)) return fail("Peça ou encanto indisponível.");
+    const level = p.rune?.id === rune ? p.rune.level + 1 : 1;
+    if (level > CHARM_MAX) return fail("Nível máximo.");
+    if (!this.nearStations().includes("mesa")) return fail("Chegue perto de uma mesa de encantar.");
+    if (this.shelves() < CHARM_SHELVES[level]) return fail(`São necessárias ${CHARM_SHELVES[level]} estantes.`);
+    if (!pay(this.host.save, charmCost(level))) return fail("Falta material.");
+    p.rune = { id: rune, level };
+    p.hits = 0;
+    return done(`${RUNES[rune].name} ${ROMAN[level]}.`);
+  }
+
+  /** O último golpe ainda usa o bônus da arma. A arma permanece na mochila. */
+  wearWeapon() {
+    const w = this.equipped();
+    if (!w) return false;
+    const life = weaponLife(w);
+    w.wear = (w.wear ?? 0) + 1;
+    if (w.wear === Math.ceil(life * 0.9)) this.host.worn("fraca", "Arma");
+    if (w.wear < life) return false;
+    this.gear.equipped = -1;
+    this.host.say("Arma sem durabilidade. Repare na mochila.");
+    return true;
+  }
+
+  /** Armas e proteções conservam qualidade, reforço e encantamentos no reparo. */
+  mendPiece(id: ArmorId | number, kit: boolean): Done {
+    const w = typeof id === "number" ? this.gear.weapons.find((weapon) => weapon.id === id) : undefined;
+    const a = typeof id === "string" ? armorFor(id) : undefined;
+    const piece = w ?? (a && this.gear.kit.pieces[a.id]);
+    if (!piece?.wear) return fail("A peça não precisa de reparos.");
+    const life = w ? weaponLife(w) : a!.life;
+    const metal = w ? w.metal : a!.metal;
+    const at = metal === "pedra" ? "bancada" : "bigorna";
+    if (!kit && !this.nearStations().includes(at)) return fail(`Chegue perto da ${at}.`);
+    const cost: Cost = kit ? [["reparo", 1]] : metal === "pedra" ? [["b:pedra", 2]] : [[`barra_${metal}`, 1]];
+    if (!pay(this.host.save, cost)) return fail("Falta material.");
+    const fixed = kit ? Math.min(piece.wear, Math.ceil(life * 0.35)) : piece.wear;
+    piece.wear -= fixed;
+    return done(`Durabilidade recuperada · +${fixed}.`);
+  }
+
+  recycle(id: ArmorId): Done {
+    const { save } = this.host;
+    const a = armorFor(id);
+    if (!a || !countOf(save, id)) return fail("Peça ausente.");
+    if (this.gear.kit.worn[a.slot] === id) return fail("Guarde a peça antes de derreter.");
+    if (!this.nearStations().includes("forja")) return fail("Chegue perto da forja.");
+    const metal: ItemId = `barra_${a.metal}`;
+    const n = Math.floor(a.bars / 2);
+    if (countOf(save, metal) + n > STACK) return fail("Sem espaço para as barras.");
+    give(save, id, -1);
+    give(save, metal, n);
+    return done(`${itemDef(metal).name} ×${n}.`);
+  }
+
   /** Ferramenta na mão para o golpe, ou o motivo de não dar. */
   begin(): { tool: ToolKind; level: number; speed: number } | { why: string } | null {
     const t = this.target;
@@ -392,7 +516,7 @@ export class Works {
     if (why) return { why };
     const tool = toolFor(t);
     const level = toolLevel(this.gear, tool);
-    return { tool, level, speed: (1 + level * 0.07) * toolRate(this.gear, tool) };
+    return { tool, level, speed: (1 + level * 0.07) * toolRate(this.gear, tool) * this.miningBoost() };
   }
 
   toolMesh(tool: ToolKind, level: number) {
@@ -401,7 +525,7 @@ export class Works {
 
   /** A ferramenta bateu. Devolve o som: metal, madeira ou nada. */
   strike(t: Target): { metal: boolean; broke: boolean } | null {
-    const { save, world, chips, player } = this.host;
+    const { world, chips, player } = this.host;
     if (!this.reachable(t.x, t.y, t.z)) return null;
     const tree = t.kind === "tree" ? world.treeOf(t.x, t.y, t.z) : null;
     if (t.kind === "vein" ? this.spentVeins.has(t.vein.id) : tree?.id !== t.id) return null;
@@ -429,7 +553,7 @@ export class Works {
       chips(cx, t.y + 0.5, cz, def.color, 16);
       this.gain(def.id, 1 + (Math.random() < 0.3 + this.harvestBonus() ? 1 : 0) + this.bounty(), cx, t.y + 1.1, cz);
       this.wear("picareta");
-      give(save, "b:pedra", 2);
+      this.store("b:pedra", 2);
       this.host.gainXp(def.xp);
       this.target = null;
       this.look();
@@ -473,9 +597,42 @@ export class Works {
     return { metal: false, broke: true };
   }
 
+  /** Pilha principal primeiro. O alforje só recebe o excedente que ainda cabe. */
+  store(id: ItemId, n: number): number {
+    if (!Number.isSafeInteger(n) || n <= 0) return 0;
+    const got = give(this.host.save, id, n);
+    if (got === n) return got;
+    const kept = stow(this.gear, id, n - got);
+    if (kept > 0) this.host.say(`${itemDef(id).name} ×${kept} no alforje.`);
+    if (got + kept < n) this.host.say("Pilha e alforje cheios. Libere espaço na mochila.");
+    return got + kept;
+  }
+
+  deposit(id: ItemId): Done {
+    const n = stow(this.gear, id, countOf(this.host.save, id));
+    if (!n) return fail("Não há espaço para esse item no alforje.");
+    give(this.host.save, id, -n);
+    return done(`${itemDef(id).name} ×${n} no alforje.`);
+  }
+
+  withdraw(index: number, expected: ItemId): Done {
+    const stack = this.gear.reserve[index];
+    if (!stack || stack.id !== expected) return fail("A pilha mudou.");
+    const n = give(this.host.save, stack.id, stack.n);
+    if (!n) return fail("Gaste parte da pilha na mochila antes de retirar.");
+    if ((stack.n -= n) === 0) this.gear.reserve.splice(index, 1);
+    return done(`${itemDef(expected).name} ×${n} na mochila.`);
+  }
+
+  treasure(x: number, y: number, z: number, deep: number, boss: boolean) {
+    const biome = this.host.world.biomeId(Math.floor(x), Math.floor(z));
+    const gift = rollTreasure(biome, deep, boss, this.arm()?.perk === "fortuna");
+    if (gift) this.gain(gift[0], gift[1], x, y + 2.65, z);
+  }
+
   /** Guarda na mochila com aviso na tela. Serve também para espólio de monstro. */
   gain(id: ItemId, n: number, x: number, y: number, z: number) {
-    const got = give(this.host.save, id, n);
+    const got = this.store(id, n);
     const def = itemDef(id);
     if (got > 0) this.host.float(x, y, z, `+${got} ${def.name.toLowerCase()}`, "#ffe2a8");
     else this.host.float(x, y, z, "Pilha cheia", "#c44b3c");
@@ -543,7 +700,8 @@ export class Works {
 
   /** Minério a mais do encantamento Fartura. */
   bounty(): number {
-    return toolLeft(this.gear, "picareta") > 0 && Math.random() < (this.gear.charms.picareta.fartura ?? 0) * 0.25 ? 1 : 0;
+    const bonus = this.gear.kit.left.fortuna > 0 ? 1 : 0;
+    return toolLeft(this.gear, "picareta") > 0 && Math.random() < ((this.gear.charms.picareta.fartura ?? 0) + bonus) * 0.25 ? 1 : 0;
   }
 
   /** A ferramenta trabalhou uma vez. */
@@ -748,7 +906,11 @@ export class Works {
     const m = r.make;
     if (m.kind === "item") {
       const made = makeBatch(save, r, times);
-      return made ? done(`${itemDef(m.id).name} ×${made} na mochila.`) : fail("O lote não cabe ou falta material.");
+      if (!made) return fail("O lote não cabe ou falta material.");
+      const a = armorFor(m.id);
+      if (a && !this.gear.kit.worn[a.slot] && !(a.slot === "escudo" && this.gear.kit.amulet)) return this.dress(a.id);
+      if (r.id.startsWith("fundir_") || r.id === "assar_pao") this.host.gainXp(times);
+      return done(`${itemDef(m.id).name} ×${made} na mochila.`);
     }
     if (times !== 1) return fail("Faça uma peça por vez.");
     if (m.kind === "tool" && this.gear.tools[m.tool] >= m.level) return fail("A sua já é igual ou melhor.");
@@ -795,6 +957,7 @@ export class Works {
   equip(id: number): Done {
     const w = this.gear.weapons.find((q) => q.id === id);
     if (!w) return fail("Arma não encontrada.");
+    if ((w.wear ?? 0) >= weaponLife(w)) return fail("Repare a arma antes de equipar.");
     if (w.family !== this.family()) return fail("Sua classe não luta com esta arma.");
     this.gear.equipped = this.gear.equipped === id ? -1 : id;
     return done(this.gear.equipped === id ? `${weaponName(w, this.held())} na mão.` : "Arma guardada.");
@@ -825,6 +988,9 @@ export class Works {
   }
 
   discard(id: ItemId, n: number): Done {
+    if (!Number.isSafeInteger(n) || n < 1) return fail("Quantidade inválida.");
+    if (id === "amuleto" && this.gear.kit.amulet) return fail("Guarde o amuleto antes de descartar.");
+    if (armorFor(id)) return fail("Para recuperar o metal, derreta a peça na forja.");
     const had = countOf(this.host.save, id);
     if (had <= 0) return fail("Você não tem isso.");
     const out = -give(this.host.save, id, -Math.min(n, had));

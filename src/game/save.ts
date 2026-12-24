@@ -43,6 +43,7 @@ export type Save = {
   flooded?: number[];
   /** Água despejada pelo jogador: a célula de cada nascente. */
   springs?: number[];
+  vents?: number[];
   /** Portais de obsidiana, na ordem em que foram erguidos. */
   portals?: Portal[];
   /** Hora do mundo (0 a 24) e dias passados, que dão a fase da lua. */
@@ -135,6 +136,7 @@ export function unpackSave(raw: string | null, edits: string | null): Save | nul
       data.carved = [];
       data.flooded = [];
       data.springs = [];
+      data.vents = [];
       data.portals = [];
       data.x = SPAWN_X;
       data.y = SPAWN_Y;

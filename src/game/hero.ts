@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { classById, type Stance } from "@/game/classes";
 import { CH, CHANNELS, applyKey, sampleClip, type Key, type Pose } from "@/game/clips";
+import { ArmorView } from "@/game/hero-armor";
+import type { Kit } from "@/game/kit";
 import { BONES, buildBody, buildSkeleton, dimsOf, heightOf, type BoneId, type Dims, type Soulful } from "@/game/hero-body";
 import { rollSpin, rollTuck } from "@/game/motion";
 import { BONE_SHADOW, makeHeroMaterial, type HeroMaterial } from "@/game/sculpt";
@@ -180,6 +182,7 @@ export class Hero {
   private armL = new THREE.Group();
   private float: THREE.Mesh | null = null;
   private shield: THREE.Mesh | null = null;
+  private readonly protection: ArmorView;
   private arrow: THREE.Mesh | null = null;
   private string: THREE.Line | null = null;
   private lash: Lash | null = null;
@@ -291,10 +294,16 @@ export class Hero {
       this.lash = new Lash(this.steel);
       this.group.add(this.lash.mesh);
     }
+    this.protection = new ArmorView(this.mesh, this.shield, this.dims, rest);
     this.pose({ t: 0, dt: 1, phase: 0, speed: 0, grounded: true, vy: 0, roll: "none", rollU: 0 });
   }
 
+  armor(kit: Kit) {
+    this.protection.dress(kit);
+  }
+
   dispose() {
+    this.protection.dispose();
     this.group.removeFromParent();
     this.material.dispose();
     this.steel.dispose();

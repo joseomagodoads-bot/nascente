@@ -243,7 +243,9 @@ export function findPath(
   const gx = Math.floor(tx);
   const gz = Math.floor(tz);
   const seen = new Map<number, Node>();
-  const key = (x: number, z: number) => (x + 4096) * 16384 + z + 4096;
+  // O mesmo x,z pode ser uma passagem no subsolo e um caminho no alto.
+  // 20 bits por eixo horizontal, mais a altura, cabem em um inteiro exato.
+  const key = (x: number, y: number, z: number) => ((x + 524288) * 1048576 + z + 524288) * 256 + Math.floor(y);
   const guess = (x: number, z: number) => Math.hypot(gx - x, gz - z);
   const stand = (x: number, z: number, y: number): number | null => {
     const f = stepFloor(world, x + 0.5, z + 0.5, y);
@@ -260,7 +262,7 @@ export function findPath(
     done: false,
   };
   start.f = guess(start.x, start.z);
-  seen.set(key(start.x, start.z), start);
+  seen.set(key(start.x, start.y, start.z), start);
   const open: Node[] = [start];
   let best = start;
   let bestH = start.f;
@@ -270,7 +272,7 @@ export function findPath(
     const n = open[at];
     open[at] = open[open.length - 1];
     open.pop();
-    if (n.done || n !== seen.get(key(n.x, n.z))) continue;
+    if (n.done || n !== seen.get(key(n.x, n.y, n.z))) continue;
     n.done = true;
     const h = guess(n.x, n.z);
     if (h < bestH) {
@@ -281,16 +283,16 @@ export function findPath(
     for (const [dx, dz, c] of STEPS) {
       const x = n.x + dx;
       const z = n.z + dz;
-      const old = seen.get(key(x, z));
-      const g = n.g + c;
-      if (old && (old.done || old.g <= g)) continue;
       const y = stand(x, z, n.y);
-      if (y === null || (old && old.g <= g + Math.abs(y - n.y) * 0.3)) continue;
+      if (y === null) continue;
+      const old = seen.get(key(x, y, z));
+      const g = n.g + c + Math.abs(y - n.y) * 0.3;
+      if (old && (old.done || old.g <= g)) continue;
       if (dx && dz && (stand(n.x + dx, n.z, n.y) === null || stand(n.x, n.z + dz, n.y) === null))
         continue;
-      const next: Node = { x, z, y, g: g + Math.abs(y - n.y) * 0.3, f: 0, from: n, done: false };
+      const next: Node = { x, z, y, g, f: 0, from: n, done: false };
       next.f = next.g + guess(x, z);
-      seen.set(key(x, z), next);
+      seen.set(key(x, y, z), next);
       open.push(next);
     }
   }

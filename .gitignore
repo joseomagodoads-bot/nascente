@@ -3,7 +3,16 @@ dist
 .output
 .vercel
 .tanstack
-.grok
+.grok/*
+!.grok/app-env.json
+!.grok/skills/
+.grok/skills/*
+!.grok/skills/og/
+.grok/skills/og/*
+!.grok/skills/og/SKILL.md
+!.grok/skills/og/references/
+.grok/skills/og/references/*
+!.grok/skills/og/references/publish.md
 screenshots
 attachments
 artifacts

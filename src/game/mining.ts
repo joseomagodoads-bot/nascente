@@ -19,6 +19,15 @@ export type DigPlan = {
 type Cell = { x: number; y: number; z: number };
 export type Dig = Cell & { plan: DigPlan; progress: number; beat: number };
 
+/** Fração removida em um passo de 1/20 s. A quebra sem a ferramenta
+ * apropriada só vale para materiais comuns. Veios raros ficam protegidos. */
+export function breakTicks(hardness: number, harvest: boolean, speed: number) {
+  if (hardness < 0 || speed <= 0) return Infinity;
+  if (hardness === 0) return 1;
+  const progress = Math.fround(Math.fround(Math.fround(speed) / Math.fround(hardness)) / (harvest ? 30 : 100));
+  return Math.ceil(Math.fround(1 / progress));
+}
+
 export function toolRate(g: Gear, tool: ToolKind): number {
   if (!g.tools[tool]) return 1;
   if (toolLeft(g, tool) === 0) return 0.5;
@@ -43,6 +52,8 @@ export function digPlan(g: Gear, material: number, placed?: number): DigPlan {
     label = "Recolher";
   } else if (!def || material === M.AIR) {
     why = "Saia da construção para interagir.";
+  } else if (material === M.LAVA) {
+    why = "Recolha com um balde de ferro.";
   } else if (material === M.BEDROCK) {
     why = "Rocha-mãe indestrutível.";
   } else if (tool === "picareta" && level < (ore?.need ?? 1) && def.hard > 0.2) {
@@ -51,8 +62,13 @@ export function digPlan(g: Gear, material: number, placed?: number): DigPlan {
       : level
         ? "Requer picareta de nível " + ore!.need + "."
         : "Faça uma picareta na bancada.";
+  } else if (material === M.STONE) {
+    const speed = [1, 2, 4, 6, 8, 12][level] ?? 1;
+    const efficiency = toolLeft(g, tool) ? g.charms[tool].presteza ?? 0 : 0;
+    const bonus = speed > 1 && efficiency ? efficiency * efficiency + 1 : 0;
+    seconds = breakTicks(1.5, true, worn ? 1 : speed + bonus) / 20;
   } else if (!level) {
-    seconds *= def.hard > 0.2 ? 2.4 : 1;
+    seconds = def.hard > 0.2 ? breakTicks(def.hard * 1.5, true, 1) / 20 : seconds;
   } else {
     const bonus = Math.max(0, level - (ore?.need ?? 1));
     seconds /= (1 + 0.45 * bonus) * rate;
@@ -92,9 +108,11 @@ export function sameDig(
 }
 
 /** A fração conquistada antes de pular ou mergulhar não muda retroativamente. */
-export function digRate(g: Gear, tool: ToolKind, submerged: boolean, airborne: boolean): number {
+export function digRate(g: Gear, tool: ToolKind, submerged: boolean, airborne: boolean, haste = 1, fatigue = 1): number {
   const tide = toolLeft(g, tool) > 0 ? (g.charms[tool].mare ?? 0) : 0;
-  return (submerged ? 0.35 + (0.65 * tide) / 3 : 1) * (airborne ? 0.45 : 1);
+  let speed = Math.fround(Math.fround(haste) * Math.fround(fatigue));
+  if (submerged) speed *= 0.2 + 0.8 * (tide / 3);
+  return airborne ? speed / 5 : speed;
 }
 
 const FACES = [

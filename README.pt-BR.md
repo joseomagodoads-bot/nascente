@@ -4,6 +4,16 @@
 
 Para jogar sem instalação, abra `Nascente.html` no Chrome ou Edge com WebGL 2. Esta edição une o continente, a missão da carta e as caçadas na mesma partida. Na fogueira, abra **M → Caçadas**. Segure o ataque por 0,38 s e solte para um golpe pesado. Uma esquiva precisa libera o contra-ataque. A vitória sobre o Sacristão libera o treino com o Badalo Oco.
 
+[O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
+
+## Como testar a atualização
+
+- **Oficina**. Abra Fabricar junto da bancada. Em **Bancada 3 × 3**, escolha um modelo e use **Preencher** ou monte o desenho. A grade aceita desenhos espelhados e deslocados e também misturas de ordem livre.
+- **Lava**. Faça um balde com três barras de ferro. No PC, pressione **B** e depois **L**. Clique na fonte e use o botão direito para despejar em um lugar seco. No celular, entre em **Construir**, selecione **Lava** e use **Recolher lava** e o botão de chama. O recipiente volta para a mochila. A água transforma a fonte despejada em obsidiana e o fluxo em basalto.
+- **Travessia**. Molhe um bloco de magma para formar um jato. Observe a diferença entre andar na lama e frear no gelo. A hora e a Lua aparecem no menu de pausa. No vulcão, afaste-se do gás amarelo antes que o gêiser entre em erupção.
+- **Sobrevivência**. Use a bigorna para fazer proteções e a mesa para encantá-las. O encanto Fogo mantém o alvo em chamas por 4, 8 ou 12 segundos, até entrar na água. O amuleto da alvorada ocupa o lugar do escudo. Em um golpe fatal, ele se desfaz e recupera 30% da vida. A habilidade de classe que evita a morte tem prioridade.
+- **Alforje**. Parte dos materiais recebidos com a pilha cheia vai para o alforje da mochila. Há espaço para 12 pilhas extras.
+
 ## Som e controles
 
 Abra **Configurações → Som → Testar som**. Cada toque alterna entre espada, picareta e portal. O áudio começa no primeiro toque ou tecla. As barras de efeitos, ambiente e música ficam salvas no aparelho. Você pode ajustá-las na pausa. Em **Imagem**, ajuste o campo de visão ou reduza os tremores. Em **Controles**, escolha o tipo de comando e a sensibilidade da câmera.
@@ -67,7 +77,7 @@ Para verificar o terreno com Node 24, use `node --test src/game/*.test.ts` e `no
 - `src/game/mesher.ts`: a luz do céu e a de cada lâmpada se espalham célula a célula, então param em parede e contornam quina.
 - `src/game/flow.ts`: água que corre. `World.springsNear` diz onde há nascente, e `pour` calcula por onde a água desce e se espalha. As que o jogador despeja ficam no save.
 - Ferramentas se gastam (`TOOL_LIFE`, `wearTool` em `gear.ts`) e se consertam com o próprio metal. A mesa de encantar usa `CHARMS`; os níveis II e III pedem 4 e 8 estantes em volta.
-- `src/game/portals.ts`: moldura de obsidiana com vão de 2 a 5 por 3 a 6 abre um portal, que leva ao próximo da fila ou, sozinho, à fogueira. `World.lampNear` impede monstro de nascer perto da luz que o jogador pôs.
+- `src/game/portals.ts`: uma moldura vertical de obsidiana com vão de 2 a 21 por 3 a 21 abre um portal. Arcos da mesma cor se ligam nos dois sentidos. Um arco sem par leva à fogueira. Permaneça 1,5 segundo no interior e saia da moldura de chegada antes de voltar. `World.lampNear` impede monstro de nascer perto da luz que o jogador pôs.
 - Cavar leva o tempo de `Works.digTime`, conforme a dureza do bloco e o nível da ferramenta. Terra e areia saem até sem pá. Areia e cascalho sem apoio caem (`World.settle`).
 - `src/game/mesher.ts` e `src/game/terrain.ts`: malha detalhada por perto, horizonte simplificado ao longe.
 - `src/game/atmosphere.ts`: céu, hora do dia, nuvens e neblina.

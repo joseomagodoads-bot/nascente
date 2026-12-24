@@ -45,7 +45,7 @@ function upstream(c: Cell) {
 }
 
 /** Até onde a água de uma nascente chega. `at` é o número de passos até ali. Devolve false se parou onde o mundo não existe. */
-export function pour(bed: Bed, x: number, y: number, z: number, out: Map<number, Cell>): boolean {
+export function pour(bed: Bed, x: number, y: number, z: number, out: Map<number, Cell>, loss = 1): boolean {
   if (!valid(x, y, z)) return true;
   let whole = true;
   let made = 0;
@@ -70,7 +70,7 @@ export function pour(bed: Bed, x: number, y: number, z: number, out: Map<number,
 
   // Busca em largura num quadrado de 9x9. Cada bit guarda uma saída inicial.
   // Em um empate, os dois braços da corrente seguem a curva até o desnível.
-  const radius = 4;
+  const radius = loss === 2 ? 2 : 4;
   const width = 2 * radius + 1;
   const center = radius * width + radius;
   const distance = new Uint8Array(width * width);
@@ -130,12 +130,12 @@ export function pour(bed: Bed, x: number, y: number, z: number, out: Map<number,
       put(c.x, c.y - 1, c.z, FULL, true, 0, 0, c.at + 0.5);
       continue;
     }
-    if (c.level < 2) continue;
+    if (c.level <= loss) continue;
     const ways = directions(c);
     for (let side = 0; side < SIDES.length; side++) {
       if (!(ways & (1 << side))) continue;
       const [dx, dz] = SIDES[side];
-      put(c.x + dx, c.y, c.z + dz, c.level - 1, false, dx, dz, c.at + 1);
+      put(c.x + dx, c.y, c.z + dz, c.level - loss, false, dx, dz, c.at + 1);
     }
   }
   return whole;
@@ -159,10 +159,19 @@ export class Flow {
   private now = 0;
   private readonly bed: Bed;
   private readonly world: World;
+  private readonly hot: boolean;
 
-  constructor(world: World, scene: THREE.Scene, sky: SkyUniforms, torch: Record<string, { value: unknown }>, mine: number[] = []) {
+  /** Apenas células já alcançadas pelo líquido, sem expor a malha ao motor. */
+  *active() {
+    for (const c of this.cells.values()) {
+      if (c.at <= this.now && (c.until === undefined || c.until > this.now)) yield c;
+    }
+  }
+
+  constructor(world: World, scene: THREE.Scene, sky: SkyUniforms, torch: Record<string, { value: unknown }>, mine: number[] = [], hot = false) {
+    this.hot = hot;
     this.world = world;
-    for (const k of mine) {
+    for (const k of Array.isArray(mine) ? mine : []) {
       if (this.mine.size >= MAX_SPRINGS) break;
       if (Number.isSafeInteger(k) && valid(...cellAt(k))) this.mine.add(k);
     }
@@ -170,7 +179,7 @@ export class Flow {
       open: (x, y, z) => (world.has(x, z) ? !world.solid(x, y, z) && !world.isWater(x, y, z) : null),
       sea: (x, y, z) => world.has(x, z) && world.isWater(x, y, z),
     };
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), flowMaterial(sky, torch));
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), flowMaterial(sky, torch, hot));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 7;
     // Um triângulo vazio: o material é preparado na abertura, e não na primeira cachoeira.
@@ -202,9 +211,9 @@ export class Flow {
   source(x: number, y: number, z: number): "player" | "natural" | null {
     if (!valid(x, y, z)) return null;
     const k = cellKey(x, y, z);
-    const natural = Math.hypot(x - this.atX, z - this.atZ) <= SIGHT
+    const natural = !this.hot && (Math.hypot(x - this.atX, z - this.atZ) <= SIGHT
       ? this.natural.has(k)
-      : this.world.springsNear(x, z, 0).some((s) => s.x === x && s.y === y && s.z === z);
+      : this.world.springsNear(x, z, 0).some((s) => s.x === x && s.y === y && s.z === z));
     if ((!natural && !this.mine.has(k)) || !this.bed.open(x, y, z)) return null;
     return natural ? "natural" : "player";
   }
@@ -239,7 +248,8 @@ export class Flow {
     const old = this.cells;
     const next = new Map<number, Cell>();
     let whole = true;
-    const from = [...this.world.springsNear(x, z, SIGHT)];
+    const from = this.hot ? [] : [...this.world.springsNear(x, z, SIGHT)];
+    const pace = this.hot ? 0.55 : PACE;
     this.natural.clear();
     for (const s of from) this.natural.add(cellKey(s.x, s.y, s.z));
     for (const k of this.mine) {
@@ -248,7 +258,7 @@ export class Flow {
       if (this.natural.has(k) || this.bed.open(px, py, pz) === false) this.mine.delete(k);
       else if (Math.hypot(px - x, pz - z) < SIGHT) from.push({ x: px, y: py, z: pz });
     }
-    for (const s of from) if (!pour(this.bed, s.x, s.y, s.z, next)) whole = false;
+    for (const s of from) if (!pour(this.bed, s.x, s.y, s.z, next, this.hot ? 2 : 1)) whole = false;
 
     // Cada ramal começa na última célula molhada do próprio caminho. Uma edição
     // distante não reinicia o relógio de um trecho que ainda está enchendo.
@@ -262,7 +272,7 @@ export class Flow {
       if (calm) return c.at = -1;
       const prev = upstream(c);
       const parent = prev !== k ? next.get(prev) : undefined;
-      return c.at = parent ? Math.max(this.now, arrive(prev, parent)) + (c.fall ? 0.5 : 1) * PACE : this.now;
+      return c.at = parent ? Math.max(this.now, arrive(prev, parent)) + (c.fall ? 0.5 : 1) * pace : this.now;
     };
     for (const [k, c] of next) arrive(k, c);
 
@@ -275,7 +285,7 @@ export class Flow {
       const prev = upstream(c);
       if (prev === k) return this.now;
       const parent = old.get(prev);
-      return c.until = (parent ? drain(prev, parent) : this.now) + (c.fall ? 0.5 : 1) * PACE;
+      return c.until = (parent ? drain(prev, parent) : this.now) + (c.fall ? 0.5 : 1) * pace;
     };
     if (!calm) {
       const drying: [number, Cell][] = [];
@@ -390,10 +400,11 @@ export class Flow {
 }
 
 /** `aRun`: rumo da água no chão (xz) e força da queda (y). */
-function flowMaterial(sky: SkyUniforms, torch: Record<string, { value: unknown }>) {
+function flowMaterial(sky: SkyUniforms, torch: Record<string, { value: unknown }>, hot: boolean) {
   return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
+    transparent: !hot,
+    depthWrite: hot,
+    defines: hot ? { MOLTEN: 1 } : {},
     side: THREE.DoubleSide,
     forceSinglePass: true,
     fog: true,
@@ -414,6 +425,19 @@ function flowMaterial(sky: SkyUniforms, torch: Record<string, { value: unknown }
       void main() {
         vec3 eye = normalize(cameraPosition - vWp);
         bool side = vN.y < 0.5;
+        #ifdef MOLTEN
+        vec2 along = side ? vec2(dot(vWp.xz, abs(vN.zx)), vWp.y + uTime * 0.85) : vWp.xz;
+        vec2 drift = side ? vec2(0.0) : vRun.xz;
+        vec2 coord = along * 0.19;
+        // Duas amostras defasadas evitam o salto de textura no fim do ciclo.
+        float phase = fract(uTime * 0.23);
+        float p = texture2D(uNoise, coord - phase * drift * 0.32).g;
+        float q = texture2D(uNoise, coord + 0.47 - fract(phase + 0.5) * drift * 0.32).r;
+        float melt = mix(p, q, abs(2.0 * phase - 1.0));
+        float rim = 1.0 - smoothstep(0.02, 0.135, abs(melt - 0.48));
+        vec3 magma = mix(vec3(0.11,0.008,0.003), vec3(1.45,0.092,0.008), smoothstep(0.28,0.63,melt));
+        gl_FragColor = vec4(magma + vec3(1.3,0.46,0.048)*rim, 1.0);
+        #else
         float a; float foam; vec3 n = vN;
         if (side) {
           // Lençol caindo: fios compridos que aceleram para baixo.
@@ -444,6 +468,7 @@ function flowMaterial(sky: SkyUniforms, torch: Record<string, { value: unknown }
         c = mix(c, lit * vec3(1.05, 1.18, 1.2), foam);
         c += uSunGlow * pow(max(0.0, dot(reflect(-eye, n), uSunDir)), 90.0) * 2.0;
         gl_FragColor = vec4(c, min(0.97, a + fres * 0.3));
+        #endif
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>

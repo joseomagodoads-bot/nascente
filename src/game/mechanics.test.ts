@@ -22,7 +22,7 @@ function frame(w: number, h: number) {
 }
 
 test("portal abre em moldura fechada, sem precisar das quinas", () => {
-  for (const [w, h] of [[2, 3], [5, 6]]) {
+  for (const [w, h] of [[2, 3], [5, 6], [6, 4], [3, 7], [21, 21]]) {
     const { cell } = frame(w, h);
     assert.deepEqual(frameAt(cell, w - 1, h - 1, 0, "x"), { x: 0, y: 0, z: 0, w, h, along: "x" });
     assert.equal(frameAt(cell, 0, 0, 0, "z"), null);
@@ -30,7 +30,7 @@ test("portal abre em moldura fechada, sem precisar das quinas", () => {
 });
 
 test("portal não abre pequeno, grande, furado ou entupido", () => {
-  for (const [w, h] of [[1, 3], [2, 2], [6, 4], [3, 7]]) assert.equal(frameAt(frame(w, h).cell, 0, 0, 0, "x"), null, `${w}x${h}`);
+  for (const [w, h] of [[1, 3], [2, 2], [22, 4], [3, 22]]) assert.equal(frameAt(frame(w, h).cell, 0, 0, 0, "x"), null, `${w}x${h}`);
   const { cells, cell } = frame(3, 4);
   const p = frameAt(cell, 1, 1, 0, "x")!;
   cells.set("1,2,0", M.STONE);

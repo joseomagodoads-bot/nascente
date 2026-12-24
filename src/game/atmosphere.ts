@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { BiomeId } from "@/game/content";
+import { advanceSky, moonIndex, moonlight, skyDaylight } from "@/game/sky-clock";
 import { WATER } from "@/game/world";
 
 export type Air = {
@@ -70,6 +71,8 @@ export type SkyUniforms = {
   uDeep: { value: number };
   /** Fase da lua em voltas: 0 é cheia, 0.5 é nova. De dia vale -1. */
   uMoon: { value: number };
+  /** x é a transição do véu de Trevas. y é a visibilidade do firmamento. */
+  uFirmament: { value: THREE.Vector2 };
   /** Eixo leste/oeste e intensidade do crepúsculo, giro do firmamento. */
   uTwilight: { value: THREE.Vector4 };
 };
@@ -90,14 +93,15 @@ const SEA: Partial<Record<BiomeId, { fog: number; far: number }>> & { rest: { fo
   vulcao: { fog: 0x4a3a34, far: 22 },
 };
 
-/** Um dia inteiro dura 24 minutos. A noite passa três vezes mais rápido. */
-const DAY = 24 * 60;
 const DAWN = 9.2;
 const SHADOW_SPAN = 30;
 const NIGHT_LOW = new THREE.Color(0x1a2a48);
 const NIGHT_HIGH = new THREE.Color(0x060c1e);
 const DUSK = new THREE.Color(0xf2935a);
 const MOON = new THREE.Color(0x8fb0ea);
+const AURORA_LOW = new THREE.Color(0x452e6c);
+const AURORA_HIGH = new THREE.Color(0x120c2e);
+const AURORA_LIGHT = new THREE.Color(0xb7a3ff);
 
 /** Neblina que engrossa em curva, igual em todos os materiais. */
 THREE.ShaderChunk.fog_fragment = `
@@ -124,6 +128,7 @@ export class Atmosphere {
     uAirHigh: { value: new THREE.Color() },
     uDeep: { value: 0 },
     uMoon: { value: 0 },
+    uFirmament: { value: new THREE.Vector2(0, 1) },
     uTwilight: { value: new THREE.Vector4() },
   };
   /** Hora do dia, 0 a 24. */
@@ -168,7 +173,7 @@ export class Atmosphere {
       vertexShader: `varying vec3 vDir;
         void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }`,
       fragmentShader: `varying vec3 vDir;
-        uniform vec3 uLow; uniform vec3 uHigh; uniform vec3 uSunGlow; uniform vec3 uSunDir; uniform float uDay; uniform float uCover; uniform float uTime; uniform float uDeep; uniform float uMoon; uniform vec4 uTwilight; uniform sampler2D uNoise;
+        uniform vec3 uLow; uniform vec3 uHigh; uniform vec3 uSunGlow; uniform vec3 uSunDir; uniform float uDay; uniform float uCover; uniform float uTime; uniform float uDeep; uniform float uMoon; uniform vec4 uTwilight; uniform vec2 uFirmament; uniform sampler2D uNoise;
         float puff(vec2 p) {
           return texture2D(uNoise, p).r * 0.66 + texture2D(uNoise, p * 2.7 + uTime * 0.0006).g * 0.24 + texture2D(uNoise, p * 7.3).g * 0.1;
         }
@@ -176,7 +181,9 @@ export class Atmosphere {
           vec3 d = normalize(vDir);
           float s = max(0.0, dot(d, uSunDir));
           vec3 c = mix(uLow, uHigh, smoothstep(-0.02, 0.6, d.y));
-          if (uDeep > 0.9) { gl_FragColor = vec4(c, 1.0);
+          float veil = uFirmament.x;
+          float opening = uFirmament.y;
+          if (uDeep > 0.9 || opening < 0.002) { gl_FragColor = vec4(c, 1.0);
             #include <colorspace_fragment>
             return; }
           // Leque de luz no horizonte. Continua no lado do sol mesmo quando a lua assume as sombras.
@@ -188,17 +195,31 @@ export class Atmosphere {
           c += uSunGlow * (pow(s, 5.0) * 0.16 + pow(s, 36.0) * 0.3);
           float moonlit = step(0.0, uMoon);
           float disc = smoothstep(0.99925, 0.9996, s) * step(-0.02, uSunDir.y) * (1.0 - moonlit);
+          // Véu de Trevas. As cortinas seguem o horizonte do mundo e ondulam
+          // continuamente, mesmo quando a câmera cruza o meridiano.
+          if (veil > 0.001 && d.y > 0.01 && d.y < 0.95) {
+            vec2 plane = d.xz / (d.y + 0.34);
+            vec2 drift = vec2(uTime * 0.004, uTime * -0.0022);
+            float fold = texture2D(uNoise, plane * 0.21 + drift).r;
+            float fringe = texture2D(uNoise, plane * vec2(0.9, 0.22) + drift * 1.25).g;
+            float base = 0.21 + 0.24 * fold + 0.07 * sin(plane.x * 3.3 + plane.y * 1.8 + uTime * 0.14);
+            float h = d.y - base;
+            float band = smoothstep(-0.065, 0.012, h) * (1.0 - smoothstep(0.025, 0.26, h));
+            float silk = 1.0 - smoothstep(0.0, 0.032, abs(h));
+            vec3 ice = mix(vec3(0.024, 0.25, 0.28), vec3(0.28, 0.075, 0.56), smoothstep(0.31, 0.78, fold + h));
+            c += veil * opening * ice * (0.52 * band + 0.13 * silk) * (0.26 + 0.74 * fringe);
+          }
           if (uDay < 0.6 && d.y > 0.0) {
             vec2 orbit = uTwilight.zw;
             vec3 stars = vec3(d.x * orbit.x - d.y * orbit.y, d.x * orbit.y + d.y * orbit.x, d.z) * 170.0;
             vec3 q = floor(stars);
             float h = fract(sin(dot(q, vec3(12.99, 78.23, 37.72))) * 43758.5453);
             float dotted = 1.0 - smoothstep(0.1, 0.45, length(fract(stars) - 0.5));
-            c += step(0.9965, h) * dotted * (1.0 - uDay / 0.6) * (0.6 + 0.4 * sin(uTime * 2.0 + h * 900.0)) * smoothstep(0.0, 0.25, d.y);
+            c += opening * step(0.9965 - 0.003 * veil, h) * dotted * (1.0 - uDay / 0.6) * (0.6 + 0.4 * sin(uTime * 2.0 + h * 900.0)) * smoothstep(0.0, 0.25, d.y);
           }
           float full = 0.5 + 0.5 * cos(uMoon * 6.2832);
           c += uSunGlow * (disc * 7.0 + pow(s, 700.0) * 2.0 * mix(1.0, full * 0.4, moonlit));
-          if (moonlit > 0.5 && s > 0.9985) {
+          if (moonlit > 0.5 && veil < 0.999 && s > 0.9985) {
             vec3 r = normalize(cross(uSunDir, vec3(0.0, 1.0, 0.0)));
             vec2 m = vec2(dot(d, r), dot(d, cross(r, uSunDir))) / 0.042;
             float k = dot(m, m);
@@ -207,7 +228,7 @@ export class Atmosphere {
               float lit = smoothstep(-0.06, 0.22, m.x * sin(a) + sqrt(1.0 - k) * cos(a));
               float sea = smoothstep(0.42, 0.62, texture2D(uNoise, m * 0.11 + 0.3).r);
               vec3 face = vec3(0.86, 0.9, 1.0) * (1.0 - sea * 0.3);
-              c = mix(c, face * lit + c * 0.6 * (1.0 - lit), (1.0 - smoothstep(0.88, 1.0, k)));
+              c = mix(c, face * lit + c * 0.6 * (1.0 - lit), opening * (1.0 - veil) * (1.0 - smoothstep(0.88, 1.0, k)));
             }
           }
           if (d.y > 0.004) {
@@ -223,7 +244,7 @@ export class Atmosphere {
             vec3 lit = uLow * 0.62 + uSunGlow * 0.5 + glow * arc * 0.72;
             vec3 cloud = mix(dark, lit, shade);
             cloud += uSunGlow * pow(s, 10.0) * (1.0 - body) * 1.3;
-            c = mix(c, cloud, body * smoothstep(0.004, 0.17, d.y) * 0.94);
+            c = mix(c, cloud, body * smoothstep(0.004, 0.17, d.y) * 0.94 * opening * (1.0 - veil * 0.79));
           }
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
@@ -288,15 +309,13 @@ export class Atmosphere {
     sky.uCover.value += (air.cover - sky.uCover.value) * k;
     sky.uTime.value = t;
 
-    const night = this.hour < 5.2 || this.hour > 18.8;
-    this.hour += (dt * 24 * (night ? 3 : 1)) / DAY;
-    if (this.hour >= 24) {
-      this.hour -= 24;
-      this.day += 1;
-    }
-    // A noite que atravessa a meia-noite tem uma lua só.
-    const phase = ((this.day + (this.hour < 12 ? 7 : 0)) % 8) / 8;
-    const full = 0.5 + 0.5 * Math.cos(phase * Math.PI * 2);
+    const clock = advanceSky(this.day, this.hour, dt);
+    this.day = clock.day;
+    this.hour = clock.hour;
+    const phase = moonIndex(this.day, this.hour) / 8;
+    const full = moonlight(this.day, this.hour);
+    sky.uFirmament.value.x += ((id === "trevas" ? 1 : 0) - sky.uFirmament.value.x) * k;
+    const veil = sky.uFirmament.value.x;
     const a = ((this.hour - 6) / 12) * Math.PI;
     const lift = Math.sin(a);
     // A luz anda em passos pequenos: sombra que rasteja a cada quadro treme.
@@ -305,8 +324,8 @@ export class Atmosphere {
     const s = isDay ? 1 : -1;
     sky.uMoon.value = isDay ? -1 : phase;
     const dir = sky.uSunDir.value.set(Math.cos(stepA) * s * 0.92, Math.max(0.09, Math.sin(stepA) * s), 0.42 * Math.max(0.3, Math.abs(lift))).normalize();
-    const day = THREE.MathUtils.smoothstep(lift, -0.12, 0.22);
-    const dusk = Math.exp(-((lift / 0.24) ** 2)) * (isDay ? 1 : 0.4);
+    const day = skyDaylight(this.hour, veil);
+    const dusk = Math.exp(-((lift / 0.24) ** 2)) * (isDay ? 1 : 0.4) * (1 - veil);
     const glow = THREE.MathUtils.smoothstep(Math.abs(lift + 0.03), 0, 0.1);
     sky.uDay.value = day;
     sky.uLamp.value = 0.8 + (1 - day) * 1.9;
@@ -320,6 +339,18 @@ export class Atmosphere {
     this.hemi.color.copy(this.skyLight).lerp(this.tmp.set(0x4a6aa6), (1 - day) * 0.7);
     this.hemi.groundColor.copy(this.groundLight);
     this.hemi.intensity = this.fill * (0.55 + day * 0.45);
+
+    // A aurora dá luz difusa ao terreno. Não há disco solar nem crepúsculo
+    // laranja no interior de Trevas. A direção das sombras continua seguindo o relógio.
+    if (veil > 0) {
+      this.fog.color.lerp(AURORA_LOW, veil * (0.57 + 0.72 * day));
+      sky.uHigh.value.lerp(AURORA_HIGH, veil);
+      this.sun.color.lerp(AURORA_LIGHT, veil);
+      this.sun.intensity *= 1 - 0.76 * veil;
+      sky.uSunGlow.value.multiplyScalar(1 - veil);
+      this.hemi.color.lerp(AURORA_LIGHT, 0.56 * veil);
+      this.hemi.intensity += 0.2 * veil;
+    }
 
     const fast = snap ? 1 : 1 - Math.exp(-dt * 1.8);
     this.under += ((depth ? 1 : 0) - this.under) * fast;
@@ -351,7 +382,8 @@ export class Atmosphere {
     this.deep += ((sunk ? 1 : 0) - this.deep) * (snap ? 1 : 1 - Math.exp(-dt * 16));
     if (this.deep < 0.01 && !sunk) this.deep = 0;
     sky.uDeep.value = this.deep;
-    const twilight = Math.exp(-((lift / 0.215) ** 2)) * (1 - dark) * (1 - this.deep);
+    sky.uFirmament.value.y = (1 - dark) * (1 - this.deep);
+    const twilight = Math.exp(-((lift / 0.215) ** 2)) * sky.uFirmament.value.y * (1 - veil);
     sky.uTwilight.value.set(Math.cos(a), twilight, Math.cos(a), Math.sin(a));
     if (this.deep > 0) {
       const sea = SEA[id] ?? SEA.rest;

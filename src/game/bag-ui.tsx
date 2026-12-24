@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, X } from "lucide-react";
+import { CraftGrid } from "@/game/craft-grid";
 import { BlockIcon } from "@/game/block-icon";
 import { blockIndex, type BlockId } from "@/game/content";
 import type { NascenteEngine } from "@/game/engine";
@@ -15,6 +16,7 @@ import {
   EDGE,
   ARMS,
   itemDef,
+  itemLimit,
   ITEMS,
   metalColor,
   metalName,
@@ -23,11 +25,11 @@ import {
   QUALITY,
   qualityOf,
   RECIPES,
+  RESERVE_CAP,
   ROMAN,
   mendCost,
   toolLeft,
   TOOL_LIFE,
-  STACK,
   WEAPON_CAP,
   STATION_NAME,
   TOOL_KINDS,
@@ -42,9 +44,14 @@ import {
   type ItemDef,
   type ItemId,
   type Recipe,
+  type Metal,
   type ToolCharm,
   type ToolKind,
 } from "@/game/gear";
+import {
+  armorFor, BREWS, guardPercent, INFUSIONS, isBrew, RUNES, SLOTS, SLOT_NAMES, weaponLife,
+  type Armor, type ArmorId, type Rune, type Slot,
+} from "@/game/kit";
 import { PLOT_R } from "@/game/rules";
 
 export type BagTab = "mochila" | "fabricar" | "terreno";
@@ -125,6 +132,7 @@ type Tell = (r: { ok: boolean; text: string }) => void;
 const GROUPS: { id: ItemDef["group"] | "tudo" | "arma"; name: string }[] = [
   { id: "tudo", name: "Tudo" },
   { id: "arma", name: "Armas" },
+  { id: "defesa", name: "Defesa" },
   { id: "uso", name: "Consumo" },
   { id: "minerio", name: "Minérios" },
   { id: "barra", name: "Barras" },
@@ -188,7 +196,22 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
             );
           })}
         </div>
-        <div className="mt-2 grid grid-cols-3 pb-1 lg:flex lg:justify-between">
+        <Outfit engine={engine} select={setPick} />
+        <details className="mt-3 rounded-md border border-line px-3">
+          <summary className="cursor-pointer py-3 text-sm font-semibold text-fg">
+            Alforje · {gear.reserve.length} / {RESERVE_CAP}
+          </summary>
+          <p className="mb-2 text-xs text-muted">Guarda pilhas excedentes. Retire os itens para fabricar ou usar.</p>
+          {gear.reserve.map(({ id, n }, i) => (
+            <div key={i + id} className="mb-2 flex items-center gap-1">
+              <ItemIcon item={itemDef(id)} />
+              <span className="min-w-0 flex-1 text-sm text-fg">{itemDef(id).name} ×{n}</span>
+              <button type="button" className={act} disabled={countOf(save, id) >= itemLimit(id)}
+                onClick={() => tell(engine.act((w) => w.withdraw(i, id)))}>Retirar</button>
+            </div>
+          ))}
+        </details>
+        <div className="mt-2 flex flex-wrap justify-between gap-x-1 pb-1">
           {GROUPS.map((g) => (
             <button key={g.id} type="button" aria-pressed={group === g.id} onClick={() => { setGroup(g.id); setPick(null); setHover(null); }} className={chip(group === g.id)}>
               {g.name}
@@ -215,6 +238,125 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
       </div>
     </div>
   );
+}
+
+function Outfit({ engine, select }: { engine: NascenteEngine; select: (p: Pick) => void }) {
+  const g = engine.save.gear;
+  const { kit } = g;
+  const active = BREWS.filter((b) => kit.left[b] > 0);
+  return (
+    <section aria-label="Equipamento" className="mt-4">
+      <div className="flex items-center justify-between text-sm font-semibold">
+        <h3 className="text-fg">Proteções</h3>
+        <span className="tabular-nums text-[#ffdb9a]">{guardPercent(g)}% de defesa</span>
+      </div>
+      <div className="mt-2 grid grid-cols-5 gap-1.5">
+        {SLOTS.map((slot) => {
+          if (slot === "escudo" && kit.amulet) return (
+            <button key={slot} type="button" aria-label="Amuleto em uso" onClick={() => select({ kind: "item", id: "amuleto" })}
+              className="flex min-h-16 min-w-0 flex-col items-center justify-center rounded-md border border-accent px-1 py-1.5 text-xs text-fg">
+              <ItemIcon item={itemDef("amuleto")} />
+              <span className="max-w-full truncate">Amuleto</span>
+            </button>
+          );
+          const id = kit.worn[slot];
+          const a = id && armorFor(id);
+          const piece = id && kit.pieces[id];
+          return (
+            <button
+              key={slot} type="button" disabled={!id}
+              aria-label={a ? a.name + " em uso" : SLOT_NAMES[slot] + " ausente"}
+              onClick={() => id && select({ kind: "item", id })}
+              className="flex min-h-16 min-w-0 flex-col items-center justify-center rounded-md border border-line px-1 py-1.5 text-xs text-fg enabled:hover:border-accent disabled:text-muted"
+            >
+              {a ? <ItemIcon item={itemDef(a.id)} /> : <ArmorIcon slot={slot} color="#58554f" />}
+              <span className="max-w-full truncate">{SLOT_NAMES[slot]}</span>
+              {a && piece && <Life part={1 - piece.wear / a.life} />}
+            </button>
+          );
+        })}
+      </div>
+      {!kit.amulet && !SLOTS.some((s) => kit.worn[s]) && <p className="mt-2 text-xs text-muted">Na bigorna, abra Fabricar e escolha Defesa.</p>}
+      {active.length > 0 && <div className="mt-3 flex flex-wrap gap-2">
+        {active.map((b) => <span key={b} className="rounded-md border border-line px-2 py-1 text-xs tabular-nums text-fg">
+          {INFUSIONS[b].name} · {Math.ceil(kit.left[b])} s
+        </span>)}
+      </div>}
+    </section>
+  );
+}
+
+function PieceCare({ engine, id, life, wear, metal, tell }: {
+  engine: NascenteEngine; id: number | ArmorId; life: number; wear: number; metal: Metal; tell: Tell;
+}) {
+  const at = metal === "pedra" ? "bancada" : "bigorna";
+  const cost: Cost = metal === "pedra" ? [["b:pedra", 2]] : [[`barra_${metal}`, 1]];
+  const canFix = engine.works.nearStations().includes(at) && canPay(engine.save, cost);
+  const kits = countOf(engine.save, "reparo");
+  return (
+    <div className="mt-3 text-sm text-fg">
+      <div className="flex justify-between gap-2 tabular-nums">
+        <span>Durabilidade</span><span>{life - wear} / {life}</span>
+      </div>
+      <Life part={1 - wear / life} />
+      {wear >= life && <p className="mt-2 text-[#ffa298]">Conserte a peça para equipá-la novamente.</p>}
+      {wear > 0 && <>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" className={act} disabled={!canFix} onClick={() => tell(engine.act((w) => w.mendPiece(id, false), "forge"))}>
+            Consertar na {at}
+          </button>
+          {kits > 0 && <button type="button" className={go} onClick={() => tell(engine.act((w) => w.mendPiece(id, true), "forge"))}>
+            Usar kit (+{Math.min(wear, Math.ceil(life * 0.35))})
+          </button>}
+        </div>
+        <CostLine engine={engine} cost={cost} />
+      </>}
+    </div>
+  );
+}
+
+function ArmorDetail({ engine, a, tell }: { engine: NascenteEngine; a: Armor; tell: Tell }) {
+  const { save, works } = engine;
+  const { kit } = save.gear;
+  const piece = kit.pieces[a.id];
+  if (!piece) return <p className="text-sm text-muted">Peça recuperada na forja.</p>;
+  const worn = kit.worn[a.slot];
+  const held = worn === a.id;
+  const table = works.nearStations().includes("mesa");
+  const shelves = table ? works.shelves() : 0;
+  return <>
+    <h3 className="font-display text-lg text-fg">{a.name}</h3>
+    <p className="mt-1 text-sm text-muted">{itemDef(a.id).text}</p>
+    <div className="mt-3 flex flex-wrap gap-2">
+      <button type="button" className={go} disabled={piece.wear >= a.life} onClick={() => tell(engine.act((w) => w.dress(a.id)))}>
+        {held ? "Guardar" : worn ? "Trocar peça" : "Equipar"}
+      </button>
+      {!held && <button type="button" className={act} onClick={() => tell(engine.act((w) => w.recycle(a.id), "forge"))}>
+        Derreter na forja
+      </button>}
+    </div>
+    <PieceCare engine={engine} id={a.id} life={a.life} wear={piece.wear} metal={a.metal} tell={tell} />
+    <h4 className="mt-4 text-sm font-semibold text-fg">Encantamento</h4>
+    {!table && !piece.rune && <p className="mt-1 text-sm text-muted">Aproxime-se da mesa de encantar.</p>}
+    {table && <p className="mt-1 text-sm text-muted">Há {shelves} estantes próximas. Trocar o encanto apaga o anterior.</p>}
+    {(Object.keys(RUNES) as Rune[]).map((r) => {
+      const now = piece.rune?.id === r ? piece.rune.level : 0;
+      if (!table && !now) return null;
+      const next = now + 1;
+      const open = table && next <= CHARM_MAX;
+      const short = shelves < CHARM_SHELVES[next];
+      return <div key={r} className="mt-2 flex items-center gap-2">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm text-fg">{RUNES[r].name} {ROMAN[now]}</span>
+          <span className="block text-xs text-muted">{RUNES[r].text}</span>
+          {open && (short ? <span className="block text-xs text-danger">Pede {CHARM_SHELVES[next]} estantes.</span> : <CostLine engine={engine} cost={charmCost(next)} />)}
+        </span>
+        {open && <button type="button" className={act} disabled={short || !canPay(save, charmCost(next))} onClick={() => tell(engine.act((w) => w.inscribe(a.id, r)))}>
+          {ROMAN[next]}
+        </button>}
+      </div>;
+    })}
+  </>;
 }
 
 function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | null; tell: Tell }) {
@@ -247,8 +389,9 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
           Dano {s.dmg > 1 ? "+" : ""}{Math.round((s.dmg - 1) * 100)}% · ritmo {Math.round(s.speed * 100)}%
         </p>
         <p className="mt-1 text-sm text-muted">{EDGE[w.metal].text}</p>
+        <PieceCare engine={engine} id={w.id} life={weaponLife(w)} wear={w.wear ?? 0} metal={w.metal} tell={tell} />
         <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className={go} disabled={!fits} onClick={() => tell(engine.act((k) => k.equip(w.id)))}>
+          <button type="button" className={go} disabled={!fits || (w.wear ?? 0) >= weaponLife(w)} onClick={() => tell(engine.act((k) => k.equip(w.id)))}>
             {!fits ? "Incompatível com a classe" : held ? "Guardar" : "Equipar"}
           </button>
           {w.plus < PLUS_MAX && (
@@ -265,8 +408,17 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
       </>
     );
   }
+  const armor = armorFor(pick.id);
+  if (armor) return <ArmorDetail engine={engine} a={armor} tell={tell} />;
   const def = itemDef(pick.id);
   const n = countOf(save, def.id);
+  if (def.id === "amuleto") return <>
+    <p className="font-display text-lg text-fg">{def.name}</p>
+    <p className="my-2 text-sm text-muted">{def.text}</p>
+    <button type="button" className={go} disabled={n <= 0} onClick={() => tell(engine.act((w) => w.amulet()))}>
+      {save.gear.kit.amulet ? "Guardar" : save.gear.kit.worn.escudo ? "Trocar escudo pelo amuleto" : "Equipar amuleto"}
+    </button>
+  </>;
   return (
     <>
       <p className="font-display text-lg text-fg">
@@ -292,14 +444,22 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
             Selecionar bloco
           </button>
         )}
-        {def.group === "uso" && def.id !== "reparo" && (
+        {isBrew(def.id) && <button type="button" className={go} disabled={n <= 0 || save.gear.kit.wait > 0}
+          onClick={() => tell(engine.act((w) => w.drink(def.id)))}>
+          {save.gear.kit.wait > 0 ? `Espere ${Math.ceil(save.gear.kit.wait)} s` : "Beber infusão"}
+        </button>}
+        {def.group === "uso" && !isBrew(def.id) && !["reparo", "frasco", "balde"].includes(def.id) && (
           <button type="button" className={go} disabled={n <= 0} onClick={() => tell(engine.use(def.id))}>
             Usar
           </button>
         )}
-        <button type="button" className={act} disabled={n <= 0} onClick={() => tell(engine.act((w) => w.discard(def.id, 10), "place"))}>
-          Jogar fora {Math.min(10, Math.max(1, n))}
-        </button>
+        <button type="button" className={act} disabled={n <= 0}
+          onClick={() => tell(engine.act((w) => w.deposit(def.id)))}>Guardar no alforje</button>
+        {[...new Set([1, Math.min(n, 10)])].filter((amount) => amount > 0).map((amount) =>
+          <button key={amount} type="button" className={act} onClick={() => tell(engine.act((w) => w.discard(def.id, amount), "place"))}>
+            Jogar fora {amount}
+          </button>)}
+
       </div>
     </>
   );
@@ -394,6 +554,7 @@ const TABS: { id: Recipe["tab"]; name: string }[] = [
   { id: "fundir", name: "Fundir" },
   { id: "blocos", name: "Blocos" },
   { id: "armas", name: "Armas" },
+  { id: "defesa", name: "Defesa" },
   { id: "casa", name: "Casa e poções" },
 ];
 
@@ -415,7 +576,7 @@ function Craft({ engine, tell, onForge }: { engine: NascenteEngine; tell: Tell; 
   const family = ARMS[works.held()].name;
   return (
     <>
-      <div className="grid shrink-0 grid-cols-3 px-2 sm:flex sm:justify-between">
+      <div className="flex shrink-0 flex-wrap justify-center gap-x-2 px-2 sm:justify-between">
         {[{ id: "agora" as const, name: `Fazer agora (${now.length})` }, ...TABS].map((t) => (
           <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => { setTab(t.id); setBatch(null); }} className={chip(tab === t.id)}>
             {t.name}
@@ -428,13 +589,14 @@ function Craft({ engine, tell, onForge }: { engine: NascenteEngine; tell: Tell; 
           "Há uma ferraria ao lado da fogueira e outra em Valdória."}
       </p>
       <ul key={tab} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+        <li><CraftGrid engine={engine} tell={tell} onForge={onForge} /></li>
         {list.map((r) => {
           const m = r.make;
           const canMake = now.includes(r);
           const max = batchLimit(save, r);
           const open = canMake && max > 1 && batch?.id === r.id;
           const times = open ? Math.min(batch.times, max) : 1;
-          const full = m.kind === "item" && countOf(save, m.id) + m.n > STACK;
+          const full = m.kind === "item" && countOf(save, m.id) + m.n > itemLimit(m.id);
           const adjust = (n: number) => setBatch({ id: r.id, times: Math.max(1, Math.min(max, n)) });
           const make = () => {
             if (m.kind === "weapon") return onForge(r);
@@ -456,7 +618,9 @@ function Craft({ engine, tell, onForge }: { engine: NascenteEngine; tell: Tell; 
           } else if (m.kind === "item") {
             icon = <ItemIcon item={itemDef(m.id)} />;
             name = `${itemDef(m.id).name}${m.n * times > 1 ? ` ×${m.n * times}` : ""}`;
-            if (m.id === "reparo") text = "Repara até 35% da ferramenta em qualquer lugar.";
+            if (itemDef(m.id).group === "uso" || itemDef(m.id).group === "defesa") text = itemDef(m.id).text;
+            if (r.id === "assar_pao") text = "Rende dois pães que recuperam 40% da vida cada.";
+            if (r.id === "tonico") text = "Recupera 60% do fôlego.";
             if (r.id.startsWith("reciclar_")) text = "Recuperar metal do bloco.";
             if (r.id === "carvoaria") text = "Transformar madeira em combustível.";
           } else {
@@ -471,7 +635,7 @@ function Craft({ engine, tell, onForge }: { engine: NascenteEngine; tell: Tell; 
                 <span className="block text-sm font-semibold text-fg">{name}</span>
                 {text && <span className="block text-xs leading-snug text-muted">{text}</span>}
                 <CostLine engine={engine} cost={r.cost.map(([id,n]) => [id,n * times])} />
-                {full && <span className="block text-xs text-[#ffa298]">Libere espaço na pilha de destino.</span>}
+                {full && <span className="block text-xs text-[#ffa298]">{m.kind === "item" && itemLimit(m.id) === 1 ? "Você já possui esta peça." : "Libere espaço na pilha de destino."}</span>}
                 {m.kind === "weapon" && save.gear.weapons.length >= WEAPON_CAP && <span className="block text-xs text-[#ffa298]">Mochila de armas cheia.</span>}
                 {m.kind === "station" && !site.ok && <span className="block text-xs text-[#ffa298]">{site.why}</span>}
               </span>
@@ -696,8 +860,40 @@ function Svg({ children }: { children: ReactNode }) {
   );
 }
 
+function ArmorIcon({ slot, color }: { slot: Slot; color: string }) {
+  const shape = {
+    elmo: "M5 24V14C5 1 27 1 27 14V24L21 28V18H11V28Z",
+    peitoral: "M11 5L4 8L2 16L7 18L9 15V27H23V15L25 18L30 16L28 8L21 5Q16 15 11 5Z",
+    grevas: "M6 6H26L25 28H18L16 16L14 28H7Z",
+    botas: "M6 5H14V27H2V22L6 19ZM19 5H27V19L31 22V27H19Z",
+    escudo: "M16 3L28 8V15Q28 23 16 30Q4 23 4 15V8Z",
+  }[slot];
+  return <Svg>
+    <path d={shape} fill={color} stroke={INK} strokeWidth="1.4" />
+    {slot === "escudo" && <path d="M16 6L25 10V15Q25 21 16 26Z" fill="#111a29" opacity=".4" />}
+    {slot === "elmo" && <path d="M7 15H25M16 6V22" stroke="#e8c983" strokeWidth="2" />}
+    {slot === "peitoral" && <path d="M10 21H22M12 14L16 17L20 14" fill="none" stroke="#e8c983" strokeWidth="2" />}
+    {slot === "grevas" && <path d="M7 10H25" stroke="#694629" strokeWidth="3" />}
+    {slot === "botas" && <path d="M6 11H14M19 11H27" stroke="#694629" strokeWidth="3" />}
+  </Svg>;
+}
+
 function ItemIcon({ item }: { item: ItemDef }) {
   const c = hex(item.color);
+  const a = armorFor(item.id);
+  if (a) return <ArmorIcon slot={a.slot} color={c} />;
+  if (item.id === "amuleto") return <Svg>
+    <path d="M8 2L16 12L24 2" stroke="#c5a76c" strokeWidth="2" fill="none" />
+    <path d="M16 8L26 19L16 30L6 19Z" fill={c} stroke={INK} />
+    <path d="M16 12L22 19L16 26L10 19Z" fill="#219d9d" />
+    <path d="M16 14L18 18L15 20L13 18Z" fill="#fdffde" />
+  </Svg>;
+  if (item.id === "balde" || item.id === "b:lava") return <Svg>
+    <path d="M6 14C6 0 26 0 26 14" fill="none" stroke="#ced1d5" strokeWidth="2" />
+    <path d="M4 11L8 28H24L28 11Z" fill={c} stroke={INK} strokeWidth="1.5" />
+    <path d="M7 14H25M10 16L12 25" stroke="#f1f5f7" strokeWidth="2" />
+    {item.id === "b:lava" && <path d="M5 10L11 8L16 10L22 7L27 10V14H5Z" fill="#ffd054" />}
+  </Svg>;
   if (item.id === "reparo") return (
     <Svg>
       <path d="M4 10h24v16H4z" fill="#8e4d2e" stroke={INK} />
@@ -738,11 +934,11 @@ function ItemIcon({ item }: { item: ItemDef }) {
         <path d="m11 12 3 5m2-7 3 5m2-5 3 4" stroke="#ffe5b6" strokeWidth="2" strokeLinecap="round" />
       </Svg>
     );
-  if (item.id === "pocao" || item.id === "tonico")
+  if (item.id === "pocao" || item.id === "tonico" || item.id === "frasco" || isBrew(item.id))
     return (
       <Svg>
         <path d="M13 4h6v7l6 10c1.5 4-1 7-4 7H11c-3 0-5.5-3-4-7l6-10z" fill="rgba(243,234,215,.22)" stroke="#a89880" />
-        <path d="M10 18h12l3 5c.8 3-1 4-3 4H10c-2 0-3.8-1-3-4z" fill={c} />
+        {item.id !== "frasco" && <path d="M10 18h12l3 5c.8 3-1 4-3 4H10c-2 0-3.8-1-3-4z" fill={c} />}
         <path d="M12 3h8v3h-8z" fill="#8a5a32" />
       </Svg>
     );

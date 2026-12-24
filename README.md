@@ -4,6 +4,8 @@ An open-world 3D action RPG that runs in the browser, on phones and computers. Y
 
 **[Download the offline game](https://github.com/joseomagodoads-bot/nascente/raw/refs/heads/main/Nascente.html)** · [Português](README.pt-BR.md)
 
+[Game systems and remaining work, in Portuguese](docs/sistemas-262.md)
+
 Save `Nascente.html` and open it in Chrome or Edge with WebGL 2 enabled. No server or account is needed. The offline file, web app and Windows build use the same game code. The interface and dialogue are in Brazilian Portuguese.
 
 ![Nascente title art with the castle of Valdória at sunrise](src/game/valdoria.webp)
@@ -54,7 +56,7 @@ Hunts use the same hero, class abilities, inventory, XP, map and save as explora
 - **Building.** 44 blocks with relief textures, from granite and slate to glass, tiles and lanterns. Place and remove them in any open area, and claim land that only you can change.
 - **Digging.** Blocks crack before they come loose, harder rock takes longer, and sand and gravel fall when nothing holds them. Loose ores sit deeper as they get rarer, and some rocks hide amethyst geodes. Digging slows down underwater and in mid-air.
 - **Tool wear and charms.** Tools wear out and are repaired with their own metal. An enchanting table adds speed, sturdiness or extra ore to tools, and damage, attack speed or life steal to weapons. Higher levels need bookshelves around the table.
-- **Your own portals.** Close an obsidian frame around a gap 2 to 5 blocks wide and 3 to 6 tall, and it opens. Each portal leads to the next one you built, and a single one leads to the campfire.
+- **Your own portals.** Close an obsidian frame around a gap 2 to 21 blocks wide and 3 to 21 tall. Stand in it for 1.5 seconds. Matching colors identify two-way links. A single portal leads to the campfire.
 - **Safe light.** Monsters do not spawn near lanterns and other light blocks you place.
 - **Living scenery.** Day and night, clouds, fog, light that goes around walls, and water you can swim and dive in. Springs pour down cliffs and cave ceilings, currents push you, and holding jump climbs a waterfall. You can also carry water and pour it anywhere. The moon goes through its phases, and full moon nights are brighter.
 - **Adapts to the device.** Touch or keyboard controls are detected automatically, and four quality levels adjust themselves to the frame rate.

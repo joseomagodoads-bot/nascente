@@ -1,0 +1,20 @@
+/** Tudo que o PC faz, na ordem em que se aprende. Também aparece no menu. */
+export const DESK_KEYS: [string[], string][] = [
+  [["W", "A", "S", "D"], "Andar"],
+  [["Mouse"], "Olhar em volta"],
+  [["Clique"], "Atacar ou segurar para minerar e cortar"],
+  [["Shift"], "Rolar ou segurar para correr"],
+  [["Espaço"], "Pular ou segurar para subir na água"],
+  [["1", "2", "3"], "Dons"],
+  [["4"], "Ult"],
+  [["Botão direito"], "Travar no alvo"],
+  [["Roda"], "Aproximar a câmera"],
+  [["Z"], "Comer ou beber para curar"],
+  [["V"], "Conversar ou usar portal"],
+  [["I"], "Mochila"],
+  [["C"], "Fabricar na bancada ou mergulhar na água"],
+  [["B"], "Construir"],
+  [["U", "L"], "Água e lava na construção"],
+  [["N"], "Mapa"],
+  [["M"], "Menu"],
+];

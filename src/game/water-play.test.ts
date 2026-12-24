@@ -9,7 +9,6 @@ import { Scene } from "three";
 const base = new URL("./", import.meta.url);
 registerHooks({
   resolve(spec, context, next) {
-    if (spec === "@/game/block-icon") return { shortCircuit: true, url: "data:text/javascript,export function bindBlockPixels() {}" };
     if (spec.endsWith("?url&inline") || spec.endsWith("?worker&inline")) return { shortCircuit: true, url: "data:text/javascript,export default null" };
     if (spec.startsWith("@/")) return next(new URL(`../${spec.slice(2)}.ts`, base).href, context);
     if (context.parentURL?.startsWith(base.href) && /^\.\.?\/[^.]+$/.test(spec)) spec += ".ts";
@@ -25,9 +24,9 @@ const { NascenteEngine } = await import("./engine.ts");
 const { World, WATER } = await import("./world.ts");
 const { Works } = await import("./works.ts");
 const { Flow } = await import("./flow.ts");
-const { freshSave } = await import("./save.ts");
-const { WATER_BLOCK, rollSoul } = await import("./content.ts");
-const { STACK } = await import("./gear.ts");
+const { freshSave, unpackSave } = await import("./save.ts");
+const { LAVA_BLOCK, WATER_BLOCK, rollSoul, blockIndex } = await import("./content.ts");
+const { STACK, give, countOf } = await import("./gear.ts");
 const { Swimmer, BREATH } = await import("./swim.ts");
 
 const noop = () => {};
@@ -49,13 +48,15 @@ function game(seed: number, x: number, z: number) {
     gainXp: noop, worn: noop, held: () => "sword", busy: () => false,
   });
   const flow = new Flow(world, scene, {} as import("./atmosphere").SkyUniforms, {});
+  const lava = new Flow(world, scene, {} as import("./atmosphere").SkyUniforms, {}, [], true);
+  lava.update(x,z,0,0);
   flow.update(x, z, 0, 0);
   const target = { x, y, z };
   const req = { brk: false };
   const setup = {
-    world, save, player, works, build: true, flow, req, block: WATER_BLOCK, holdDig: true,
+    world, save, player, works, build: true, flow, lava, req, block: WATER_BLOCK, holdDig: true,
     aimBreak: target, aimPlace: target, digWait: 0, dig: null, down: new Set<string>(),
-    audio: { deny: noop, splash: noop }, say: noop,
+    audio: { deny: noop, splash: noop, block: noop }, say: noop,
   };
   const engine = Object.assign(Object.create(NascenteEngine.prototype), setup) as typeof setup & {
     stepDig(dt: number): void; doPlace(): void;
@@ -65,7 +66,7 @@ function game(seed: number, x: number, z: number) {
     engine.stepDig(1 / 60);
     req.brk = false;
   };
-  return { engine, click, y, flow, world, bag: save.bag, dispose() { flow.dispose(); works.dispose(); } };
+  return { engine, click, y, flow, world, bag: save.bag, dispose() { lava.dispose(); flow.dispose(); works.dispose(); } };
 }
 
 test("recolher em um rio dá uma unidade por gesto, mesmo com o botão segurado", (t) => {
@@ -161,4 +162,122 @@ test("uma galeria inundada usa sua própria altura e o teto impede subir pela ma
   assert.equal(swim.step(1 / 60, idle), false);
   assert.equal(swim.sub, 0);
   assert.ok(!swim.afloat && !swim.below);
+});
+
+const { coolLava, footing, contact } = await import("./thermal.ts");
+const { M } = await import("./blocks.ts");
+
+test("um balde de lava não duplica na coleta, ao despejar ou ao reabrir o mundo", (t) => {
+  const x = 607, z = 700;
+  const { engine, click, y, world, bag, dispose } = game(9, x, z);
+  t.after(dispose);
+  const { lava, save } = engine;
+  engine.block = LAVA_BLOCK;
+  assert.ok(lava.add(x,y,z));
+  click();
+  assert.equal(bag[LAVA_BLOCK], 0);
+  assert.equal(lava.source(x,y,z), "player");
+  give(save, "balde", 1);
+  click();
+  click();
+  assert.equal(bag[LAVA_BLOCK], 1);
+  assert.equal(countOf(save, "balde"), 0);
+  const full = unpackSave(JSON.stringify(save), null)!;
+  assert.equal(countOf(full, "b:lava"), 1);
+  assert.equal(countOf(full, "balde"), 0);
+  give(save, "balde", STACK);
+  engine.doPlace();
+  assert.equal(lava.source(x,y,z), null);
+  assert.equal(bag[LAVA_BLOCK], 1);
+  give(save, "balde", -STACK);
+  engine.doPlace();
+  engine.doPlace();
+  assert.equal(countOf(save, "balde"), 1);
+  assert.equal(bag[LAVA_BLOCK], 0);
+  assert.equal(lava.source(x,y,z), "player");
+  save.vents = [...lava.mine];
+  const loaded = unpackSave(JSON.stringify(save), null)!;
+  assert.equal(countOf(loaded, "balde"), 1);
+  assert.equal(countOf(loaded, "b:lava"), 0);
+  const copy = new Flow(world, new Scene(), {} as import("./atmosphere").SkyUniforms, {}, loaded.vents, true);
+  t.after(() => copy.dispose());
+  copy.update(x,z,10,0.1);
+  assert.equal(copy.source(x,y,z), "player");
+});
+
+test("água e lava formam obsidiana na fonte, sem produzir bloco em área vetada", (t) => {
+  const x = 607, z = 700;
+  const { engine, flow, y, world, dispose } = game(9, x, z);
+  t.after(dispose);
+  const { lava } = engine;
+  assert.ok(lava.add(x,y,z));
+  assert.ok(flow.add(x,y+1,z));
+  lava.update(x,z,0.01,0.01);
+  flow.update(x,z,0.01,0.01);
+  assert.equal(coolLava(world, flow, lava, () => false, noop),0);
+  assert.equal(lava.source(x,y,z),"player");
+  assert.equal(coolLava(world, flow, lava, () => true, noop),1);
+  lava.update(x,z,0.02,0.01);
+  assert.equal(lava.source(x,y,z),null);
+  assert.equal(world.cell(x,y,z),M.OBSIDIAN);
+  assert.equal(world.breakCell(x,y,z),blockIndex("obsidiana"));
+  assert.equal(lava.source(x,y,z),null);
+});
+
+test("a lava avança três células e reage à água só quando chega à margem", (t) => {
+  const cubes = new Map<number,number>();
+  const world = {
+    solid: (x:number, y:number,z:number) => z !== 0 || y < 6 || x < 0 || cubes.has(x),
+    has: () => true, isWater: () => false, changes: 0, springsNear: () => [],
+    placeCell: (x:number, _y:number,_z:number,b:number) => { cubes.set(x,b); return true; },
+  } as unknown as import("./world").World;
+  const lava = new Flow(world, new Scene(), {} as import("./atmosphere").SkyUniforms, {}, [], true);
+  t.after(() => lava.dispose());
+  const bank = { look: (x:number) => x === 4 } as unknown as import("./flow").Flow;
+  assert.ok(lava.add(0,6,0));
+  lava.update(0,0,0,0);
+  lava.update(0,0,0.3,0.3);
+  assert.equal(lava.look(1,6,0),null);
+  assert.equal(coolLava(world,bank,lava,() => true,noop),0);
+  lava.update(0,0,2,1.7);
+  assert.equal(lava.look(3,6,0)?.level,2);
+  assert.equal(lava.look(4,6,0),null);
+  assert.equal(coolLava(world,bank,lava,() => true,noop),1);
+  assert.equal(cubes.get(3),blockIndex("basalto"));
+});
+
+test("gelo desliza, lama freia e a água transforma o magma em jato", () => {
+  assert.ok(footing(M.ICE).traction < footing(M.STONE).traction);
+  assert.ok(footing(M.MUD).speed < footing(M.PATH).speed);
+  assert.ok(contact(M.MAGMA,false,false).loss > 0);
+  assert.equal(contact(M.MAGMA,false,true).loss,0);
+  assert.ok(contact(M.MAGMA,false,true).jet);
+  assert.ok(contact(M.STONE,true,false).loss > 0);
+});
+
+test("retirar lava do vulcão consome um balde e a fonte não reaparece ao carregar o terreno", (t) => {
+  const x = 278, z = 76;
+  const { engine, click, y, world, dispose } = game(9, x, z);
+  t.after(dispose);
+  const { save } = engine;
+  const base = y - 1;
+  assert.equal(world.cell(x, base, z), M.LAVA);
+  Object.assign(engine, { terrain: { touch: noop }, settle: noop });
+  engine.aimBreak = { x, y: base, z };
+  engine.block = LAVA_BLOCK;
+  click();
+  assert.equal(world.cell(x, base, z), M.LAVA);
+  give(save, "balde", 2);
+  click();
+  click();
+  assert.equal(world.cell(x, base, z), M.AIR);
+  assert.equal(countOf(save, "balde"), 1);
+  assert.equal(countOf(save, "b:lava"), 1);
+  Object.assign(save, world.exportEdits());
+  const loaded = unpackSave(JSON.stringify(save), null)!;
+  const copy = new World(loaded.seed, true);
+  copy.loadEdits(loaded.placed, loaded.carved, loaded.flooded);
+  assert.equal(copy.cell(x, base, z), M.AIR);
+  assert.equal(countOf(loaded, "balde"), 1);
+  assert.equal(countOf(loaded, "b:lava"), 1);
 });
