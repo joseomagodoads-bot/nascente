@@ -7,6 +7,11 @@ import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION, rekey } from "@/game/world";
 import { BLOCKS, mendSoul, type BlockId, type Soul } from "@/game/content";
 
 export const SAVE_KEY = "nascente-save-v1";
+export const EDITS_KEY = "nascente-obras-v1";
+
+// Permite detectar uma gravação de outra aba mesmo quando a semente é igual.
+// As versões ficam apenas na memória e não alteram o formato dos saves antigos.
+const versions = new WeakMap<Save, { raw: string; edits: string | null; rewrite: boolean }>();
 
 export type Save = {
   victories?: BiomeId[];
@@ -66,7 +71,15 @@ export function emptyThreat(): number[] {
 
 export function loadSave(): Save | null {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    return unpackSave(localStorage.getItem(SAVE_KEY), localStorage.getItem(EDITS_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** Valida também cópias arquivadas antes de tocar na partida ativa. */
+export function unpackSave(raw: string | null, edits: string | null): Save | null {
+  try {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || ![1,2].includes(parsed.v) || !parsed.soul) return null;
@@ -87,7 +100,8 @@ export function loadSave(): Save | null {
       }
     }
     const data = parsed as Save;
-    joinEdits(data);
+    const rewrite = !parsed.apart || data.map !== WORLD_VERSION;
+    if (!joinEdits(data, edits)) return null;
     const soul = mendSoul(data.soul);
     if (!soul) return null;
     data.unborn = !CLASSES.some((c) => c.id === (data.soul as Partial<Soul>).cls);
@@ -128,42 +142,80 @@ export function loadSave(): Save | null {
       leaveWorld(data);
       data.map = WORLD_VERSION;
     }
+    versions.set(data, { raw, edits, rewrite });
     return data;
   } catch {
     return null;
   }
 }
 
-const EDITS_KEY = "nascente-obras-v1";
 type Edits = { seed: number; placed: number[]; carved: number[]; flooded: number[] };
 
 /** `built`: houve obra desde a última vez. As obras moram numa chave à parte, que pesa mais. */
 export function writeSave(save: Save, built = true) {
-  const { placed, carved, flooded = [] } = save;
   try {
-    save.threatByKind = Object.fromEntries(MONSTER_KINDS.map((kind, i) => [kind, save.threat[i] ?? 0]));
-    const slim = { ...save, unborn: undefined, placed: [], carved: [], flooded: [], apart: true };
-    if (built) {
-      const edits: Edits = { seed: save.seed, placed: placed.flatMap((p) => [p.k, p.t]), carved, flooded };
-      localStorage.setItem(EDITS_KEY, JSON.stringify(edits));
+    const previous = versions.get(save);
+    const oldSave = localStorage.getItem(SAVE_KEY);
+    const oldEdits = localStorage.getItem(EDITS_KEY);
+    if (previous && (previous.raw !== oldSave || previous.edits !== oldEdits)) return false;
+
+    // Serializa tudo antes de iniciar a gravação. Até um erro de serialização
+    // deve deixar as duas partes antigas intactas.
+    const threatByKind = Object.fromEntries(MONSTER_KINDS.map((kind, i) => [kind, save.threat[i] ?? 0]));
+    const raw = JSON.stringify({ ...save, threatByKind, unborn: undefined, placed: [], carved: [], flooded: [], apart: true });
+    let edits: string;
+    if (built || !previous || previous.rewrite || !oldEdits) {
+      const { placed, carved, flooded = [] } = save;
+      const part: Edits = { seed: save.seed, placed: placed.flatMap((p) => [p.k, p.t]), carved, flooded };
+      edits = JSON.stringify(part);
+    } else edits = oldEdits;
+    // Primeiro a parte que mais libera espaço. Se a segunda não couber,
+    // restaura só a primeira. A chave que falhou continua intacta.
+    const changes = [
+      { key: EDITS_KEY, before: oldEdits, after: edits },
+      { key: SAVE_KEY, before: oldSave, after: raw },
+    ].filter(part => part.before !== part.after);
+    const delta = (part: typeof changes[number]) => part.after.length - (part.before?.length ?? 0);
+    changes.sort((a, b) => delta(a) - delta(b));
+    const [first, second] = changes;
+    if (first) localStorage.setItem(first.key, first.after);
+    if (second) {
+      try {
+        localStorage.setItem(second.key, second.after);
+      } catch {
+        if (first.before === null) localStorage.removeItem(first.key);
+        else localStorage.setItem(first.key, first.before);
+        return false;
+      }
     }
-    localStorage.setItem(SAVE_KEY, JSON.stringify(slim));
+    save.threatByKind = threatByKind;
+    versions.set(save, { raw, edits, rewrite: false });
     return true;
   } catch {
     return false;
   }
 }
 
-/** Traz as obras de volta para o save, se elas foram gravadas à parte. */
-function joinEdits(data: Save & { apart?: boolean }) {
-  if (!data.apart) return;
+/** Uma partida com obras separadas nunca deve abrir como um mundo vazio por engano. */
+function joinEdits(data: Save & { apart?: boolean }, edits: string | null): boolean {
+  if (!data.apart) return true;
+  if (edits === null) return false;
+  const raw = JSON.parse(edits) as Edits | null;
+  if (!raw || raw.seed !== data.seed ||
+      !Array.isArray(raw.placed) || raw.placed.length % 2 !== 0 ||
+      !Array.isArray(raw.carved) || !raw.carved.every(Number.isSafeInteger) ||
+      (raw.flooded !== undefined && (!Array.isArray(raw.flooded) || !raw.flooded.every(Number.isSafeInteger)))) return false;
   delete data.apart;
-  const raw = JSON.parse(localStorage.getItem(EDITS_KEY) ?? "null") as Edits | null;
-  if (!raw || raw.seed !== data.seed) return;
   data.placed = [];
-  for (let i = 0; i + 1 < raw.placed.length; i += 2) data.placed.push({ k: raw.placed[i], t: raw.placed[i + 1] });
+  for (let i = 0; i < raw.placed.length; i += 2) {
+    const k = raw.placed[i];
+    const t = raw.placed[i + 1];
+    if (!Number.isSafeInteger(k) || !Number.isInteger(t) || t < 0 || t >= BLOCKS.length) return false;
+    data.placed.push({ k, t });
+  }
   data.carved = raw.carved;
-  data.flooded = raw.flooded;
+  data.flooded = raw.flooded ?? [];
+  return true;
 }
 
 const SEEN_KEY = "nascente-mapa-v1";

@@ -27,6 +27,7 @@ export type Fighter = {
 
 /** O pedaço do motor de que o combate precisa. */
 export type Host = {
+  immersed: (x: number, y: number, z: number) => boolean;
   p: Fighter;
   mobs: Mob[];
   vfx: Vfx;
@@ -1486,6 +1487,7 @@ export class Combat {
         this.h.pushMob(m, ((m.x - p.x) / l) * 3.2 * dt, ((m.z - p.z) / l) * 3.2 * dt);
         m.yaw = Math.atan2(p.x - m.x, p.z - m.z);
       }
+      if (fx.dots.burn && this.h.immersed(m.x, m.y + m.alt + 0.4 * m.crown * m.scale, m.z)) delete fx.dots.burn;
       fx.tick -= dt;
       const beat = fx.tick <= 0;
       if (beat) fx.tick = 0.5;

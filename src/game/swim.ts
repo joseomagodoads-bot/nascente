@@ -1,4 +1,4 @@
-import { SURFACE } from "@/game/water";
+import type { Flow } from "@/game/flow";
 import type { World } from "@/game/world";
 
 /** O que o corpo está fazendo na água, para a animação e para a tela. */
@@ -61,7 +61,36 @@ export class Swimmer {
   private puff = 0;
   private wake = 0;
 
-  constructor(private readonly world: World, private readonly p: Body, private readonly on: Host) {}
+  /** Altura local para a câmera, os respingos e a saída pela margem. */
+  surface = 0;
+  private readonly world: Pick<World, "waterSurface" | "floorY" | "solid">;
+  private readonly p: Body;
+  private readonly on: Host;
+  private readonly flow: Pick<Flow, "surfaceAt" | "look">;
+
+  constructor(world: Swimmer["world"], p: Body, on: Host, flow: Swimmer["flow"]) {
+    this.world = world;
+    this.p = p;
+    this.on = on;
+    this.flow = flow;
+  }
+
+  /** Só o ponto coberto de fato conta. Uma lâmina rasa não cobre a célula inteira. */
+  immersed(x: number, y: number, z: number) {
+    const top = this.world.waterSurface(x, y, z) ?? this.flow.surfaceAt(x, y, z);
+    return top !== null && y < top;
+  }
+
+  /** O empurrão depende da parte das pernas que toca a corrente. */
+  current() {
+    const { x, y, z } = this.p;
+    const wet = this.flow.look(x, y, z);
+    if (!wet) return null;
+    const top = this.flow.surfaceAt(x, y, z);
+    if (top === null || top <= y) return null;
+    const force = Math.min(1, (top - y) / 0.65);
+    return { dx: wet.dx * force, dz: wet.dz * force, fall: wet.fall };
+  }
 
   /** Nadando de verdade: os pés não alcançam o fundo. */
   get afloat() {
@@ -72,7 +101,7 @@ export class Swimmer {
   get below() {
     const p = this.p;
     const eye = p.y + 1.5 * this.k;
-    return eye < SURFACE && this.world.isWater(Math.floor(p.x), Math.floor(eye), Math.floor(p.z));
+    return this.immersed(p.x, eye, p.z);
   }
 
   private get k() {
@@ -81,7 +110,7 @@ export class Swimmer {
 
   /** Altura dos pés de quem boia com a cabeça de fora. */
   private get rest() {
-    return SURFACE - 1.36 * this.k;
+    return this.surface - 1.36 * this.k;
   }
 
   reset() {
@@ -89,6 +118,7 @@ export class Swimmer {
     this.sub = this.velX = this.velZ = this.dash = this.out = this.tilt = 0;
     this.climb = null;
     this.breath = BREATH;
+    this.surface = this.gasp = this.puff = this.wake = 0;
   }
 
   /** Arrancada na água, que serve de esquiva. Sem direção, afunda. */
@@ -111,16 +141,20 @@ export class Swimmer {
     const ix = Math.floor(p.x);
     const iz = Math.floor(p.z);
     this.out = Math.max(0, this.out - dt);
-    const wet = w.isWater(ix, Math.floor(p.y + 0.25), iz) || w.isWater(ix, Math.floor(p.y + 1), iz);
+    const pool = w.waterSurface(ix, p.y, iz);
+    const stream = pool === null ? this.flow.surfaceAt(ix, p.y, iz) : null;
     const was = this.sub;
-    this.sub = wet ? Math.max(0, SURFACE - p.y) : 0;
+    // A cachoeira amortece a queda e permite subir, mas não faz o corpo
+    // flutuar até a nascente. A flutuação depende de uma piscina contínua.
+    this.surface = pool ?? Math.min(p.y + 0.9, stream ?? p.y);
+    this.sub = Math.max(0, this.surface - p.y);
     this.breathe(dt);
     if (this.climb) return this.rise(dt);
 
-    const bed = w.floorY(p.x, p.z, p.y + 0.6, true);
+    const bed = pool === null ? p.y : w.floorY(p.x, p.z, p.y + 0.6, true);
     const deep = this.afloat ? 0.98 : 1.2;
-    const holds = SURFACE - bed > deep * this.k;
-    if (!wet || this.out > 0 || this.sub < 0.05 || !holds) {
+    const holds = this.surface - bed > deep * this.k;
+    if (pool === null || this.out > 0 || this.sub < 0.05 || !holds) {
       if (this.afloat) this.velX = this.velZ = this.dash = 0;
       this.mode = this.sub > 0.12 ? "raso" : "seco";
       this.tilt = 0;
@@ -225,9 +259,12 @@ export class Swimmer {
     if (inp.push < 0.2) return false;
     const x = p.x + inp.x * 0.85;
     const z = p.z + inp.z * 0.85;
-    const top = this.world.floorY(x, z, SURFACE + 1.2, true);
-    if (top < SURFACE - 0.95 || top > SURFACE + 1.2 || top < p.y + 0.6) return false;
+    const top = this.world.floorY(x, z, this.surface + 1.2, true);
+    if (top < this.surface - 0.95 || top > this.surface + 1.2 || top < p.y + 0.6) return false;
     const [a, b] = [Math.floor(x), Math.floor(z)];
+    for (let h = Math.floor(p.y + 1.75); h <= Math.floor(top + 1.75); h++) {
+      if (this.world.solid(Math.floor(p.x), h, Math.floor(p.z))) return false;
+    }
     if (this.world.solid(a, Math.floor(top + 0.1), b) || this.world.solid(a, Math.floor(top + 1.1), b)) return false;
     this.climb = { x, y: top, z, fx: p.x, fy: p.y, fz: p.z };
     this.u = 0;

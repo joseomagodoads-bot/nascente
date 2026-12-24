@@ -21,7 +21,7 @@ const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
   cristal: "Luz fria. Vem dos cristais do gelo e das cavernas fundas.",
   cogumelo: "Luz verde das cavernas rasas.",
   ametista: "Cresce dentro dos geodos, no fundo da terra. Brilha de leve.",
-  agua: "Mire num rio ou nascente e tire com ela na mão. Despejada, escorre e desce.",
+  agua: "Recolha de um rio, lago ou nascente. Despeje no alto para criar uma queda. Água até a cintura apaga queimaduras.",
   magma: "Rocha quente do fundo do mundo. Ilumina de leve.",
 };
 
@@ -425,15 +425,33 @@ export function readGear(raw: Partial<Gear> | undefined): Gear {
       if (Number.isInteger(n) && n > 0) base.charms[tool][id as ToolCharm] = Math.min(n, CHARM_MAX);
     }
   }
+  // Saves antigos podem não ter reforço ou o último número de série.
+  // Preserve as peças e evite que uma forja nova use o número de uma arma antiga.
+  const weapons: Weapon[] = [];
+  let nextWeapon = Number.isSafeInteger(raw.nextWeapon) && raw.nextWeapon! > 0 ? raw.nextWeapon! : 1;
+  for (const w of list(raw.weapons, base.weapons)) {
+    if (!w || !WEAPON_METALS.includes(w.metal) || !Object.hasOwn(FAMILY_NAME, w.family)) continue;
+    const validId = Number.isSafeInteger(w.id) && w.id >= 0 && !weapons.some((other) => other.id === w.id);
+    const id = validId ? w.id : nextWeapon;
+    nextWeapon = Math.max(nextWeapon, id + 1);
+    const quality = Number.isInteger(w.quality) && QUALITY[w.quality] ? w.quality : 1;
+    const plus = Number.isInteger(w.plus) ? Math.min(PLUS_MAX, Math.max(0, w.plus)) : 0;
+    const item: Weapon = { id, family: w.family, metal: w.metal, quality, plus };
+    const charm = w.charm;
+    if (charm && CHARMS[charm.id]?.on === "arma" && Number.isInteger(charm.level) && charm.level > 0) {
+      item.charm = { id: charm.id, level: Math.min(CHARM_MAX, charm.level) };
+    }
+    weapons.push(item);
+  }
   return {
     me: typeof raw.me === "string" && raw.me ? raw.me : base.me,
     items: raw.items && typeof raw.items === "object" ? raw.items : base.items,
     tools: base.tools,
     wear: base.wear,
     charms: base.charms,
-    weapons: list(raw.weapons, base.weapons).filter((w) => w && EDGE[w.metal] && QUALITY[w.quality] && FAMILY_NAME[w.family]),
-    equipped: typeof raw.equipped === "number" ? raw.equipped : -1,
-    nextWeapon: typeof raw.nextWeapon === "number" ? raw.nextWeapon : 1,
+    weapons,
+    equipped: weapons.find((w) => w.id === raw.equipped)?.id ?? -1,
+    nextWeapon,
     plots: list(raw.plots, base.plots),
     stations: list(raw.stations, base.stations),
     veins: list(raw.veins, base.veins),
@@ -443,7 +461,7 @@ export function readGear(raw: Partial<Gear> | undefined): Gear {
 
 /** O mapa mudou: terreno, veios e árvores eram de lá. As peças montadas voltam em material. */
 export function leaveWorld(s: Pack) {
-  for (const st of s.gear.stations) for (const [id, n] of stationCost(st.kind)) give(s, id, n);
+  for (const st of s.gear.stations) refundStation(s, st.kind);
   s.gear.plots = [];
   s.gear.stations = [];
   s.gear.veins = [];
@@ -461,13 +479,22 @@ export function countOf(s: Pack, id: ItemId): number {
   return s.gear.items[id] ?? 0;
 }
 
+function setCount(s: Pack, id: ItemId, amount: number) {
+  if (id.startsWith("b:")) s.bag[blockIndex(id.slice(2) as BlockId)] = amount;
+  else s.gear.items[id] = amount;
+}
+
+/** Recolher uma estação devolve bens existentes, mesmo com pilha cheia. */
+export function refundStation(s: Pack, kind: StationKind) {
+  for (const [id, n] of stationCost(kind)) setCount(s, id, countOf(s, id) + n);
+}
+
 /** Guarda e devolve quanto coube na pilha. */
 export function give(s: Pack, id: ItemId, n: number): number {
   const had = countOf(s, id);
   // Devolver uma obra pode deixar a pilha acima do limite. Não descarte o excedente.
   const now = n <= 0 ? Math.max(0, had + n) : Math.max(had, Math.min(STACK, had + n));
-  if (id.startsWith("b:")) s.bag[blockIndex(id.slice(2) as BlockId)] = now;
-  else s.gear.items[id] = now;
+  setCount(s, id, now);
   return now - had;
 }
 

@@ -1,18 +1,71 @@
 import * as THREE from "three";
 import type { SkyUniforms } from "@/game/atmosphere";
-import { WATER, WORLD } from "@/game/world";
+import { CHUNK, WATER, WATER_GAP, WORLD, chunkX, chunkZ, type World } from "@/game/world";
 
 /** Altura do espelho d'água. */
-export const SURFACE = WATER - 0.14;
+export const SURFACE = WATER - WATER_GAP;
 const RIPPLES = 6;
 
+/** Os pedaços detalhados ocupam menos de 256 blocos de uma ponta à outra.
+ * Um byte por coluna, sem interpolação: zero é seco, os demais são a fundura. */
+const WATER_SIDE = 256;
+export class WaterField {
+  readonly cells = new Uint8Array(WATER_SIDE * WATER_SIDE);
+  readonly texture = new THREE.DataTexture(this.cells, WATER_SIDE, WATER_SIDE, THREE.RedFormat);
+  private readonly dirty = new Set<number>();
+  private revision = -1;
+
+  touch(id: number) {
+    this.dirty.add(id);
+  }
+
+  sync(world: World, near: ReadonlyMap<number, unknown>) {
+    // Fechar uma comporta pode secar um canal em vários pedaços.
+    if (this.revision !== world.changes) {
+      this.revision = world.changes;
+      for (const id of near.keys()) this.dirty.add(id);
+    }
+    if (!this.dirty.size) return false;
+    for (const id of this.dirty) {
+      const x0 = chunkX(id) * CHUNK;
+      const z0 = chunkZ(id) * CHUNK;
+      const ready = near.has(id) && world.has(x0, z0);
+      for (let z = z0; z < z0 + CHUNK; z++) {
+        const row = (z & (WATER_SIDE - 1)) * WATER_SIDE;
+        for (let x = x0; x < x0 + CHUNK; x++) {
+          let depth = 0;
+          if (ready) while (depth < WATER && world.isWater(x, WATER - 1 - depth, z)) depth++;
+          this.cells[row + (x & (WATER_SIDE - 1))] = depth;
+        }
+      }
+    }
+    this.dirty.clear();
+    this.texture.needsUpdate = true;
+    return true;
+  }
+}
+
+/** Perto, a mesma coluna da simulação. O relevo suavizado fica só no horizonte. */
+export const SOAK_HEAD = `
+uniform sampler2D uDepth;
+uniform sampler2D uLoaded;
+uniform sampler2D uWaterCells;
+float waterDepth(vec2 pos) {
+  ivec2 chunk = ivec2(mod(floor(pos / ${CHUNK}.0), ${WORLD / CHUNK}.0));
+  if (texelFetch(uLoaded, chunk, 0).r > 0.5) {
+    ivec2 cell = ivec2(mod(floor(pos), ${WATER_SIDE}.0));
+    float depth = texelFetch(uWaterCells, cell, 0).r * 255.0;
+    return depth < 0.5 ? -2.0 : depth;
+  }
+  return (texture2D(uDepth, fract(pos / ${WORLD}.0)).r * 255.0 - 40.0) / 28.0;
+}`;
+
 /** Luz filtrada pela água no que está submerso: cor que some com a fundura e teias de sol no fundo. */
-export const SOAK_HEAD = "uniform sampler2D uDepth;";
 export const SOAK = `
 if (vWp.y < ${SURFACE.toFixed(2)}) {
-  float wd = (texture2D(uDepth, fract(vWp.xz / ${WORLD}.0)).r * 255.0 - 40.0) / 28.0;
-  if (wd > -0.9) {
-    float sink = ${SURFACE.toFixed(2)} - vWp.y;
+  float wd = waterDepth(vWp.xz);
+  float sink = ${SURFACE.toFixed(2)} - vWp.y;
+  if (wd > -0.9 && sink <= wd + 0.1) {
     vec3 soak = exp(-sink * vec3(0.26, 0.075, 0.055));
     float web = 0.0;
     if (uRich > 0.5) {
@@ -67,7 +120,7 @@ export function poolGeometry(): THREE.BufferGeometry {
 }
 
 /** Água vista dos dois lados: por cima reflete o céu, por baixo abre a janela de luz. */
-export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: { value: number }) {
+export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: { value: number }, loaded: THREE.DataTexture, cells: THREE.DataTexture) {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -75,17 +128,17 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
     forceSinglePass: true,
     fog: true,
     uniforms: {
-      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...sky, uDepth: { value: depth }, uRich: rich,
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...sky, uDepth: { value: depth }, uLoaded: { value: loaded }, uWaterCells: { value: cells }, uRich: rich,
       uRip: { value: Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 0, 9, 0)) },
       uGlowAt: { value: new THREE.Vector3() },
       uGlow: { value: new THREE.Color(0) },
     },
-    vertexShader: `varying vec3 vWp; uniform sampler2D uDepth; uniform float uTime;
+    vertexShader: `varying vec3 vWp; ${SOAK_HEAD} uniform float uTime;
       #include <fog_pars_vertex>
       ${SWELL}
       void main() {
         vec4 w = modelMatrix * vec4(position, 1.0);
-        float deep = (texture2D(uDepth, fract(w.xz / ${WORLD}.0)).r * 255.0 - 40.0) / 28.0;
+        float deep = w.y < ${WATER - 1}.0 ? 1.0 : waterDepth(w.xz);
         vec2 slope;
         w.y += swell(w.xz, deep, distance(w.xz, cameraPosition.xz), slope);
         vWp = w.xyz;
@@ -93,13 +146,13 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
         #include <fog_vertex>
       }`,
     fragmentShader: `varying vec3 vWp;
-      uniform sampler2D uNoise; uniform sampler2D uDepth; uniform vec3 uSunDir; uniform vec3 uSunGlow; uniform vec3 uAirHigh; uniform vec3 uAirLow; uniform float uTime; uniform float uDay; uniform float uCover;
+      uniform sampler2D uNoise; ${SOAK_HEAD} uniform vec3 uSunDir; uniform vec3 uSunGlow; uniform vec3 uAirHigh; uniform vec3 uAirLow; uniform float uTime; uniform float uDay; uniform float uCover;
       uniform float uRich; uniform vec4 uRip[${RIPPLES}]; uniform vec3 uGlowAt; uniform vec3 uGlow;
       #include <fog_pars_fragment>
       ${SWELL}
       void main() {
         vec2 p = vWp.xz;
-        float d = (texture2D(uDepth, fract(p / ${WORLD}.0)).r * 255.0 - 40.0) / 28.0;
+        float d = vWp.y < ${WATER - 1}.0 ? 1.0 : waterDepth(p);
         // Terra firme: nada de lençol d'água atravessando poço ou buraco.
         if (d < -1.3) discard;
         vec2 a = p * 0.034 + uTime * vec2(0.013, 0.009);

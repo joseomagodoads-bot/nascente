@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { BookOpen, ChevronLeft, Compass, Copy, Dices, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, X } from "lucide-react";
+import { BookOpen, ChevronLeft, Compass, Copy, Dices, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
 import { gameAudio } from "./audio";
 import { classById } from "./classes";
 import { DESK_KEYS, KeyList } from "./desk-hud";
@@ -51,6 +51,9 @@ export function Guide({ desk }: { desk: boolean }) {
       "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque duas vezes no manche para rolar."} Esquive no instante do golpe para contra-atacar.</p>
     <h3><MapPinned /> Coleta e construção</h3>
     <p>Chegue perto de árvores ou veios e segure o ataque. Na ferraria da fogueira, use a bancada para fabricar ferramentas. {desk ? "Pressione B para construir. Segure o clique para cavar e use o botão direito para colocar um bloco." : "Toque em Construir, mire e segure Tirar bloco para cavar. O martelo coloca o bloco selecionado."}</p>
+    <h3><Waves /> Água e canais</h3>
+    <p>{desk ? "Na construção, pressione U. Clique na água para recolher e use o botão direito para despejar." : "Em Construir, escolha Água. Mire no rio e toque em Recolher água. Mire no chão e toque nas ondas para despejar."} Você pode recolher água de rios, lagos e nascentes. Em uma queda, procure a origem da correnteza.</p>
+    <p>Para fazer um canal, cave até um rio abaixo da linha da água. Feche a passagem com blocos para secar o trecho sem outra entrada. Segure {desk ? "Espaço" : "Pular"} para subir pela cachoeira.</p>
     {desk && <><h3>Teclas</h3><KeyList rows={DESK_KEYS} /></>}
   </div>;
 }

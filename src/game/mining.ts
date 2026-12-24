@@ -9,6 +9,7 @@ export type DigPlan = {
   placed: number | undefined;
   tool: ToolKind;
   level: number;
+  rate: number;
   seconds: number;
   name: string;
   label: string;
@@ -31,6 +32,7 @@ export function digPlan(g: Gear, material: number, placed?: number): DigPlan {
   const drop = placed ?? def?.drop;
   const tool = ore ? "picareta" : diggerFor(drop);
   const level = toolLevel(g, tool);
+  const rate = toolRate(g, tool);
   const name = ore?.name ?? BLOCKS[drop]?.name ?? "Bloco";
   const worn = !!g.tools[tool] && !toolLeft(g, tool);
   let label = level ? TOOL_NAME[tool] + (worn ? " gasta" : " · nv. " + level) : "À mão";
@@ -53,13 +55,14 @@ export function digPlan(g: Gear, material: number, placed?: number): DigPlan {
     seconds *= def.hard > 0.2 ? 2.4 : 1;
   } else {
     const bonus = Math.max(0, level - (ore?.need ?? 1));
-    seconds /= (1 + 0.45 * bonus) * toolRate(g, tool);
+    seconds /= (1 + 0.45 * bonus) * rate;
   }
   return {
     material,
     placed,
     tool,
     level,
+    rate,
     seconds: why ? Infinity : Math.max(0.09, seconds),
     name,
     label,
@@ -83,7 +86,8 @@ export function sameDig(
     dig.z === cell.z &&
     plan.material === material &&
     plan.placed === placed &&
-    plan.level === toolLevel(g, plan.tool)
+    plan.level === toolLevel(g, plan.tool) &&
+    plan.rate === toolRate(g, plan.tool)
   );
 }
 

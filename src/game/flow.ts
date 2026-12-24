@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { SkyUniforms } from "@/game/atmosphere";
-import { cellAt, cellKey, type World } from "@/game/world";
+import { cellAt, cellKey, LIMIT, MAX_Y, type World } from "@/game/world";
 
 /**
  * Água que corre: nascentes nas paredes e nas cavernas, e as que o jogador
@@ -11,7 +11,7 @@ import { cellAt, cellKey, type World } from "@/game/world";
 
 /** Força da água na célula: 8 na nascente e na queda, 1 na beira da poça. */
 export type Wet = { level: number; fall: boolean; dx: number; dz: number };
-type Cell = Wet & { x: number; y: number; z: number; at: number };
+type Cell = Wet & { x: number; y: number; z: number; at: number; until?: number };
 
 const FULL = 8;
 /** Células que uma nascente pode ocupar. */
@@ -31,44 +31,112 @@ export type Bed = {
   sea(x: number, y: number, z: number): boolean;
 };
 
+function valid(x: number, y: number, z: number) {
+  return Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(z)
+    && Math.abs(x) < LIMIT && Math.abs(z) < LIMIT && y >= 1 && y < MAX_Y;
+}
+
+function depth(c: Wet) {
+  return c.fall ? 0.94 : 0.86 * c.level / FULL;
+}
+
+function upstream(c: Cell) {
+  return c.fall ? cellKey(c.x, c.y + 1, c.z) : cellKey(c.x - c.dx, c.y, c.z - c.dz);
+}
+
 /** Até onde a água de uma nascente chega. `at` é o número de passos até ali. Devolve false se parou onde o mundo não existe. */
 export function pour(bed: Bed, x: number, y: number, z: number, out: Map<number, Cell>): boolean {
+  if (!valid(x, y, z)) return true;
   let whole = true;
   let made = 0;
-  const queue: number[] = [];
+  // As buscas vizinhas consultam o mesmo terreno. Não repita as leituras do mundo.
+  const WALL = 0, FLOOR = 1, DROP = 2;
+  const terrain = new Map<number, number>();
+  const room = (px: number, py: number, pz: number) => {
+    const k = cellKey(px, py, pz);
+    const cached = terrain.get(k);
+    if (cached !== undefined) return cached;
+    const open = valid(px, py, pz) ? bed.open(px, py, pz) : false;
+    if (open === null) whole = false;
+    let state = WALL;
+    if (open && !bed.sea(px, py, pz)) {
+      const below = py > 1 && bed.open(px, py - 1, pz);
+      if (below === null) whole = false;
+      state = below || (py > 1 && bed.sea(px, py - 1, pz)) ? DROP : FLOOR;
+    }
+    terrain.set(k, state);
+    return state;
+  };
+
+  // Busca em largura num quadrado de 9x9. Cada bit guarda uma saída inicial.
+  // Em um empate, os dois braços da corrente seguem a curva até o desnível.
+  const radius = 4;
+  const width = 2 * radius + 1;
+  const center = radius * width + radius;
+  const distance = new Uint8Array(width * width);
+  const exits = new Uint8Array(width * width);
+  const search = new Uint8Array(width * width);
+  const directions = (c: Cell) => {
+    distance.fill(255);
+    distance[center] = 0;
+    search[0] = center;
+    let start = 0;
+    let end = 1;
+    for (let step = 1; step <= Math.min(radius, c.level - 1); step++) {
+      const stop = end;
+      let best = 0;
+      for (; start < stop; start++) {
+        const q = search[start];
+        const px = c.x + q % width - radius;
+        const pz = c.z + Math.floor(q / width) - radius;
+        for (let i = 0; i < SIDES.length; i++) {
+          const [dx, dz] = SIDES[i];
+          const n = q + dx + dz * width;
+          if (distance[n] < step) continue;
+          const state = room(px + dx, c.y, pz + dz);
+          if (state === WALL) continue;
+          const way = step === 1 ? 1 << i : exits[q];
+          if (state === DROP) best |= way;
+          else if (distance[n] === step) exits[n] |= way;
+          else {
+            distance[n] = step;
+            exits[n] = way;
+            search[end++] = n;
+          }
+        }
+      }
+      if (best) return best;
+      if (start === end) break;
+    }
+    return 0b1111;
+  };
+
+  const queue: Cell[] = [];
   const put = (px: number, py: number, pz: number, level: number, fall: boolean, dx: number, dz: number, at: number) => {
-    const room = bed.open(px, py, pz);
-    if (room === null) whole = false;
-    if (!room || bed.sea(px, py, pz)) return;
+    if (room(px, py, pz) === WALL) return;
     const k = cellKey(px, py, pz);
     const old = out.get(k);
-    if (old && (old.level > level || (old.level === level && (old.fall || !fall)))) return;
+    if (old && (old.level > level || (old.level === level && (!old.fall || fall)))) return;
     if (!old && ++made > CAP) return;
-    out.set(k, { x: px, y: py, z: pz, level, fall, dx, dz, at: Math.min(at, old?.at ?? at) });
-    queue.push(k);
-  };
-  /** Passos em linha reta até um vão, ou 9. */
-  const drop = (px: number, py: number, pz: number, dx: number, dz: number) => {
-    for (let i = 1; i <= 4; i++) {
-      if (!bed.open(px + dx * i, py, pz + dz * i)) return 9;
-      if (bed.open(px + dx * i, py - 1, pz + dz * i)) return i;
-    }
-    return 9;
+    const c = { x: px, y: py, z: pz, level, fall, dx, dz, at };
+    out.set(k, c);
+    queue.push(c);
   };
   put(x, y, z, FULL, false, 0, 0, 0);
   for (let i = 0; i < queue.length; i++) {
-    const c = out.get(queue[i])!;
-    if (c.y > 1 && bed.open(c.x, c.y - 1, c.z)) {
+    const c = queue[i];
+    if (out.get(cellKey(c.x, c.y, c.z)) !== c) continue;
+    if (room(c.x, c.y, c.z) === DROP) {
       put(c.x, c.y - 1, c.z, FULL, true, 0, 0, c.at + 0.5);
       continue;
     }
-    if (c.y > 1 && bed.sea(c.x, c.y - 1, c.z)) continue;
     if (c.level < 2) continue;
-    const far = SIDES.map(([dx, dz]) => drop(c.x, c.y, c.z, dx, dz));
-    const best = Math.min(...far);
-    SIDES.forEach(([dx, dz], s) => {
-      if (far[s] === best) put(c.x + dx, c.y, c.z + dz, c.level - 1, false, dx, dz, c.at + 1);
-    });
+    const ways = directions(c);
+    for (let side = 0; side < SIDES.length; side++) {
+      if (!(ways & (1 << side))) continue;
+      const [dx, dz] = SIDES[side];
+      put(c.x + dx, c.y, c.z + dz, c.level - 1, false, dx, dz, c.at + 1);
+    }
   }
   return whole;
 }
@@ -83,7 +151,9 @@ export class Flow {
   private atX = 1e9;
   private atZ = 1e9;
   private seen = -1;
-  private redo = true;
+  private readonly natural = new Set<number>();
+  private edit = false;
+  private retry = false;
   private wait = 0;
   private growing = 0;
   private now = 0;
@@ -92,7 +162,10 @@ export class Flow {
 
   constructor(world: World, scene: THREE.Scene, sky: SkyUniforms, torch: Record<string, { value: unknown }>, mine: number[] = []) {
     this.world = world;
-    for (const k of mine) this.mine.add(k);
+    for (const k of mine) {
+      if (this.mine.size >= MAX_SPRINGS) break;
+      if (Number.isSafeInteger(k) && valid(...cellAt(k))) this.mine.add(k);
+    }
     this.bed = {
       open: (x, y, z) => (world.has(x, z) ? !world.solid(x, y, z) && !world.isWater(x, y, z) : null),
       sea: (x, y, z) => world.has(x, z) && world.isWater(x, y, z),
@@ -108,64 +181,116 @@ export class Flow {
   /** A água que corre nesta célula, se já chegou ali. */
   look(x: number, y: number, z: number): Wet | null {
     const c = this.cells.get(cellKey(Math.floor(x), Math.floor(y), Math.floor(z)));
-    return c && c.at <= this.now ? c : null;
+    return c && c.at <= this.now && (c.until === undefined || c.until > this.now) ? c : null;
+  }
+
+  /** Altura absoluta da superfície, mesmo no meio de uma coluna de água. */
+  surfaceAt(x: number, y: number, z: number): number | null {
+    let top = Math.floor(y);
+    let c = this.look(x, top, z);
+    if (!c) return null;
+    while (top + 1 < MAX_Y) {
+      const above = this.look(x, top + 1, z);
+      if (!above) break;
+      top++;
+      c = above;
+    }
+    return top + depth(c);
+  }
+
+  /** Uma queda tem força máxima, mas não é uma nascente que se pode recolher. */
+  source(x: number, y: number, z: number): "player" | "natural" | null {
+    if (!valid(x, y, z)) return null;
+    const k = cellKey(x, y, z);
+    const natural = Math.hypot(x - this.atX, z - this.atZ) <= SIGHT
+      ? this.natural.has(k)
+      : this.world.springsNear(x, z, 0).some((s) => s.x === x && s.y === y && s.z === z);
+    if ((!natural && !this.mine.has(k)) || !this.bed.open(x, y, z)) return null;
+    return natural ? "natural" : "player";
   }
 
   add(x: number, y: number, z: number): boolean {
-    if (this.mine.size >= MAX_SPRINGS || this.world.solid(x, y, z)) return false;
+    if (this.mine.size >= MAX_SPRINGS || !valid(x, y, z) || !this.bed.open(x, y, z)) return false;
+    if (this.source(x, y, z) || this.look(x, y, z)) return false;
     this.mine.add(cellKey(x, y, z));
-    this.redo = true;
+    this.edit = true;
     return true;
   }
 
   /** Recolhe a nascente do jogador nesta célula. */
   take(x: number, y: number, z: number): boolean {
-    const had = this.mine.delete(cellKey(x, y, z));
-    if (had) this.redo = true;
-    return had;
+    if (this.source(x, y, z) !== "player") return false;
+    this.mine.delete(cellKey(x, y, z));
+    this.edit = true;
+    return true;
   }
 
   update(x: number, z: number, t: number, dt: number) {
     this.now = t;
     this.wait -= dt;
     const moved = Math.hypot(x - this.atX, z - this.atZ) > 10;
-    const changed = this.redo || this.world.changes !== this.seen;
-    if ((moved || changed) && this.wait <= 0) this.run(x, z, moved && !changed);
+    const changed = this.edit || this.world.changes !== this.seen;
+    if (changed || (this.wait <= 0 && (moved || this.retry))) this.run(x, z, !this.edit && (this.seen < 0 || (moved && !changed)));
     if (this.growing > 0 && t >= this.growing) this.build();
   }
 
-  /** `calm`: só andou. A água que entra no alcance já estava ali. */
+  /** Ao entrar na região as nascentes já existem. Edições sempre avançam em etapas. */
   private run(x: number, z: number, calm: boolean) {
     const old = this.cells;
     const next = new Map<number, Cell>();
     let whole = true;
     const from = [...this.world.springsNear(x, z, SIGHT)];
+    this.natural.clear();
+    for (const s of from) this.natural.add(cellKey(s.x, s.y, s.z));
     for (const k of this.mine) {
       const [px, py, pz] = cellAt(k);
-      // Ergueram um bloco em cima da nascente: ela acabou.
-      if (this.world.has(px, pz) && this.world.solid(px, py, pz)) this.mine.delete(k);
+      // Uma nascente não sobrevive dentro de uma parede nem vira cópia de uma natural.
+      if (this.natural.has(k) || this.bed.open(px, py, pz) === false) this.mine.delete(k);
       else if (Math.hypot(px - x, pz - z) < SIGHT) from.push({ x: px, y: py, z: pz });
     }
     for (const s of from) if (!pour(this.bed, s.x, s.y, s.z, next)) whole = false;
-    const first = this.seen < 0;
-    for (const [k, c] of next) {
+
+    // Cada ramal começa na última célula molhada do próprio caminho. Uma edição
+    // distante não reinicia o relógio de um trecho que ainda está enchendo.
+    const timed = new Set<number>();
+    const arrive = (k: number, c: Cell): number => {
+      if (timed.has(k)) return c.at;
+      timed.add(k);
       const had = old.get(k);
-      c.at = had ? had.at : first || calm || !whole ? -1 : this.now + c.at * PACE;
-    }
-    // Água nova conta os passos a partir de onde a velha acabava.
-    if (!first && !calm) {
-      let least = Infinity;
-      for (const [k, c] of next) if (!old.has(k)) least = Math.min(least, c.at);
-      if (Number.isFinite(least) && least > this.now) for (const [k, c] of next) if (!old.has(k)) c.at -= least - this.now;
+      if (had && (had.until === undefined || had.until > this.now)
+        && (had.at <= this.now || upstream(had) === upstream(c))) return c.at = had.at;
+      if (calm) return c.at = -1;
+      const prev = upstream(c);
+      const parent = prev !== k ? next.get(prev) : undefined;
+      return c.at = parent ? Math.max(this.now, arrive(prev, parent)) + (c.fall ? 0.5 : 1) * PACE : this.now;
+    };
+    for (const [k, c] of next) arrive(k, c);
+
+    // Esgote só o trecho que perdeu alimentação. Um bloco recém-colocado e a
+    // nascente recolhida ficam secos já neste quadro, sem água dentro da parede.
+    const drain = (k: number, c: Cell): number => {
+      if (next.has(k)) return this.now;
+      if (c.until !== undefined) return c.until;
+      if (c.at > this.now || !this.bed.open(c.x, c.y, c.z)) return this.now;
+      const prev = upstream(c);
+      if (prev === k) return this.now;
+      const parent = old.get(prev);
+      return c.until = (parent ? drain(prev, parent) : this.now) + (c.fall ? 0.5 : 1) * PACE;
+    };
+    if (!calm) {
+      const drying: [number, Cell][] = [];
+      for (const [k, c] of old) {
+        if (!next.has(k) && this.bed.open(c.x, c.y, c.z) && drain(k, c) > this.now) drying.push([k, c]);
+      }
+      for (const [k, c] of drying) next.set(k, c);
     }
     this.cells = next;
     this.atX = x;
     this.atZ = z;
-    this.redo = false;
+    this.edit = false;
     this.seen = this.world.changes;
-    // Parou na beira do que já foi montado: tenta de novo daqui a pouco.
-    this.wait = whole ? 0.12 : 1;
-    if (!whole) this.redo = true;
+    this.retry = !whole;
+    this.wait = 1;
     this.build();
   }
 
@@ -176,11 +301,16 @@ export class Flow {
     const idx: number[] = [];
     let soon = Infinity;
     this.feet.length = 0;
+    for (const [k, c] of this.cells) {
+      if (c.until === undefined) continue;
+      if (c.until <= this.now) this.cells.delete(k);
+      else soon = Math.min(soon, c.until);
+    }
     const live = (x: number, y: number, z: number) => {
       const c = this.cells.get(cellKey(x, y, z));
       return c && c.at <= this.now ? c : null;
     };
-    const tall = (c: Cell) => (live(c.x, c.y + 1, c.z) ? 1 : c.fall ? 0.94 : (c.level / FULL) * 0.86);
+    const tall = (c: Cell) => (live(c.x, c.y + 1, c.z) ? 1 : depth(c));
     const quad = (v: number[][], n: number[], f: number[][]) => {
       const b = pos.length / 3;
       v.forEach((p, i) => {
@@ -196,7 +326,7 @@ export class Flow {
         continue;
       }
       const { x, y, z } = c;
-      if (c.fall && !live(x, y - 1, z)) {
+      if (c.fall && (y === 1 || this.bed.open(x, y - 1, z) === false)) {
         let up = y;
         while (up - y < 60 && live(x, up + 1, z)) up++;
         this.feet.push({ x: x + 0.5, y, z: z + 0.5, tall: up - y + 1 });
@@ -229,7 +359,7 @@ export class Flow {
         const nz = at[i][0] - at[j][0];
         // Lados na ordem das quinas: -x, +z, +x, -z.
         const [sx, sz] = [-nx, -nz];
-        if (live(x + sx, y, z + sz) || this.world.solid(x + sx, y, z + sz)) continue;
+        if (live(x + sx, y, z + sz) || !this.world.has(x + sx, z + sz) || this.world.solid(x + sx, y, z + sz)) continue;
         // Um fio para dentro: não briga com a parede do bloco vizinho.
         const inset = 0.02;
         const p = (k: number, top: boolean) => [at[k][0] - sx * inset, top ? y + q[k].h : y, at[k][1] - sz * inset];

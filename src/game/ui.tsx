@@ -73,6 +73,7 @@ import {
 import {
   BIOMES,
   BLOCKS,
+  WATER_BLOCK,
   shelf,
   type HudSnap,
   type Soul,
@@ -491,7 +492,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
           {!desk && hud?.build && (
             <button
               type="button"
-              aria-label="Quebrar"
+              aria-label={hud.block === WATER_BLOCK ? "Recolher água" : "Quebrar"}
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture(e.pointerId);
                 if (!engineRef.current) return;
@@ -504,7 +505,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
               onClick={(e) => e.detail === 0 && engineRef.current?.requestBreak()}
               className="touch-none h-10 rounded-lg border border-line bg-bg px-3 text-xs text-fg"
             >
-              Tirar bloco
+              {hud.block === WATER_BLOCK ? "Recolher água" : "Tirar bloco"}
             </button>
           )}
         </div>
@@ -575,7 +576,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
         <div className="nv-dig">
           <strong>{hud.excavation.name}</strong>
           <span>{hud.excavation.why || hud.excavation.tool}</span>
-          {!hud.excavation.why && <progress aria-label="Escavação" max={1} value={hud.excavation.progress} />}
+          {hud.block !== WATER_BLOCK && !hud.excavation.why && <progress aria-label="Escavação" max={1} value={hud.excavation.progress} />}
         </div>
       )}
       {hud?.denied && !hud.toast && <p className="pointer-events-none absolute top-64 left-1/2 w-64 -translate-x-1/2 rounded-lg bg-bg/85 px-3 py-2 text-center text-sm text-fg">{hud.denied}</p>}
@@ -607,7 +608,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
           <Pad x={46} y={46} size={68}>
             <button
               type="button"
-              aria-label={hud?.build ? "Colocar bloco" : hud?.work ? `Colher ${hud.work.name}. Segurar repete` : "Atacar"}
+              aria-label={hud?.build ? hud.block === WATER_BLOCK ? "Despejar água" : "Colocar bloco" : hud?.work ? `Colher ${hud.work.name}. Segurar repete` : "Atacar"}
               {...hold(
                 () => {
                   const engine = engineRef.current;
@@ -627,7 +628,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
               className="flex size-full touch-none items-center justify-center rounded-full bg-accent text-bg active:scale-95"
             >
               {hud?.build ? (
-                <Hammer className="size-7" />
+                hud.block === WATER_BLOCK ? <Waves className="size-7" /> : <Hammer className="size-7" />
               ) : hud?.work?.tool === "picareta" ? (
                 <Pickaxe className="size-7" />
               ) : hud?.work ? (
@@ -708,16 +709,17 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
 
       {!desk && hud?.build && (
         <div className="absolute top-48 right-2 left-2 flex gap-1 overflow-x-auto sm:justify-center [@media(max-height:440px)]:top-28 [@media(max-height:440px)]:right-60 [@media(max-height:440px)]:justify-start">
-          {shelf(hud.bag, hud.block).map((i) => (
+          {[WATER_BLOCK, ...shelf(hud.bag, hud.block).filter((i) => i !== WATER_BLOCK)].map((i) => (
             <button
               key={BLOCKS[i].id}
               type="button"
+              aria-pressed={hud.block === i}
               onClick={() => engineRef.current?.selectBlock(i)}
               className={`flex h-11 shrink-0 items-center gap-2 rounded-lg border px-2 text-xs ${
                 hud.block === i ? "border-accent text-fg" : "border-line text-muted"
               } bg-bg`}
             >
-              <BlockIcon block={i} className="size-6" />
+              {i === WATER_BLOCK ? <Waves className="size-6 text-sky-300" /> : <BlockIcon block={i} className="size-6" />}
               {BLOCKS[i].name}
               <span>{hud.bag[i] ?? 0}</span>
             </button>

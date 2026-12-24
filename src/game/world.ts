@@ -13,6 +13,8 @@ export const MAX_Y = 144;
 export const BASE = 40;
 /** Célula do espelho d'água: rio, lago, brejo e mar ficam todos nesta altura. */
 export const WATER = BASE + 20;
+/** Distância da superfície livre ao topo do último bloco com água. */
+export const WATER_GAP = 0.14;
 export const SPAWN_X = 512.5;
 export const SPAWN_Z = 600.5;
 export const SPAWN_Y = BASE + 24;
@@ -148,6 +150,8 @@ type MiniSpot = { x: number; z: number; y: number; r: number; name: string; land
 
 const SPAN = 2 ** 20;
 const HALF = SPAN / 2;
+const SLICE = SPAN * SPAN;
+const WATER_FACES = [1, -1, SPAN, -SPAN, SLICE, -SLICE];
 
 /** Número único de uma célula. Aceita coordenada negativa. */
 export function cellKey(x: number, y: number, z: number): number {
@@ -192,8 +196,13 @@ export class World {
   readonly useLandmarks: boolean;
   readonly placed = new Map<number, number>();
   readonly carved = new Set<number>();
-  /** Células cavadas onde a água entrou. */
-  readonly flooded = new Set<number>();
+  private readonly wetCells = new Set<number>();
+  private readonly waterDirty = new Set<number>();
+  /** Células cavadas ligadas a uma fonte natural, já descontados os bloqueios. */
+  get flooded(): ReadonlySet<number> {
+    if (this.waterDirty.size) this.updateFlood();
+    return this.wetCells;
+  }
   readonly lairs: Lair[] = [
     { biome: "floresta", x: 640, z: 640, r: 11 },
     { biome: "pantano", x: 196, z: 812, r: 11 },
@@ -870,7 +879,6 @@ export class World {
         if (t !== undefined) back.push(t);
         this.placed.delete(k);
         this.carved.delete(k);
-        this.flooded.delete(k);
         this.remember(k);
         this.onEdit?.({ k, t: -1, cut: false });
       }
@@ -894,7 +902,8 @@ export class World {
   /** Anota (ou esquece) que a célula foi mexida. */
   private remember(k: number) {
     this.changes++;
-    const [x, , z] = cellAt(k);
+    const [x, y, z] = cellAt(k);
+    if (y < WATER) this.waterDirty.add(k);
     const id = chunkId(x >> 4, z >> 4);
     let set = this.marks.get(id);
     if (this.placed.has(k) || this.carved.has(k)) {
@@ -1616,7 +1625,7 @@ export class World {
     let y = Math.min(MAX_Y - 1, Math.floor(maxStand));
     for (; y >= 0; y--) if (this.solid(ix, y, iz)) break;
     const floor = y + 1;
-    return !sink && floor < WATER - 1 && maxStand >= WATER - 1 && this.groundColumn(ix, iz) < WATER - 1 && this.cell(ix, WATER - 1, iz) === 0 ? WATER - 1 : floor;
+    return !sink && floor < WATER - 1 && maxStand >= WATER - 1 && this.isWater(ix, WATER - 1, iz) && this.isWater(ix, WATER - 2, iz) ? WATER - 1 : floor;
   }
 
   /** Esta célula tem água? Rio e lago têm até o fundo natural; buraco cavado, só se a água chegou nele. */
@@ -1625,18 +1634,62 @@ export class World {
     return y >= this.groundColumn(x, z) || this.flooded.has(cellKey(x, y, z));
   }
 
-  /** A água entra nos buracos cavados que encostam nela, para os lados e para baixo. */
-  private flood(x: number, y: number, z: number) {
-    const open = [[x, y, z]];
-    for (let n = 0; open.length && n < 3000; n++) {
-      const [a, b, c] = open.pop()!;
-      const k = cellKey(a, b, c);
-      if (b >= WATER || b < 1 || !this.carved.has(k) || this.flooded.has(k) || this.cell(a, b, c)) continue;
-      const wet = this.isWater(a + 1, b, c) || this.isWater(a - 1, b, c) || this.isWater(a, b, c + 1) || this.isWater(a, b, c - 1) || this.isWater(a, b + 1, c) || this.isWater(a, b - 1, c);
-      if (!wet) continue;
-      this.flooded.add(k);
-      open.push([a + 1, b, c], [a - 1, b, c], [a, b, c + 1], [a, b, c - 1], [a, b - 1, c], [a, b + 1, c]);
+  /** Superfície da coluna contínua de água que contém a célula, inclusive sob um teto. */
+  waterSurface(x: number, y: number, z: number): number | null {
+    x = Math.floor(x);
+    y = Math.floor(y);
+    z = Math.floor(z);
+    if (!this.isWater(x, y, z)) return null;
+    while (y + 1 < WATER && this.isWater(x, y + 1, z)) y++;
+    return y + 1 - WATER_GAP;
+  }
+
+  private naturalWater(k: number): boolean {
+    if (k < (CAVE_TOP + 2) * SLICE || k >= WATER * SLICE || this.placed.has(k)) return false;
+    const [x, y, z] = cellAt(k);
+    // Evita gerar todos os pedaços distantes de uma partida ao rever túneis secos.
+    if (!this.has(x, z)) {
+      this.probe(x, z);
+      if (this.pH > y || this.pB === B.gelo) return false;
     }
+    return y >= this.groundColumn(x, z) && !this.cell(x, y, z);
+  }
+
+  /** Reavalia os dois lados de cada barragem. Um canal só fica cheio enquanto
+   * alguma célula tiver contato com o rio, lago ou mar. Agrupa edições ocorridas
+   * antes da consulta (carga, restauração e desabamento) numa única busca. */
+  private updateFlood() {
+    const seen = new Set<number>();
+    const open = (k: number) => k >= SLICE && k < WATER * SLICE && this.carved.has(k) && !this.placed.has(k);
+    const visit = (start: number) => {
+      if (seen.has(start) || !open(start)) return;
+      const channel = [start];
+      seen.add(start);
+      let wet = false;
+      for (let i = 0; i < channel.length; i++) {
+        const k = channel[i];
+        if (!wet && this.naturalWater(k)) wet = true;
+        for (const step of WATER_FACES) {
+          const next = k + step;
+          if (seen.has(next)) continue;
+          if (open(next)) {
+            seen.add(next);
+            channel.push(next);
+          } else if (!wet && this.naturalWater(next)) wet = true;
+        }
+      }
+      for (const k of channel) {
+        if (wet) this.wetCells.add(k);
+        else this.wetCells.delete(k);
+      }
+    };
+
+    for (const k of this.waterDirty) this.wetCells.delete(k);
+    for (const k of this.waterDirty) {
+      visit(k);
+      for (const step of WATER_FACES) visit(k + step);
+    }
+    this.waterDirty.clear();
   }
 
   /** Nome do lugar protegido em (x, z), onde ninguém cava nem ergue. null = livre. */
@@ -1690,7 +1743,6 @@ export class World {
     if (placed !== undefined) this.placed.delete(k);
     else this.carved.add(k);
     this.remember(k);
-    if (y < WATER) this.flood(x, y, z);
     this.onEdit?.({ k, t: -1, cut: this.carved.has(k) });
     return placed ?? DEFS[m].drop;
   }
@@ -1733,11 +1785,14 @@ export class World {
     return out;
   }
 
-  loadEdits(placed: { k: number; t: number }[], carved: number[], flooded: number[] = []) {
+  loadEdits(placed: { k: number; t: number }[], carved: number[], _flooded: number[] = []) {
+    // Partidas antigas podem trazer água atrás de barragens. Derivamos a água
+    // das obras e do terreno, mantendo o formato anterior de leitura e escrita.
+    if (this.placed.size || this.carved.size) this.changes++;
     this.placed.clear();
     this.carved.clear();
-    this.flooded.clear();
-    for (const k of flooded) this.flooded.add(k);
+    this.wetCells.clear();
+    this.waterDirty.clear();
     this.marks.clear();
     for (const p of placed) this.placed.set(p.k, p.t);
     for (const c of carved) this.carved.add(c);

@@ -106,3 +106,44 @@ test("a criatura inicial da caverna também respeita o terreno e a iluminação"
   assert.equal(canSpawnAt.mock.callCount(), 1);
   assert.equal(horde.wildCount(), 0);
 });
+
+test("a desmontagem da bancada não perde madeira quando a pilha já está cheia", (t) => {
+  const { works, save } = field();
+  t.after(() => works.dispose());
+  assert.ok(works.claim().ok);
+  assert.ok(works.craft("c_bancada").ok);
+  give(save, "b:madeira", STACK);
+  assert.ok(works.takeStation("bancada").ok);
+  assert.equal(countOf(save, "b:madeira"), STACK + 10);
+  assert.ok(works.craft("c_bancada").ok);
+  assert.equal(countOf(save, "b:madeira"), STACK);
+  assert.ok(works.abandon().ok);
+  assert.equal(countOf(save, "b:madeira"), STACK + 10);
+});
+
+test("recolher uma estação escolhe a peça mais próxima no mesmo andar", (t) => {
+  const { works, save } = field();
+  t.after(() => works.dispose());
+  const otherFloor = { kind: "bancada" as const, x: 520, y: 52, z: 530 };
+  const far = { kind: "bancada" as const, x: 523, y: 64, z: 530 };
+  const near = { kind: "bancada" as const, x: 521, y: 64, z: 530 };
+  save.gear.stations.push(otherFloor, far, near);
+  assert.ok(works.takeStation("bancada").ok);
+  assert.deepEqual(save.gear.stations, [otherFloor, far]);
+  assert.ok(works.takeStation("bancada").ok);
+  assert.equal(works.takeStation("bancada").ok, false);
+});
+
+test("a mesa de encantar usa as estantes da sala atual", (t) => {
+  const { works, save, world } = field();
+  t.after(() => works.dispose());
+  save.gear.stations.push({ kind: "mesa", x: 520, y: 52, z: 530 }, { kind: "mesa", x: 521, y: 64, z: 530 });
+  t.mock.method(world, "cell", (x: number, y: number, z: number) => y === 64 && z === 529 && x >= 519 && x <= 522 ? M.SHELF : M.AIR);
+  assert.equal(works.shelves(), 4);
+  save.gear.tools.picareta = 1;
+  save.gear.charms.picareta.presteza = 1;
+  give(save, "b:ametista", 4);
+  give(save, "barra_ouro", 2);
+  assert.ok(works.enchant("presteza", "picareta").ok);
+  assert.equal(save.gear.charms.picareta.presteza, 2);
+});

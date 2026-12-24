@@ -60,6 +60,8 @@ export function lineOfSight(world: Pick<Terrain, "solid">, a: Eye, b: Eye): bool
     if (y === ey) ty = Infinity;
     if (z === ez) tz = Infinity;
     // Na diagonal exata considera também o outro lado da aresta.
+    // No vértice, a marcha por X, Y e Z também deve vistoriar a diagonal YZ.
+    if (tx === ty && ty === tz && world.solid(x, y + sy, z + sz)) return false;
     if (tx === ty && tx <= tz && world.solid(x, y + sy, z)) return false;
     if (((tx === tz && tx <= ty) || (ty === tz && ty <= tx)) && world.solid(x, y, z + sz))
       return false;

@@ -25,7 +25,7 @@ import {
   ROMAN,
   STATION_NAME,
   STACK,
-  stationCost,
+  refundStation,
   TOOL_NAME,
   toolLeft,
   toolLevel,
@@ -576,8 +576,7 @@ export class Works {
 
   /** Estantes a até 3 blocos da mesa de encantar mais perto. */
   shelves(): number {
-    const p = this.host.player;
-    const s = this.stations().find((q) => q.kind === "mesa" && Math.hypot(q.x + 0.5 - p.x, q.z + 0.5 - p.z) < STATION_REACH);
+    const s = this.nearestStation("mesa", STATION_REACH);
     if (!s) return 0;
     let n = 0;
     for (let y = 0; y < 3; y++) for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) if (this.host.world.cell(s.x + x, s.y + y, s.z + z) === M.SHELF) n++;
@@ -636,7 +635,7 @@ export class Works {
     const plot = this.mine();
     if (!plot) return fail("Você não tem terreno.");
     const { world, save } = this.host;
-    for (const s of [...this.gear.stations]) this.refund(s);
+    for (const s of this.gear.stations) refundStation(save, s.kind);
     this.gear.stations = [];
     // Sem teto de pilha aqui: ninguém perde bloco por mudar de casa.
     for (const block of world.restore(plot.x, plot.z, plot.r)) save.bag[block] = (save.bag[block] ?? 0) + 1;
@@ -709,17 +708,29 @@ export class Works {
     return (r.make.kind === "station" && r.make.station === "bancada") || near.includes(r.at);
   }
 
-  private refund(s: Station) {
-    for (const [id, n] of stationCost(s.kind)) give(this.host.save, id, n);
+  private nearestStation(kind: StationKind, reach: number) {
+    const p = this.host.player;
+    let closest: Station | undefined;
+    let distance = Infinity;
+    for (const s of this.gear.stations) {
+      if (s.kind !== kind || Math.abs(s.y - p.y) >= 2.5) continue;
+      const radius = Math.hypot(s.x + 0.5 - p.x, s.z + 0.5 - p.z);
+      if (radius >= reach) continue;
+      const d = Math.hypot(radius, s.y - p.y);
+      if (d < distance) {
+        closest = s;
+        distance = d;
+      }
+    }
+    return closest;
   }
 
   /** Recolhe a peça sua mais perto. */
   takeStation(kind: StationKind): Done {
-    const p = this.host.player;
-    const i = this.gear.stations.findIndex((s) => s.kind === kind && Math.hypot(s.x + 0.5 - p.x, s.z + 0.5 - p.z) < STATION_REACH + 1);
-    if (i < 0) return fail("Chegue perto da peça que é sua.");
-    this.refund(this.gear.stations[i]);
-    this.gear.stations.splice(i, 1);
+    const station = this.nearestStation(kind, STATION_REACH + 1);
+    if (!station) return fail("Chegue perto da peça que é sua.");
+    refundStation(this.host.save, station.kind);
+    this.gear.stations.splice(this.gear.stations.indexOf(station), 1);
     this.showStations();
     this.look();
     return done(`${STATION_NAME[kind]} recolhida.`);

@@ -110,7 +110,10 @@ export function createMixer() {
     else if (ctx.state !== "running") void ctx.resume().catch(() => {});
   }
 
+  const loading = new Map<Bank, AudioContext>();
   async function load(ctx: AudioContext, bank: Bank, url: string) {
+    if (buffers[bank] || loading.get(bank) === ctx) return;
+    loading.set(bank, ctx);
     try {
       const decoded = await decode(ctx, url);
       if (ctx !== graph?.ctx || ctx.state === "closed") return;
@@ -120,8 +123,16 @@ export function createMixer() {
         pending = undefined;
       } else blend(levels);
     } catch {
-      // Um formato indisponível não deve interromper o jogo ou os outros canais.
+      // Falha transitória: o próximo gesto tenta somente o canal que faltou.
+    } finally {
+      if (loading.get(bank) === ctx) loading.delete(bank);
     }
+  }
+
+  function ensureBuffers(ctx: AudioContext) {
+    if (!buffers.effects) void load(ctx, "effects", effectsFile);
+    if (!buffers.ambience) void load(ctx, "ambience", ambienceFile);
+    if (!buffers.music) void load(ctx, "music", musicFile);
   }
 
   // A ativação precisa acontecer dentro do toque/tecla, antes de qualquer await.
@@ -136,6 +147,7 @@ export function createMixer() {
     }
     if (graph) {
       if (graph.ctx.state !== "running") visibility();
+      ensureBuffers(graph.ctx);
       return;
     }
     try {
@@ -146,9 +158,7 @@ export function createMixer() {
       document.addEventListener("visibilitychange", visibility);
       window.addEventListener("pageshow", visibility);
       // Reaproveita os áudios já decodificados ao retomar a sessão no celular.
-      if (!buffers.effects) void load(ctx, "effects", effectsFile);
-      if (!buffers.ambience) void load(ctx, "ambience", ambienceFile);
-      if (!buffers.music) void load(ctx, "music", musicFile);
+      ensureBuffers(ctx);
       blend(levels);
     } catch {
       // Web Audio pode estar bloqueado pelo aparelho.

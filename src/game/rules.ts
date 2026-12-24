@@ -22,7 +22,7 @@ export type Plot = {
   friends: string[];
 };
 
-export type Act = "dig" | "place" | "station";
+export type Act = "dig" | "place" | "station" | "water";
 
 export type Actor = { id: string; x: number; y: number; z: number };
 

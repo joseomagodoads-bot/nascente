@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BlockIcon } from "@/game/block-icon";
-import { BLOCKS, shelfPage, type HudSnap } from "@/game/content";
+import { BLOCKS, WATER_BLOCK, shelfPage, type HudSnap } from "@/game/content";
 
 /** Tecla desenhada, para ler o atalho sem abrir o menu. */
 export function Key({ children }: { children: string }) {
@@ -27,6 +27,7 @@ export const DESK_KEYS: [string[], string][] = [
   [["I"], "Mochila"],
   [["C"], "Fabricar na bancada ou mergulhar na água"],
   [["B"], "Construir"],
+  [["U"], "Selecionar água na construção"],
   [["N"], "Mapa"],
   [["M"], "Menu"],
 ];
@@ -34,8 +35,16 @@ export const DESK_KEYS: [string[], string][] = [
 const BUILD_KEYS: [string[], string][] = [
   [["Segurar clique"], "Tirar bloco"],
   [["Botão direito"], "Colocar bloco"],
+  [["U"], "Selecionar água"],
   [["Roda"], "Trocar de bloco"],
   [["T"], "Fincar o marco"],
+  [["B"], "Voltar à luta"],
+];
+
+const WATER_KEYS: [string[], string][] = [
+  [["Clique"], "Recolher água"],
+  [["Botão direito"], "Despejar água"],
+  [["Roda"], "Trocar de bloco"],
   [["B"], "Voltar à luta"],
 ];
 
@@ -119,7 +128,7 @@ export function DeskHud({
     <>
       <div className="pointer-events-none absolute bottom-4 left-4 z-20 rounded-lg bg-bg/75 px-3 py-2.5">
         {hud.build ? (
-          <KeyList rows={BUILD_KEYS} />
+          <KeyList rows={hud.block === WATER_BLOCK ? WATER_KEYS : BUILD_KEYS} />
         ) : hints === null ? (
           <>
             <KeyList rows={DESK_KEYS.slice(0, 4)} />

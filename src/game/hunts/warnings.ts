@@ -62,6 +62,11 @@ export class Warnings {
   }
   dispose() {
     this.shapes.forEach((g) => g.dispose());
-    for (const m of this.pool) m.material.dispose();
+    this.shapes.clear();
+    for (const m of this.pool) {
+      m.removeFromParent();
+      m.material.dispose();
+    }
+    this.pool.length = this.count = 0;
   }
 }

@@ -21,6 +21,7 @@ test("som no primeiro toque, silêncio, retomada da aba e troca do contexto fech
   const win = new EventTarget();
   const contexts: Device[] = [];
   let decoded = 0;
+  let failNext = false;
   let played = 0;
   let loops = 0;
   const param = () => ({ value: 0, setTargetAtTime(v: number) { this.value = v; } });
@@ -39,7 +40,15 @@ test("som no primeiro toque, silêncio, retomada da aba e troca do contexto fech
     createDynamicsCompressor() {
       return Object.assign(new AudioNodeStub(), { threshold: param(), knee: param(), ratio: param(), attack: param(), release: param() });
     }
-    async decodeAudioData(bytes: ArrayBuffer) { assert.ok(bytes.byteLength > 0); decoded++; return {}; }
+    async decodeAudioData(bytes: ArrayBuffer) {
+      assert.ok(bytes.byteLength > 0);
+      decoded++;
+      if (failNext) {
+        failNext = false;
+        throw new Error("Interrupção do decodificador");
+      }
+      return {};
+    }
     createBufferSource() {
       return Object.assign(new AudioNodeStub(), {
         playbackRate: param(), loop: false,
@@ -71,6 +80,21 @@ test("som no primeiro toque, silêncio, retomada da aba e troca do contexto fech
     mix.mix({ muted: false, effects: 1, music: 1, ambience: 1 });
     mix.play("pick", 1);
     assert.deepEqual([contexts.length, decoded, played, loops], [2, 3, 2, 6]);
+
+    // Um único canal falhou e o contexto continua aberto. Dois toques rápidos
+    // não devem duplicar a decodificação nem reiniciar a música e a ambiência.
+    const retry = createMixer();
+    failNext = true;
+    retry.unlock();
+    retry.play("pick", 1);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(retry.effectsReady(), false);
+    assert.deepEqual([decoded, played, loops], [6, 2, 9]);
+    retry.unlock();
+    retry.unlock();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(retry.effectsReady(), true);
+    assert.deepEqual([decoded, played, loops], [7, 3, 9]);
   } finally {
     for (const [key, desc] of previous) {
       if (desc) Object.defineProperty(globalThis, key, desc);

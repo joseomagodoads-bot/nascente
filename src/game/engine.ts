@@ -43,7 +43,8 @@ import { Vfx } from "@/game/vfx";
 import { BREATH, Swimmer } from "@/game/swim";
 import { Pool, SURFACE } from "@/game/water";
 import { Crack } from "@/game/crack";
-import { Flow } from "@/game/flow";
+import { Flow, MAX_SPRINGS } from "@/game/flow";
+import { lineOfSight } from "@/game/monster-mind";
 import { DEFS, MATTER } from "@/game/blocks";
 import { Portals, portalExit, type Portal } from "@/game/portals";
 import { ORES } from "@/game/ores";
@@ -453,6 +454,7 @@ export class NascenteEngine {
       save,
       audio: this.audio,
       hero: this.player,
+      immersed: (x, y, z) => this.swim.immersed(x, y, z),
       bait: (x, z) => this.combat?.arts.bait(x, z) ?? null,
       noise: () => (this.player.poseT > 0 || this.player.rollT > 0 || this.sprinting ? 1.6 : Math.min(1, this.planar / RUN_SPEED)),
       hurtHero: (amount, by, soft, source) => this.hurtPlayer(amount, by, soft, undefined, source),
@@ -488,7 +490,7 @@ export class NascenteEngine {
       splash: (x, z, power) => this.splash(x, z, power),
       bubbles: (n) => this.bubbles(n),
       choke: (part) => this.hurtPlayer(this.player.maxHp * part, null, true, "A água"),
-    });
+    }, this.flow);
     this.dress();
 
     this.vfx = new Vfx(this.scene, false);
@@ -568,6 +570,7 @@ export class NascenteEngine {
       soul: () => this.save.soul,
       arm: () => this.arm,
       pace: () => this.planar,
+      immersed: (x, y, z) => this.swim.immersed(x, y, z),
       canReach: (m) => Math.abs(this.player.y - m.y - m.alt) < 1.65 && this.inSight(m),
       hurtMob: (m, dmg, kx, kz, basic, heavy) => this.hurtMob(m, dmg, kx, kz, basic, heavy),
       pushMob: (m, dx, dz) => this.pushMob(m, dx, dz),
@@ -1228,7 +1231,9 @@ export class NascenteEngine {
     p.z = p.oz = z;
     p.y = this.world.standY(x, z) ?? this.world.floorY(x, z, MAX_Y - 1);
     // Lugar com água: aparece boiando, não no fundo.
-    if (this.world.isWater(Math.floor(x), Math.floor(p.y + 1.4), Math.floor(z))) p.y = Math.max(p.y, SURFACE - 1.4);
+    const surface = this.world.waterSurface(x, p.y, z);
+    if (surface !== null && !this.world.solid(Math.floor(x), Math.floor(surface + 0.45), Math.floor(z)))
+      p.y = Math.max(p.y, surface - 1.36 * p.visual / 1.08);
     p.oy = p.y;
     p.vy = 0;
     p.lift = 0;
@@ -1287,6 +1292,7 @@ export class NascenteEngine {
     if (this.edge("Space")) this.req.jump = true;
     if (this.edge("ShiftLeft") || this.edge("ShiftRight")) this.req.dodge = true;
     if (this.edge("KeyB")) this.req.build = true;
+    if (this.build && this.edge("KeyU")) this.selectBlock(WATER_BLOCK);
     if (this.edge("KeyX")) this.req.brk = true;
     if (this.edge("KeyG")) this.req.place = true;
     if (this.edge("KeyR")) this.req.lock = true;
@@ -1508,8 +1514,8 @@ export class NascenteEngine {
   }
 
   private splash(x: number, z: number, power: number) {
-    const y = SURFACE + 0.05;
-    this.pool.ripple(x, z, power);
+    const y = this.swim.surface + 0.05;
+    if (Math.abs(this.swim.surface - SURFACE) < 0.01) this.pool.ripple(x, z, power);
     if (power < 0.5) {
       this.bursts.emit(x, y, z, { n: 2, color: FOAM, size: 0.1, speed: 0.7, up: 1.1, life: 0.4, spread: 0.3, fall: 6 });
       return;
@@ -1586,8 +1592,6 @@ export class NascenteEngine {
       // Manche até a metade anda; cheio corre.
       const pace = inp.len === 0 ? 0 : inp.len < 0.55 ? 0.36 : 0.36 + ((inp.len - 0.55) / 0.45) * 0.64;
       let max = RUN_SPEED * race.spd * this.combat.speed * (1 - Math.min(0.45, this.swim.sub * 0.4)) * this.horde.drag();
-      const stream = this.flow.look(p.x, p.y + 0.2, p.z);
-      if (stream) max *= 0.68;
       if (this.sprinting) max *= SPRINT;
       // Travado no alvo, recuar e andar de lado é mais lento que avançar.
       else if (foe) max *= 0.74 + Math.max(0, inp.y) * 0.2 - Math.max(0, -inp.y) * 0.12;
@@ -1630,7 +1634,7 @@ export class NascenteEngine {
       p.pushZ *= drag;
     }
     // A correnteza empurra quem está nela.
-    const current = this.flow.look(p.x, p.y + 0.2, p.z);
+    const current = this.swim.current();
     if (current && p.rollT <= 0) this.slide(p, current.dx * 1.3 * dt, current.dz * 1.3 * dt, HERO_R);
     this.planar = Math.hypot(p.x - ox, p.z - oz) / dt;
     this.turn += (wrapAngle(p.yaw - oldYaw) / dt - this.turn) * Math.min(1, dt * 9);
@@ -1648,7 +1652,7 @@ export class NascenteEngine {
       this.stepSide = side;
       if (this.planar > 0.55 && old !== p.phase && !p.dead && p.grounded && p.rollT <= 0) {
         const fx = Math.floor(p.x), fy = Math.floor(p.y), fz = Math.floor(p.z);
-        this.audio.step(current || this.world.isWater(fx, fy, fz)
+        this.audio.step(current || this.swim.immersed(p.x, p.y, p.z)
           ? "agua" : MATTER[this.world.cell(fx, fy - 1, fz)] ?? "terra", this.sprinting);
       }
       if (this.planar > 3.5 && old !== p.phase) this.dust(1);
@@ -1667,7 +1671,10 @@ export class NascenteEngine {
     // A queda d'água segura o corpo, e pular dentro dela faz subir.
     if (current?.fall) p.vy = this.held("Space") || this.holdJump ? 3.6 : Math.max(p.vy, -4.5);
     p.y += p.vy * dt;
-    if (p.vy > 0 && this.world.solid(Math.floor(p.x), Math.floor(p.y + 1.85), Math.floor(p.z))) p.vy = 0;
+    if (p.vy > 0 && this.world.solid(Math.floor(p.x), Math.floor(p.y + 1.85), Math.floor(p.z))) {
+      p.y -= p.vy * dt;
+      p.vy = 0;
+    }
     const g = this.world.floorY(p.x, p.z, p.y + 0.5, true);
     if (p.y <= g) {
       p.y = g;
@@ -1941,7 +1948,8 @@ export class NascenteEngine {
   /** Monstro caçando ou colado: o botão volta a ser de luta. */
   private foeNear() {
     const p = this.player;
-    return this.mobs.some((m) => m.alive && m.team === "wild" && Math.hypot(m.x - p.x, m.z - p.z) < (m.aggro ? 9 : 4));
+    return this.mobs.some((m) => m.alive && m.team === "wild" && !this.horde.gone(m) &&
+      Math.abs(m.y + m.alt - p.y) < 3 && Math.hypot(m.x - p.x, m.z - p.z) < (m.aggro ? 9 : 4) && this.inSight(m));
   }
 
   /** Picareta no veio ou machado no tronco, se houver um na frente. */
@@ -2296,7 +2304,7 @@ export class NascenteEngine {
       if (dist - (m.boss ? m.scale * 0.5 : 0) > maxDist) continue;
       const dot = dist < 0.001 ? 1 : (dx * fx + dz * fz) / dist;
       const s = dist - dot * 1.5 - (m.boss ? 1.5 : 0);
-      if (s < score) {
+      if (s < score && Math.abs(m.y + m.alt - p.y) <= maxDist && this.inSight(m)) {
         score = s;
         best = m;
       }
@@ -2369,15 +2377,15 @@ export class NascenteEngine {
     const pz = Math.floor(p.z);
     const py = Math.floor(p.y);
     if (cell.x === px && cell.z === pz && (cell.y === py || cell.y === py + 1)) return this.refuse("Dê um passo para trás.");
-    const law = this.works.may("place", cell.x, cell.y, cell.z);
+    const law = this.works.may(this.block === WATER_BLOCK ? "water" : "place", cell.x, cell.y, cell.z);
     if (!law.ok) return this.refuse(law.why);
     if ((this.save.bag[this.block] ?? 0) <= 0) {
-      this.say("Sem blocos.");
+      this.say(this.block === WATER_BLOCK ? "Recolha água de um rio, lago ou nascente." : "Sem blocos.");
       return;
     }
     if (this.block === WATER_BLOCK) {
-      if (this.world.isWater(cell.x, cell.y, cell.z)) return;
-      if (!this.flow.add(cell.x, cell.y, cell.z)) return this.refuse("Você já despejou água demais. Recolha alguma nascente.");
+      if (this.flow.mine.size >= MAX_SPRINGS) return this.refuse("Recolha uma das suas nascentes primeiro.");
+      if (!this.flow.add(cell.x, cell.y, cell.z)) return this.refuse("Mire em um espaço livre e seco.");
       this.save.bag[this.block] -= 1;
       this.audio.splash(0.4);
       return;
@@ -2403,7 +2411,16 @@ export class NascenteEngine {
   }
 
   private excavation(): HudSnap["excavation"] {
-    if (!this.build || this.player.dead || !this.aimBreak) return null;
+    if (!this.build || this.player.dead) return null;
+    if (this.block === WATER_BLOCK) {
+      const source = this.aimBreak && this.waterKind(this.aimBreak);
+      const name = source === "player" ? "Sua nascente" : source === "natural" ? "Nascente" : source === "lake" ? "Água" : source === "stream" ? "Correnteza" : "Água";
+      const tool = source === "stream" ? "Siga até a nascente" : source
+        ? (this.touch ? "Toque em Recolher água" : "Clique para recolher")
+        : this.save.bag[WATER_BLOCK] ? (this.touch ? "Toque nas ondas para despejar" : "Botão direito para despejar") : "Mire em um rio, lago ou nascente";
+      return { name, tool, progress: 0, why: "" };
+    }
+    if (!this.aimBreak) return null;
     const { x, y, z } = this.aimBreak;
     const material = this.world.cell(x, y, z);
     if (!material) return null;
@@ -2422,13 +2439,21 @@ export class NascenteEngine {
       this.dig = null;
       return;
     }
+    if (this.block === WATER_BLOCK) {
+      // Uma coleta por gesto. A mira antiga não pode render água nem iniciar escavação.
+      this.dig = null;
+      if (this.req.brk) {
+        if (this.aimBreak) this.scoop(this.aimBreak);
+        else this.refuse("Mire em um rio, lago ou nascente.");
+      }
+      return;
+    }
     const hold = this.holdDig || this.holdMain || this.held("KeyX");
     const cell = this.aimBreak;
     const d = this.dig;
     if (d && !sameDig(d, cell, this.world.cell(d.x, d.y, d.z), this.world.placed.get(cellKey(d.x, d.y, d.z)), this.save.gear)) this.dig = null;
     if (!this.dig && (this.req.brk || (hold && this.digWait <= 0)) && cell) {
       const p = this.player;
-      if (this.block === WATER_BLOCK && !this.world.solid(cell.x, cell.y, cell.z)) return this.scoop(cell);
       const law = this.works.may("dig", cell.x, cell.y, cell.z);
       if (!law.ok) {
         this.digWait = 0.9;
@@ -2556,13 +2581,21 @@ export class NascenteEngine {
     this.audio.portal();
   }
 
+  private waterKind({ x, y, z }: Cell) {
+    if (this.world.isWater(x, y, z)) return "lake";
+    if (this.world.solid(x, y, z)) return null;
+    return this.flow.source(x, y, z) ?? (this.flow.look(x, y, z) ? "stream" : null);
+  }
+
   /** Com a água na mão, tirar enche a mochila em vez de cavar. */
   private scoop(cell: Cell) {
-    this.digWait = 0.3;
-    const law = this.works.may("place", cell.x, cell.y, cell.z);
+    const kind = this.waterKind(cell);
+    if (!kind) return this.refuse("Mire em um rio, lago ou nascente.");
+    if (kind === "stream") return this.refuse("Siga a correnteza até a nascente.");
+    const law = this.works.may("water", cell.x, cell.y, cell.z);
     if (!law.ok) return this.refuse(law.why);
     if (countOf(this.save, "b:agua") >= STACK) return this.refuse("Pilha de água cheia.");
-    this.flow.take(cell.x, cell.y, cell.z);
+    if (kind === "player" && !this.flow.take(cell.x, cell.y, cell.z)) return;
     this.works.gain("b:agua", 1, cell.x + 0.5, cell.y + 1, cell.z + 0.5);
     this.audio.splash(0.3);
   }
@@ -2570,7 +2603,8 @@ export class NascenteEngine {
   /** Água que corre: malha, respingo no pé da queda e som. */
   private runFlow(dt: number, x: number, y: number, z: number) {
     this.flow.update(x, z, this.t, dt);
-    let loud = 0;
+    const current = this.swim.current();
+    let loud = current ? 0.14 * Math.min(1, Math.hypot(current.dx, current.dz)) : 0;
     for (const f of this.flow.feet) {
       const d = Math.hypot(f.x - x, f.y - y, f.z - z);
       if (d > 26) continue;
@@ -2675,7 +2709,7 @@ export class NascenteEngine {
     else this.ghost.visible = false;
     if (this.dig) this.crack.show(this.dig.x, this.dig.y, this.dig.z, this.dig.progress);
     else this.crack.hide();
-    const law = this.build && this.aimPlace ? this.works.may("place", this.aimPlace.x, this.aimPlace.y, this.aimPlace.z) : null;
+    const law = this.build && this.aimPlace ? this.works.may(this.block === WATER_BLOCK ? "water" : "place", this.aimPlace.x, this.aimPlace.y, this.aimPlace.z) : null;
     this.denied = law && !law.ok ? law.why : "";
     this.works.draw(dt, this.t, this.build);
     if (this.ghost.visible && this.aimPlace) {
@@ -2786,7 +2820,7 @@ export class NascenteEngine {
   /** A lente está debaixo d'água? */
   private sunk() {
     const c = this.camera.position;
-    return c.y < SURFACE && this.world.isWater(Math.floor(c.x), Math.floor(c.y), Math.floor(c.z));
+    return this.swim.immersed(c.x, c.y, c.z);
   }
 
   private placeCamera(dt: number, x: number, y: number, z: number) {
@@ -2850,12 +2884,17 @@ export class NascenteEngine {
     this.look.set(this.eye.x, this.eye.y + 0.12, this.eye.z);
     // Na água a lente fica do mesmo lado da superfície que o herói, nunca cortada ao meio.
     const s = this.swim;
-    const dive = s.afloat && y < SURFACE - 2.1;
+    const dive = s.afloat && y < s.surface - 2.1;
     this.camDip += ((dive ? 1 : 0) - this.camDip) * ease(5);
-    if (s.sub > 0.1 && this.world.isWater(Math.floor(this.camera.position.x), WATER - 1, Math.floor(this.camera.position.z))) {
-      const c = this.camera.position;
-      if (this.camDip > 0.02 && c.y > SURFACE - 0.3) c.y += (SURFACE - 0.3 - c.y) * this.camDip;
-      else if (this.camDip < 0.5 && c.y < SURFACE + 0.25) c.y += (SURFACE + 0.25 - c.y) * (1 - this.camDip * 2);
+    if (s.sub > 0.1) {
+      const lens = this.camera.position;
+      const top = this.world.waterSurface(lens.x, Math.floor(s.surface), lens.z);
+      if (top !== null && Math.abs(top - s.surface) < 0.1) {
+        let nextY = lens.y;
+        if (this.camDip > 0.02 && lens.y > top - 0.3) nextY += (top - 0.3 - lens.y) * this.camDip;
+        else if (this.camDip < 0.5 && lens.y < top + 0.25) nextY += (top + 0.25 - lens.y) * (1 - this.camDip * 2);
+        if (nextY !== lens.y && !this.nearWall(lens.x, nextY, lens.z)) lens.y = nextY;
+      }
     }
     this.lockBlend += ((foe ? 1 : 0) - this.lockBlend) * ease(5);
     if (foe) this.lockAt.set(foe.mesh.position.x, Math.max(foe.y, foe.mesh.position.y) + tall * 0.55, foe.mesh.position.z);
@@ -2974,14 +3013,9 @@ export class NascenteEngine {
 
   private inSight(m: Mob) {
     const p = this.player;
-    const y0 = p.y + 1.5;
-    const y1 = m.y + m.crown * m.scale * 0.7;
-    const n = Math.ceil(Math.hypot(m.x - p.x, m.z - p.z) / 0.4);
-    for (let i = 1; i < n; i++) {
-      const u = i / n;
-      if (this.world.wall(Math.floor(p.x + (m.x - p.x) * u), Math.floor(y0 + (y1 - y0) * u), Math.floor(p.z + (m.z - p.z) * u))) return false;
-    }
-    return true;
+    return lineOfSight(this.world,
+      { x: p.x, y: p.y + 1.5 * p.visual / 1.08, z: p.z },
+      { x: m.x, y: m.y + m.alt + m.crown * m.scale * 0.7, z: m.z });
   }
 
   /** `side`: 0 pega o mais central; -1 ou 1 pega o vizinho daquele lado da tela. */
@@ -3092,7 +3126,7 @@ export class NascenteEngine {
       const z = Math.floor(o.z + d.z * t);
       if (y < 0 || y >= MAX_Y) break;
       // Com a água na mão a mira para nela; com bloco, atravessa.
-      const wet = this.block === WATER_BLOCK && last !== null && (this.world.isWater(x, y, z) || this.flow.look(x, y, z)?.level === 8);
+      const wet = this.block === WATER_BLOCK && last !== null && this.swim.immersed(x, o.y + d.y * t, z);
       if (wet || this.world.solid(x, y, z)) {
         this.aimBreak = { x, y, z };
         this.aimPlace = last;
@@ -3511,7 +3545,7 @@ export class NascenteEngine {
       zone: this.works.zone(),
       hasPlot: this.works.mine() !== null,
       denied: this.build ? this.denied : "",
-      swim: !this.swim.afloat || p.dead ? "" : this.swim.below ? "fundo" : "tona",
+      swim: p.dead ? "" : this.swim.below ? "fundo" : this.swim.afloat ? "tona" : "",
       breath: this.swim.breath / BREATH,
       rift: this.rift > 0 ? Math.min(1, this.rift / 1.5) : 0,
       aimAt: p.dead ? "" : this.sightOn,

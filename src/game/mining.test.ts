@@ -140,3 +140,36 @@ test("carvoaria, fundição e reciclagem conservam as quantidades e não duplica
     assert.equal(countOf(s, id), 0);
   assert.equal(countOf(s, "barra_cobre"), 2);
 });
+
+test("arma antiga sem reforço e contador de forja incompleto não invalidam as próximas armas", async () => {
+  const { weaponStats } = await import("./gear.ts");
+  const g = readGear(JSON.parse('{"weapons":[{"id":1,"family":"espada","metal":"ferro","quality":1}],"equipped":1}'));
+  assert.ok(Number.isFinite(weaponStats(g.weapons[0]).dmg));
+  assert.equal(g.equipped, 1);
+  assert.equal(g.nextWeapon, 2);
+});
+
+test("o conserto ou encantamento durante a escavação atualiza a velocidade da ferramenta de pedra", () => {
+  const g = emptyGear();
+  g.tools.picareta = 1;
+  g.wear.picareta = TOOL_LIFE[1];
+  const c = {x: 1, y: 2, z: 3};
+  const d = { ...c, plan: digPlan(g, M.STONE), beat: 0, progress: 0.5 };
+  assert.ok(sameDig(d, c, M.STONE, undefined, g));
+  g.wear.picareta = 0;
+  assert.equal(sameDig(d, c, M.STONE, undefined, g), false);
+  d.plan = digPlan(g, M.STONE);
+  g.charms.picareta.presteza = 1;
+  assert.equal(sameDig(d, c, M.STONE, undefined, g), false);
+});
+
+test("migrar o mapa devolve todos os componentes das estações, inclusive com barras acima da pilha", async () => {
+  const { leaveWorld } = await import("./gear.ts");
+  const s = pack();
+  s.gear.stations.push({ kind: "bigorna", x: 0, y: 0, z: 0 });
+  give(s, "barra_ferro", STACK - 1);
+  leaveWorld(s);
+  assert.equal(countOf(s, "barra_ferro"), STACK + 4);
+  assert.equal(give(s, "barra_ferro", 1), 0);
+  assert.equal(give(s, "barra_ferro", -5), -5);
+});

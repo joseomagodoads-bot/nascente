@@ -1,7 +1,7 @@
-import { SAVE_KEY, loadSave, type Save } from "@/game/save";
+import { SAVE_KEY, EDITS_KEY, unpackSave, type Save } from "@/game/save";
 
 // As três partes do save v1 precisam viajar juntas, inclusive ao repetir a mesma seed.
-const KEYS = [SAVE_KEY, "nascente-obras-v1", "nascente-mapa-v1"];
+const KEYS = [SAVE_KEY, EDITS_KEY, "nascente-mapa-v1"];
 const PREFIX = "nascente-copia-v1-";
 type Snapshot = (string | null)[];
 export type Archive = { key: string; seed: number; level: number; landmarks?: boolean; at: number };
@@ -41,7 +41,7 @@ export function worldShelf() {
     }
   }
   const current = snapshot();
-  const save = loadSave();
+  const save = unpackSave(current[0], current[1]);
   if (current[0] !== null && !save) throw new Error("Não foi possível ler o mundo atual.");
   return { save, current, copies: copies.sort((a, b) => b.at - a.at) };
 }
@@ -69,14 +69,14 @@ export function switchWorld(current: Snapshot, next: Save | Archive, sameWorld =
   if (snapshot().some((part, i) => part !== current[i])) {
     throw new Error("Outra aba mudou o mundo. Reabra o jogo para continuar.");
   }
+  const save = unpackSave(incoming[0], incoming[1]);
+  if (!save || save.seed !== next.seed) throw new Error("Não foi possível abrir este mundo.");
   let at = Date.now();
   while (localStorage.getItem(PREFIX + at) !== null) at++;
   const backup = PREFIX + at;
   if (current[0] !== null) localStorage.setItem(backup, JSON.stringify(current));
   try {
     write(incoming);
-    const save = loadSave();
-    if (!save || save.seed !== next.seed) throw new Error("Não foi possível abrir este mundo.");
     if ("key" in next) localStorage.removeItem(next.key);
     return save;
   } catch (e) {

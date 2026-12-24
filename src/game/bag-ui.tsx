@@ -68,6 +68,7 @@ export function BagPanel({ engine, start = "mochila", onClose }: { engine: Nasce
     <div className="absolute inset-0 z-40 flex sm:items-center sm:justify-center sm:bg-bg/55 sm:p-6" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         role="dialog"
+        inert={!!forging}
         aria-label="Mochila"
         className="safe-t safe-b flex h-full w-full flex-col bg-bg sm:h-[min(660px,100%)] sm:max-w-[820px] sm:rounded-md sm:border sm:border-[#80613f] sm:!pt-0 sm:!pb-0"
       >
@@ -140,7 +141,10 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
   const [hover, setHover] = useState<Pick | null>(null);
   const items = ITEMS.filter((i) => (group === "tudo" || i.group === group) && countOf(save, i.id) > 0);
   const weapons = group === "tudo" || group === "arma" ? [...gear.weapons].sort((a, b) => weaponStats(b).dmg - weaponStats(a).dmg) : [];
-  const shown = hover ?? pick;
+  // Uma peça selecionada continua em foco enquanto o mouse atravessa a grade.
+  const selected = pick?.kind === "weapon" && !weapons.some((w) => w.id === pick.id) ? null : pick;
+  const shown = selected ?? hover;
+  const equipped = works.equipped()?.id;
   const same = (p: Pick) => pick?.kind === p.kind && pick.id === p.id;
 
   const slot = (p: Pick, key: string, label: string, icon: ReactNode, corner: ReactNode, mark = false) => (
@@ -186,7 +190,7 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
         </div>
         <div className="mt-2 grid grid-cols-3 pb-1 lg:flex lg:justify-between">
           {GROUPS.map((g) => (
-            <button key={g.id} type="button" aria-pressed={group === g.id} onClick={() => setGroup(g.id)} className={chip(group === g.id)}>
+            <button key={g.id} type="button" aria-pressed={group === g.id} onClick={() => { setGroup(g.id); setPick(null); setHover(null); }} className={chip(group === g.id)}>
               {g.name}
             </button>
           ))}
@@ -199,7 +203,7 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
               weaponName(w, works.held()),
               <WeaponIcon family={w.family} color={hex(metalColor(w.metal))} />,
               <span style={{ color: QUALITY[w.quality].color }}>{w.plus ? `+${w.plus}` : "◆"}</span>,
-              gear.equipped === w.id,
+              equipped === w.id,
             ),
           )}
           {items.map((i) => slot({ kind: "item", id: i.id }, i.id, `${i.name}, ${countOf(save, i.id)}`, <ItemIcon item={i} />, countOf(save, i.id)))}
@@ -229,7 +233,8 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
   if (pick.kind === "weapon") {
     const w = save.gear.weapons.find((q) => q.id === pick.id);
     if (!w) return <p className="text-sm text-muted">Escolha um item para ver o que ele faz.</p>;
-    const held = save.gear.equipped === w.id;
+    const held = works.equipped()?.id === w.id;
+    const fits = works.family() === w.family;
     const s = weaponStats(w);
     const cost = plusCost(w);
     return (
@@ -243,8 +248,8 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
         </p>
         <p className="mt-1 text-sm text-muted">{EDGE[w.metal].text}</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className={go} onClick={() => tell(engine.act((k) => k.equip(w.id)))}>
-            {held ? "Guardar" : "Equipar"}
+          <button type="button" className={go} disabled={!fits} onClick={() => tell(engine.act((k) => k.equip(w.id)))}>
+            {!fits ? "Incompatível com a classe" : held ? "Guardar" : "Equipar"}
           </button>
           {w.plus < PLUS_MAX && (
             <button type="button" className={act} disabled={!canPay(save, cost)} onClick={() => tell(engine.act((k) => k.reinforce(w.id), "forge"))}>
@@ -279,6 +284,14 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
         </div>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
+        {def.group === "bloco" && n > 0 && (
+          <button type="button" className={go} onClick={() => {
+            engine.selectBlock(blockIndex(def.id.slice(2) as BlockId));
+            tell({ok: true, text: def.name + " selecionado para construir."});
+          }}>
+            Selecionar bloco
+          </button>
+        )}
         {def.group === "uso" && def.id !== "reparo" && (
           <button type="button" className={go} disabled={n <= 0} onClick={() => tell(engine.use(def.id))}>
             Usar
@@ -479,7 +492,7 @@ function Craft({ engine, tell, onForge }: { engine: NascenteEngine; tell: Tell; 
                 )}
               </span>
               {open && (
-                <div className="flex w-full items-center justify-end gap-2 rounded-md bg-line/40 px-2 py-1 text-sm text-fg">
+                <div className="flex w-full flex-wrap items-center justify-end gap-2 rounded-md bg-line/40 px-2 py-1 text-sm text-fg">
                   <span className="mr-auto text-xs text-muted">Lotes</span>
                   <button type="button" aria-label="Diminuir quantidade" className={act} disabled={times <= 1} onClick={() => adjust(times - 1)}><Minus className="size-4" /></button>
                   <output className="min-w-6 text-center tabular-nums">{times}</output>
@@ -544,7 +557,8 @@ function Anvil({ recipe, engine, onDone, onCancel }: { recipe: Recipe; engine: N
     setMarks(next);
     if (next.length === BLOWS) {
       ended.current = true;
-      setTimeout(() => onDone(next.reduce((a, b) => a + b, 0) / BLOWS), 450);
+      // A forja termina neste toque. Fechar o painel não deixa uma cobrança pendente.
+      onDone(next.reduce((a, b) => a + b, 0) / BLOWS);
     }
   }
 
@@ -562,8 +576,8 @@ function Anvil({ recipe, engine, onDone, onCancel }: { recipe: Recipe; engine: N
 
   const metal = recipe.make.kind === "weapon" ? recipe.make.metal : "pedra";
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-bg/85 px-5">
-      <div className="w-full max-w-sm rounded-lg border border-line bg-bg px-5 py-5 text-center">
+    <div role="dialog" aria-modal="true" aria-label="Forjar arma" className="absolute inset-0 z-50 flex items-center justify-center bg-bg/85 p-3">
+      <div className="max-h-full w-full max-w-sm overflow-y-auto rounded-lg border border-line bg-bg px-5 py-5 text-center">
         <h3 className="font-display text-2xl text-fg">Bata no meio</h3>
         <p className="mt-1 text-sm text-muted">Três marteladas decidem a qualidade da peça de {metalName(metal).toLowerCase()}.</p>
         <div className="relative mt-6 h-12 overflow-hidden rounded-lg border border-line" style={{ background: "linear-gradient(90deg,#241d16,#5a2c14 30%,#d06a32 44%,#ffe2a8 50%,#d06a32 56%,#5a2c14 70%,#241d16)" }}>
@@ -579,7 +593,7 @@ function Anvil({ recipe, engine, onDone, onCancel }: { recipe: Recipe; engine: N
         <button type="button" onPointerDown={blow} onClick={(e) => e.detail === 0 && blow()} className="mt-4 h-16 w-full touch-none rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.98]">
           Martelar
         </button>
-        <button type="button" onClick={onCancel} disabled={marks.length > 0} className="mt-2 h-11 w-full text-sm text-muted disabled:opacity-0">
+        <button type="button" onClick={onCancel} className="mt-2 h-11 w-full text-sm text-muted">
           Desistir
         </button>
       </div>

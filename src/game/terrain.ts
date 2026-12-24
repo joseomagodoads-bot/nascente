@@ -4,10 +4,10 @@ import { bindBlockPixels } from "@/game/block-icon";
 import { makeBlockTextures, makeNoiseTexture, makeSprites, type BlockTextures } from "@/game/textures";
 import { Forge, jobId, work, type Job, type Made } from "@/game/forge";
 import ForgeCrew from "@/game/forge.worker?worker&inline";
-import { PAINT, TILE, meshChunk, type ChunkMeshes, type Mesh } from "@/game/mesher";
+import { PAINT, TILE, meshChunk, meshLowerWater, type ChunkMeshes, type Mesh } from "@/game/mesher";
 import { TEX } from "@/game/blocks";
 import { SITES } from "@/game/structures";
-import { POOL_STEP, SOAK, SOAK_HEAD, SURFACE, poolGeometry, waterMaterial } from "@/game/water";
+import { POOL_STEP, SOAK, SOAK_HEAD, SURFACE, WaterField, poolGeometry, waterMaterial } from "@/game/water";
 import { CAVE_TOP, CHUNK, WORLD, chunkId, chunkX, chunkZ, type World } from "@/game/world";
 
 /** Pontos do mapa em 1024 blocos: um a cada 4. */
@@ -73,6 +73,8 @@ export class Terrain {
   private readonly far: THREE.Material;
   readonly waterMat: THREE.ShaderMaterial;
   private readonly water: THREE.Mesh;
+  private readonly waterField = new WaterField();
+  private readonly channels: THREE.Mesh;
   private readonly beam: THREE.Mesh;
   private readonly near = new Map<number, THREE.Mesh[]>();
   /** Malhas do subsolo, feitas só quando o herói desce ou chega perto de uma boca. */
@@ -131,17 +133,20 @@ export class Terrain {
 
     const shared = {
       ...sky, uAlbedo: { value: this.tex.albedo }, uRelief: { value: this.tex.relief }, uSprites: { value: this.sprites }, uHero: hero, uLoaded: { value: this.loaded },
-      uRich: this.rich, uDepthTex: this.carved, uGrass: this.grassFar, uDepth: { value: this.depth },
+      uRich: this.rich, uDepthTex: this.carved, uGrass: this.grassFar, uDepth: { value: this.depth }, uWaterCells: { value: this.waterField.texture },
     };
     this.solid = blockMaterial(shared, false, false);
     this.tree = blockMaterial(shared, true, false);
     this.far = blockMaterial(shared, false, true);
     this.leaves = spriteMaterial(shared, true);
     this.grass = spriteMaterial(shared, false);
-    this.waterMat = waterMaterial(sky, this.depth, this.rich);
+    this.waterMat = waterMaterial(sky, this.depth, this.rich, this.loaded, this.waterField.texture);
     this.water = new THREE.Mesh(poolGeometry(), this.waterMat);
     this.water.frustumCulled = false;
     this.water.renderOrder = 8;
+    this.channels = new THREE.Mesh(new THREE.BufferGeometry(), this.waterMat);
+    this.channels.renderOrder = 8;
+    this.channels.visible = false;
 
     const holy = SITES[2];
     this.beam = new THREE.Mesh(
@@ -161,7 +166,7 @@ export class Terrain {
     this.beam.renderOrder = 9;
 
     this.group.add(this.sites);
-    scene.add(this.group, this.water, this.beam);
+    scene.add(this.group, this.water, this.channels, this.beam);
     // O minimapa usa o retrato do horizonte. O mapa grande pede só a janela aberta.
     for (const id of seen) this.seen.add(id);
     this.forge = new Forge(world, typeof Worker === "undefined" ? null : () => new ForgeCrew(), () => {
@@ -213,6 +218,7 @@ export class Terrain {
     this.plan(x, z);
     for (const id of this.wantNear.filter((i) => span(i, x, z) < 30)) this.now(this.nearJob(id));
     this.wantNear = this.wantNear.filter((i) => !this.near.has(i));
+    this.syncWater();
   }
 
   update(x: number, z: number, camera: THREE.Vector3, dt: number, y = 99) {
@@ -252,6 +258,7 @@ export class Terrain {
     for (const id of this.wantFar) reach = Math.min(reach, edgeOf(id, x, z));
     for (const id of this.tileBusy) reach = Math.min(reach, edgeOf(id, x, z));
     this.sight += (Math.max(40, reach) - this.sight) * (1 - Math.exp(-dt * (reach < this.sight ? 6 : 1.4)));
+    this.syncWater();
     this.water.position.set(Math.round(camera.x / POOL_STEP) * POOL_STEP, SURFACE, Math.round(camera.z / POOL_STEP) * POOL_STEP);
   }
 
@@ -503,7 +510,18 @@ export class Terrain {
     if (!again) this.mark(id, 0);
   }
 
+  private syncWater() {
+    if (!this.waterField.sync(this.world, this.near)) return;
+    const pos = meshLowerWater(this.world, this.near);
+    if (!pos.length && !this.channels.visible) return;
+    this.channels.geometry.dispose();
+    this.channels.geometry = new THREE.BufferGeometry();
+    this.channels.geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    this.channels.visible = pos.length > 0;
+  }
+
   private mark(id: number, v: number) {
+    this.waterField.touch(id);
     const data = this.loaded.image.data as Uint8Array;
     const i = (chunkX(id) & (LOOP - 1)) + (chunkZ(id) & (LOOP - 1)) * LOOP;
     if (data[i] === v) return;
@@ -579,9 +597,11 @@ export class Terrain {
   dispose() {
     this.forge.dispose();
     for (const o of [...this.group.children, ...this.sites.children]) (o as THREE.Mesh).geometry?.dispose();
-    this.scene.remove(this.group, this.water, this.beam);
+    this.scene.remove(this.group, this.water, this.channels, this.beam);
     for (const m of [this.solid, this.tree, this.leaves, this.grass, this.far, this.waterMat, this.beam.material as THREE.Material]) m.dispose();
     this.water.geometry.dispose();
+    this.channels.geometry.dispose();
+    this.waterField.texture.dispose();
     this.beam.geometry.dispose();
     this.tex.dispose();
     for (const t of [this.sprites, this.noise, this.loaded, this.depth]) t.dispose();

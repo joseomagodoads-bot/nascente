@@ -1,7 +1,7 @@
 import { DEFS, M, SPRITE, TEX, type Rgb } from "@/game/blocks";
 import { clamp, fbm, hash01, smooth, step01 } from "@/game/noise";
 import { CARVE, SITES, type Blueprint } from "@/game/structures";
-import { CAVE_TOP, CHUNK, MAX_Y, SPAWN_X, SPAWN_Z, WATER, type Chunk, type World } from "@/game/world";
+import { CAVE_TOP, CHUNK, MAX_Y, SPAWN_X, SPAWN_Z, WATER, WATER_GAP, cellAt, chunkId, type Chunk, type World } from "@/game/world";
 
 /** Malha pronta para virar BufferGeometry. As posições contam a partir de `at`, para não perder precisão longe do zero. */
 export type Mesh = {
@@ -564,6 +564,19 @@ function farFace(f: number, x0: number, y0: number, z0: number, x1: number, y1: 
 
 function farBox(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, m: number, t: Rgb, light: number, cx: number, cz: number) {
   for (let f = 0; f < 6; f++) if (f !== 3) farFace(f, x0, y0, z0, x1, y1, z1, m, t, light, cx, cz);
+}
+
+/** Superfícies livres em túneis, abaixo do plano dos rios e lagos. */
+export function meshLowerWater(world: World, near: ReadonlyMap<number, unknown>) {
+  const pos: number[] = [];
+  for (const key of world.flooded) {
+    const [x, y, z] = cellAt(key);
+    if (y >= WATER - 1 || !near.has(chunkId(x >> 4, z >> 4)) || !world.has(x, z)) continue;
+    if (!world.isWater(x, y, z) || world.solid(x, y + 1, z) || world.isWater(x, y + 1, z)) continue;
+    const h = y + 1 - WATER_GAP;
+    pos.push(x, h, z, x, h, z + 1, x + 1, h, z, x + 1, h, z, x, h, z + 1, x + 1, h, z + 1);
+  }
+  return new Float32Array(pos);
 }
 
 /** Pontos do retrato do mapa num quadro: um a cada 4 blocos. */
