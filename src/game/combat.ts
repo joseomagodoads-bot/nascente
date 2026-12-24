@@ -759,6 +759,7 @@ export class Combat {
     for (const b of this.buffs) steal += b.heal;
     if (id === "hemomante") steal += o.basic ? 0.12 + (1 - low) * 0.3 : 0.05;
     if (perk === "vampiro") steal += 0.06;
+    if (o.basic) steal += this.h.arm()?.thirst ?? 0;
     if (steal > 0) this.mend(dealt * steal, false);
     if (m.alive) {
       if (perk === "gelo") this.status(m, "slow", 1.6, src.power);

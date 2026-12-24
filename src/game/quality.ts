@@ -10,6 +10,8 @@ export type Tier = {
   detail: Detail;
   /** Relevo, brilho e reflexo nas superfícies e na água. */
   rich: boolean;
+  /** Relevo fundo nas texturas perto da câmera. */
+  carved: boolean;
   shadow: number;
   /** De quantos em quantos quadros a sombra é refeita. */
   every: number;
@@ -18,10 +20,10 @@ export type Tier = {
 };
 
 export const TIERS: Tier[] = [
-  { id: "alta", name: "Alta", detail: { near: 5, far: 336, lush: 1 }, rich: true, shadow: 2048, every: 1, dpr: 2 },
-  { id: "media", name: "Média", detail: { near: 4, far: 290, lush: 0.75 }, rich: true, shadow: 1536, every: 2, dpr: 1.75 },
-  { id: "leve", name: "Leve", detail: { near: 3, far: 220, lush: 0.45 }, rich: false, shadow: 1024, every: 2, dpr: 1.5 },
-  { id: "minima", name: "Mínima", detail: { near: 2, far: 160, lush: 0.22 }, rich: false, shadow: 1024, every: 3, dpr: 1 },
+  { id: "alta", name: "Alta", detail: { near: 5, far: 336, lush: 1 }, rich: true, carved: true, shadow: 2048, every: 1, dpr: 2 },
+  { id: "media", name: "Média", detail: { near: 4, far: 290, lush: 0.75 }, rich: true, carved: false, shadow: 1536, every: 2, dpr: 1.75 },
+  { id: "leve", name: "Leve", detail: { near: 3, far: 220, lush: 0.45 }, rich: false, carved: false, shadow: 1024, every: 2, dpr: 1.5 },
+  { id: "minima", name: "Mínima", detail: { near: 2, far: 160, lush: 0.22 }, rich: false, carved: false, shadow: 1024, every: 3, dpr: 1 },
 ];
 
 /** Degrau de partida de quem nunca jogou neste aparelho. O ajuste sobe ou desce dali. */

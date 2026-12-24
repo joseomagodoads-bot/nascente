@@ -10,6 +10,21 @@ export type ItemId = OreId | BarId | "fruta" | "pocao" | "pao" | "tonico" | `b:$
 
 export type ItemDef = { id: ItemId; name: string; color: number; group: "bloco" | "minerio" | "barra" | "uso"; text: string };
 
+const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
+  areia: "Cai se não tiver apoio embaixo. Vira vidro na forja.",
+  cascalho: "Cai se não tiver apoio embaixo. Aparece no leito dos rios e em bolsões na rocha.",
+  argila: "Fica no fundo dos rios. Vira ladrilho na forja.",
+  ardosia: "Rocha escura das camadas fundas.",
+  basalto: "Rocha do fundo do mundo e dos vulcões.",
+  vidro: "Deixa passar a luz e a vista.",
+  lanterna: "Ilumina em volta. A luz faz a curva, mas não atravessa parede.",
+  cristal: "Luz fria. Vem dos cristais do gelo e das cavernas fundas.",
+  cogumelo: "Luz verde das cavernas rasas.",
+  ametista: "Cresce dentro dos geodos, no fundo da terra. Brilha de leve.",
+  agua: "Mire num rio ou nascente e tire com ela na mão. Despejada, escorre e desce.",
+  magma: "Rocha quente do fundo do mundo. Ilumina de leve.",
+};
+
 export const ITEMS: ItemDef[] = [
   { id: "pao", name: "Pão de viagem", color: 0xe2a251, group: "uso", text: "Recupera 40% da vida. Feito por Rute na feira de Valdória." },
   { id: "tonico", name: "Tônico de hortelã", color: 0x5ccdaa, group: "uso", text: "Recupera 60% do fôlego. Vendido por Íris na feira de Valdória." },
@@ -29,7 +44,7 @@ export const ITEMS: ItemDef[] = [
     group: "barra",
     text: "Vira ferramenta ou arma na bigorna.",
   })),
-  ...BLOCKS.map((b): ItemDef => ({ id: `b:${b.id}`, name: b.name, color: b.color, group: "bloco", text: "Bloco de construção. Só vale no seu terreno." })),
+  ...BLOCKS.map((b): ItemDef => ({ id: `b:${b.id}`, name: b.name, color: b.color, group: "bloco", text: BLOCK_TEXT[b.id] ?? "Bloco de construção." })),
 ];
 
 export function itemDef(id: ItemId): ItemDef {
@@ -46,9 +61,9 @@ export const TOOL_KINDS: ToolKind[] = ["picareta", "machado", "pa"];
 
 export const TOOL_NAME: Record<ToolKind, string> = { picareta: "Picareta", machado: "Machado", pa: "Pá" };
 export const TOOL_TEXT: Record<ToolKind, string> = {
-  picareta: "Arranca minério e corta pedra.",
+  picareta: "Arranca minério e corta pedra. Nível maior quebra mais rápido.",
   machado: "Derruba árvore mais rápido.",
-  pa: "Cava terra e areia no seu terreno.",
+  pa: "Cava terra, areia, cascalho e argila.",
 };
 
 export type Metal = "pedra" | Exclude<OreId, "carvao">;
@@ -63,10 +78,41 @@ export function metalColor(m: Metal): number {
   return m === "pedra" ? 0x8d8a84 : ORES[m].color;
 }
 
+/** Golpes que cada nível aguenta antes de ficar gasto. O índice é o nível. */
+export const TOOL_LIFE = [0, 90, 180, 320, 620, 1000];
+
+/* ----------------------------- encantamentos --------------------------- */
+
+export type ToolCharm = "presteza" | "firmeza" | "fartura";
+export type ArmCharm = "fio" | "impeto" | "sede";
+export type CharmId = ToolCharm | ArmCharm;
+export const CHARM_MAX = 3;
+export const ROMAN = ["", "I", "II", "III"];
+
+export const CHARMS: Record<CharmId, { name: string; text: string; on: ToolKind[] | "arma" }> = {
+  presteza: { name: "Presteza", text: "Trabalha 35% mais rápido por nível.", on: ["picareta", "machado", "pa"] },
+  firmeza: { name: "Firmeza", text: "Gasta bem menos: metade no nível I, um quarto no III.", on: ["picareta", "machado", "pa"] },
+  fartura: { name: "Fartura", text: "Chance de minério a mais, 25% por nível.", on: ["picareta"] },
+  fio: { name: "Fio", text: "5% mais dano por nível.", on: "arma" },
+  impeto: { name: "Ímpeto", text: "Golpeia 4% mais rápido por nível.", on: "arma" },
+  sede: { name: "Sede", text: "O golpe comum devolve 2% do dano em vida por nível.", on: "arma" },
+};
+export const CHARM_IDS = Object.keys(CHARMS) as CharmId[];
+
+/** Estantes em volta da mesa que cada nível pede. */
+export const CHARM_SHELVES = [0, 0, 4, 8];
+
+export function charmCost(level: number): Cost {
+  return [["b:ametista", level * 2], ["barra_ouro", level]];
+}
+
+const SOFT: BlockId[] = ["terra", "areia", "cascalho", "argila", "neve", "musgo"];
+const WOODEN: BlockId[] = ["madeira", "tronco", "folhas", "estante", "enxaimel", "feno", "lanterna"];
 /** Ferramenta que corta cada bloco do chão. */
 export function diggerFor(block: number): ToolKind {
   const id = BLOCKS[block]?.id;
-  return id === "terra" || id === "areia" ? "pa" : "picareta";
+  if (id && WOODEN.includes(id)) return "machado";
+  return id && SOFT.includes(id) ? "pa" : "picareta";
 }
 
 /* -------------------------------- armas ------------------------------- */
@@ -152,20 +198,23 @@ export const EDGE: Record<Metal, Edge> = {
 
 export const WEAPON_METALS = Object.keys(EDGE) as Metal[];
 
-export type Weapon = { id: number; family: Family; metal: Metal; quality: number; plus: number };
-export type Arm = { dmg: number; speed: number; color: number; glow: number; perk: Perk };
+export type Weapon = { id: number; family: Family; metal: Metal; quality: number; plus: number; charm?: { id: ArmCharm; level: number } };
+/** `thirst` é a parte do dano que volta como vida. */
+export type Arm = { dmg: number; speed: number; color: number; glow: number; perk: Perk; thirst: number };
 
 export const PLUS_MAX = 5;
 
 export function weaponStats(w: Weapon): Arm {
   const e = EDGE[w.metal];
+  const charm = (id: ArmCharm) => (w.charm?.id === id ? w.charm.level : 0);
   const shines = w.metal !== "pedra" && ORES[w.metal].glow;
   return {
-    dmg: e.dmg * QUALITY[w.quality].mul * (1 + w.plus * 0.06),
-    speed: e.speed,
+    dmg: e.dmg * QUALITY[w.quality].mul * (1 + w.plus * 0.06) * (1 + charm("fio") * 0.05),
+    speed: e.speed * (1 + charm("impeto") * 0.04),
     color: metalColor(w.metal),
-    glow: Math.min(1, (shines ? 0.3 : 0) + w.plus * 0.08),
+    glow: Math.min(1, (shines ? 0.3 : 0) + w.plus * 0.08 + (w.charm ? 0.2 : 0)),
     perk: e.perk,
+    thirst: charm("sede") * 0.02,
   };
 }
 
@@ -177,8 +226,8 @@ export function weaponName(w: Weapon, held: ClassWeapon): string {
 
 /* ------------------------------- receitas ------------------------------ */
 
-export type StationKind = "bancada" | "forja" | "bigorna";
-export const STATION_NAME: Record<StationKind, string> = { bancada: "Bancada", forja: "Forja", bigorna: "Bigorna" };
+export type StationKind = "bancada" | "forja" | "bigorna" | "mesa";
+export const STATION_NAME: Record<StationKind, string> = { bancada: "Bancada", forja: "Forja", bigorna: "Bigorna", mesa: "Mesa de encantar" };
 
 export type Cost = [ItemId, number][];
 export type Make =
@@ -187,7 +236,7 @@ export type Make =
   | { kind: "weapon"; metal: Metal }
   | { kind: "station"; station: StationKind };
 
-export type Recipe = { id: string; at: StationKind; tab: "ferramentas" | "armas" | "fundir" | "casa"; make: Make; cost: Cost };
+export type Recipe = { id: string; at: StationKind; tab: "ferramentas" | "armas" | "fundir" | "blocos" | "casa"; make: Make; cost: Cost };
 
 const metalCost = (m: Metal, n: number): Cost => (m === "pedra" ? [["b:pedra", n * 2]] : [[`barra_${m}`, n]]);
 
@@ -225,17 +274,71 @@ function buildRecipes(): Recipe[] {
       cost: [[id, 2], ["carvao", ORES[id].need > 3 ? 2 : 1]],
     });
   }
+  const block = (id: BlockId, n: number, at: StationKind, cost: Cost) => out.push({ id: `b_${id}`, at, tab: "blocos", make: { kind: "item", id: `b:${id}`, n }, cost });
+  block("vidro", 4, "forja", [["b:areia", 4], ["carvao", 1]]);
+  block("ladrilho", 4, "forja", [["b:argila", 4], ["carvao", 1]]);
+  block("telha_vermelha", 4, "forja", [["b:argila", 3], ["b:terra", 1], ["carvao", 1]]);
+  block("telha_azul", 4, "forja", [["b:argila", 3], ["b:ardosia", 1], ["carvao", 1]]);
+  block("lanterna", 2, "bancada", [["b:madeira", 2], ["carvao", 1]]);
+  block("pedra_lavrada", 4, "bancada", [["b:pedra", 4]]);
+  block("pedra_polida", 4, "bancada", [["b:pedra", 2], ["b:andesito", 2]]);
+  block("pedra_musgosa", 4, "bancada", [["b:pedra", 3], ["b:musgo", 1]]);
+  block("pedra_esculpida", 2, "bancada", [["b:pedra_lavrada", 2]]);
+  block("pedregulho", 4, "bancada", [["b:pedra", 3], ["b:cascalho", 1]]);
+  block("ardosia_lavrada", 4, "bancada", [["b:ardosia", 4]]);
+  block("arenito_lavrado", 4, "bancada", [["b:arenito", 4]]);
+  block("tronco", 2, "bancada", [["b:madeira", 4]]);
+  block("folhas", 4, "bancada", [["b:madeira", 1], ["fruta", 1]]);
+  block("feno", 4, "bancada", [["b:folhas", 4]]);
+  block("estante", 2, "bancada", [["b:madeira", 6]]);
+  block("reboco", 4, "bancada", [["b:areia", 2], ["b:calcario", 2]]);
+  block("enxaimel", 4, "bancada", [["b:reboco", 3], ["b:madeira", 1]]);
+  block("bloco_cobre", 2, "bigorna", [["barra_cobre", 2]]);
+  block("bloco_ferro", 2, "bigorna", [["barra_ferro", 2]]);
+  block("bloco_ouro", 2, "bigorna", [["barra_ouro", 2]]);
   out.push(
-    { id: "tijolo", at: "forja", tab: "fundir", make: { kind: "item", id: "b:tijolo", n: 4 }, cost: [["b:terra", 4], ["carvao", 1]] },
+    { id: "tijolo", at: "forja", tab: "blocos", make: { kind: "item", id: "b:tijolo", n: 4 }, cost: [["b:terra", 4], ["carvao", 1]] },
     { id: "pocao", at: "bancada", tab: "casa", make: { kind: "item", id: "pocao", n: 1 }, cost: [["fruta", 3]] },
     { id: "c_bancada", at: "bancada", tab: "casa", make: { kind: "station", station: "bancada" }, cost: [["b:madeira", 10]] },
     { id: "c_forja", at: "bancada", tab: "casa", make: { kind: "station", station: "forja" }, cost: [["b:pedra", 16], ["carvao", 4]] },
     { id: "c_bigorna", at: "bancada", tab: "casa", make: { kind: "station", station: "bigorna" }, cost: [["barra_ferro", 5]] },
+    { id: "c_mesa", at: "bancada", tab: "casa", make: { kind: "station", station: "mesa" }, cost: [["b:obsidiana", 4], ["b:ametista", 2], ["b:estante", 1]] },
   );
   return out;
 }
 
 export const RECIPES = buildRecipes();
+
+/** Conserto: a parte do metal que se gastou, com no mínimo uma peça. */
+export function mendCost(g: Gear, tool: ToolKind): Cost {
+  const m = TOOL_METALS[g.tools[tool]];
+  const part = g.wear[tool] / TOOL_LIFE[g.tools[tool]];
+  if (!m || part <= 0) return [];
+  return m === "pedra" ? [["b:pedra", 1]] : [[`barra_${m}`, Math.max(1, Math.ceil(part * 2))]];
+}
+
+/** Quanto resta da ferramenta, de 0 a 1. */
+export function toolLeft(g: Gear, tool: ToolKind): number {
+  const life = TOOL_LIFE[g.tools[tool]];
+  return life ? Math.max(0, 1 - g.wear[tool] / life) : 0;
+}
+
+/** Ferramenta gasta não some: trabalha como a de pedra, e na metade do ritmo, até o conserto. */
+export function toolLevel(g: Gear, tool: ToolKind): number {
+  return toolLeft(g, tool) > 0 ? g.tools[tool] : Math.min(1, g.tools[tool]);
+}
+
+/** Uma batida. Devolve "gasta" na hora em que ela acaba, "fraca" quando passa de 90%. */
+export function wearTool(g: Gear, tool: ToolKind, roll = Math.random()): "gasta" | "fraca" | null {
+  const life = TOOL_LIFE[g.tools[tool]];
+  if (!life || g.wear[tool] >= life) return null;
+  const firm = g.charms[tool].firmeza ?? 0;
+  if (firm && roll >= 1 / (1 + firm)) return null;
+  const had = g.wear[tool];
+  g.wear[tool] = had + 1;
+  if (had + 1 >= life) return "gasta";
+  return had < life * 0.9 && had + 1 >= life * 0.9 ? "fraca" : null;
+}
 
 export function plusCost(w: Weapon): Cost {
   return [...metalCost(w.metal, 1 + w.plus), ["carvao", 1 + w.plus]];
@@ -256,6 +359,9 @@ export type Gear = {
   me: string;
   items: Partial<Record<ItemId, number>>;
   tools: Record<ToolKind, number>;
+  /** Batidas que cada ferramenta já levou. */
+  wear: Record<ToolKind, number>;
+  charms: Record<ToolKind, Partial<Record<ToolCharm, number>>>;
   weapons: Weapon[];
   equipped: number;
   nextWeapon: number;
@@ -271,6 +377,8 @@ export function emptyGear(): Gear {
     me: `p${Math.random().toString(36).slice(2, 10)}`,
     items: { fruta: 2 },
     tools: { picareta: 0, machado: 0, pa: 0 },
+    wear: { picareta: 0, machado: 0, pa: 0 },
+    charms: { picareta: {}, machado: {}, pa: {} },
     weapons: [],
     equipped: -1,
     nextWeapon: 1,
@@ -290,6 +398,8 @@ export function readGear(raw: Partial<Gear> | undefined): Gear {
     me: typeof raw.me === "string" && raw.me ? raw.me : base.me,
     items: raw.items && typeof raw.items === "object" ? raw.items : base.items,
     tools: { ...base.tools, ...raw.tools },
+    wear: { ...base.wear, ...raw.wear },
+    charms: { ...base.charms, ...raw.charms },
     weapons: list(raw.weapons, base.weapons).filter((w) => w && EDGE[w.metal] && QUALITY[w.quality] && FAMILY_NAME[w.family]),
     equipped: typeof raw.equipped === "number" ? raw.equipped : -1,
     nextWeapon: typeof raw.nextWeapon === "number" ? raw.nextWeapon : 1,

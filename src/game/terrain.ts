@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import type { SkyUniforms } from "@/game/atmosphere";
+import { bindBlockPixels } from "@/game/block-icon";
 import { makeBlockTextures, makeNoiseTexture, makeSprites, type BlockTextures } from "@/game/textures";
 import { Forge, jobId, work, type Job, type Made } from "@/game/forge";
 import ForgeCrew from "@/game/forge.worker?worker&inline";
 import { PAINT, TILE, meshChunk, type ChunkMeshes, type Mesh } from "@/game/mesher";
+import { TEX } from "@/game/blocks";
 import { SITES } from "@/game/structures";
-import { SOAK, SOAK_HEAD, SURFACE, waterMaterial } from "@/game/water";
+import { POOL_STEP, SOAK, SOAK_HEAD, SURFACE, poolGeometry, waterMaterial } from "@/game/water";
 import { CAVE_TOP, CHUNK, WORLD, chunkId, chunkX, chunkZ, type World } from "@/game/world";
 
 /** Pontos do mapa em 1024 blocos: um a cada 4. */
@@ -22,7 +24,7 @@ attribute vec4 aExt; attribute vec4 aCol;
 varying vec3 vWp; varying vec3 vLp; varying vec3 vWn; varying vec3 vLamp; varying vec4 vTint; flat varying float vLayer;`;
 const FRAG_HEAD = `
 uniform highp sampler2DArray uAlbedo; uniform highp sampler2DArray uRelief; uniform sampler2D uNoise;
-uniform vec3 uSunDir; uniform vec3 uSunGlow; uniform vec3 uLow; uniform float uTime; uniform float uLamp; uniform float uCover; uniform float uDeep; uniform vec3 uHero; uniform float uRich; ${SOAK_HEAD}
+uniform vec3 uSunDir; uniform vec3 uSunGlow; uniform vec3 uLow; uniform float uTime; uniform float uLamp; uniform float uCover; uniform float uDeep; uniform vec3 uHero; uniform float uRich; uniform float uDepthTex; ${SOAK_HEAD}
 varying vec3 vWp; varying vec3 vLp; varying vec3 vWn; varying vec3 vLamp; varying vec4 vTint; flat varying float vLayer;`;
 
 const FOG = `
@@ -102,6 +104,8 @@ export class Terrain {
   private debt = 0;
   private at = "";
   private readonly rich = { value: 1 };
+  /** 1 quando o aparelho aguenta relevo fundo nas texturas. */
+  private readonly carved = { value: 0 };
   private readonly grassFar = { value: 54 };
 
   constructor(
@@ -115,6 +119,7 @@ export class Terrain {
   ) {
     this.detail = detail;
     this.tex = makeBlockTextures(Math.min(4, renderer.capabilities.getMaxAnisotropy()));
+    bindBlockPixels(this.tex.pixels);
     sky.uNoise.value = this.noise;
     this.loaded = new THREE.DataTexture(new Uint8Array(LOOP * LOOP), LOOP, LOOP, THREE.RedFormat);
     this.loaded.needsUpdate = true;
@@ -126,7 +131,7 @@ export class Terrain {
 
     const shared = {
       ...sky, uAlbedo: { value: this.tex.albedo }, uRelief: { value: this.tex.relief }, uSprites: { value: this.sprites }, uHero: hero, uLoaded: { value: this.loaded },
-      uRich: this.rich, uGrass: this.grassFar, uDepth: { value: this.depth },
+      uRich: this.rich, uDepthTex: this.carved, uGrass: this.grassFar, uDepth: { value: this.depth },
     };
     this.solid = blockMaterial(shared, false, false);
     this.tree = blockMaterial(shared, true, false);
@@ -134,7 +139,7 @@ export class Terrain {
     this.leaves = spriteMaterial(shared, true);
     this.grass = spriteMaterial(shared, false);
     this.waterMat = waterMaterial(sky, this.depth, this.rich);
-    this.water = new THREE.Mesh(new THREE.PlaneGeometry(900, 900, 18, 18).rotateX(-Math.PI / 2), this.waterMat);
+    this.water = new THREE.Mesh(poolGeometry(), this.waterMat);
     this.water.frustumCulled = false;
     this.water.renderOrder = 8;
 
@@ -247,7 +252,7 @@ export class Terrain {
     for (const id of this.wantFar) reach = Math.min(reach, edgeOf(id, x, z));
     for (const id of this.tileBusy) reach = Math.min(reach, edgeOf(id, x, z));
     this.sight += (Math.max(40, reach) - this.sight) * (1 - Math.exp(-dt * (reach < this.sight ? 6 : 1.4)));
-    this.water.position.set(Math.round(camera.x / 50) * 50, SURFACE, Math.round(camera.z / 50) * 50);
+    this.water.position.set(Math.round(camera.x / POOL_STEP) * POOL_STEP, SURFACE, Math.round(camera.z / POOL_STEP) * POOL_STEP);
   }
 
   private readonly tileBusy = new Set<number>();
@@ -406,7 +411,8 @@ export class Terrain {
   }
 
   /** Quanto detalhe o aparelho aguenta. O horizonte continua lá. */
-  setDetail(d: Detail, rich: boolean) {
+  setDetail(d: Detail, rich: boolean, carved: boolean) {
+    this.carved.value = carved ? 1 : 0;
     this.rich.value = rich ? 1 : 0;
     this.grassFar.value = Math.min(54, d.near * CHUNK - 8);
     if (d.lush !== this.detail.lush) for (const id of this.near.keys()) this.redo.add(id);
@@ -603,6 +609,19 @@ function edgeOf(id: number, x: number, z: number) {
 
 type Shared = SkyUniforms & Record<string, { value: unknown }>;
 
+const isLayer = (list: readonly number[]) => `(${list.map((t) => `vLayer == ${t}.0`).join(" || ")})`;
+const GLOWING = [TEX.lava, TEX.crystal, TEX.window, TEX.darkWindow, TEX.lamp, TEX.rune, TEX.ore, TEX.oreDeep, TEX.cap, TEX.amethyst, TEX.magma];
+/** Rocha e terra soltas, que podem girar a textura em cada bloco. */
+const LOOSE = [
+  TEX.dirt, TEX.stone, TEX.snow, TEX.mud, TEX.gloom, TEX.gloomRock, TEX.lime, TEX.ash, TEX.basalt, TEX.obsidian,
+  TEX.granite, TEX.diorite, TEX.andesite, TEX.gravel, TEX.riverClay, TEX.bedrock, TEX.amethyst, TEX.magma,
+];
+/** Chão e obra em que a textura precisa seguir de um bloco ao outro. */
+const STEADY = [TEX.sand, TEX.sandstone, TEX.slate, TEX.path, TEX.cobble, TEX.stoneBrick, TEX.mossBrick, TEX.slateBrick, TEX.sandBrick, TEX.carved, TEX.brick, TEX.darkBrick, TEX.marbleBrick, TEX.clay, TEX.plank, TEX.shelf];
+const SOFT = [TEX.grass, TEX.moss, TEX.grassSide, TEX.holySide, TEX.snowSide, TEX.ore, TEX.oreDeep, TEX.ice];
+/** 2: gira e tem relevo fundo. 1: só relevo fundo. Fração: só a quina marcada. */
+const BLOCKY = `float blocky = ${isLayer(LOOSE)} ? 2.0 : ${isLayer(STEADY)} ? 1.0 : ${isLayer(SOFT)} ? 0.45 : 0.0;`;
+
 function blockMaterial(u: Shared, tree: boolean, far: boolean) {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   mat.customProgramCacheKey = () => `bloco-${tree}-${far}`;
@@ -625,29 +644,75 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
         "#include <map_fragment>",
         `vec3 an = abs(vWn);
          vec2 buv = an.y > 0.6 ? vLp.xz : an.x > an.z ? vLp.zy : vLp.xy;
-         if (vLayer == 17.0 || vLayer == 43.0) buv += vec2(uTime * 0.02, sin(uTime * 0.3 + vLp.x * 0.5) * 0.06);
-         vec4 tex = texture(uAlbedo, vec3(buv, vLayer));
+         if (vLayer == ${TEX.lava}.0 || vLayer == ${TEX.water}.0) buv += vec2(uTime * 0.02, sin(uTime * 0.3 + vLp.x * 0.5) * 0.06);
+         vec3 tu = an.y > 0.6 ? vec3(1.0, 0.0, 0.0) : an.x > an.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+         vec3 tv = an.y > 0.6 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+         vec3 toEye = cameraPosition - vWp;
+         float eyeFar = length(toEye);
+         ${far ? "" : BLOCKY}
+         vec2 gx = dFdx(buv); vec2 gy = dFdy(buv);
+         ${far ? "" : `
+         // Cada bloco de rocha gira a textura para um lado: o chão não vira papel de parede.
+         vec2 cell = floor(buv);
+         vec3 home = floor(vWp - normalize(vWn) * 0.5);
+         float luck = fract(sin(dot(home, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+         mat2 spin = mat2(1.0);
+         if (blocky > 1.5) {
+           float q = floor(luck * 4.0);
+           spin = q < 1.0 ? mat2(1.0) : q < 2.0 ? mat2(0.0, 1.0, -1.0, 0.0) : q < 3.0 ? mat2(-1.0) : mat2(0.0, -1.0, 1.0, 0.0);
+         }
+         vec2 raw = buv;
+         buv = spin * buv; gx = spin * gx; gy = spin * gy;
+         if (uDepthTex > 0.5 && eyeFar < 13.0 && blocky > 0.5) {
+           // Relevo de verdade: o olhar desce na textura até bater na pedra.
+           vec3 v = toEye / eyeFar;
+           vec2 slope = spin * vec2(dot(v, tu), dot(v, tv)) / max(0.3, dot(v, normalize(vWn)));
+           slope *= -0.055 * (1.0 - smoothstep(8.0, 13.0, eyeFar)) / 7.0;
+           float ray = 1.0;
+           float was = 0.0;
+           for (int i = 0; i < 7; i++) {
+             float gap = textureGrad(uAlbedo, vec3(buv, vLayer), gx, gy).a - ray;
+             // Volta a fração do passo que entrou na pedra: sem isso aparecem degraus.
+             if (gap >= 0.0) { buv -= slope * gap / max(0.001, gap - was); break; }
+             was = gap;
+             ray -= 1.0 / 7.0;
+             buv += slope;
+           }
+         }`}
+         vec4 tex = textureGrad(uAlbedo, vec3(buv, vLayer), gx, gy);
+         ${tree ? `if (vLayer == ${TEX.glass}.0 && tex.a < 0.5) discard;` : ""}
          // Na qualidade baixa o relevo só é lido em bloco que brilha sozinho.
          bool rich = uRich > 0.5;
          vec4 rel = vec4(0.5, 0.5, 0.0, 0.0);
-         if (rich || vLayer == 17.0 || vLayer == 25.0 || vLayer == 32.0 || vLayer == 35.0 || vLayer == 37.0 || vLayer == 42.0 || vLayer == 46.0 || vLayer == 48.0) rel = texture(uRelief, vec3(buv, vLayer));
+         if (rich || ${isLayer(GLOWING)}) rel = textureGrad(uRelief, vec3(buv, vLayer), gx, gy);
          float macro = texture2D(uNoise, (vWp.xz + vWp.y * 0.7) * 0.013).g;
          vec3 tone = vTint.rgb * vTint.rgb;
          // Na lateral do capim só a franja leva a cor do bioma; a terra fica como é.
-         if (vLayer == 1.0 || vLayer == 45.0 || vLayer == 46.0 || vLayer == 48.0) tone = mix(vec3(1.0), tone, tex.a);
-         diffuseColor.rgb = tex.rgb * tone * (0.78 + macro * 0.44);`,
+         bool gem = ${isLayer([TEX.ore, TEX.oreDeep, TEX.cap])};
+         if (gem || ${isLayer([TEX.grassSide, TEX.holySide])}) tone = mix(vec3(1.0), tone, tex.a);
+         diffuseColor.rgb = tex.rgb * tone * (0.78 + macro * 0.44);
+         vec2 lean = vec2(0.0);
+         ${far ? "" : `if (blocky > 0.0) {
+           // Quina chanfrada: cada bloco se lê como um bloco, e some com a distância.
+           vec2 f = raw - cell;
+           vec2 side = min(f, 1.0 - f);
+           float near = min(1.0, blocky) * (1.0 - smoothstep(16.0, 44.0, eyeFar)) * (an.y > 0.6 ? 0.5 : 1.0);
+           vec2 cut = (1.0 - smoothstep(0.0, 0.07, side)) * near;
+           lean = cut * sign(f - 0.5);
+           diffuseColor.rgb *= 1.0 - 0.3 * near * (1.0 - smoothstep(0.0, 0.035, min(side.x, side.y)));
+           diffuseColor.rgb *= 1.0 + (luck - 0.5) * 0.17 * min(1.0, blocky);
+         }`}`,
       )
       .replace(
         "#include <normal_fragment_maps>",
-        `vec2 bump = (rel.xy - 0.5) * 2.0 * ${far ? "0.6" : "1.0"};
-         vec3 tu = an.y > 0.6 ? vec3(1.0, 0.0, 0.0) : an.x > an.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-         vec3 tv = an.y > 0.6 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+        `vec2 bump = (rel.xy - 0.5) * 2.0 * ${far ? "0.6" : "1.15"};
+         ${far ? "" : "bump = bump * spin + lean * 0.75;"}
          vec3 wn = normalize(normalize(vWn) + tu * bump.x + tv * bump.y);
          normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);`,
       )
       .replace(
         "#include <emissivemap_fragment>",
-        `totalEmissiveRadiance += tex.rgb * tex.rgb * rel.a * 2.6 * (vLayer == 46.0 || vLayer == 48.0 ? tone : vec3(1.0)) + diffuseColor.rgb * vLamp * uLamp;`,
+        `totalEmissiveRadiance += tex.rgb * tex.rgb * rel.a * 2.6 * (gem ? tone : vec3(1.0)) + diffuseColor.rgb * vLamp * uLamp;`,
       )
       .replace(
         "#include <aomap_fragment>",

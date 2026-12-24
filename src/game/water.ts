@@ -26,6 +26,46 @@ if (vWp.y < ${SURFACE.toFixed(2)}) {
   }
 }`;
 
+/**
+ * Marulho: ondas largas que erguem a água de verdade. Alto no fundo, quase nada
+ * na beira, para não passar por cima da margem. `slope` é a inclinação da onda.
+ */
+const SWELL = `
+float swell(vec2 p, float d, float away, out vec2 slope) {
+  float amp = (0.22 + 0.78 * smoothstep(0.4, 5.0, d)) * (1.0 - smoothstep(60.0, 150.0, away));
+  float h = 0.0; slope = vec2(0.0);
+  vec4 w[4];
+  w[0] = vec4(0.34, 0.13, 0.055, 1.15); w[1] = vec4(-0.24, 0.45, 0.034, 1.5);
+  w[2] = vec4(0.72, 0.58, 0.017, 2.1); w[3] = vec4(-1.05, 0.42, 0.011, 2.6);
+  for (int i = 0; i < 4; i++) {
+    float a = dot(p, w[i].xy) + uTime * w[i].w;
+    h += sin(a) * w[i].z; slope += cos(a) * w[i].z * w[i].xy;
+  }
+  slope *= amp;
+  return h * amp;
+}`;
+
+/** Malha da água: fina em volta da câmera, larga no horizonte. */
+export const POOL_STEP = 1.5;
+export function poolGeometry(): THREE.BufferGeometry {
+  const half = [0];
+  for (let i = 1; i <= 26; i++) half.push(i * POOL_STEP);
+  for (let v = 26 * POOL_STEP, step = POOL_STEP; v < 450; ) half.push((v = Math.min(450, v + (step *= 1.42))));
+  const axis = [...half.slice(1).reverse().map((v) => -v), ...half];
+  const n = axis.length;
+  const pos = new Float32Array(n * n * 3);
+  axis.forEach((z, j) => axis.forEach((x, i) => pos.set([x, 0, z], (i + j * n) * 3)));
+  const idx: number[] = [];
+  for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) {
+    const v = i + j * n;
+    idx.push(v, v + n, v + 1, v + 1, v + n, v + n + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
+
 /** Água vista dos dois lados: por cima reflete o céu, por baixo abre a janela de luz. */
 export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: { value: number }) {
   return new THREE.ShaderMaterial({
@@ -40,10 +80,15 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
       uGlowAt: { value: new THREE.Vector3() },
       uGlow: { value: new THREE.Color(0) },
     },
-    vertexShader: `varying vec3 vWp;
+    vertexShader: `varying vec3 vWp; uniform sampler2D uDepth; uniform float uTime;
       #include <fog_pars_vertex>
+      ${SWELL}
       void main() {
-        vec4 w = modelMatrix * vec4(position, 1.0); vWp = w.xyz;
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        float deep = (texture2D(uDepth, fract(w.xz / ${WORLD}.0)).r * 255.0 - 40.0) / 28.0;
+        vec2 slope;
+        w.y += swell(w.xz, deep, distance(w.xz, cameraPosition.xz), slope);
+        vWp = w.xyz;
         vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
@@ -51,6 +96,7 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
       uniform sampler2D uNoise; uniform sampler2D uDepth; uniform vec3 uSunDir; uniform vec3 uSunGlow; uniform vec3 uAirHigh; uniform vec3 uAirLow; uniform float uTime; uniform float uDay; uniform float uCover;
       uniform float uRich; uniform vec4 uRip[${RIPPLES}]; uniform vec3 uGlowAt; uniform vec3 uGlow;
       #include <fog_pars_fragment>
+      ${SWELL}
       void main() {
         vec2 p = vWp.xz;
         float d = (texture2D(uDepth, fract(p / ${WORLD}.0)).r * 255.0 - 40.0) / 28.0;
@@ -76,7 +122,9 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
         }
         vec3 eye = normalize(cameraPosition - vWp);
         float far = 1.0 / (1.0 + distance(cameraPosition, vWp) * 0.02);
-        vec3 n = normalize(vec3(-g.x * 2.4 * far, 1.0, -g.y * 2.4 * far));
+        vec2 slope;
+        swell(p, d, distance(p, cameraPosition.xz), slope);
+        vec3 n = normalize(vec3(-g.x * 2.4 * far - slope.x * 1.8, 1.0, -g.y * 2.4 * far - slope.y * 1.8));
         vec3 c;
         float alpha;
         if (cameraPosition.y < vWp.y) {
@@ -108,6 +156,9 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
           float near = 1.0 / (1.0 + gd * gd * 0.07);
           c += uGlow * near * (pow(max(0.0, dot(r, toGlow / gd)), 26.0) * 1.6 + 0.05 * max(0.0, toGlow.y / gd));
           float foam = (1.0 - smoothstep(-0.5, 1.1, d)) * smoothstep(0.86, 1.12, w0 + sin(uTime * 0.8 + p.x * 0.2) * 0.05);
+          // Espuma que vai e volta na beira.
+          float lap = sin(d * 5.2 - uTime * 1.5 + w0 * 5.0);
+          foam = max(foam, smoothstep(0.55, 0.95, lap) * (1.0 - smoothstep(0.1, 1.5, d)) * smoothstep(0.62, 0.95, w0) * 0.9);
           foam = max(foam, crest * 0.7);
           c = mix(c, vec3(0.8, 0.86, 0.86) * (0.2 + uDay * 0.8), min(1.0, foam) * 0.55);
           // Perto da margem dá para ver o fundo; no fundo a água fecha.

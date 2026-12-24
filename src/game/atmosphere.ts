@@ -68,6 +68,8 @@ export type SkyUniforms = {
   uAirHigh: { value: THREE.Color };
   /** 1 com a câmera debaixo d'água. */
   uDeep: { value: number };
+  /** Fase da lua em voltas: 0 é cheia, 0.5 é nova. De dia vale -1. */
+  uMoon: { value: number };
 };
 
 /** Ar das cavernas, da camada rasa à funda. */
@@ -119,9 +121,12 @@ export class Atmosphere {
     uAirLow: { value: new THREE.Color() },
     uAirHigh: { value: new THREE.Color() },
     uDeep: { value: 0 },
+    uMoon: { value: 0 },
   };
   /** Hora do dia, 0 a 24. */
   hour = DAWN;
+  /** Dias já passados. A lua dá a volta em 8. */
+  day = 0;
   private readonly hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
   private readonly dome: THREE.Mesh;
   private readonly tmp = new THREE.Color();
@@ -160,7 +165,7 @@ export class Atmosphere {
       vertexShader: `varying vec3 vDir;
         void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }`,
       fragmentShader: `varying vec3 vDir;
-        uniform vec3 uLow; uniform vec3 uHigh; uniform vec3 uSunGlow; uniform vec3 uSunDir; uniform float uDay; uniform float uCover; uniform float uTime; uniform float uDeep; uniform sampler2D uNoise;
+        uniform vec3 uLow; uniform vec3 uHigh; uniform vec3 uSunGlow; uniform vec3 uSunDir; uniform float uDay; uniform float uCover; uniform float uTime; uniform float uDeep; uniform float uMoon; uniform sampler2D uNoise;
         float puff(vec2 p) {
           return texture2D(uNoise, p).r * 0.66 + texture2D(uNoise, p * 2.7 + uTime * 0.0006).g * 0.24 + texture2D(uNoise, p * 7.3).g * 0.1;
         }
@@ -173,14 +178,28 @@ export class Atmosphere {
             return; }
           // Halo largo, clarão e disco.
           c += uSunGlow * (pow(s, 5.0) * 0.16 + pow(s, 36.0) * 0.3);
-          float disc = smoothstep(0.99925, 0.9996, s) * step(-0.02, uSunDir.y);
+          float moonlit = step(0.0, uMoon);
+          float disc = smoothstep(0.99925, 0.9996, s) * step(-0.02, uSunDir.y) * (1.0 - moonlit);
           if (uDay < 0.6 && d.y > 0.0) {
             vec3 q = floor(d * 170.0);
             float h = fract(sin(dot(q, vec3(12.99, 78.23, 37.72))) * 43758.5453);
             float dotted = 1.0 - smoothstep(0.1, 0.45, length(fract(d * 170.0) - 0.5));
             c += step(0.9965, h) * dotted * (1.0 - uDay / 0.6) * (0.6 + 0.4 * sin(uTime * 2.0 + h * 900.0)) * smoothstep(0.0, 0.25, d.y);
           }
-          c += uSunGlow * (disc * 7.0 + pow(s, 700.0) * 2.0);
+          float full = 0.5 + 0.5 * cos(uMoon * 6.2832);
+          c += uSunGlow * (disc * 7.0 + pow(s, 700.0) * 2.0 * mix(1.0, full * 0.4, moonlit));
+          if (moonlit > 0.5 && s > 0.9985) {
+            vec3 r = normalize(cross(uSunDir, vec3(0.0, 1.0, 0.0)));
+            vec2 m = vec2(dot(d, r), dot(d, cross(r, uSunDir))) / 0.042;
+            float k = dot(m, m);
+            if (k < 1.0) {
+              float a = uMoon * 6.2832;
+              float lit = smoothstep(-0.06, 0.22, m.x * sin(a) + sqrt(1.0 - k) * cos(a));
+              float sea = smoothstep(0.42, 0.62, texture2D(uNoise, m * 0.11 + 0.3).r);
+              vec3 face = vec3(0.86, 0.9, 1.0) * (1.0 - sea * 0.3);
+              c = mix(c, face * lit + c * 0.6 * (1.0 - lit), smoothstep(1.0, 0.88, k));
+            }
+          }
           if (d.y > 0.004) {
             vec2 p = d.xz / (d.y + 0.11) * 0.105 + uTime * vec2(0.0016, 0.0007);
             float lo = 0.655 - uCover * 0.32;
@@ -260,13 +279,21 @@ export class Atmosphere {
     sky.uTime.value = t;
 
     const night = this.hour < 5.2 || this.hour > 18.8;
-    this.hour = (this.hour + (dt * 24 * (night ? 3 : 1)) / DAY) % 24;
+    this.hour += (dt * 24 * (night ? 3 : 1)) / DAY;
+    if (this.hour >= 24) {
+      this.hour -= 24;
+      this.day += 1;
+    }
+    // A noite que atravessa a meia-noite tem uma lua só.
+    const phase = ((this.day + (this.hour < 12 ? 7 : 0)) % 8) / 8;
+    const full = 0.5 + 0.5 * Math.cos(phase * Math.PI * 2);
     const a = ((this.hour - 6) / 12) * Math.PI;
     const lift = Math.sin(a);
     // A luz anda em passos pequenos: sombra que rasteja a cada quadro treme.
     const stepA = Math.round(a * 400) / 400;
     const isDay = lift > -0.03;
     const s = isDay ? 1 : -1;
+    sky.uMoon.value = isDay ? -1 : phase;
     const dir = sky.uSunDir.value.set(Math.cos(stepA) * s * 0.92, Math.max(0.09, Math.sin(stepA) * s), 0.42 * Math.max(0.3, Math.abs(lift))).normalize();
     const day = THREE.MathUtils.smoothstep(lift, -0.12, 0.22);
     const dusk = Math.exp(-((lift / 0.24) ** 2)) * (isDay ? 1 : 0.4);
@@ -278,11 +305,11 @@ export class Atmosphere {
     sky.uHigh.value.copy(this.high).multiplyScalar(day).add(this.tmp.copy(NIGHT_HIGH).multiplyScalar(1 - day));
     this.sun.color.copy(this.warm).lerp(DUSK, dusk * 0.75);
     if (!isDay) this.sun.color.copy(MOON);
-    this.sun.intensity = isDay ? this.power * glow * (0.35 + 0.65 * THREE.MathUtils.smoothstep(lift, 0, 0.4)) : 1.15 * glow;
+    this.sun.intensity = isDay ? this.power * glow * (0.35 + 0.65 * THREE.MathUtils.smoothstep(lift, 0, 0.4)) : (0.75 + full * 0.75) * glow;
     sky.uSunGlow.value.copy(this.sun.color).multiplyScalar(isDay ? Math.min(1, this.power / 4.4) * glow : 0.3 * glow);
     this.hemi.color.copy(this.skyLight).lerp(this.tmp.set(0x4a6aa6), (1 - day) * 0.7);
     this.hemi.groundColor.copy(this.groundLight);
-    this.hemi.intensity = this.fill * (0.42 + day * 0.58);
+    this.hemi.intensity = this.fill * (0.55 + day * 0.45);
 
     const fast = snap ? 1 : 1 - Math.exp(-dt * 1.8);
     this.under += ((depth ? 1 : 0) - this.under) * fast;
@@ -304,7 +331,7 @@ export class Atmosphere {
       this.sun.intensity *= 1 - dark;
       this.hemi.color.lerp(this.tmp.set(cave.light), dark);
       this.hemi.groundColor.lerp(this.tmp.set(cave.ground), dark);
-      this.hemi.intensity += (2.9 - this.hemi.intensity) * dark;
+      this.hemi.intensity += (2 - this.hemi.intensity) * dark;
       sky.uLamp.value += (2.6 - sky.uLamp.value) * dark;
     }
 

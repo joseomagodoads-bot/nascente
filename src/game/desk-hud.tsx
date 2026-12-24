@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { BLOCKS, type HudSnap } from "@/game/content";
+import { BlockIcon } from "@/game/block-icon";
+import { BLOCKS, shelfPage, type HudSnap } from "@/game/content";
 
 /** Tecla desenhada, para ler o atalho sem abrir o menu. */
 export function Key({ children }: { children: string }) {
@@ -21,6 +22,7 @@ export const DESK_KEYS: [string[], string][] = [
   [["4"], "Ult"],
   [["Botão direito"], "Travar no alvo"],
   [["Roda"], "Aproximar a câmera"],
+  [["Z"], "Comer ou beber para curar"],
   [["V"], "Conversar ou usar portal"],
   [["I"], "Mochila"],
   [["C"], "Fabricar na bancada ou mergulhar na água"],
@@ -30,7 +32,7 @@ export const DESK_KEYS: [string[], string][] = [
 ];
 
 const BUILD_KEYS: [string[], string][] = [
-  [["Clique"], "Tirar bloco"],
+  [["Segurar clique"], "Tirar bloco"],
   [["Botão direito"], "Colocar bloco"],
   [["Roda"], "Trocar de bloco"],
   [["T"], "Fincar o marco"],
@@ -180,6 +182,16 @@ function SkillBar({ hud }: { hud: HudSnap }) {
           </li>
         );
       })}
+      {hud.food && (
+        <li className="relative flex h-16 w-20 flex-col justify-end overflow-hidden rounded-lg border border-line bg-bg/85 px-2 pb-1.5">
+          <span className="absolute inset-x-0 bottom-0 bg-fg/15" style={{ height: `${hud.food.wait * 100}%` }} />
+          <span className="absolute top-1.5 left-1.5">
+            <Key>Z</Key>
+          </span>
+          <span className="absolute top-1.5 right-2 font-display text-sm text-accent">{hud.food.left > 0 ? hud.food.left : hud.food.n}</span>
+          <span className="relative truncate text-xs text-fg">{hud.food.name}</span>
+        </li>
+      )}
     </ul>
   );
 }
@@ -187,21 +199,18 @@ function SkillBar({ hud }: { hud: HudSnap }) {
 function BlockBar({ hud }: { hud: HudSnap }) {
   return (
     <ul className="flex gap-1.5" aria-label="Blocos">
-      {BLOCKS.map((b, i) => (
+      {shelfPage(hud.bag, hud.block).map((i, n) => (
         <li
-          key={b.id}
+          key={BLOCKS[i].id}
           className={`relative flex h-16 w-16 flex-col items-center justify-end rounded-lg border bg-bg/85 pb-1 ${hud.block === i ? "border-accent" : "border-line"}`}
         >
           <span className="absolute top-1 left-1">
-            <Key>{String(i + 1)}</Key>
+            <Key>{String(n + 1)}</Key>
           </span>
           <span className="absolute top-1.5 right-1.5 text-xs text-fg">{hud.bag[i] ?? 0}</span>
-          <span
-            className="mb-1 size-4 rounded-sm"
-            style={{ background: `#${b.color.toString(16).padStart(6, "0")}` }}
-          />
+          <BlockIcon block={i} />
           <span className="w-full truncate px-0.5 text-center text-[0.6875rem] leading-none text-fg">
-            {b.name}
+            {BLOCKS[i].name}
           </span>
         </li>
       ))}

@@ -45,8 +45,12 @@ Hunts use the same hero, class abilities, inventory, XP, map and save as explora
 - **Valdória settlements.** Eleven residents, five permanent gates, five trades and a delivery quest. Gates also offer one-way trips to the nearest example of each regional structure within 550 blocks. New worlds include seven types of regional structure. Existing map-v4 worlds keep the earlier terrain layout.
 - **Monster progression.** Ranks from F to SSS+ unlock attacks and traits. Levels 1 to 10 determine strength within a rank. Find recorded rivals under **Caçadas** and defeat them for trophies.
 - **Caves, mining and forging.** Three underground layers, eleven ores, tools, smelting and a weapon for every class.
-- **Building.** Place and remove blocks in any open area, and claim land that only you can change.
-- **Living scenery.** Day and night, clouds, fog, and water you can swim and dive in.
+- **Building.** 44 blocks with relief textures, from granite and slate to glass, tiles and lanterns. Place and remove them in any open area, and claim land that only you can change.
+- **Digging.** Blocks crack before they come loose, harder rock takes longer, and sand and gravel fall when nothing holds them. Loose ores sit deeper as they get rarer, and some rocks hide amethyst geodes. Digging slows down underwater and in mid-air.
+- **Tool wear and charms.** Tools wear out and are repaired with their own metal. An enchanting table adds speed, sturdiness or extra ore to tools, and damage, attack speed or life steal to weapons. Higher levels need bookshelves around the table.
+- **Your own portals.** Close an obsidian frame around a gap 2 to 5 blocks wide and 3 to 6 tall, and it opens. Each portal leads to the next one you built, and a single one leads to the campfire.
+- **Safe light.** Monsters do not spawn near lanterns and other light blocks you place.
+- **Living scenery.** Day and night, clouds, fog, light that goes around walls, and water you can swim and dive in. Springs pour down cliffs and cave ceilings, currents push you, and holding jump climbs a waterfall. You can also carry water and pour it anywhere. The moon goes through its phases, and full moon nights are brighter.
 - **Adapts to the device.** Touch or keyboard controls are detected automatically, and four quality levels adjust themselves to the frame rate.
 
 ## Screenshots
@@ -56,6 +60,7 @@ Hunts use the same hero, class abilities, inventory, XP, map and save as explora
 | ![The starting campfire](docs/images/campfire.jpg) The campfire where every soul is born | ![Character creation screen](docs/images/character-creation.jpg) Character creation, on a phone |
 | ![Demon castle at night](docs/images/abyss-bastion.jpg) Bastilha do Abismo | ![Celestial sanctuary](docs/images/elysia-sanctuary.jpg) Santuário de Elísia |
 | ![Forest boss](docs/images/boss-forest.jpg) Carvorn, the forest boss | ![Volcano boss](docs/images/boss-volcano.jpg) Ignarok, the volcano boss |
+| ![Wall with some of the building blocks](docs/images/blocks.jpg) Some of the 44 building blocks | ![Waterfall running down a hillside](docs/images/waterfall.jpg) A spring running down to a lake |
 | ![Sacred land boss](docs/images/boss-sacred.jpg) Seraphel, the sacred land boss | ![Ice boss](docs/images/boss-ice.jpg) Hroldar, the ice boss |
 
 ## Getting started
@@ -98,6 +103,7 @@ The installer is written to `desktop/saida/`. On Linux this step needs Wine.
 | `Shift` | Dodge (hold to run) |
 | `Space` | Jump (hold to swim up) |
 | `C` | Dive while in water, or craft near a workbench |
+| `Z` | Eat or drink to heal |
 | `1` `2` `3` | Use gifts |
 | `4` | Ultimate |
 | `F` | Attack or harvest the targeted resource |
@@ -109,7 +115,7 @@ The installer is written to `desktop/saida/`. On Linux this step needs Wine.
 | `H` | Hide the key list |
 | Mouse wheel | Zoom |
 
-In build mode, left click removes a block, right click places one, and the wheel changes the block.
+In build mode, hold left click to dig, right click places a block, and the wheel or `1` to `9` change the block. The bar shows only what you carry. With water selected, left click on a river or on your own spring collects it.
 
 ### Touch
 
@@ -134,7 +140,7 @@ The game lives in `src/game/`:
 | `engine.ts` | Main loop, player, camera and input |
 | `world.ts`, `structures.ts`, `blocks.ts` | Terrain, biomes, caves, landmarks and materials |
 | `forge.ts`, `forge.worker.ts`, `mesher.ts`, `terrain.ts` | Building chunk meshes in a worker and drawing them |
-| `atmosphere.ts`, `water.ts`, `swim.ts` | Sky, time of day, water and swimming |
+| `atmosphere.ts`, `water.ts`, `flow.ts`, `swim.ts` | Sky, time of day, water, currents and swimming |
 | `races.ts`, `classes.ts`, `looks.ts` | Character data |
 | `hero.ts`, `hero-body.ts`, `weapons.ts`, `clips*.ts` | Character models and animations |
 | `combat.ts`, `arts.ts`, `vfx.ts` | Combat rules, lasting attacks and effects |

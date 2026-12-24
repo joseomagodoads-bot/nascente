@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { BlockIcon } from "@/game/block-icon";
+import { blockIndex, type BlockId } from "@/game/content";
 import type { NascenteEngine } from "@/game/engine";
 import {
   canPay,
+  CHARM_IDS,
+  CHARM_MAX,
+  CHARM_SHELVES,
+  charmCost,
+  CHARMS,
   countOf,
   EDGE,
   ARMS,
@@ -15,6 +22,9 @@ import {
   QUALITY,
   qualityOf,
   RECIPES,
+  ROMAN,
+  mendCost,
+  toolLeft,
   STATION_NAME,
   TOOL_KINDS,
   TOOL_METALS,
@@ -22,11 +32,13 @@ import {
   TOOL_TEXT,
   weaponName,
   weaponStats,
+  type CharmId,
   type Cost,
   type Family,
   type ItemDef,
   type ItemId,
   type Recipe,
+  type ToolCharm,
   type ToolKind,
 } from "@/game/gear";
 import { PLOT_R } from "@/game/rules";
@@ -162,6 +174,7 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
                 <span className="min-w-0">
                   <span className={`block truncate text-sm ${m ? "text-fg" : "text-muted"}`}>{TOOL_NAME[t]}</span>
                   <span className="block truncate text-xs text-muted">{m ? `${metalName(m)}, nv ${level}` : "Não tem"}</span>
+                  {m && <Life part={toolLeft(gear, t)} />}
                 </span>
               </button>
             );
@@ -205,7 +218,7 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
       <>
         <p className="font-display text-lg text-fg">{m ? `${TOOL_NAME[pick.id]} de ${metalName(m).toLowerCase()}` : TOOL_NAME[pick.id]}</p>
         <p className="mt-1 text-sm text-muted">{TOOL_TEXT[pick.id]}</p>
-        <p className="mt-1 text-sm text-muted">{m ? "Ela sai sozinha da mochila quando você precisa." : "Faça a primeira na bancada."}</p>
+        {m ? <ToolCare engine={engine} tool={pick.id} tell={tell} /> : <p className="mt-1 text-sm text-muted">Faça a primeira na bancada.</p>}
       </>
     );
   }
@@ -239,6 +252,7 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
           </button>
         </div>
         {w.plus < PLUS_MAX && <CostLine engine={engine} cost={cost} />}
+        <Charms engine={engine} on={w.id} tell={tell} />
       </>
     );
   }
@@ -264,11 +278,83 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
   );
 }
 
+/** Quanto resta da ferramenta: verde, laranja, vermelho. */
+function Life({ part }: { part: number }) {
+  return (
+    <span className="mt-1 block h-1 w-full overflow-hidden rounded-full bg-line" role="img" aria-label={`Restam ${Math.round(part * 100)}%`}>
+      <span
+        className="block h-full rounded-full"
+        style={{ width: `${part * 100}%`, background: part > 0.5 ? "var(--color-stamina)" : part > 0.15 ? "var(--color-accent)" : "var(--color-danger)" }}
+      />
+    </span>
+  );
+}
+
+function ToolCare({ engine, tool, tell }: { engine: NascenteEngine; tool: ToolKind; tell: Tell }) {
+  const { gear } = engine.save;
+  const left = toolLeft(gear, tool);
+  const cost = mendCost(gear, tool);
+  return (
+    <>
+      <p className="mt-1 text-sm text-fg">{left > 0 ? `Restam ${Math.ceil(left * 100)}% de uso.` : "Gasta: trabalha devagar, como a de pedra, até o conserto."}</p>
+      {cost.length > 0 && (
+        <>
+          <button type="button" className={`${go} mt-3`} disabled={!canPay(engine.save, cost)} onClick={() => tell(engine.act((w) => w.mend(tool), "forge"))}>
+            Consertar
+          </button>
+          <CostLine engine={engine} cost={cost} />
+        </>
+      )}
+      <Charms engine={engine} on={tool} tell={tell} />
+    </>
+  );
+}
+
+/** Encantamentos que a peça já tem e, ao lado da mesa, os que dá para comprar. */
+function Charms({ engine, on, tell }: { engine: NascenteEngine; on: ToolKind | number; tell: Tell }) {
+  const { save, works } = engine;
+  const weapon = typeof on === "number" ? save.gear.weapons.find((w) => w.id === on) : null;
+  const levelOf = (id: CharmId) => (typeof on === "number" ? (weapon?.charm?.id === id ? weapon.charm.level : 0) : (save.gear.charms[on][id as ToolCharm] ?? 0));
+  const fits = CHARM_IDS.filter((id) => (typeof on === "number" ? CHARMS[id].on === "arma" : CHARMS[id].on.includes(on)));
+  const atTable = works.nearStations().includes("mesa");
+  const shown = atTable ? fits : fits.filter((id) => levelOf(id) > 0);
+  const books = atTable ? works.shelves() : 0;
+  return (
+    <div className="mt-3 border-t border-line pt-2">
+      <p className="text-sm font-semibold text-fg">Encantamentos</p>
+      {!shown.length && <p className="mt-1 text-xs text-muted">Nenhum. Monte uma mesa de encantar em Fabricar, Casa e poções.</p>}
+      {atTable && <p className="mt-1 text-xs text-muted">{books} {books === 1 ? "estante" : "estantes"} em volta da mesa.{weapon ? " A arma guarda um só: trocar recomeça no nível I." : ""}</p>}
+      {shown.map((id) => {
+        const now = levelOf(id);
+        const next = now + 1;
+        const cost = charmCost(next);
+        const open = atTable && now < CHARM_MAX;
+        const short = open && books < CHARM_SHELVES[next];
+        return (
+          <div key={id} className="mt-2 flex items-center gap-2">
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm text-fg">{CHARMS[id].name} {ROMAN[now]}</span>
+              <span className="block text-xs leading-snug text-muted">{CHARMS[id].text}</span>
+              {short ? <span className="block text-xs text-danger">Pede {CHARM_SHELVES[next]} estantes.</span> : open && <CostLine engine={engine} cost={cost} />}
+            </span>
+            {open && (
+              <button type="button" className={act} disabled={short || !canPay(save, cost)} onClick={() => tell(engine.act((w) => w.enchant(id, on), "loot"))}>
+                {ROMAN[next]}
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ------------------------------ fabricação ----------------------------- */
 
 const TABS: { id: Recipe["tab"]; name: string }[] = [
   { id: "ferramentas", name: "Ferramentas" },
   { id: "fundir", name: "Fundir" },
+  { id: "blocos", name: "Blocos" },
   { id: "armas", name: "Armas" },
   { id: "casa", name: "Casa e poções" },
 ];
@@ -545,13 +631,7 @@ function Svg({ children }: { children: ReactNode }) {
 function ItemIcon({ item }: { item: ItemDef }) {
   const c = hex(item.color);
   if (item.group === "bloco")
-    return (
-      <Svg>
-        <path d="M16 4 28 10v13L16 29 4 23V10z" fill={c} stroke="#6b6050" strokeWidth=".7" />
-        <path d="M16 16v13L4 23V10z" fill="rgba(0,0,0,.18)" />
-        <path d="M16 16v13l12-6V10z" fill="rgba(0,0,0,.36)" />
-      </Svg>
-    );
+    return <BlockIcon block={blockIndex(item.id.slice(2) as BlockId)} className="size-8" />;
   if (item.group === "barra")
     return (
       <Svg>

@@ -133,6 +133,24 @@ const pad = new Uint8Array(PP * MAX_Y);
 const sky = new Int16Array(PP);
 const WHITE: Rgb = [1, 1, 1];
 
+/** Até onde a luz anda dentro da malha, em blocos. */
+const REACH = 9;
+const L = CHUNK + REACH * 2;
+const LL = L * L;
+/** Vizinhança larga: 1 onde a luz não passa. */
+const wall = new Uint8Array(LL * MAX_Y);
+/** Luz das lâmpadas em cada célula de ar do pedaço, com um bloco de margem. */
+const lamp = new Float32Array(PP * MAX_Y * 3);
+/** Passos até o céu aberto, mais um. 0 = o céu não alcança. */
+const dusk = new Uint8Array(LL * MAX_Y);
+const queue = new Int32Array(LL * MAX_Y);
+const trail = new Uint8Array(LL * MAX_Y);
+/** Blocos que somem no meio da malha: vidro. */
+const CLEAR = new Uint8Array(256);
+DEFS.forEach((d, m) => (CLEAR[m] = d.clear ? 1 : 0));
+const LEAFY = new Uint8Array(256);
+DEFS.forEach((d, m) => (LEAFY[m] = d.kind === "leaf" ? 1 : 0));
+
 /** Fração das moitas de capim que entra na malha. Aparelho fraco usa menos. */
 let lushness = 1;
 
@@ -160,7 +178,7 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
     for (let y = Math.max(0, low - 1); y <= high; y++) {
       const m = n ? n.vox[from + y * 256] : y < 52 ? M.SAND : 0;
       pad[x + z * P + y * PP] = m;
-      if (m && DEFS[m].kind !== "leaf") top = y + 1;
+      if (m && !CLEAR[m] && !LEAFY[m]) top = y + 1;
     }
     sky[x + z * P] = cave ? 999 : top;
   }
@@ -175,23 +193,98 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
       if (lx > x0 - 8 && lx < x0 + 24 && lz > z0 - 8 && lz < z0 + 24) for (let k = 0; k < 6; k++) lights.push(n.lights[i + k]);
     }
   }
-  const glow = [0, 0, 0];
-  const shine = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
-    glow[0] = glow[1] = glow[2] = 0;
-    for (let i = 0; i < lights.length; i += 6) {
-      const dx = lights[i] - x;
-      const dy = lights[i + 1] - y;
-      const dz = lights[i + 2] - z;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 > 72) continue;
-      const face = nx * dx + ny * dy + nz * dz;
-      if (face < -0.6) continue;
-      const f = (1 - d2 / 72) ** 2 / (0.7 + d2 * 0.16);
-      glow[0] += lights[i + 3] * f;
-      glow[1] += lights[i + 4] * f;
-      glow[2] += lights[i + 5] * f;
+  // Vizinhança larga, para a luz contornar parede sem emenda na divisa dos pedaços.
+  const base = Math.max(0, low - 1);
+  wall.fill(0, base * LL, (high + 1) * LL);
+  dusk.fill(0, base * LL, (high + 1) * LL);
+  lamp.fill(0, base * PP * 3, (high + 1) * PP * 3);
+  const open = new Int16Array(LL);
+  for (let z = 0; z < L; z++) for (let x = 0; x < L; x++) {
+    const bx = x - REACH;
+    const bz = z - REACH;
+    const n = around[(bx < 0 ? 0 : bx > 15 ? 2 : 1) + (bz < 0 ? 0 : bz > 15 ? 2 : 1) * 3];
+    const from = ((bx + 16) & 15) + ((bz + 16) & 15) * CHUNK;
+    let top = 0;
+    if (n) for (let y = base; y <= high; y++) {
+      const m = n.vox[from + y * 256];
+      if (!m || CLEAR[m]) continue;
+      wall[x + z * L + y * LL] = 1;
+      if (!LEAFY[m]) top = y + 1;
     }
-  };
+    open[x + z * L] = cave ? 0 : top;
+  }
+  const ways = [1, -1, L, -L, LL, -LL];
+  const top = (high + 1) * LL;
+  if (!cave) {
+    // O céu entra pelas bocas e perde força a cada bloco.
+    let tail = 0;
+    for (let z = 1; z < L - 1; z++) for (let x = 1; x < L - 1; x++) {
+      const p = x + z * L;
+      const near = Math.max(open[p + 1], open[p - 1], open[p + L], open[p - L]);
+      for (let y = Math.max(base, open[p]); y < Math.min(high, near); y++) {
+        const k = p + y * LL;
+        if (wall[k]) continue;
+        dusk[k] = 1;
+        queue[tail++] = k;
+      }
+    }
+    for (let i = 0; i < tail; i++) {
+      const k = queue[i];
+      const step = dusk[k];
+      if (step > REACH + 1) continue;
+      const px = k % L;
+      const pz = Math.floor(k / L) % L;
+      for (let w = 0; w < 6; w++) {
+        if ((w === 0 && px === L - 1) || (w === 1 && !px) || (w === 2 && pz === L - 1) || (w === 3 && !pz)) continue;
+        const q = k + ways[w];
+        if (q < base * LL || q >= top || wall[q] || dusk[q] || Math.floor(q / LL) >= open[q % LL]) continue;
+        dusk[q] = step + 1;
+        queue[tail++] = q;
+      }
+    }
+  }
+  for (let i = 0; i < lights.length; i += 6) {
+    // Cada lâmpada anda célula a célula: o que está atrás da parede fica no escuro.
+    const sx = Math.floor(lights[i]) - x0 + REACH;
+    const sy = Math.floor(lights[i + 1]);
+    const sz = Math.floor(lights[i + 2]) - z0 + REACH;
+    if (sx < 0 || sz < 0 || sx >= L || sz >= L || sy < base || sy > high) continue;
+    let tail = 0;
+    const start = sx + sz * L + sy * LL;
+    trail[start] = 1;
+    queue[tail++] = start;
+    for (let h = 0; h < tail; h++) {
+      const k = queue[h];
+      const went = trail[k];
+      const px = k % L;
+      const pz = Math.floor(k / L) % L;
+      const py = Math.floor(k / LL);
+      const dx = px - sx;
+      const dy = py - sy;
+      const dz = pz - sz;
+      const far = Math.max(Math.hypot(dx, dy, dz), (went - 1) * 0.68);
+      if (far >= 8.4) continue;
+      const cx = px - REACH + 1;
+      const cz = pz - REACH + 1;
+      if (cx >= 0 && cz >= 0 && cx < P && cz < P) {
+        const f = (1 - (far * far) / 72) ** 2 / (0.7 + far * far * 0.16);
+        const o = (cx + cz * P + py * PP) * 3;
+        lamp[o] += lights[i + 3] * f;
+        lamp[o + 1] += lights[i + 4] * f;
+        lamp[o + 2] += lights[i + 5] * f;
+      }
+      if (went > 11) continue;
+      for (let w = 0; w < 6; w++) {
+        if ((w === 0 && px === L - 1) || (w === 1 && !px) || (w === 2 && pz === L - 1) || (w === 3 && !pz)) continue;
+        const q = k + ways[w];
+        if (q < base * LL || q >= top || wall[q] || trail[q]) continue;
+        trail[q] = went + 1;
+        queue[tail++] = q;
+      }
+    }
+    for (let h = 0; h < tail; h++) trail[queue[h]] = 0;
+  }
+  const glow = [0, 0, 0];
 
   // Cor do capim numa grade 5×5, interpolada dentro do pedaço.
   const tints: Rgb[] = [];
@@ -206,27 +299,20 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
     return a + (b - a) * (v - j);
   };
 
-  /** Luz do céu numa célula coberta: cai com a distância até a saída. */
-  const daylight = (px: number, y: number, pz: number) => {
+  /** Luz do céu numa célula de ar: cai a cada bloco longe da saída. */
+  const daylight = (k: number) => {
     if (cave) return 0.86;
-    if (y >= sky[px + pz * P]) return 1;
-    let best = 7;
-    for (let k = 0; k < 4; k++) {
-      const dx = k === 0 ? 1 : k === 1 ? -1 : 0;
-      const dz = k === 2 ? 1 : k === 3 ? -1 : 0;
-      for (let i = 1; i < best; i++) {
-        const qx = px + dx * i;
-        const qz = pz + dz * i;
-        if (qx < 0 || qz < 0 || qx >= P || qz >= P || pad[qx + qz * P + y * PP]) break;
-        if (y >= sky[qx + qz * P]) best = i;
-      }
-    }
-    return 0.94 - best * 0.075;
+    const y = Math.floor(k / PP);
+    const p = k % PP;
+    if (y >= sky[p]) return 1;
+    const step = dusk[(p % P) - 1 + REACH + (Math.floor(p / P) - 1 + REACH) * L + y * LL];
+    return step ? Math.max(0.3, 0.97 - step * 0.068) : 0.3;
   };
 
   for (const q of [solidQ, treeQ, leafQ, grassQ]) q.reset(x0, z0);
   const step = [1, -1, PP, -PP, P, -P];
   const ao = [0, 0, 0, 0];
+  const lit = new Float32Array(16);
   for (let y = low; y < high; y++) {
     for (let z = 0; z < CHUNK; z++) {
       for (let x = 0; x < CHUNK; x++) {
@@ -235,21 +321,22 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
         if (!m) continue;
         const def = DEFS[m];
         const leafy = def.kind === "leaf";
-        const q = leafy || def.kind === "tree" ? treeQ : solidQ;
+        const q = leafy || def.kind === "tree" || def.clear ? treeQ : solidQ;
         const wx = x0 + x;
         const wz = z0 + z;
         const dim = 0.93 + hash01(wx, wz + y * 57, 7) * 0.1;
         let open = 0;
         for (let f = 0; f < 6; f++) {
           const near = pad[k + step[f]];
-          if (near) continue;
+          if (near && !(CLEAR[near] && near !== m)) continue;
           open++;
           const { n, u, v } = FACES[f];
-          const layer = f === 2 ? def.top : f === 3 ? def.bottom : def.side;
+          const face = f === 2 ? def.top : f === 3 ? def.bottom : def.side;
+          // Minério fundo aparece na ardósia, e não na pedra clara.
+          const layer = face === TEX.ore && y < 36 ? TEX.oreDeep : face;
           const cell = k + step[f];
           const su = u[0] + u[2] * P + u[1] * PP;
           const sv = v[0] + v[2] * P + v[1] * PP;
-          const day = daylight(x + 1 + n[0], y + n[1], z + 1 + n[2]);
           for (let i = 0; i < 4; i++) {
             const cu = CORNER[i][0];
             const cv = CORNER[i][1];
@@ -257,7 +344,23 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
             const dv = cv ? sv : -sv;
             const s1 = pad[cell + du] ? 1 : 0;
             const s2 = pad[cell + dv] ? 1 : 0;
-            ao[i] = AO[s1 && s2 ? 3 : s1 + s2 + (pad[cell + du + dv] ? 1 : 0)];
+            const s3 = (s1 && s2) || pad[cell + du + dv] ? 1 : 0;
+            ao[i] = AO[s1 && s2 ? 3 : s1 + s2 + s3];
+            // Luz da quina: média das células de ar que a tocam.
+            let day = 0;
+            let n = 0;
+            glow[0] = glow[1] = glow[2] = 0;
+            for (let c = 0; c < 4; c++) {
+              if ((c === 1 && s1) || (c === 2 && s2) || (c === 3 && s3)) continue;
+              const at = cell + (c & 1 ? du : 0) + (c & 2 ? dv : 0);
+              n++;
+              day += daylight(at);
+              if (lights.length) for (let q = 0; q < 3; q++) glow[q] += lamp[at * 3 + q];
+            }
+            lit[i * 4] = glow[0] / n;
+            lit[i * 4 + 1] = glow[1] / n;
+            lit[i * 4 + 2] = glow[2] / n;
+            lit[i * 4 + 3] = day / n;
           }
           for (let i = 0; i < 4; i++) {
             const cu = CORNER[i][0];
@@ -265,15 +368,14 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
             const vx = wx + (n[0] > 0 ? 1 : 0) + u[0] * cu + v[0] * cv;
             const vy = y + (n[1] > 0 ? 1 : 0) + u[1] * cu + v[1] * cv;
             const vz = wz + (n[2] > 0 ? 1 : 0) + u[2] * cu + v[2] * cv;
-            if (lights.length) shine(vx, vy, vz, n[0], n[1], n[2]);
             const t = f === 3 || layer === TEX.snow ? WHITE : def.tint;
             const bio = t === "biome";
             const leafDim = leafy ? 0.82 : 1;
             q.vert(
               vx, vy, vz, n[0], n[1], n[2], 0,
               (bio ? tint(vx, vz, 0) : t[0]) * leafDim, (bio ? tint(vx, vz, 1) : t[1]) * leafDim, (bio ? tint(vx, vz, 2) : t[2]) * leafDim,
-              ao[i] * day * dim * 0.95,
-              Math.min(255, glow[0] * 120), Math.min(255, glow[1] * 120), Math.min(255, glow[2] * 120), layer,
+              ao[i] * lit[i * 4 + 3] * dim * 0.95,
+              Math.min(255, lit[i * 4] * 120), Math.min(255, lit[i * 4 + 1] * 120), Math.min(255, lit[i * 4 + 2] * 120), layer,
             );
           }
           q.close(ao[0] + ao[2] < ao[1] + ao[3]);
@@ -492,7 +594,7 @@ export function paintTile(world: World, tx: number, tz: number): Uint8Array {
 }
 
 const MAP_COLOR: Record<number, number[]> = {
-  2: [120, 88, 58], 3: [122, 122, 120], 4: [214, 180, 120], 5: [186, 134, 84], 6: [232, 240, 248], 7: [160, 208, 230],
+  76: [128, 124, 118], 77: [150, 156, 162], 2: [120, 88, 58], 3: [122, 122, 120], 4: [214, 180, 120], 5: [186, 134, 84], 6: [232, 240, 248], 7: [160, 208, 230],
   8: [74, 66, 44], 9: [58, 46, 72], 10: [48, 42, 60], 12: [222, 212, 188], 13: [78, 68, 64], 14: [58, 52, 52], 15: [240, 96, 26],
   16: [168, 138, 98], 17: [196, 160, 78],
 };

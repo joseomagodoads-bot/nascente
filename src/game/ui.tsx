@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import {
+  Apple,
   Anvil,
   ArrowUp,
   Axe,
@@ -71,11 +72,13 @@ import {
 import {
   BIOMES,
   BLOCKS,
+  shelf,
   type HudSnap,
   type Soul,
   SKILL_MUL,
   skillRankIndex,
 } from "@/game/content";
+import { BlockIcon } from "@/game/block-icon";
 import { BagPanel } from "@/game/bag-ui";
 import { Birth } from "@/game/birth";
 import { CLASSES, classById, domsOf, type ActKind, type Dom } from "@/game/classes";
@@ -576,8 +579,17 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
             <button
               type="button"
               aria-label="Quebrar"
-              onClick={() => engineRef.current?.requestBreak()}
-              className="h-10 rounded-lg border border-line bg-bg px-3 text-xs text-fg"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                if (!engineRef.current) return;
+                engineRef.current.requestBreak();
+                engineRef.current.holdDig = true;
+              }}
+              onPointerUp={() => engineRef.current && (engineRef.current.holdDig = false)}
+              onPointerCancel={() => engineRef.current && (engineRef.current.holdDig = false)}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={(e) => e.detail === 0 && engineRef.current?.requestBreak()}
+              className="touch-none h-10 rounded-lg border border-line bg-bg px-3 text-xs text-fg"
             >
               Tirar bloco
             </button>
@@ -743,6 +755,20 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
               <Crosshair className="size-5" />
             </button>
           </Pad>
+          {hud?.food && !hud.build && (
+            <Pad x={176} y={182} size={44}>
+              <button
+                type="button"
+                aria-label={`Usar ${hud.food.name.toLowerCase()}. Restam ${hud.food.n}`}
+                {...press(() => engineRef.current?.snack())}
+                className="relative flex size-full touch-none items-center justify-center rounded-full border border-line bg-bg/85 text-fg active:scale-95"
+              >
+                <Apple className="pointer-events-none size-5" />
+                <Wait part={hud.food.wait} left={hud.food.left} />
+                <span className="pointer-events-none absolute -bottom-1 rounded-full bg-bg px-1.5 text-[0.6875rem] leading-tight tabular-nums">{hud.food.n}</span>
+              </button>
+            </Pad>
+          )}
           {SLOTS.map((slot, i) => (
             <Pad key={i} {...slot}>
               <SkillButton slot={i} dom={doms[i]} skill={hud?.skills[i]} color={hud?.hue} onPress={() => engineRef.current?.requestSkill(i)} />
@@ -754,17 +780,17 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
 
       {!desk && hud?.build && (
         <div className="absolute top-48 right-2 left-2 flex gap-1 overflow-x-auto sm:justify-center [@media(max-height:440px)]:top-28 [@media(max-height:440px)]:right-60 [@media(max-height:440px)]:justify-start">
-          {BLOCKS.map((b, i) => (
+          {shelf(hud.bag, hud.block).map((i) => (
             <button
-              key={b.id}
+              key={BLOCKS[i].id}
               type="button"
               onClick={() => engineRef.current?.selectBlock(i)}
               className={`flex h-11 shrink-0 items-center gap-2 rounded-lg border px-2 text-xs ${
                 hud.block === i ? "border-accent text-fg" : "border-line text-muted"
               } bg-bg`}
             >
-              <span className="size-3 rounded-sm" style={{ background: `#${b.color.toString(16).padStart(6, "0")}` }} />
-              {b.name}
+              <BlockIcon block={i} className="size-6" />
+              {BLOCKS[i].name}
               <span>{hud.bag[i] ?? 0}</span>
             </button>
           ))}
@@ -973,6 +999,20 @@ function hold(down: () => void, up: () => void) {
   };
 }
 
+/** Recarga: a sombra gira até sumir. */
+function Wait({ part, left }: { part: number; left: number }) {
+  if (left <= 0) return null;
+  return (
+    <>
+      <span
+        className="pointer-events-none absolute inset-0 rounded-full"
+        style={{ background: `conic-gradient(rgba(20,18,14,0.78) ${part * 360}deg, transparent 0)` }}
+      />
+      <span className="pointer-events-none absolute font-display text-lg leading-none text-fg">{left}</span>
+    </>
+  );
+}
+
 function SkillButton({
   skill,
   dom,
@@ -1003,13 +1043,7 @@ function SkillButton({
     >
       <Icon className={`pointer-events-none ${ult ? "size-7" : "size-6"} ${ready && !paid ? "opacity-50" : ""}`} />
       {!ready && (
-        <>
-          <span
-            className="pointer-events-none absolute inset-0 rounded-full"
-            style={{ background: `conic-gradient(rgba(20,18,14,0.78) ${pct * 360}deg, transparent 0)` }}
-          />
-          <span className="pointer-events-none absolute font-display text-lg leading-none text-fg">{Math.ceil(skill?.cd ?? 0)}</span>
-        </>
+        <Wait part={pct} left={Math.ceil(skill?.cd ?? 0)} />
       )}
       {skill && ready && (
         <span className={`pointer-events-none absolute -bottom-1 whitespace-nowrap rounded-full bg-bg px-1.5 text-[0.6875rem] leading-tight tabular-nums ${paid ? "text-fg" : "text-danger"}`}>{again ? "de novo" : skill.cost}</span>

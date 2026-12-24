@@ -2,6 +2,7 @@ import { MONSTER_KINDS, OLD_KINDS, type Rank } from "@/game/bestiary";
 import type { BiomeId } from "@/game/content";
 import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
 import { CLASSES } from "@/game/classes";
+import type { Portal } from "@/game/portals";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION, rekey } from "@/game/world";
 import { BLOCKS, mendSoul, type BlockId, type Soul } from "@/game/content";
 
@@ -35,6 +36,12 @@ export type Save = {
   carved: number[];
   /** Buracos cavados onde a água entrou. */
   flooded?: number[];
+  /** Água despejada pelo jogador: a célula de cada nascente. */
+  springs?: number[];
+  /** Portais de obsidiana, na ordem em que foram erguidos. */
+  portals?: Portal[];
+  /** Hora do mundo (0 a 24) e dias passados, que dão a fase da lua. */
+  clock?: { hour: number; day: number };
   threat: number[];
   kills: number;
   deaths: number;
@@ -85,7 +92,8 @@ export function loadSave(): Save | null {
     if (!soul) return null;
     data.unborn = !CLASSES.some((c) => c.id === (data.soul as Partial<Soul>).cls);
     data.soul = soul;
-    if (data.bag.length !== BLOCKS.length) data.bag = emptyBag();
+    // Bloco novo entra no fim da lista: a mochila antiga só cresce.
+    data.bag = BLOCKS.map((_, i) => data.bag[i] ?? 0);
     if (data.threatByKind) data.threat = MONSTER_KINDS.map(k => data.threatByKind?.[k] ?? 0);
     if (data.threat.length !== MONSTER_KINDS.length) {
       // Save de antes de cada bioma ter os próprios monstros: leva a ameaça das doze espécies antigas.
@@ -112,6 +120,8 @@ export function loadSave(): Save | null {
       data.placed = [];
       data.carved = [];
       data.flooded = [];
+      data.springs = [];
+      data.portals = [];
       data.x = SPAWN_X;
       data.y = SPAWN_Y;
       data.z = SPAWN_Z;
