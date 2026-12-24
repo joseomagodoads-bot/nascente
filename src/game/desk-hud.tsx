@@ -22,6 +22,7 @@ export const DESK_KEYS: [string[], string][] = [
   [["4"], "Ult"],
   [["Botão direito"], "Travar no alvo"],
   [["Roda"], "Aproximar a câmera"],
+  [["Z"], "Comer ou beber para curar"],
   [["V"], "Conversar ou usar portal"],
   [["I"], "Mochila"],
   [["C"], "Fabricar na bancada ou mergulhar na água"],
@@ -181,6 +182,16 @@ function SkillBar({ hud }: { hud: HudSnap }) {
           </li>
         );
       })}
+      {hud.food && (
+        <li className="relative flex h-16 w-20 flex-col justify-end overflow-hidden rounded-lg border border-line bg-bg/85 px-2 pb-1.5">
+          <span className="absolute inset-x-0 bottom-0 bg-fg/15" style={{ height: `${hud.food.wait * 100}%` }} />
+          <span className="absolute top-1.5 left-1.5">
+            <Key>Z</Key>
+          </span>
+          <span className="absolute top-1.5 right-2 font-display text-sm text-accent">{hud.food.left > 0 ? hud.food.left : hud.food.n}</span>
+          <span className="relative truncate text-xs text-fg">{hud.food.name}</span>
+        </li>
+      )}
     </ul>
   );
 }

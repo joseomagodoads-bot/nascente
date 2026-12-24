@@ -126,6 +126,13 @@ export function makeStation(kind: StationKind): THREE.Group {
     part(g, box(0.3, 0.2, 0.05), new THREE.MeshBasicMaterial({ color: 0xffd98a }), 0, 0.72, 0.385).castShadow = false;
     part(g, box(0.64, 0.07, 0.12), iron, 0, 1, 0.4);
     part(g, box(0.64, 0.07, 0.16), iron, 0, 0.57, 0.42);
+  } else if (kind === "mesa") {
+    part(g, box(0.92, 0.62, 0.92), lambert(0x1d1730), 0, 0.31, 0);
+    part(g, box(1, 0.1, 1), lambert(0x6a2434), 0, 0.67, 0);
+    for (const x of [-0.44, 0.44]) for (const z of [-0.44, 0.44]) part(g, box(0.13, 0.15, 0.13), lambert(0xf0bb3a, 0.2), x, 0.68, z);
+    part(g, box(0.3, 0.05, 0.4), lambert(0xe9dfc4), -0.15, 0.95, 0, 0, 0, -0.22);
+    part(g, box(0.3, 0.05, 0.4), lambert(0xe9dfc4), 0.15, 0.95, 0, 0, 0, 0.22);
+    part(g, new THREE.OctahedronGeometry(0.1, 0), lambert(0xb07cf0, 0.6), 0, 1.22, 0);
   } else {
     part(g, new THREE.CylinderGeometry(0.3, 0.34, 0.44, 9), dark, 0, 0.22, 0);
     part(g, box(0.34, 0.09, 0.28), iron, 0, 0.48, 0);

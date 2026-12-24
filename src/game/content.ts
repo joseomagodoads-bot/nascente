@@ -365,7 +365,9 @@ export type HudSnap = {
   threat: number[];
   /** Veio ou árvore ao alcance. O botão de ataque vira ferramenta. */
   work: WorkHud;
-  /** Bancada, forja ou bigorna ao alcance. */
+  /** O que a cura rápida vai usar. `wait` de 1 a 0 é a recarga. */
+  food: { name: string; n: number; wait: number; left: number } | null;
+  /** Bancada, forja, bigorna ou mesa de encantar ao alcance. */
   stations: StationKind[];
   /** Dono do chão onde o jogador está. */
   zone: string;

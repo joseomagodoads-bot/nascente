@@ -24,7 +24,7 @@ import { Atmosphere, Bursts } from "@/game/atmosphere";
 import { Rehearsal } from "@/game/rehearse";
 import { Terrain } from "@/game/terrain";
 import { SITES } from "@/game/structures";
-import { MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, LIMIT, World } from "@/game/world";
+import { MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, LIMIT, World, cellKey } from "@/game/world";
 import { CLASSES, MONSTER_KINDS, RANK_COLOR, STAGES, defOf, lootOf, mobXp, stageIndex } from "@/game/bestiary";
 import { Horde, type Mob } from "@/game/horde";
 import { capacity, distance, facing, hunts, offset, refuge, stage, type Source } from "./hunts/rules";
@@ -43,7 +43,8 @@ import { BREATH, Swimmer } from "@/game/swim";
 import { Pool, SURFACE } from "@/game/water";
 import { Crack } from "@/game/crack";
 import { Flow } from "@/game/flow";
-import { DEFS } from "@/game/blocks";
+import { DEFS, MATTER } from "@/game/blocks";
+import { Portals } from "@/game/portals";
 import { ORES } from "@/game/ores";
 
 export type ControlsProbe = {
@@ -99,6 +100,11 @@ const MOB_SIGHT = 88;
 const MOB_OPEN = 80;
 const RUN_SPEED = 5.7;
 const HERO_R = 0.3;
+/** Parte da vida (ou do fôlego, no tônico) que cada consumo devolve. */
+const MEAL: Partial<Record<ItemId, number>> & Record<"fruta" | "pao" | "pocao", number> = { fruta: 0.18, pao: 0.4, pocao: 0.5, tonico: 0.6 };
+const MEAL_WAIT = 6;
+/** Raio sem monstro nascendo em volta de cada luz do jogador. */
+const LAMP_CALM = 14;
 const CAMP = { x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z };
 /** Raio de paz em volta da fogueira. */
 const CAMP_R = 13;
@@ -225,6 +231,9 @@ export class NascenteEngine {
   /** Bloco sendo cavado e quanto já foi, em segundos. */
   private dig: { x: number; y: number; z: number; t: number; beat: number } | null = null;
   private digWait = 0;
+  private readonly portals: Portals;
+  /** Segundos dentro do portal. Negativo: acabou de chegar e precisa sair antes. */
+  private rift = 0;
   private readonly pool: Pool;
   /** Câmera debaixo da linha d'água, de 0 a 1. */
   private camDip = 0;
@@ -430,6 +439,10 @@ export class NascenteEngine {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.12, 760);
     this.air = new Atmosphere(this.scene, 150);
+    if (save.clock) {
+      this.air.hour = save.clock.hour % 24 || 0;
+      this.air.day = save.clock.day || 0;
+    }
     this.bursts = new Bursts(this.scene);
     this.horde = new Horde({
       world: this.world,
@@ -463,6 +476,7 @@ export class NascenteEngine {
     this.pool = new Pool(this.scene, this.terrain.waterMat, this.air.sky);
     this.flow = new Flow(this.world, this.scene, this.air.sky, this.terrain.waterMat.uniforms, save.springs);
     this.crack = new Crack(this.scene, this.terrain.noise);
+    this.portals = new Portals(this.world, this.scene, this.air.sky, save.portals ?? []);
     this.swim = new Swimmer(this.world, this.player, {
       slide: (dx, dz) => this.slide(this.player, dx, dz, HERO_R),
       splash: (x, z, power) => this.splash(x, z, power),
@@ -615,6 +629,10 @@ export class NascenteEngine {
       float: (x, y, z, text, color) => this.floatAt(x, y, z, text, color),
       chips: (x, y, z, color, n) => this.bursts.emit(x, y, z, { n, color, size: 0.1, speed: 2.8, up: 2.2, life: 0.5, spread: 0.3, fall: 8 }),
       gainXp: (n) => this.gainXp(n),
+      worn: (how, name) => {
+        this.say(how === "gasta" ? `${name} gasta: trabalha devagar até você consertar.` : `${name} quase no fim. Conserte na mochila.`);
+        if (how === "gasta") this.audio.snap();
+      },
       held: () => classById(save.soul.cls).weapon,
       busy: (x, z, r) =>
         Math.hypot(this.player.x - x, this.player.z - z) < r || this.mobs.some((m) => m.alive && Math.hypot(m.x - x, m.z - z) < r),
@@ -957,7 +975,7 @@ export class NascenteEngine {
 
   use(id: ItemId): Done {
     const p = this.player;
-    const share = id === "fruta" ? 0.18 : id === "pocao" ? 0.5 : id === "pao" ? 0.4 : id === "tonico" ? 0.6 : 0;
+    const share = MEAL[id] ?? 0;
     if (!share) return { ok: false, text: "Isso não se usa assim." };
     if (p.dead) return { ok: false, text: "Tarde demais." };
     if (countOf(this.save, id) <= 0) return { ok: false, text: `Sem ${itemDef(id).name.toLowerCase()}.` };
@@ -966,13 +984,31 @@ export class NascenteEngine {
       if (p.stamina >= this.combat.stamMax) return { ok: false, text: "Fôlego já está cheio." };
     } else if (p.hp >= p.maxHp) return { ok: false, text: "Vida já está cheia." };
     give(this.save, id, -1);
-    this.drinkCd = 6;
+    this.drinkCd = MEAL_WAIT;
     if (id === "tonico") p.stamina = Math.min(this.combat.stamMax, p.stamina + this.combat.stamMax * share);
     else this.combat.mend(p.maxHp * share);
     this.persist();
     this.audio.loot();
     this.pushHud(true);
     return { ok: true, text: `Você usou ${itemDef(id).name.toLowerCase()}.` };
+  }
+
+  /** O alimento da vez: o menor que cura o que falta, ou o melhor que houver. */
+  private ration(): ItemId | null {
+    const have = (["fruta", "pao", "pocao"] as const).filter((id) => countOf(this.save, id) > 0);
+    const lack = 1 - this.player.hp / this.player.maxHp;
+    return have.find((id) => MEAL[id] >= lack) ?? have[have.length - 1] ?? null;
+  }
+
+  private foodHud() {
+    const id = this.ration();
+    return id && { name: itemDef(id).name, n: countOf(this.save, id), wait: this.drinkCd / MEAL_WAIT, left: Math.ceil(this.drinkCd) };
+  }
+
+  /** Cura rápida, sem abrir a mochila. */
+  snack() {
+    const id = this.ration();
+    this.say(id ? this.use(id).text : "Sem comida nem poção.");
   }
 
   private applyArm() {
@@ -1043,6 +1079,7 @@ export class NascenteEngine {
     this.pool.dispose();
     this.flow.dispose();
     this.crack.dispose();
+    this.portals.dispose();
     this.audio.falls(0);
     this.travelers.dispose();
     this.biomeDetails.dispose();
@@ -1242,6 +1279,7 @@ export class NascenteEngine {
     if (this.edge("KeyX")) this.req.brk = true;
     if (this.edge("KeyG")) this.req.place = true;
     if (this.edge("KeyR")) this.req.lock = true;
+    if (this.edge("KeyZ")) this.snack();
     if (this.req.lock) this.toggleLock();
     this.keepLock(dt);
     // Movimento lento do mouse não acumula até virar troca de alvo.
@@ -1298,6 +1336,7 @@ export class NascenteEngine {
       this.movePlayer(dt);
       if (this.build && this.req.place) this.doPlace();
       this.stepDig(dt);
+      this.stepRift(dt);
       this.combat.sweep(dt);
     }
 
@@ -2267,6 +2306,7 @@ export class NascenteEngine {
       for (let i = 0; i < 12; i++) {
         const spot = this.world.caveSpot(p.x, p.y + 0.5, p.z, 16, 48);
         if (!spot || this.mobs.some((m) => m.alive && Math.abs(m.y - spot.y) < 6 && Math.hypot(m.x - spot.x, m.z - spot.z) < 5)) continue;
+        if (this.world.lampNear(spot.x, spot.y, spot.z, LAMP_CALM)) continue;
         if (!first && Math.hypot(spot.x - p.x, spot.z - p.z) < hide + 2 && this.exposed(spot.x, spot.y, spot.z)) continue;
         return spot;
       }
@@ -2292,7 +2332,7 @@ export class NascenteEngine {
       }
       // Dentro da muralha dos homens é lugar seguro, e ninguém nasce na água.
       if (y < WATER || this.world.placeAt(x, z)?.id === "cidade") continue;
-      if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < CAMP_R + 2) continue;
+      if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < CAMP_R + 2 || this.world.lampNear(x, y, z, LAMP_CALM)) continue;
       if (this.works.landAt(x, z)) continue;
       if (this.mobs.some((m) => m.alive && Math.hypot(m.x - x, m.z - z) < 5)) continue;
       return { x, y, z };
@@ -2325,7 +2365,8 @@ export class NascenteEngine {
     this.save.bag[this.block] -= 1;
     this.terrain.touch(cell.x, cell.z);
     this.settle(cell.x, cell.y, cell.z);
-    this.audio.place();
+    this.audio.block(MATTER[this.world.cell(cell.x, cell.y, cell.z)], 0.5);
+    this.noteFrame(cell.x, cell.y, cell.z);
   }
 
   /** Areia e cascalho em volta desta célula descem se ficaram sem apoio. */
@@ -2364,14 +2405,14 @@ export class NascenteEngine {
     }
     const now = this.dig;
     if (!now) return;
-    now.t += dt;
+    // Com a cabeça na água ou os pés no ar, o braço rende menos.
+    now.t += dt * (this.swim.below ? 0.35 : 1) * (!this.swim.afloat && this.player.air > 0.12 ? 0.45 : 1);
     now.beat -= dt;
     const { x, y, z } = now;
     const m = this.world.cell(x, y, z);
     if (now.beat <= 0) {
       now.beat = 0.2;
-      const metal = DEFS[m]?.hard > 0.5;
-      this.audio.chip(metal);
+      this.audio.block(MATTER[m], 0.1);
       const color = BLOCKS[this.world.dropAt(x, y, z)]?.color ?? 0x8d877e;
       this.bursts.emit(x + 0.5, y + 0.6, z + 0.5, { n: 4, color, size: 0.09, speed: 2.2, up: 1.8, life: 0.45, spread: 0.45, fall: 8 });
     }
@@ -2384,21 +2425,63 @@ export class NascenteEngine {
     this.digWait = 0.07;
     const ore = DEFS[m]?.ore;
     const color = BLOCKS[this.world.dropAt(x, y, z)]?.color ?? 0x8d877e;
+    const own = this.world.placed.has(cellKey(x, y, z));
     const got = this.world.breakCell(x, y, z);
     if (got === null) return;
+    this.audio.block(MATTER[m], 1);
+    this.works.wearFor(m, own);
     if (ore) {
       const def = ORES[ore];
-      this.works.gain(ore, 1 + (Math.random() < this.works.gear.tools.picareta * 0.05 ? 1 : 0), x + 0.5, y + 0.9, z + 0.5);
+      this.works.gain(ore, 1 + (Math.random() < this.works.gear.tools.picareta * 0.05 ? 1 : 0) + this.works.bounty(), x + 0.5, y + 0.9, z + 0.5);
       this.gainXp(Math.ceil(def.xp / 2));
       this.bursts.emit(x + 0.5, y + 0.5, z + 0.5, { n: 14, color: def.color, size: 0.13, speed: 2.8, up: 2.4, life: 0.6, spread: 0.3, fall: 8 });
       this.audio.loot();
     } else {
       give(this.save, `b:${BLOCKS[got].id}`, 1);
-      this.audio.place();
     }
     this.bursts.emit(x + 0.5, y + 0.5, z + 0.5, { n: 9, color, size: 0.12, speed: 2, up: 1.6, life: 0.5, spread: 0.45, fall: 8 });
     this.terrain.touch(x, z);
     this.settle(x, y, z);
+    this.noteFrame(x, y, z);
+  }
+
+  /** Obsidiana posta ou tirada pode abrir ou fechar um portal. */
+  private noteFrame(x: number, y: number, z: number) {
+    const what = this.portals.changed(x, y, z);
+    if (!what) return;
+    if (what === "cheio") return this.say("Você já tem portais demais. Desfaça um deles.");
+    this.audio.portal();
+    this.say(what === "fechado" ? "O portal se fechou." : this.portals.list.length > 1 ? "Portal aberto. Ele leva ao próximo que você ergueu." : "Portal aberto. Sozinho, leva à fogueira. Erga outro para ligar os dois.");
+    this.persist();
+  }
+
+  /** Um segundo e meio dentro da película e o herói atravessa. */
+  private stepRift(dt: number) {
+    const p = this.player;
+    const here = p.dead ? null : this.portals.inside(p.x, p.y, p.z);
+    if (!here) {
+      this.rift = 0;
+      return;
+    }
+    if (this.rift < 0) return;
+    if (this.rift === 0) this.audio.portal();
+    this.rift += dt;
+    if (this.rift < 1.5) return;
+    this.rift = -1;
+    if (this.horde.rival()) return this.say("A névoa não deixa sair");
+    const to = this.portals.after(here);
+    if (!to) {
+      this.travel(SPAWN_X, SPAWN_Z, 0);
+      return this.say("Fogueira");
+    }
+    const x = to.x + (to.along === "x" ? to.w / 2 : 0.5);
+    const z = to.z + (to.along === "x" ? 0.5 : to.w / 2);
+    this.travel(x, z, to.along === "x" ? 0 : Math.PI / 2, to.y);
+    // Só depois de chegar o destino existe para conferir.
+    if (!this.portals.whole(to)) {
+      this.portals.drop(to);
+      this.say("O portal deste lado tinha se desfeito.");
+    }
   }
 
   /** Com a água na mão, tirar enche a mochila em vez de cavar. */
@@ -3237,7 +3320,7 @@ export class NascenteEngine {
   }
 
   /** Leva o herói até um lugar do mapa. */
-  travel(x: number, z: number, yaw: number) {
+  travel(x: number, z: number, yaw: number, y?: number) {
     if (this.player.dead) return;
     if (this.horde.rival()) {
       this.say("A névoa não deixa sair");
@@ -3245,8 +3328,9 @@ export class NascenteEngine {
     }
     this.combat.clear();
     for (const bolt of this.bolts) bolt.alive = false;
-    this.terrain.warm(x, z);
+    this.terrain.warm(x, z, y);
     this.putPlayer(x, z);
+    if (y !== undefined) this.player.y = this.player.oy = y;
     this.horde.bakeAll();
     this.pace.hush(3);
     this.player.yaw = this.player.face = yaw;
@@ -3335,6 +3419,7 @@ export class NascenteEngine {
       buff: this.combat.buffName,
       ready: true,
       threat: this.save.threat.slice(),
+      food: this.foodHud(),
       work: p.dead ? null : this.works.hud(),
       stations: this.works.nearStations(),
       zone: this.works.zone(),
@@ -3363,6 +3448,8 @@ export class NascenteEngine {
     const built = this.world.changes !== this.kept;
     if (built) Object.assign(this.save, this.world.exportEdits());
     this.save.springs = [...this.flow.mine];
+    this.save.portals = this.portals.list;
+    this.save.clock = { hour: this.air.hour, day: this.air.day };
     if (!writeSave(this.save, built)) return false;
     this.kept = this.world.changes;
     return saveSeen(this.save.seed, this.terrain.seen);

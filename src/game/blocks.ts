@@ -188,3 +188,15 @@ hard(1.9, M.OBSIDIAN);
 for (const ore of ORES) defs[ORE_BLOCK[ore]].hard = 1.1;
 
 export const DEFS: readonly BlockDef[] = defs;
+
+/** De que o bloco é feito para o ouvido: o som de bater, quebrar e colocar. */
+export type Matter = "terra" | "areia" | "pedra" | "madeira" | "folha" | "vidro" | "metal";
+const matter: Matter[] = defs.map(() => "pedra");
+const sounds = (what: Matter, ...ids: number[]) => ids.forEach((m) => (matter[m] = what));
+sounds("terra", M.GRASS, M.DIRT, M.MUD, M.GLOOM, M.HOLY, M.PATH, M.SOIL, M.MOSS, M.RIVERCLAY);
+sounds("areia", M.SAND, M.GRAVEL, M.SNOW, M.ASH);
+sounds("madeira", M.LOG, M.DARKLOG, M.DEADLOG, M.BIRCH, M.PLANK, M.TIMBER, M.BEAM, M.SHELF, M.CACTUS, M.LAMP);
+sounds("folha", M.LEAF, M.NEEDLE, M.SNOWNEEDLE, M.DARKLEAF, M.GOLDLEAF, M.SWAMPLEAF, M.HEDGE, M.HAY, M.CLOTHRED, M.CLOTHBLUE, M.GLOW, M.GLOOMCAP);
+sounds("vidro", M.GLASS, M.ICE, M.CRYSTAL, M.GLOWSTONE, M.AMETHYST);
+sounds("metal", M.GOLD, M.COPPERBLOCK, M.IRONBLOCK);
+export const MATTER: readonly Matter[] = matter;

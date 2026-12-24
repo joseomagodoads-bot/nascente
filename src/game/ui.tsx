@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import {
+  Apple,
   Anvil,
   ArrowUp,
   Axe,
@@ -754,6 +755,20 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
               <Crosshair className="size-5" />
             </button>
           </Pad>
+          {hud?.food && !hud.build && (
+            <Pad x={176} y={182} size={44}>
+              <button
+                type="button"
+                aria-label={`Usar ${hud.food.name.toLowerCase()}. Restam ${hud.food.n}`}
+                {...press(() => engineRef.current?.snack())}
+                className="relative flex size-full touch-none items-center justify-center rounded-full border border-line bg-bg/85 text-fg active:scale-95"
+              >
+                <Apple className="pointer-events-none size-5" />
+                <Wait part={hud.food.wait} left={hud.food.left} />
+                <span className="pointer-events-none absolute -bottom-1 rounded-full bg-bg px-1.5 text-[0.6875rem] leading-tight tabular-nums">{hud.food.n}</span>
+              </button>
+            </Pad>
+          )}
           {SLOTS.map((slot, i) => (
             <Pad key={i} {...slot}>
               <SkillButton slot={i} dom={doms[i]} skill={hud?.skills[i]} color={hud?.hue} onPress={() => engineRef.current?.requestSkill(i)} />
@@ -984,6 +999,20 @@ function hold(down: () => void, up: () => void) {
   };
 }
 
+/** Recarga: a sombra gira até sumir. */
+function Wait({ part, left }: { part: number; left: number }) {
+  if (left <= 0) return null;
+  return (
+    <>
+      <span
+        className="pointer-events-none absolute inset-0 rounded-full"
+        style={{ background: `conic-gradient(rgba(20,18,14,0.78) ${part * 360}deg, transparent 0)` }}
+      />
+      <span className="pointer-events-none absolute font-display text-lg leading-none text-fg">{left}</span>
+    </>
+  );
+}
+
 function SkillButton({
   skill,
   dom,
@@ -1014,13 +1043,7 @@ function SkillButton({
     >
       <Icon className={`pointer-events-none ${ult ? "size-7" : "size-6"} ${ready && !paid ? "opacity-50" : ""}`} />
       {!ready && (
-        <>
-          <span
-            className="pointer-events-none absolute inset-0 rounded-full"
-            style={{ background: `conic-gradient(rgba(20,18,14,0.78) ${pct * 360}deg, transparent 0)` }}
-          />
-          <span className="pointer-events-none absolute font-display text-lg leading-none text-fg">{Math.ceil(skill?.cd ?? 0)}</span>
-        </>
+        <Wait part={pct} left={Math.ceil(skill?.cd ?? 0)} />
       )}
       {skill && ready && (
         <span className={`pointer-events-none absolute -bottom-1 whitespace-nowrap rounded-full bg-bg px-1.5 text-[0.6875rem] leading-tight tabular-nums ${paid ? "text-fg" : "text-danger"}`}>{again ? "de novo" : skill.cost}</span>

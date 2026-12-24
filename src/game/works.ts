@@ -1,34 +1,46 @@
 import * as THREE from "three";
 import { CROWD_SHADOW } from "@/game/sculpt";
 import { BLOCKS } from "@/game/content";
-import { DEFS } from "@/game/blocks";
+import { DEFS, M } from "@/game/blocks";
 import type { Weapon as ClassWeapon } from "@/game/classes";
 import {
   ARMS,
   canPay,
+  CHARM_MAX,
+  CHARM_SHELVES,
+  charmCost,
+  CHARMS,
   countOf,
   diggerFor,
   give,
   itemDef,
+  mendCost,
   pay,
   PLOT_COST,
   PLUS_MAX,
   plusCost,
   qualityOf,
   RECIPES,
+  ROMAN,
   STATION_NAME,
   stationCost,
   TOOL_NAME,
+  toolLeft,
+  toolLevel,
   WEAPON_CAP,
+  wearTool,
   weaponName,
   weaponStats,
   type Arm,
+  type ArmCharm,
+  type CharmId,
   type Cost,
   type Family,
   type Gear,
   type ItemId,
   type Station,
   type StationKind,
+  type ToolCharm,
   type ToolKind,
 } from "@/game/gear";
 import { ORE_IDS, ORES, type OreId, type Vein } from "@/game/ores";
@@ -48,6 +60,8 @@ export type WorksHost = {
   float: (x: number, y: number, z: number, text: string, color: string) => void;
   chips: (x: number, y: number, z: number, color: number, n: number) => void;
   gainXp: (n: number) => void;
+  /** A ferramenta acabou de ficar fraca ou gasta. */
+  worn: (how: "gasta" | "fraca", name: string) => void;
   /** Arma da classe do jogador. */
   held: () => ClassWeapon;
   /** Algum corpo ocupa esta coluna? Nada renasce em cima de ninguém. */
@@ -322,12 +336,12 @@ export class Works {
   }
 
   private need(t: Target): { hits: number; why: string } {
-    if (t.kind === "tree" && t.drop === WOOD) return { hits: Math.max(2, 7 - this.gear.tools.machado * 1.5), why: "" };
-    const level = this.gear.tools.picareta;
+    if (t.kind === "tree" && t.drop === WOOD) return { hits: Math.max(2, 7 - toolLevel(this.gear, "machado") * 1.5), why: "" };
+    const level = toolLevel(this.gear, "picareta");
     if (level < 1) return { hits: 1, why: "Precisa de uma picareta. Faça uma na bancada." };
     if (t.kind === "tree") return { hits: Math.max(2, 6 - level), why: "" };
     const def = ORES[t.vein.ore];
-    if (level < def.need) return { hits: 1, why: `Pede picareta de nível ${def.need}. A sua é ${level}.` };
+    if (level < def.need) return { hits: 1, why: `Pede picareta de nível ${def.need}. ${level < this.gear.tools.picareta ? "A sua está gasta: conserte." : `A sua é ${level}.`}` };
     return { hits: Math.max(2, def.hits - (level - def.need)), why: "" };
   }
 
@@ -351,8 +365,8 @@ export class Works {
     const { why } = this.need(t);
     if (why) return { why };
     const tool = toolFor(t);
-    const level = this.gear.tools[tool];
-    return { tool, level, speed: 1 + level * 0.07 };
+    const level = toolLevel(this.gear, tool);
+    return { tool, level, speed: (1 + level * 0.07) * this.haste(tool) };
   }
 
   toolMesh(tool: ToolKind, level: number) {
@@ -368,6 +382,7 @@ export class Works {
     const id = t.kind === "tree" ? -1 - t.id : t.vein.id;
     const dent = (this.dents.get(id) ?? 0) + 1;
     this.hitch = 0.2;
+    this.wear(toolFor(t));
     const cx = t.x + 0.5;
     const cz = t.z + 0.5;
     if (t.kind === "vein") {
@@ -383,7 +398,7 @@ export class Works {
       this.spentVeins.set(id, Date.now() + def.back * 1000);
       this.gear.veins = [...this.spentVeins];
       chips(cx, t.y + 0.5, cz, def.color, 16);
-      this.gain(def.id, 1 + (Math.random() < 0.3 + this.gear.tools.picareta * 0.06 ? 1 : 0), cx, t.y + 1.1, cz);
+      this.gain(def.id, 1 + (Math.random() < 0.3 + this.gear.tools.picareta * 0.06 ? 1 : 0) + this.bounty(), cx, t.y + 1.1, cz);
       give(save, "b:pedra", 2);
       this.host.gainXp(def.xp);
       this.target = null;
@@ -472,11 +487,11 @@ export class Works {
       if (this.stations().some((s) => s.x === x && s.z === z && s.y === y + 1)) return { ok: false, why: "Recolha a peça de cima antes." };
       if (!own) {
         const ore = DEFS[world.cell(x, y, z)]?.ore;
-        const level = this.gear.tools.picareta;
-        if (ore && level < ORES[ore].need) return { ok: false, why: `${ORES[ore].name} pede picareta de nível ${ORES[ore].need}. A sua é ${level}.` };
+        const level = toolLevel(this.gear, "picareta");
+        if (ore && level < ORES[ore].need) return { ok: false, why: `${ORES[ore].name} pede picareta de nível ${ORES[ore].need}. ${level < this.gear.tools.picareta ? "A sua está gasta: conserte." : `A sua é ${level}.`}` };
         const tool = diggerFor(world.dropAt(x, y, z));
-        // Terra e areia saem até na mão, só que devagar.
-        if (tool !== "pa" && this.gear.tools[tool] < 1) return { ok: false, why: "Precisa de uma picareta para cavar isto." };
+        // Terra, areia e madeira saem até na mão, só que devagar.
+        if (tool === "picareta" && this.gear.tools[tool] < 1) return { ok: false, why: "Precisa de uma picareta para cavar isto." };
       }
     }
     if (act === "place" && world.placed.size >= MAX_PLACED) return { ok: false, why: `Você já ergueu ${MAX_PLACED} blocos, o limite do mundo.` };
@@ -490,9 +505,69 @@ export class Works {
     if (world.placed.has(cellKey(x, y, z))) return 0.16;
     const def = DEFS[world.cell(x, y, z)];
     if (!def) return 0;
-    const level = def.ore ? this.gear.tools.picareta - ORES[def.ore].need + 1 : this.gear.tools[diggerFor(def.drop)];
+    const tool = def.ore ? "picareta" : diggerFor(def.drop);
+    const level = toolLevel(this.gear, tool) - (def.ore ? ORES[def.ore].need - 1 : 0);
     if (level < 1) return def.hard * 2.4;
-    return def.hard / (1 + 0.45 * Math.max(0, level - 1));
+    return def.hard / (1 + 0.45 * Math.max(0, level - 1)) / this.haste(tool);
+  }
+
+  private haste(tool: ToolKind): number {
+    const worn = this.gear.tools[tool] > 0 && toolLeft(this.gear, tool) <= 0;
+    return (1 + (this.gear.charms[tool].presteza ?? 0) * 0.35) * (worn ? 0.5 : 1);
+  }
+
+  /** Minério a mais do encantamento Fartura. */
+  bounty(): number {
+    return Math.random() < (this.gear.charms.picareta.fartura ?? 0) * 0.25 ? 1 : 0;
+  }
+
+  /** A ferramenta trabalhou uma vez. */
+  wear(tool: ToolKind) {
+    const w = wearTool(this.gear, tool);
+    if (w) this.host.worn(w, TOOL_NAME[tool]);
+  }
+
+  /** Quanto um bloco cavado gasta: o que o jogador ergueu não gasta nada. */
+  wearFor(m: number, own: boolean) {
+    const def = DEFS[m];
+    if (!own && def && def.hard > 0.2) this.wear(def.ore ? "picareta" : diggerFor(def.drop));
+  }
+
+  mend(tool: ToolKind): Done {
+    const cost = mendCost(this.gear, tool);
+    if (!cost.length) return fail("Está inteira.");
+    const at: StationKind = this.gear.tools[tool] < 2 ? "bancada" : "bigorna";
+    if (!this.nearStations().includes(at)) return fail(`Chegue perto de uma ${STATION_NAME[at].toLowerCase()}.`);
+    if (!pay(this.host.save, cost)) return fail("Falta material.");
+    this.gear.wear[tool] = 0;
+    return done(`${TOOL_NAME[tool]} como nova.`);
+  }
+
+  /** Estantes a até 3 blocos da mesa de encantar mais perto. */
+  shelves(): number {
+    const p = this.host.player;
+    const s = this.stations().find((q) => q.kind === "mesa" && Math.hypot(q.x + 0.5 - p.x, q.z + 0.5 - p.z) < STATION_REACH);
+    if (!s) return 0;
+    let n = 0;
+    for (let y = 0; y < 3; y++) for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) if (this.host.world.cell(s.x + x, s.y + y, s.z + z) === M.SHELF) n++;
+    return n;
+  }
+
+  /** Sobe um nível do encantamento. `on` é a ferramenta, ou o número da arma. */
+  enchant(id: CharmId, on: ToolKind | number): Done {
+    const weapon = typeof on === "number" ? this.gear.weapons.find((w) => w.id === on) : null;
+    if (typeof on === "number" ? !weapon || CHARMS[id].on !== "arma" : !CHARMS[id].on.includes(on)) return fail("Não combina com esta peça.");
+    if (typeof on !== "number" && this.gear.tools[on] < 1) return fail("Você ainda não tem esta ferramenta.");
+    const now = weapon ? (weapon.charm?.id === id ? weapon.charm.level : 0) : (this.gear.charms[on as ToolKind][id as ToolCharm] ?? 0);
+    if (now >= CHARM_MAX) return fail("Já está no nível máximo.");
+    if (!this.nearStations().includes("mesa")) return fail("Chegue perto de uma mesa de encantar.");
+    const books = CHARM_SHELVES[now + 1];
+    if (this.shelves() < books) return fail(`O nível ${ROMAN[now + 1]} pede ${books} estantes em volta da mesa.`);
+    if (!pay(this.host.save, charmCost(now + 1))) return fail("Falta material.");
+    // A arma guarda um encantamento por vez; a ferramenta junta todos.
+    if (weapon) weapon.charm = { id: id as ArmCharm, level: now + 1 };
+    else this.gear.charms[on as ToolKind][id as ToolCharm] = now + 1;
+    return done(`${CHARMS[id].name} ${ROMAN[now + 1]}.`);
   }
 
   claim(): Done {
@@ -633,6 +708,7 @@ export class Works {
     }
     if (m.kind === "tool") {
       this.gear.tools[m.tool] = m.level;
+      this.gear.wear[m.tool] = 0;
       return done(`${TOOL_NAME[m.tool]} de nível ${m.level} pronta.`);
     }
     if (m.kind === "station") return done(`${STATION_NAME[m.station]} montada.`);

@@ -46,8 +46,11 @@ Hunts use the same hero, class abilities, inventory, XP, map and save as explora
 - **Monster progression.** Ranks from F to SSS+ unlock attacks and traits. Levels 1 to 10 determine strength within a rank. Find recorded rivals under **Caçadas** and defeat them for trophies.
 - **Caves, mining and forging.** Three underground layers, eleven ores, tools, smelting and a weapon for every class.
 - **Building.** 44 blocks with relief textures, from granite and slate to glass, tiles and lanterns. Place and remove them in any open area, and claim land that only you can change.
-- **Digging.** Blocks crack before they come loose, harder rock takes longer, and sand and gravel fall when nothing holds them. Loose ores sit deeper as they get rarer, and some rocks hide amethyst geodes.
-- **Living scenery.** Day and night, clouds, fog, light that goes around walls, and water you can swim and dive in. Springs pour down cliffs and cave ceilings, currents push you, and holding jump climbs a waterfall. You can also carry water and pour it anywhere.
+- **Digging.** Blocks crack before they come loose, harder rock takes longer, and sand and gravel fall when nothing holds them. Loose ores sit deeper as they get rarer, and some rocks hide amethyst geodes. Digging slows down underwater and in mid-air.
+- **Tool wear and charms.** Tools wear out and are repaired with their own metal. An enchanting table adds speed, sturdiness or extra ore to tools, and damage, attack speed or life steal to weapons. Higher levels need bookshelves around the table.
+- **Your own portals.** Close an obsidian frame around a gap 2 to 5 blocks wide and 3 to 6 tall, and it opens. Each portal leads to the next one you built, and a single one leads to the campfire.
+- **Safe light.** Monsters do not spawn near lanterns and other light blocks you place.
+- **Living scenery.** Day and night, clouds, fog, light that goes around walls, and water you can swim and dive in. Springs pour down cliffs and cave ceilings, currents push you, and holding jump climbs a waterfall. You can also carry water and pour it anywhere. The moon goes through its phases, and full moon nights are brighter.
 - **Adapts to the device.** Touch or keyboard controls are detected automatically, and four quality levels adjust themselves to the frame rate.
 
 ## Screenshots
@@ -100,6 +103,7 @@ The installer is written to `desktop/saida/`. On Linux this step needs Wine.
 | `Shift` | Dodge (hold to run) |
 | `Space` | Jump (hold to swim up) |
 | `C` | Dive while in water, or craft near a workbench |
+| `Z` | Eat or drink to heal |
 | `1` `2` `3` | Use gifts |
 | `4` | Ultimate |
 | `F` | Attack or harvest the targeted resource |

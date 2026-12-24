@@ -78,10 +78,40 @@ export function metalColor(m: Metal): number {
   return m === "pedra" ? 0x8d8a84 : ORES[m].color;
 }
 
+/** Golpes que cada nível aguenta antes de ficar gasto. O índice é o nível. */
+export const TOOL_LIFE = [0, 90, 180, 320, 620, 1000];
+
+/* ----------------------------- encantamentos --------------------------- */
+
+export type ToolCharm = "presteza" | "firmeza" | "fartura";
+export type ArmCharm = "fio" | "impeto" | "sede";
+export type CharmId = ToolCharm | ArmCharm;
+export const CHARM_MAX = 3;
+export const ROMAN = ["", "I", "II", "III"];
+
+export const CHARMS: Record<CharmId, { name: string; text: string; on: ToolKind[] | "arma" }> = {
+  presteza: { name: "Presteza", text: "Trabalha 35% mais rápido por nível.", on: ["picareta", "machado", "pa"] },
+  firmeza: { name: "Firmeza", text: "Gasta bem menos: metade no nível I, um quarto no III.", on: ["picareta", "machado", "pa"] },
+  fartura: { name: "Fartura", text: "Chance de minério a mais, 25% por nível.", on: ["picareta"] },
+  fio: { name: "Fio", text: "5% mais dano por nível.", on: "arma" },
+  impeto: { name: "Ímpeto", text: "Golpeia 4% mais rápido por nível.", on: "arma" },
+  sede: { name: "Sede", text: "O golpe comum devolve 2% do dano em vida por nível.", on: "arma" },
+};
+export const CHARM_IDS = Object.keys(CHARMS) as CharmId[];
+
+/** Estantes em volta da mesa que cada nível pede. */
+export const CHARM_SHELVES = [0, 0, 4, 8];
+
+export function charmCost(level: number): Cost {
+  return [["b:ametista", level * 2], ["barra_ouro", level]];
+}
+
 const SOFT: BlockId[] = ["terra", "areia", "cascalho", "argila", "neve", "musgo"];
+const WOODEN: BlockId[] = ["madeira", "tronco", "folhas", "estante", "enxaimel", "feno", "lanterna"];
 /** Ferramenta que corta cada bloco do chão. */
 export function diggerFor(block: number): ToolKind {
   const id = BLOCKS[block]?.id;
+  if (id && WOODEN.includes(id)) return "machado";
   return id && SOFT.includes(id) ? "pa" : "picareta";
 }
 
@@ -168,20 +198,23 @@ export const EDGE: Record<Metal, Edge> = {
 
 export const WEAPON_METALS = Object.keys(EDGE) as Metal[];
 
-export type Weapon = { id: number; family: Family; metal: Metal; quality: number; plus: number };
-export type Arm = { dmg: number; speed: number; color: number; glow: number; perk: Perk };
+export type Weapon = { id: number; family: Family; metal: Metal; quality: number; plus: number; charm?: { id: ArmCharm; level: number } };
+/** `thirst` é a parte do dano que volta como vida. */
+export type Arm = { dmg: number; speed: number; color: number; glow: number; perk: Perk; thirst: number };
 
 export const PLUS_MAX = 5;
 
 export function weaponStats(w: Weapon): Arm {
   const e = EDGE[w.metal];
+  const charm = (id: ArmCharm) => (w.charm?.id === id ? w.charm.level : 0);
   const shines = w.metal !== "pedra" && ORES[w.metal].glow;
   return {
-    dmg: e.dmg * QUALITY[w.quality].mul * (1 + w.plus * 0.06),
-    speed: e.speed,
+    dmg: e.dmg * QUALITY[w.quality].mul * (1 + w.plus * 0.06) * (1 + charm("fio") * 0.05),
+    speed: e.speed * (1 + charm("impeto") * 0.04),
     color: metalColor(w.metal),
-    glow: Math.min(1, (shines ? 0.3 : 0) + w.plus * 0.08),
+    glow: Math.min(1, (shines ? 0.3 : 0) + w.plus * 0.08 + (w.charm ? 0.2 : 0)),
     perk: e.perk,
+    thirst: charm("sede") * 0.02,
   };
 }
 
@@ -193,8 +226,8 @@ export function weaponName(w: Weapon, held: ClassWeapon): string {
 
 /* ------------------------------- receitas ------------------------------ */
 
-export type StationKind = "bancada" | "forja" | "bigorna";
-export const STATION_NAME: Record<StationKind, string> = { bancada: "Bancada", forja: "Forja", bigorna: "Bigorna" };
+export type StationKind = "bancada" | "forja" | "bigorna" | "mesa";
+export const STATION_NAME: Record<StationKind, string> = { bancada: "Bancada", forja: "Forja", bigorna: "Bigorna", mesa: "Mesa de encantar" };
 
 export type Cost = [ItemId, number][];
 export type Make =
@@ -269,11 +302,43 @@ function buildRecipes(): Recipe[] {
     { id: "c_bancada", at: "bancada", tab: "casa", make: { kind: "station", station: "bancada" }, cost: [["b:madeira", 10]] },
     { id: "c_forja", at: "bancada", tab: "casa", make: { kind: "station", station: "forja" }, cost: [["b:pedra", 16], ["carvao", 4]] },
     { id: "c_bigorna", at: "bancada", tab: "casa", make: { kind: "station", station: "bigorna" }, cost: [["barra_ferro", 5]] },
+    { id: "c_mesa", at: "bancada", tab: "casa", make: { kind: "station", station: "mesa" }, cost: [["b:obsidiana", 4], ["b:ametista", 2], ["b:estante", 1]] },
   );
   return out;
 }
 
 export const RECIPES = buildRecipes();
+
+/** Conserto: a parte do metal que se gastou, com no mínimo uma peça. */
+export function mendCost(g: Gear, tool: ToolKind): Cost {
+  const m = TOOL_METALS[g.tools[tool]];
+  const part = g.wear[tool] / TOOL_LIFE[g.tools[tool]];
+  if (!m || part <= 0) return [];
+  return m === "pedra" ? [["b:pedra", 1]] : [[`barra_${m}`, Math.max(1, Math.ceil(part * 2))]];
+}
+
+/** Quanto resta da ferramenta, de 0 a 1. */
+export function toolLeft(g: Gear, tool: ToolKind): number {
+  const life = TOOL_LIFE[g.tools[tool]];
+  return life ? Math.max(0, 1 - g.wear[tool] / life) : 0;
+}
+
+/** Ferramenta gasta não some: trabalha como a de pedra, e na metade do ritmo, até o conserto. */
+export function toolLevel(g: Gear, tool: ToolKind): number {
+  return toolLeft(g, tool) > 0 ? g.tools[tool] : Math.min(1, g.tools[tool]);
+}
+
+/** Uma batida. Devolve "gasta" na hora em que ela acaba, "fraca" quando passa de 90%. */
+export function wearTool(g: Gear, tool: ToolKind, roll = Math.random()): "gasta" | "fraca" | null {
+  const life = TOOL_LIFE[g.tools[tool]];
+  if (!life || g.wear[tool] >= life) return null;
+  const firm = g.charms[tool].firmeza ?? 0;
+  if (firm && roll >= 1 / (1 + firm)) return null;
+  const had = g.wear[tool];
+  g.wear[tool] = had + 1;
+  if (had + 1 >= life) return "gasta";
+  return had < life * 0.9 && had + 1 >= life * 0.9 ? "fraca" : null;
+}
 
 export function plusCost(w: Weapon): Cost {
   return [...metalCost(w.metal, 1 + w.plus), ["carvao", 1 + w.plus]];
@@ -294,6 +359,9 @@ export type Gear = {
   me: string;
   items: Partial<Record<ItemId, number>>;
   tools: Record<ToolKind, number>;
+  /** Batidas que cada ferramenta já levou. */
+  wear: Record<ToolKind, number>;
+  charms: Record<ToolKind, Partial<Record<ToolCharm, number>>>;
   weapons: Weapon[];
   equipped: number;
   nextWeapon: number;
@@ -309,6 +377,8 @@ export function emptyGear(): Gear {
     me: `p${Math.random().toString(36).slice(2, 10)}`,
     items: { fruta: 2 },
     tools: { picareta: 0, machado: 0, pa: 0 },
+    wear: { picareta: 0, machado: 0, pa: 0 },
+    charms: { picareta: {}, machado: {}, pa: {} },
     weapons: [],
     equipped: -1,
     nextWeapon: 1,
@@ -328,6 +398,8 @@ export function readGear(raw: Partial<Gear> | undefined): Gear {
     me: typeof raw.me === "string" && raw.me ? raw.me : base.me,
     items: raw.items && typeof raw.items === "object" ? raw.items : base.items,
     tools: { ...base.tools, ...raw.tools },
+    wear: { ...base.wear, ...raw.wear },
+    charms: { ...base.charms, ...raw.charms },
     weapons: list(raw.weapons, base.weapons).filter((w) => w && EDGE[w.metal] && QUALITY[w.quality] && FAMILY_NAME[w.family]),
     equipped: typeof raw.equipped === "number" ? raw.equipped : -1,
     nextWeapon: typeof raw.nextWeapon === "number" ? raw.nextWeapon : 1,

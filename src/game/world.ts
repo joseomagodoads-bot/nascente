@@ -1660,12 +1660,25 @@ export class World {
     this.survey(c);
   }
 
-  /** Quebra e devolve o índice em BLOCKS do que caiu. */
+  private lampsAt = -1;
+  private lamps: [number, number, number][] = [];
+
+  /** Há luz que o jogador acendeu a até `r` blocos? É o que afasta monstro de nascer. */
+  lampNear(x: number, y: number, z: number, r: number): boolean {
+    if (this.lampsAt !== this.changes) {
+      this.lampsAt = this.changes;
+      this.lamps = [];
+      for (const [k, t] of this.placed) if (DEFS[PLACED[t]]?.light) this.lamps.push(cellAt(k));
+    }
+    return this.lamps.some(([a, b, c]) => Math.abs(b - y) < 8 && Math.hypot(a + 0.5 - x, c + 0.5 - z) < r);
+  }
+
   /** Índice em BLOCKS do que esta célula entrega ao ser quebrada. */
   dropAt(x: number, y: number, z: number): number {
     return this.placed.get(cellKey(x, y, z)) ?? DEFS[this.cell(x, y, z)]?.drop ?? 0;
   }
 
+  /** Quebra e devolve o índice em BLOCKS do que caiu. */
   breakCell(x: number, y: number, z: number): number | null {
     if (!this.inBounds(x, y, z) || y < 2) return null;
     if (this.guarded(x, z)) return null;

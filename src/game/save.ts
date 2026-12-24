@@ -2,6 +2,7 @@ import { MONSTER_KINDS, OLD_KINDS, type Rank } from "@/game/bestiary";
 import type { BiomeId } from "@/game/content";
 import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
 import { CLASSES } from "@/game/classes";
+import type { Portal } from "@/game/portals";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION, rekey } from "@/game/world";
 import { BLOCKS, mendSoul, type BlockId, type Soul } from "@/game/content";
 
@@ -37,6 +38,10 @@ export type Save = {
   flooded?: number[];
   /** Água despejada pelo jogador: a célula de cada nascente. */
   springs?: number[];
+  /** Portais de obsidiana, na ordem em que foram erguidos. */
+  portals?: Portal[];
+  /** Hora do mundo (0 a 24) e dias passados, que dão a fase da lua. */
+  clock?: { hour: number; day: number };
   threat: number[];
   kills: number;
   deaths: number;
@@ -116,6 +121,7 @@ export function loadSave(): Save | null {
       data.carved = [];
       data.flooded = [];
       data.springs = [];
+      data.portals = [];
       data.x = SPAWN_X;
       data.y = SPAWN_Y;
       data.z = SPAWN_Z;
