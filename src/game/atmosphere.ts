@@ -282,7 +282,7 @@ export class Atmosphere {
     sky.uSunGlow.value.copy(this.sun.color).multiplyScalar(isDay ? Math.min(1, this.power / 4.4) * glow : 0.3 * glow);
     this.hemi.color.copy(this.skyLight).lerp(this.tmp.set(0x4a6aa6), (1 - day) * 0.7);
     this.hemi.groundColor.copy(this.groundLight);
-    this.hemi.intensity = this.fill * (0.42 + day * 0.58);
+    this.hemi.intensity = this.fill * (0.55 + day * 0.45);
 
     const fast = snap ? 1 : 1 - Math.exp(-dt * 1.8);
     this.under += ((depth ? 1 : 0) - this.under) * fast;
@@ -304,7 +304,7 @@ export class Atmosphere {
       this.sun.intensity *= 1 - dark;
       this.hemi.color.lerp(this.tmp.set(cave.light), dark);
       this.hemi.groundColor.lerp(this.tmp.set(cave.ground), dark);
-      this.hemi.intensity += (2.9 - this.hemi.intensity) * dark;
+      this.hemi.intensity += (2 - this.hemi.intensity) * dark;
       sky.uLamp.value += (2.6 - sky.uLamp.value) * dark;
     }
 

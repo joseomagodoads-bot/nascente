@@ -87,7 +87,14 @@ function bricks(u: number, v: number, cols: number, rows: number, joint: number,
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const mul = (a: Rgb, m: number): Rgb => [a[0] * m, a[1] * m, a[2] * m];
 
-export type BlockTextures = { albedo: THREE.DataArrayTexture; relief: THREE.DataArrayTexture; dispose: () => void };
+/**
+ * O quarto byte da cor. Nestas camadas ele diz onde entra a cor do bioma, do
+ * minério ou onde o vidro existe; em todas as outras é a altura do relevo.
+ */
+export const MASKED: readonly number[] = [TEX.grassSide, TEX.holySide, TEX.ore, TEX.oreDeep, TEX.cap, TEX.glass];
+export const TEX_SIZE = N;
+
+export type BlockTextures = { albedo: THREE.DataArrayTexture; relief: THREE.DataArrayTexture; pixels: Uint8Array; dispose: () => void };
 
 export function makeBlockTextures(aniso: number): BlockTextures {
   const soft = tile(3, 4, 5);
@@ -97,6 +104,8 @@ export function makeBlockTextures(aniso: number): BlockTextures {
   const big = cells(5, 101);
   const small = cells(11, 140);
   const crack = cells(4, 177);
+  const grains = cells(17, 211);
+  const nuggets = cells(8, 236);
 
   const paint: Record<number, (i: number, u: number, v: number) => Px> = {};
   const grassPx = (i: number): Px => {
@@ -105,15 +114,11 @@ export function makeBlockTextures(aniso: number): BlockTextures {
     return { c: [g, g, g * 0.94], h, tint: 1 };
   };
   const dirtPx = (i: number): Px => {
-    const stone = small.edge[i] > 0.42 && small.id[i] > 0.8;
-    const h = stone ? 0.8 : mid[i] * 0.6 + grit[i] * 0.3;
-    const base = mix([0.36, 0.25, 0.16], [0.56, 0.42, 0.28], mid[i] * 0.7 + grit[i] * 0.4 - 0.05);
-    return { c: stone ? [0.47, 0.42, 0.36] : base, h };
-  };
-  const stonePx = (i: number, dark: Rgb, light: Rgb): Px => {
-    const c = step01(0, 0.14, crack.edge[i] + (mid[i] - 0.5) * 0.35);
-    const h = (soft[i] * 0.5 + mid[i] * 0.4 + grit[i] * 0.12) * (0.45 + c * 0.55);
-    return { c: mul(mix(dark, light, clamp(soft[i] * 0.6 + mid[i] * 0.55 - 0.1, 0, 1)), 0.62 + c * 0.38), h };
+    const clod = step01(0.02, 0.25, small.edge[i]);
+    const pebble = small.id[i] > 0.93;
+    const base = mix([0.33, 0.22, 0.14], [0.55, 0.4, 0.26], clamp(small.id[i] * 0.55 + mid[i] * 0.6 - 0.1, 0, 1));
+    if (pebble && clod > 0.5) return { c: mul([0.48, 0.42, 0.35], 0.8 + mid[i] * 0.3), h: 0.95, gloss: 0.1 };
+    return { c: mul(base, 0.72 + clod * 0.28 + (grit[i] - 0.5) * 0.14), h: 0.2 + clod * (0.25 + small.id[i] * 0.3) + grit[i] * 0.08 };
   };
   const brickPx = (i: number, u: number, v: number, cols: number, rows: number, a: Rgb, b: Rgb, joint: Rgb, seed: number): Px => {
     const k = bricks((u + (mid[i] - 0.5) * 0.012 + 1) % 1, (v + (mid[i] - 0.5) * 0.012 + 1) % 1, cols, rows, 0.022, seed);
@@ -147,23 +152,9 @@ export function makeBlockTextures(aniso: number): BlockTextures {
     const p = paint[TEX.grassSide](i, u, v);
     return p.tint ? p : { ...paint[TEX.lime](i, u, v), c: mul(paint[TEX.lime](i, u, v).c, 0.9) };
   };
-  paint[TEX.dirt] = (i) => dirtPx(i);
-  paint[TEX.stone] = (i) => stonePx(i, [0.25, 0.26, 0.27], [0.6, 0.59, 0.56]);
-  paint[TEX.sand] = (i, u, v) => {
-    const w = Math.sin((v * 7 + soft[i] * 1.1 + Math.sin(u * Math.PI * 2) * 0.16) * Math.PI * 2) * 0.5 + 0.5;
-    return { c: mix([0.7, 0.53, 0.31], [0.92, 0.77, 0.51], w * 0.4 + grit[i] * 0.35 + soft[i] * 0.3), h: w * 0.5 + grit[i] * 0.2 };
-  };
-  paint[TEX.sandstone] = (i, _u, v) => {
-    const band = Math.sin((v * 5 + soft[i] * 0.5) * Math.PI * 2) * 0.5 + 0.5;
-    return { c: mul(mix([0.6, 0.38, 0.21], [0.86, 0.65, 0.4], band * 0.7 + mid[i] * 0.4 - 0.05), 0.85 + grit[i] * 0.2), h: band * 0.6 + mid[i] * 0.4 };
-  };
   paint[TEX.snow] = (i) => {
     const h = soft[i] * 0.7 + fine[i] * 0.2;
     return { c: mix([0.8, 0.86, 0.94], [0.98, 0.99, 1], h * 1.1), h, gloss: grit[i] > 0.86 ? 0.9 : 0.15 };
-  };
-  paint[TEX.snowSide] = (i, u, v) => {
-    const drip = 0.62 + mid[Math.floor(u * N)] * 0.3;
-    return v > drip ? paint[TEX.snow](i, u, v) : stonePx(i, [0.27, 0.3, 0.34], [0.6, 0.63, 0.67]);
   };
   paint[TEX.ice] = (i) => {
     const line = 1 - step01(0, 0.09, crack.edge[i] + (soft[i] - 0.5) * 0.06);
@@ -178,11 +169,6 @@ export function makeBlockTextures(aniso: number): BlockTextures {
     const vein = 1 - step01(0, 0.1, crack.edge[i] + (mid[i] - 0.5) * 0.16);
     const h = fine[i] * 0.5 + mid[i] * 0.4;
     return { c: mix(mix([0.2, 0.16, 0.25], [0.4, 0.34, 0.46], h * 1.1), [0.42, 0.18, 0.6], vein * 0.22), h: h - vein * 0.2 };
-  };
-  paint[TEX.gloomRock] = (i) => stonePx(i, [0.17, 0.15, 0.22], [0.42, 0.38, 0.49]);
-  paint[TEX.lime] = (i, _u, v) => {
-    const p = stonePx(i, [0.6, 0.55, 0.45], [0.93, 0.89, 0.79]);
-    return { ...p, c: mul(p.c, 0.92 + Math.sin(v * Math.PI * 8 + soft[i] * 5) * 0.05) };
   };
   paint[TEX.marble] = (i, u, v) => {
     const vein = Math.abs(Math.sin((u + v + soft[i] * 1.7) * Math.PI * 2));
@@ -205,11 +191,6 @@ export function makeBlockTextures(aniso: number): BlockTextures {
     const e = step01(0.06, 0.4, big.edge[i] + (mid[i] - 0.5) * 0.3);
     const hot: Rgb = mix([1, 0.72, 0.2], [0.96, 0.22, 0.03], step01(0, 0.7, e));
     return { c: mix(hot, [0.15, 0.06, 0.04], step01(0.55, 1, e) * 0.85), h: e, glow: 1 - step01(0.55, 1, e) * 0.9 };
-  };
-  paint[TEX.path] = (i) => {
-    const e = step01(0.05, 0.3, small.edge[i]);
-    const s = small.id[i] > 0.45 ? e : 0;
-    return { c: mix(mix([0.4, 0.31, 0.21], [0.55, 0.45, 0.32], mid[i]), mul([0.62, 0.58, 0.51], 0.75 + small.id[i] * 0.3), s), h: s * 0.7 + mid[i] * 0.3 };
   };
   paint[TEX.bark] = (i, u, v) => barkPx(i, u, v, [0.24, 0.17, 0.11], [0.56, 0.43, 0.3]);
   paint[TEX.barkPale] = (i, u, v) => {
@@ -311,14 +292,6 @@ export function makeBlockTextures(aniso: number): BlockTextures {
     return { c: mix([0.5, 0.36, 0.12], [0.91, 0.75, 0.36], s), h: s };
   };
 
-  paint[TEX.ore] = (i) => {
-    // Pepitas grandes e lisas presas na rocha, com um anel escuro em volta.
-    const p = stonePx(i, [0.3, 0.31, 0.34], [0.58, 0.58, 0.6]);
-    const e = big.id[i] > 0.46 ? big.edge[i] : 0;
-    const nug = step01(0.16, 0.22, e);
-    if (nug > 0.5) return { c: mul([1, 1, 1], 0.7 + small.id[i] * 0.45), h: 0.7 + e * 0.6, tint: 1, gloss: 1, glow: 0.2 };
-    return { ...p, c: mul(p.c, 1 - step01(0.06, 0.16, e) * 0.6) };
-  };
   paint[TEX.cap] = (i) => {
     const dot = step01(0.2, 0.36, small.id[i] > 0.62 ? small.edge[i] : 0);
     return { c: mul([1, 1, 1], 0.5 + soft[i] * 0.25 + dot * 0.4), h: 0.4 + dot * 0.5, tint: 1, glow: 0.22 + dot * 0.6 };
@@ -328,18 +301,193 @@ export function makeBlockTextures(aniso: number): BlockTextures {
     return { ...p, c: mul(p.c, 0.7 + soft[i] * 0.4) };
   };
 
+  // ------------------------------------------------ rochas e obra de pedreiro
+
+  /** Rocha talhada: placas de tons próximos, fresta fina e grão. */
+  const rockPx = (i: number, dark: Rgb, light: Rgb, rough = 1): Px => {
+    const plate = big.id[i] * 0.45 + crack.id[i] * 0.35 + mid[i] * 0.45;
+    const seam = step01(0.01, 0.12, big.edge[i] + (mid[i] - 0.5) * 0.12) * 0.6 + step01(0.01, 0.09, crack.edge[i] + (fine[i] - 0.5) * 0.1) * 0.4;
+    const chip = small.id[i] > 0.86 ? step01(0.1, 0.35, small.edge[i]) : 0;
+    const h = (0.3 + big.id[i] * 0.28 + crack.id[i] * 0.2 + mid[i] * 0.18 * rough) * (0.35 + seam * 0.65) - chip * 0.1;
+    const c = mul(mix(dark, light, clamp(plate * 0.95 - 0.08, 0, 1)), (0.55 + seam * 0.45) * (0.93 + grit[i] * 0.14) * (1 - chip * 0.12));
+    return { c, h };
+  };
+  /** Rocha de cristais soltos: grãos de três cores. */
+  const grainPx = (i: number, a: Rgb, b: Rgb, c: Rgb): Px => {
+    const k = grains.id[i];
+    const e = step01(0, 0.16, grains.edge[i]);
+    const p = rockPx(i, [0.62, 0.62, 0.62], [1, 1, 1], 0.5);
+    const face = k < 0.42 ? a : k < 0.8 ? b : c;
+    return { c: mul(mix(mul(face, 0.7), face, e), p.c[0]), h: p.h * 0.8 + e * 0.14, gloss: k > 0.8 ? 0.5 : 0.08 };
+  };
+  const slatePx = (i: number, v: number): Px => {
+    // Lâminas deitadas, com quebras em degrau.
+    const w = v * 9 + (soft[i] - 0.5) * 1.3 + (big.id[i] - 0.5) * 0.7;
+    const row = Math.floor(w);
+    const f = w - row;
+    const tone = hash01(((row % 9) + 9) % 9, Math.floor(big.id[i] * 5), 61);
+    const lip = step01(0, 0.2, f) * (1 - step01(0.86, 1, f) * 0.4);
+    const c = mul(mix([0.17, 0.18, 0.21], [0.36, 0.38, 0.43], tone * 0.7 + mid[i] * 0.4), 0.5 + lip * 0.5 + (grit[i] - 0.5) * 0.1);
+    return { c, h: 0.25 + tone * 0.35 + lip * 0.3 + mid[i] * 0.1, gloss: 0.12 };
+  };
+  /** Pepitas lapidadas num miolo de rocha. A cor vem do minério. */
+  const orePx = (i: number, u: number, v: number, rock: Px): Px => {
+    const mass = Math.hypot(u - 0.5, v - 0.5) + (soft[i] - 0.5) * 0.45;
+    const on = nuggets.id[i] > 0.34 && mass < 0.4 ? nuggets.edge[i] : 0;
+    const gem = step01(0.12, 0.2, on);
+    if (gem > 0.5) {
+      const shine = nuggets.id[i] * 0.5 + step01(0.2, 0.8, on) * 0.35 + (hash01(Math.floor(u * 24), Math.floor(v * 24), 6) > 0.9 ? 0.3 : 0);
+      return { c: mul([1, 1, 1], 0.5 + shine * 0.6), h: 0.75 + on * 0.5, tint: 1, gloss: 1, glow: 0.22 + shine * 0.2 };
+    }
+    const rim = nuggets.id[i] > 0.34 && mass < 0.42 ? step01(0, 0.12, nuggets.edge[i]) : 1;
+    return { ...rock, c: mul(rock.c, 0.5 + rim * 0.5), h: rock.h * (0.5 + rim * 0.5), glow: 0 };
+  };
+  const mossy = (i: number, p: Px): Px => {
+    const m = step01(0.5, 0.6, soft[i] * 0.55 + mid[i] * 0.35 + (1 - p.h) * 0.22);
+    return { ...p, c: mix(p.c, mul([0.36, 0.47, 0.18], 0.65 + fine[i] * 0.7), m), h: p.h + m * 0.1 * fine[i] };
+  };
+
+  paint[TEX.stone] = (i) => rockPx(i, [0.33, 0.34, 0.35], [0.66, 0.65, 0.63]);
+  paint[TEX.gloomRock] = (i) => rockPx(i, [0.19, 0.17, 0.25], [0.45, 0.41, 0.53]);
+  paint[TEX.lime] = (i) => rockPx(i, [0.68, 0.63, 0.53], [0.95, 0.92, 0.83], 0.5);
+  paint[TEX.snowSide] = (i, u, v) => {
+    const drip = 0.62 + mid[Math.floor(u * N)] * 0.3;
+    return v > drip ? paint[TEX.snow](i, u, v) : rockPx(i, [0.34, 0.37, 0.41], [0.66, 0.69, 0.73]);
+  };
+  paint[TEX.dirt] = (i) => dirtPx(i);
+  paint[TEX.path] = (i) => {
+    // Calçada gasta: seixos largos e lisos com terra batida entre eles.
+    const e = big.edge[i] + (mid[i] - 0.5) * 0.1;
+    const s = step01(0.1, 0.26, e);
+    const dome = step01(0.1, 0.9, e);
+    const stone = mul(mix([0.5, 0.47, 0.42], [0.69, 0.65, 0.58], big.id[i]), 0.82 + dome * 0.14 + (mid[i] - 0.5) * 0.24);
+    const soil = mul(mix([0.33, 0.25, 0.17], [0.46, 0.36, 0.25], mid[i]), 0.85 + grit[i] * 0.2);
+    return { c: mix(soil, stone, s), h: s * (0.45 + dome * 0.4) + mid[i] * 0.12, gloss: s * 0.12 };
+  };
+  paint[TEX.sand] = (i, u, v) => {
+    const w = Math.sin((v * 5 + soft[i] * 1.5 + Math.sin(u * Math.PI * 2) * 0.22) * Math.PI * 2) * 0.5 + 0.5;
+    const dot = grit[i] > 0.94 ? 0.86 : 1;
+    return { c: mul(mix([0.79, 0.64, 0.41], [0.94, 0.81, 0.57], w * 0.22 + fine[i] * 0.3 + soft[i] * 0.5), dot), h: 0.3 + w * 0.3 + grit[i] * 0.12, gloss: grit[i] > 0.96 ? 0.6 : 0 };
+  };
+  paint[TEX.sandstone] = (i, _u, v) => {
+    const w = v * 6 + (soft[i] - 0.5) * 0.8;
+    const row = Math.floor(w);
+    const f = w - row;
+    const tone = hash01(((row % 6) + 6) % 6, 3, 88);
+    const groove = step01(0, 0.12, f) * (1 - step01(0.93, 1, f) * 0.5);
+    const c = mix([0.67, 0.45, 0.27], [0.9, 0.71, 0.46], tone * 0.65 + mid[i] * 0.45 - 0.05);
+    return { c: mul(c, (0.66 + groove * 0.34) * (0.93 + grit[i] * 0.12)), h: 0.25 + tone * 0.35 + groove * 0.25 + mid[i] * 0.12 };
+  };
+  paint[TEX.granite] = (i) => grainPx(i, [0.68, 0.43, 0.36], [0.84, 0.62, 0.53], [0.4, 0.28, 0.27]);
+  paint[TEX.diorite] = (i) => grainPx(i, [0.92, 0.91, 0.89], [0.77, 0.77, 0.77], [0.4, 0.41, 0.44]);
+  paint[TEX.andesite] = (i) => grainPx(i, [0.57, 0.58, 0.59], [0.67, 0.68, 0.68], [0.85, 0.86, 0.84]);
+  paint[TEX.slate] = (i, _u, v) => slatePx(i, v);
+  paint[TEX.ore] = (i, u, v) => orePx(i, u, v, rockPx(i, [0.33, 0.34, 0.35], [0.66, 0.65, 0.63]));
+  paint[TEX.oreDeep] = (i, u, v) => orePx(i, u, v, slatePx(i, v));
+  paint[TEX.gravel] = (i) => {
+    const e = step01(0.02, 0.42, small.edge[i]);
+    const k = small.id[i];
+    const face = k < 0.3 ? mix([0.44, 0.41, 0.38], [0.5, 0.46, 0.42], k * 3) : k < 0.75 ? ([0.58, 0.56, 0.53] as Rgb) : ([0.72, 0.68, 0.62] as Rgb);
+    return { c: mul(face, (0.38 + e * 0.62) * (0.9 + mid[i] * 0.2)), h: e * (0.4 + k * 0.5), gloss: 0.1 };
+  };
+  paint[TEX.riverClay] = (i) => {
+    const line = step01(0, 0.07, crack.edge[i] + (soft[i] - 0.5) * 0.08);
+    return { c: mul(mix([0.52, 0.55, 0.6], [0.7, 0.72, 0.75], soft[i] * 0.7 + mid[i] * 0.3), 0.82 + line * 0.18), h: 0.35 + line * 0.25 + soft[i] * 0.2, gloss: 0.3 };
+  };
+  paint[TEX.bedrock] = (i) => {
+    const p = rockPx(i, [0.06, 0.06, 0.07], [0.4, 0.4, 0.42], 1.6);
+    return { c: mul(p.c, 0.6 + crack.id[i] * 0.8), h: p.h * 1.2 };
+  };
+  paint[TEX.amethyst] = (i) => {
+    // Pontas de cristal: cada célula é uma pirâmide com uma face acesa.
+    const e = step01(0, 0.85, big.edge[i]);
+    const side = hash01(Math.floor(big.id[i] * 97), (i & 127) > ((i * 3) & 127) ? 1 : 0, 3);
+    const line = 1 - step01(0, 0.07, big.edge[i]);
+    const c = mix([0.33, 0.16, 0.52], [0.8, 0.6, 0.98], clamp(big.id[i] * 0.5 + e * 0.4 + side * 0.15, 0, 1));
+    return { c: mix(c, [0.93, 0.82, 1], line * 0.5), h: e * 0.9, gloss: 1, glow: 0.05 + e * 0.12 };
+  };
+  paint[TEX.magma] = (i) => {
+    const e = step01(0.04, 0.24, big.edge[i] + (mid[i] - 0.5) * 0.14);
+    const p = rockPx(i, [0.13, 0.09, 0.09], [0.32, 0.23, 0.21]);
+    return { c: mix([1, 0.48, 0.1], p.c, e), h: e * 0.8, glow: 1 - e };
+  };
+  paint[TEX.glass] = (i, u, v) => {
+    const edge = Math.min(u, 1 - u, v, 1 - v);
+    if (edge < 0.055) return { c: mul([0.82, 0.92, 0.95], 0.85 + mid[i] * 0.2), h: 0.9, gloss: 0.8, tint: 1 };
+    // Riscos de reflexo; o resto do vidro é vazio e não é desenhado.
+    const d = (u + v) % 1;
+    const streak = Math.abs(u - v) < 0.3 && ((d > 0.3 && d < 0.35) || (d > 0.4 && d < 0.425));
+    return streak ? { c: [0.93, 0.98, 1], h: 0.6, gloss: 1, tint: 1 } : { c: [0.82, 0.92, 0.95], h: 0.5, gloss: 1, tint: 0 };
+  };
+  /** Pedra aparelhada: bloco com canto quebrado e face picotada. */
+  const hewn = (i: number, u: number, v: number, cols: number, rows: number, a: Rgb, b: Rgb, joint: Rgb, seed: number): Px => {
+    const k = bricks((u + (mid[i] - 0.5) * 0.01 + 1) % 1, (v + (mid[i] - 0.5) * 0.01 + 1) % 1, cols, rows, 0.035, seed);
+    const tick = small.id[i] > 0.8 ? 0.9 : 1;
+    const face = mul(mix(a, b, k.id * 0.7 + mid[i] * 0.4), (0.86 + grit[i] * 0.16) * tick);
+    return { c: mix(joint, face, k.h), h: k.h * (0.62 + k.id * 0.2 + mid[i] * 0.16) };
+  };
+  paint[TEX.stoneBrick] = (i, u, v) => hewn(i, u, v, 2, 2, [0.48, 0.48, 0.49], [0.69, 0.68, 0.66], [0.25, 0.25, 0.25], 31);
+  paint[TEX.mossBrick] = (i, u, v) => mossy(i, paint[TEX.stoneBrick](i, u, v));
+  paint[TEX.slateBrick] = (i, u, v) => ({ ...hewn(i, u, v, 2, 4, [0.2, 0.22, 0.26], [0.36, 0.38, 0.44], [0.08, 0.08, 0.1], 37), gloss: 0.2 });
+  paint[TEX.sandBrick] = (i, u, v) => hewn(i, u, v, 2, 2, [0.75, 0.56, 0.35], [0.94, 0.77, 0.52], [0.5, 0.35, 0.2], 41);
+  paint[TEX.carved] = (i, u, v) => {
+    // Sol nascente em relevo dentro de uma moldura.
+    const edge = Math.min(u, 1 - u, v, 1 - v);
+    const r = Math.hypot(u - 0.5, v - 0.32);
+    const ray = v > 0.32 && r > 0.2 && r < 0.42 && Math.abs(((Math.atan2(v - 0.32, u - 0.5) * 7) / Math.PI) % 1 - 0.5) < 0.24;
+    const up = edge < 0.09 || (r < 0.15 && v > 0.3) || ray || Math.abs(v - 0.27) < 0.03;
+    const groove = edge > 0.09 && edge < 0.12;
+    const c = mul(mix([0.5, 0.5, 0.51], [0.69, 0.68, 0.66], mid[i]), (groove ? 0.45 : up ? 1.05 : 0.72) * (0.92 + grit[i] * 0.12));
+    return { c, h: groove ? 0.05 : up ? 0.9 : 0.35 };
+  };
+  paint[TEX.tile] = (i, u, v) => {
+    const a = Math.floor(u * 4);
+    const b = Math.floor(v * 4);
+    const fx = (u * 4) % 1;
+    const fy = (v * 4) % 1;
+    const joint = step01(0.02, 0.09, Math.min(fx, 1 - fx, fy, 1 - fy));
+    const star = Math.abs(fx - 0.5) + Math.abs(fy - 0.5) < 0.3;
+    const blue: Rgb = (a + b) % 2 ? [0.16, 0.4, 0.56] : [0.9, 0.87, 0.78];
+    const other: Rgb = (a + b) % 2 ? [0.9, 0.87, 0.78] : [0.78, 0.45, 0.22];
+    return { c: mix([0.62, 0.58, 0.52], mul(star ? other : blue, 0.88 + soft[i] * 0.2), joint), h: joint * 0.7, gloss: joint * 0.9 };
+  };
+  paint[TEX.metal] = (i, u, v) => {
+    const edge = Math.min(u, 1 - u, v, 1 - v);
+    const rivet = Math.hypot(Math.min(u, 1 - u) - 0.12, Math.min(v, 1 - v) - 0.12) < 0.035;
+    const frame = edge < 0.05 || (edge > 0.19 && edge < 0.21);
+    const brush = fine[Math.floor(v * N) * N + (Math.floor(u * N * 0.12) % N)];
+    return { c: mul([1, 1, 1], (frame ? 0.6 : 0.82) + brush * 0.16 + (rivet ? 0.15 : 0)), h: frame ? 0.3 : rivet ? 1 : 0.6, gloss: 0.95 };
+  };
+  paint[TEX.shelf] = (i, u, v) => {
+    const f = (v * 2) % 1;
+    if (f < 0.12 || f > 0.94 || u < 0.05 || u > 0.95) return { ...paint[TEX.plank](i, u, v), h: 0.95 };
+    const n = 9;
+    const k = Math.floor(u * n);
+    const id = hash01(k, Math.floor(v * 2), 23);
+    const x = (u * n) % 1;
+    if (f > 0.6 + id * 0.28) return { c: [0.1, 0.06, 0.04], h: 0 };
+    const spine: Rgb = id < 0.25 ? [0.55, 0.16, 0.13] : id < 0.5 ? [0.18, 0.33, 0.45] : id < 0.75 ? [0.28, 0.42, 0.22] : [0.66, 0.5, 0.24];
+    const band = Math.abs(f - 0.3) < 0.03 || Math.abs(f - 0.46) < 0.015;
+    return { c: band ? [0.85, 0.7, 0.36] : mul(spine, 0.6 + Math.sin(x * Math.PI) * 0.5), h: 0.35 + Math.sin(x * Math.PI) * 0.3, gloss: 0.15 };
+  };
+  paint[TEX.plain] = (i, u, v) => {
+    const edge = step01(0.01, 0.05, Math.min(u, 1 - u, v, 1 - v));
+    return { c: mul(mix([0.6, 0.61, 0.62], [0.74, 0.74, 0.73], soft[i] * 0.7 + fine[i] * 0.3), 0.7 + edge * 0.3), h: edge * 0.6, gloss: 0.45 };
+  };
+
   const a = new Uint8Array(N * N * 4 * TEX_COUNT);
   const r = new Uint8Array(N * N * 4 * TEX_COUNT);
   const height = new Float32Array(N * N);
   for (let layer = 0; layer < TEX_COUNT; layer++) {
     const base = layer * N * N * 4;
+    const masked = MASKED.includes(layer);
     for (let i = 0; i < N * N; i++) {
       const p = paint[layer](i, (i % N) / N, Math.floor(i / N) / N);
       height[i] = p.h;
       const ao = 0.8 + clamp(p.h, 0, 1) * 0.2;
       const o = base + i * 4;
       for (let k = 0; k < 3; k++) a[o + k] = clamp(p.c[k] * ao, 0, 1) * 255;
-      a[o + 3] = (p.tint ?? 0) * 255;
+      a[o + 3] = (masked ? (p.tint ?? 0) : clamp(p.h, 0, 1)) * 255;
       r[o + 2] = clamp(p.gloss ?? 0, 0, 1) * 255;
       r[o + 3] = clamp(p.glow ?? 0, 0, 1) * 255;
     }
@@ -357,6 +505,7 @@ export function makeBlockTextures(aniso: number): BlockTextures {
   return {
     albedo,
     relief,
+    pixels: a,
     dispose: () => {
       albedo.dispose();
       relief.dispose();

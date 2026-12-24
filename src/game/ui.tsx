@@ -71,11 +71,13 @@ import {
 import {
   BIOMES,
   BLOCKS,
+  shelf,
   type HudSnap,
   type Soul,
   SKILL_MUL,
   skillRankIndex,
 } from "@/game/content";
+import { BlockIcon } from "@/game/block-icon";
 import { BagPanel } from "@/game/bag-ui";
 import { Birth } from "@/game/birth";
 import { CLASSES, classById, domsOf, type ActKind, type Dom } from "@/game/classes";
@@ -576,8 +578,17 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
             <button
               type="button"
               aria-label="Quebrar"
-              onClick={() => engineRef.current?.requestBreak()}
-              className="h-10 rounded-lg border border-line bg-bg px-3 text-xs text-fg"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                if (!engineRef.current) return;
+                engineRef.current.requestBreak();
+                engineRef.current.holdDig = true;
+              }}
+              onPointerUp={() => engineRef.current && (engineRef.current.holdDig = false)}
+              onPointerCancel={() => engineRef.current && (engineRef.current.holdDig = false)}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={(e) => e.detail === 0 && engineRef.current?.requestBreak()}
+              className="touch-none h-10 rounded-lg border border-line bg-bg px-3 text-xs text-fg"
             >
               Tirar bloco
             </button>
@@ -754,17 +765,17 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
 
       {!desk && hud?.build && (
         <div className="absolute top-48 right-2 left-2 flex gap-1 overflow-x-auto sm:justify-center [@media(max-height:440px)]:top-28 [@media(max-height:440px)]:right-60 [@media(max-height:440px)]:justify-start">
-          {BLOCKS.map((b, i) => (
+          {shelf(hud.bag, hud.block).map((i) => (
             <button
-              key={b.id}
+              key={BLOCKS[i].id}
               type="button"
               onClick={() => engineRef.current?.selectBlock(i)}
               className={`flex h-11 shrink-0 items-center gap-2 rounded-lg border px-2 text-xs ${
                 hud.block === i ? "border-accent text-fg" : "border-line text-muted"
               } bg-bg`}
             >
-              <span className="size-3 rounded-sm" style={{ background: `#${b.color.toString(16).padStart(6, "0")}` }} />
-              {b.name}
+              <BlockIcon block={i} className="size-6" />
+              {BLOCKS[i].name}
               <span>{hud.bag[i] ?? 0}</span>
             </button>
           ))}

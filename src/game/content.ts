@@ -118,7 +118,44 @@ export type BlockId =
   | "gelo"
   | "areia"
   | "obsidiana"
-  | "marmore";
+  | "marmore"
+  | "cascalho"
+  | "argila"
+  | "granito"
+  | "diorito"
+  | "andesito"
+  | "ardosia"
+  | "basalto"
+  | "calcario"
+  | "arenito"
+  | "neve"
+  | "musgo"
+  | "tronco"
+  | "folhas"
+  | "pedra_lavrada"
+  | "pedra_musgosa"
+  | "ardosia_lavrada"
+  | "arenito_lavrado"
+  | "pedra_polida"
+  | "pedregulho"
+  | "vidro"
+  | "lanterna"
+  | "cristal"
+  | "cogumelo"
+  | "ametista"
+  | "bloco_cobre"
+  | "bloco_ferro"
+  | "bloco_ouro"
+  | "ladrilho"
+  | "estante"
+  | "telha_vermelha"
+  | "telha_azul"
+  | "reboco"
+  | "enxaimel"
+  | "feno"
+  | "magma"
+  | "pedra_esculpida"
+  | "agua";
 
 export const BLOCKS: { id: BlockId; name: string; color: number }[] = [
   { id: "terra", name: "Terra", color: 0x6b4a2e },
@@ -129,7 +166,58 @@ export const BLOCKS: { id: BlockId; name: string; color: number }[] = [
   { id: "areia", name: "Areia", color: 0xd2b36a },
   { id: "obsidiana", name: "Obsidiana", color: 0x2a2428 },
   { id: "marmore", name: "Mármore", color: 0xe7e0d0 },
+  { id: "cascalho", name: "Cascalho", color: 0x7f7a74 },
+  { id: "argila", name: "Argila", color: 0x9aa0a8 },
+  { id: "granito", name: "Granito", color: 0x9c6452 },
+  { id: "diorito", name: "Diorito", color: 0xc9c7c2 },
+  { id: "andesito", name: "Andesito", color: 0x84868a },
+  { id: "ardosia", name: "Ardósia", color: 0x3f444c },
+  { id: "basalto", name: "Basalto", color: 0x57504f },
+  { id: "calcario", name: "Calcário", color: 0xd8cfb8 },
+  { id: "arenito", name: "Arenito", color: 0xc99a60 },
+  { id: "neve", name: "Neve", color: 0xeef4fa },
+  { id: "musgo", name: "Musgo", color: 0x5f7a3a },
+  { id: "tronco", name: "Tronco", color: 0x5e4630 },
+  { id: "folhas", name: "Folhas", color: 0x4c7a2c },
+  { id: "pedra_lavrada", name: "Pedra lavrada", color: 0x86868a },
+  { id: "pedra_musgosa", name: "Pedra musgosa", color: 0x6d7d58 },
+  { id: "ardosia_lavrada", name: "Ardósia lavrada", color: 0x434954 },
+  { id: "arenito_lavrado", name: "Arenito lavrado", color: 0xd8b07a },
+  { id: "pedra_polida", name: "Pedra polida", color: 0x9a9b9d },
+  { id: "pedregulho", name: "Pedregulho", color: 0x8a857c },
+  { id: "vidro", name: "Vidro", color: 0xc8e6ee },
+  { id: "lanterna", name: "Lanterna", color: 0xffb650 },
+  { id: "cristal", name: "Cristal de luz", color: 0x8fdcff },
+  { id: "cogumelo", name: "Cogumelo de luz", color: 0x46dcb4 },
+  { id: "ametista", name: "Ametista", color: 0x9a5fd8 },
+  { id: "bloco_cobre", name: "Bloco de cobre", color: 0xc9743c },
+  { id: "bloco_ferro", name: "Bloco de ferro", color: 0xc9ccd0 },
+  { id: "bloco_ouro", name: "Bloco de ouro", color: 0xf0bb3a },
+  { id: "ladrilho", name: "Ladrilho", color: 0x4a7f9a },
+  { id: "estante", name: "Estante", color: 0x8a5a32 },
+  { id: "telha_vermelha", name: "Telha vermelha", color: 0xa84a32 },
+  { id: "telha_azul", name: "Telha azul", color: 0x46649a },
+  { id: "reboco", name: "Reboco", color: 0xe2d6bc },
+  { id: "enxaimel", name: "Enxaimel", color: 0xb8a284 },
+  { id: "feno", name: "Feno", color: 0xd8b04a },
+  { id: "magma", name: "Magma", color: 0xc8481c },
+  { id: "pedra_esculpida", name: "Pedra esculpida", color: 0x8f8f92 },
+  // Não é bloco: vira nascente em `flow.ts`. Bloco novo entra depois dela, e PLACED precisa de um lugar vago (M.AIR) nesta posição.
+  { id: "agua", name: "Água", color: 0x3f9fc4 },
 ];
+export const WATER_BLOCK = BLOCKS.findIndex((b) => b.id === "agua");
+
+/** O que aparece na barra de construção: o que há na mochila, o que está na mão e a água, que se colhe no rio. */
+export function shelf(bag: number[], held: number): number[] {
+  return BLOCKS.flatMap((_, i) => ((bag[i] ?? 0) > 0 || i === held || i === WATER_BLOCK ? [i] : []));
+}
+
+/** Os até nove blocos à mostra no PC, que atendem às teclas 1 a 9. */
+export function shelfPage(bag: number[], held: number): number[] {
+  const all = shelf(bag, held);
+  const page = Math.floor(Math.max(0, all.indexOf(held)) / 9);
+  return all.slice(page * 9, page * 9 + 9);
+}
 
 export function blockIndex(id: BlockId): number {
   return BLOCKS.findIndex((b) => b.id === id);

@@ -5,8 +5,10 @@ export const TEX = {
   bark: 19, barkPale: 20, logTop: 21, leaf: 22, needle: 23, cactus: 24, crystal: 25, brick: 26, cobble: 27,
   plank: 28, plaster: 29, timber: 30, roof: 31, window: 32, gold: 33, darkBrick: 34, darkWindow: 35, obsidian: 36,
   lamp: 37, soil: 38, clay: 39, cloth: 40, bone: 41, rune: 42, water: 43, hay: 44, holySide: 45, ore: 46, moss: 47, cap: 48,
+  granite: 49, diorite: 50, andesite: 51, slate: 52, oreDeep: 53, gravel: 54, riverClay: 55, bedrock: 56, glass: 57,
+  stoneBrick: 58, mossBrick: 59, slateBrick: 60, sandBrick: 61, carved: 62, tile: 63, amethyst: 64, metal: 65, magma: 66, shelf: 67, plain: 68,
 } as const;
-export const TEX_COUNT = 49;
+export const TEX_COUNT = 69;
 /** Folhagem recortada, na ordem em que `makeSprites` a desenha. */
 export const SPRITE = { leaf: 0, needle: 1, grass: 2, tall: 3, fern: 4, poppy: 5, daisy: 6, reed: 7, dry: 8, wheat: 9, thorn: 10, bell: 11 } as const;
 
@@ -19,6 +21,9 @@ export const M = {
   MARBLE: 40, MBRICK: 41, GOLD: 42, DBRICK: 43, DWINDOW: 44, OBSIDIAN: 45, LAMP: 46, CLAY: 47, CLOTHRED: 48,
   CLOTHBLUE: 49, HOLYLAMP: 50, HAY: 51, BONE: 52, RUNE: 53, FOUNT: 54, BEAM: 55, DEEP: 56, CORE: 57, MOSS: 58, GLOW: 59, GLOOMCAP: 60,
   COAL: 61, COPPER: 62, IRON: 63, SILVER: 64, GOLDORE: 65, MITHRIL: 66, FROSTORE: 67, UMBRITE: 68, SOLARITE: 69, ADAMANT: 70, DRACONITE: 71,
+  GRANITE: 72, DIORITE: 73, ANDESITE: 74, SLATE: 75, GRAVEL: 76, RIVERCLAY: 77, BEDROCK: 78, AMETHYST: 79, MAGMA: 80,
+  GLASS: 81, STONEBRICK: 82, MOSSBRICK: 83, SLATEBRICK: 84, SANDBRICK: 85, CARVED: 86, TILE: 87, HEDGE: 88, SHELF: 89,
+  COPPERBLOCK: 90, IRONBLOCK: 91, GLOWSTONE: 92, POLISHED: 93,
 } as const;
 
 export type Kind = "ground" | "tree" | "leaf" | "build";
@@ -34,13 +39,21 @@ export type BlockDef = {
   drop: number;
   /** Luz que derrama nos vizinhos. */
   light?: Rgb;
+  /** Deixa ver e passar luz: a face do vizinho continua desenhada. */
+  clear?: boolean;
+  /** Sem apoio embaixo, cai. */
+  loose?: boolean;
+  /** Segundos para quebrar com a ferramenta mais simples. */
+  hard: number;
+  /** Minério que sai da pedra, no lugar do bloco. */
+  ore?: VeinOre;
 };
 
 const W: Rgb = [1, 1, 1];
 const defs: BlockDef[] = [];
 function def(id: number, tex: number | [number, number, number], kind: Kind, drop: number, tint: Rgb | "biome" = W, light?: Rgb) {
   const [top, side, bottom] = typeof tex === "number" ? [tex, tex, tex] : tex;
-  defs[id] = { top, side, bottom, tint, kind, drop, light };
+  defs[id] = { top, side, bottom, tint, kind, drop, light, hard: 0.7 };
 }
 const T = TEX;
 const FIRE: Rgb = [1, 0.58, 0.22];
@@ -49,16 +62,16 @@ def(M.GRASS, [T.grass, T.grassSide, T.dirt], "ground", 0, "biome");
 def(M.DIRT, T.dirt, "ground", 0);
 def(M.STONE, T.stone, "ground", 2);
 def(M.SAND, T.sand, "ground", 5);
-def(M.SANDSTONE, T.sandstone, "ground", 5);
-def(M.SNOW, [T.snow, T.snowSide, T.stone], "ground", 4);
+def(M.SANDSTONE, T.sandstone, "ground", 16);
+def(M.SNOW, [T.snow, T.snowSide, T.stone], "ground", 17);
 def(M.ICE, T.ice, "ground", 4);
 def(M.MUD, T.mud, "ground", 0);
 def(M.GLOOM, T.gloom, "ground", 6);
 def(M.GLOOMROCK, T.gloomRock, "ground", 6);
 def(M.HOLY, [T.grass, T.holySide, T.lime], "ground", 7, "biome");
-def(M.LIME, T.lime, "ground", 7);
+def(M.LIME, T.lime, "ground", 15);
 def(M.ASH, T.ash, "ground", 3);
-def(M.BASALT, T.basalt, "ground", 3);
+def(M.BASALT, T.basalt, "ground", 14);
 def(M.LAVA, T.lava, "ground", 3, W, [1, 0.32, 0.06]);
 def(M.PATH, [T.path, T.dirt, T.dirt], "ground", 0);
 def(M.SOIL, [T.soil, T.dirt, T.dirt], "ground", 0);
@@ -73,10 +86,10 @@ def(M.DARKLEAF, T.leaf, "leaf", 1, [0.4, 0.2, 0.46]);
 def(M.GOLDLEAF, T.leaf, "leaf", 1, [1, 0.78, 0.3]);
 def(M.SWAMPLEAF, T.leaf, "leaf", 1, [0.36, 0.44, 0.22]);
 def(M.CACTUS, T.cactus, "tree", 1);
-def(M.CRYSTAL, T.crystal, "tree", 4, W, [0.12, 0.3, 0.42]);
+def(M.CRYSTAL, T.crystal, "tree", 29, W, [0.12, 0.3, 0.42]);
 def(M.BOULDER, T.stone, "tree", 2, [0.94, 0.98, 0.88]);
 def(M.BRICK, T.brick, "build", 2);
-def(M.COBBLE, T.cobble, "build", 2);
+def(M.COBBLE, T.cobble, "build", 26);
 def(M.PLANK, T.plank, "build", 1);
 def(M.PLASTER, T.plaster, "build", 2);
 def(M.TIMBER, T.timber, "build", 1);
@@ -90,22 +103,22 @@ def(M.GOLD, T.gold, "build", 7);
 def(M.DBRICK, T.darkBrick, "build", 6);
 def(M.DWINDOW, T.darkWindow, "build", 6, W, [0.7, 0.1, 0.05]);
 def(M.OBSIDIAN, T.obsidian, "build", 6);
-def(M.LAMP, T.lamp, "build", 1, W, FIRE);
+def(M.LAMP, T.lamp, "build", 28, W, FIRE);
 def(M.CLAY, T.clay, "build", 3);
 def(M.CLOTHRED, T.cloth, "build", 1, [0.66, 0.1, 0.1]);
 def(M.CLOTHBLUE, T.cloth, "build", 1, [0.14, 0.26, 0.56]);
 def(M.HOLYLAMP, T.lamp, "build", 7, [1, 1, 1], [0.95, 0.8, 0.45]);
-def(M.HAY, T.hay, "build", 1);
+def(M.HAY, T.hay, "build", 41);
 def(M.BONE, T.bone, "build", 7);
 def(M.RUNE, T.rune, "build", 6, W, [0.75, 0.08, 0.3]);
 def(M.FOUNT, T.water, "build", 4);
 def(M.BEAM, [T.logTop, T.bark, T.logTop], "build", 1, [0.62, 0.52, 0.44]);
 
-def(M.DEEP, T.stone, "ground", 2, [0.86, 0.9, 1]);
-def(M.CORE, T.basalt, "ground", 3, [1.5, 1.05, 1]);
-def(M.MOSS, [T.moss, T.stone, T.stone], "ground", 0, [0.62, 0.8, 0.5]);
-def(M.GLOW, T.cap, "build", 1, [0.25, 1, 0.8], [0.12, 0.72, 0.6]);
-def(M.GLOOMCAP, T.cap, "build", 1, [0.72, 0.35, 1], [0.5, 0.2, 0.8]);
+def(M.DEEP, T.slate, "ground", 13);
+def(M.CORE, T.basalt, "ground", 14, [1.35, 1.02, 0.98]);
+def(M.MOSS, [T.moss, T.stone, T.stone], "ground", 18, [0.62, 0.8, 0.5]);
+def(M.GLOW, T.cap, "build", 30, [0.25, 1, 0.8], [0.12, 0.72, 0.6]);
+def(M.GLOOMCAP, T.cap, "build", 30, [0.72, 0.35, 1], [0.5, 0.2, 0.8]);
 // Rocha com veio: só as pepitas levam a cor do minério.
 def(M.COAL, T.ore, "ground", 2, [0.03, 0.03, 0.035]);
 def(M.COPPER, T.ore, "ground", 2, [0.85, 0.32, 0.12]);
@@ -119,10 +132,41 @@ def(M.SOLARITE, T.ore, "ground", 2, [1, 0.9, 0.42], [0.24, 0.2, 0.08]);
 def(M.ADAMANT, T.ore, "ground", 2, [0.1, 0.95, 0.4], [0.02, 0.2, 0.08]);
 def(M.DRACONITE, T.ore, "ground", 2, [1, 0.1, 0.05], [0.26, 0.04, 0.02]);
 
-export const DEFS: readonly BlockDef[] = defs;
+// Rochas em bolsões, chão de rio e o fundo do mundo.
+def(M.GRANITE, T.granite, "ground", 10);
+def(M.DIORITE, T.diorite, "ground", 11);
+def(M.ANDESITE, T.andesite, "ground", 12);
+def(M.SLATE, T.slate, "ground", 13);
+def(M.GRAVEL, T.gravel, "ground", 8);
+def(M.RIVERCLAY, T.riverClay, "ground", 9);
+def(M.BEDROCK, T.bedrock, "ground", 2);
+def(M.AMETHYST, T.amethyst, "ground", 31, W, [0.34, 0.12, 0.6]);
+def(M.MAGMA, T.magma, "ground", 42, W, [0.6, 0.17, 0.03]);
+// Oficina do pedreiro.
+def(M.GLASS, T.glass, "build", 27);
+def(M.STONEBRICK, T.stoneBrick, "build", 21);
+def(M.MOSSBRICK, T.mossBrick, "build", 22);
+def(M.SLATEBRICK, T.slateBrick, "build", 23);
+def(M.SANDBRICK, T.sandBrick, "build", 24);
+def(M.CARVED, [T.stoneBrick, T.carved, T.stoneBrick], "build", 43);
+def(M.TILE, T.tile, "build", 35);
+def(M.HEDGE, T.leaf, "build", 20, "biome");
+def(M.SHELF, [T.plank, T.shelf, T.plank], "build", 36);
+def(M.COPPERBLOCK, T.metal, "build", 32, [0.92, 0.44, 0.24]);
+def(M.IRONBLOCK, T.metal, "build", 33, [0.82, 0.84, 0.86]);
+def(M.GLOWSTONE, T.crystal, "build", 29, [1, 0.94, 0.8], [0.5, 0.85, 1]);
+def(M.POLISHED, T.plain, "build", 25);
 
-/** Bloco de construção do jogador (índice em BLOCKS) para célula do mundo. */
-export const PLACED = [M.DIRT, M.PLANK, M.STONE, M.CLAY, M.ICE, M.SAND, M.OBSIDIAN, M.MARBLE] as const;
+/**
+ * Bloco de construção do jogador (índice em BLOCKS) para célula do mundo.
+ * A ordem está gravada nos saves: bloco novo entra sempre no fim.
+ */
+export const PLACED = [
+  M.DIRT, M.PLANK, M.STONE, M.CLAY, M.ICE, M.SAND, M.OBSIDIAN, M.MARBLE,
+  M.GRAVEL, M.RIVERCLAY, M.GRANITE, M.DIORITE, M.ANDESITE, M.SLATE, M.BASALT, M.LIME, M.SANDSTONE, M.SNOW, M.MOSS, M.BEAM,
+  M.HEDGE, M.STONEBRICK, M.MOSSBRICK, M.SLATEBRICK, M.SANDBRICK, M.POLISHED, M.COBBLE, M.GLASS, M.LAMP, M.GLOWSTONE, M.GLOW, M.AMETHYST,
+  M.COPPERBLOCK, M.IRONBLOCK, M.GOLD, M.TILE, M.SHELF, M.ROOFRED, M.ROOFBLUE, M.PLASTER, M.TIMBER, M.HAY, M.MAGMA, M.CARVED,
+] as const;
 
 export const ORES = ["carvao", "cobre", "ferro", "prata", "ouro", "mitril", "gelaria", "umbrita", "solarita", "adamante", "draconita"] as const;
 export type VeinOre = (typeof ORES)[number];
@@ -131,3 +175,16 @@ export const ORE_BLOCK: Record<VeinOre, number> = {
   carvao: M.COAL, cobre: M.COPPER, ferro: M.IRON, prata: M.SILVER, ouro: M.GOLDORE, mitril: M.MITHRIL,
   gelaria: M.FROSTORE, umbrita: M.UMBRITE, solarita: M.SOLARITE, adamante: M.ADAMANT, draconita: M.DRACONITE,
 };
+
+for (const ore of ORES) defs[ORE_BLOCK[ore]].ore = ore;
+for (const m of [M.GLASS]) defs[m].clear = true;
+for (const m of [M.SAND, M.GRAVEL]) defs[m].loose = true;
+const hard = (t: number, ...ids: number[]) => ids.forEach((m) => (defs[m].hard = t));
+hard(0.35, M.GRASS, M.DIRT, M.SAND, M.GRAVEL, M.RIVERCLAY, M.MUD, M.GLOOM, M.HOLY, M.ASH, M.PATH, M.SOIL, M.SNOW, M.MOSS);
+hard(0.15, M.LEAF, M.NEEDLE, M.SNOWNEEDLE, M.DARKLEAF, M.GOLDLEAF, M.SWAMPLEAF, M.HEDGE, M.GLOW, M.GLOOMCAP, M.HAY, M.CLOTHRED, M.CLOTHBLUE);
+hard(0.95, M.DEEP, M.SLATE, M.GRANITE);
+hard(1.2, M.CORE, M.BASALT, M.AMETHYST, M.MAGMA);
+hard(1.9, M.OBSIDIAN);
+for (const ore of ORES) defs[ORE_BLOCK[ore]].hard = 1.1;
+
+export const DEFS: readonly BlockDef[] = defs;

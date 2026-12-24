@@ -1,6 +1,7 @@
 export function createAudio() {
   let ctx: AudioContext | null = null;
   let hiss: AudioBuffer | null = null;
+  let falls: GainNode | null = null;
 
   function noise(c: AudioContext) {
     const b = c.createBuffer(1, c.sampleRate, c.sampleRate);
@@ -79,6 +80,27 @@ export function createAudio() {
       g.connect(c.destination);
       s.start(t);
       s.stop(t + dur);
+    },
+    /** Cachoeira por perto: chiado contínuo. `near` de 0 a 1. Não abre o som sozinho. */
+    falls(near: number) {
+      const c = ctx;
+      if (!c || c.state !== "running" || (!falls && near <= 0)) return;
+      if (!falls) {
+        hiss ??= noise(c);
+        const s = c.createBufferSource();
+        s.buffer = hiss;
+        s.loop = true;
+        const f = c.createBiquadFilter();
+        f.type = "lowpass";
+        f.frequency.value = 900;
+        falls = c.createGain();
+        falls.gain.value = 0;
+        s.connect(f);
+        f.connect(falls);
+        falls.connect(c.destination);
+        s.start();
+      }
+      falls.gain.setTargetAtTime(near * near * 0.07, c.currentTime, 0.25);
     },
     lock() {
       tone(660, 0.05, "triangle", 0.03, 180);

@@ -7,6 +7,9 @@ import {
   BLOCKS,
   biomeDrop,
   blockIndex,
+  shelf,
+  shelfPage,
+  WATER_BLOCK,
   xpNeed,
   type HudSnap,
   type Soul,
@@ -38,6 +41,10 @@ import { raceById } from "@/game/races";
 import { Vfx } from "@/game/vfx";
 import { BREATH, Swimmer } from "@/game/swim";
 import { Pool, SURFACE } from "@/game/water";
+import { Crack } from "@/game/crack";
+import { Flow } from "@/game/flow";
+import { DEFS } from "@/game/blocks";
+import { ORES } from "@/game/ores";
 
 export type ControlsProbe = {
   getYaw: () => number;
@@ -123,6 +130,8 @@ export class NascenteEngine {
   holdRun = false;
   /** Botão de ataque segurado: minera ou corta sem parar. */
   holdWork = false;
+  /** Botão de tirar bloco seguro no celular. */
+  holdDig = false;
   readonly works: Works;
   /** Arma forjada em uso, ou null. */
   arm: Arm | null = null;
@@ -211,6 +220,11 @@ export class NascenteEngine {
   /** Quadros por segundo, em média suave. */
   private fps = 60;
   private readonly swim: Swimmer;
+  private readonly flow: Flow;
+  private readonly crack: Crack;
+  /** Bloco sendo cavado e quanto já foi, em segundos. */
+  private dig: { x: number; y: number; z: number; t: number; beat: number } | null = null;
+  private digWait = 0;
   private readonly pool: Pool;
   /** Câmera debaixo da linha d'água, de 0 a 1. */
   private camDip = 0;
@@ -447,6 +461,8 @@ export class NascenteEngine {
     this.terrain = new Terrain(this.world, this.scene, this.renderer, this.air.sky, this.heroView, TIERS[this.tier].detail, loadSeen(save.seed));
     if (this.touch) this.terrain.allowance = 2;
     this.pool = new Pool(this.scene, this.terrain.waterMat, this.air.sky);
+    this.flow = new Flow(this.world, this.scene, this.air.sky, this.terrain.waterMat.uniforms, save.springs);
+    this.crack = new Crack(this.scene, this.terrain.noise);
     this.swim = new Swimmer(this.world, this.player, {
       slide: (dx, dz) => this.slide(this.player, dx, dz, HERO_R),
       splash: (x, z, power) => this.splash(x, z, power),
@@ -629,7 +645,7 @@ export class NascenteEngine {
     this.onBlur = () => {
       this.resetIntent();
       this.keys.clear();
-      this.holdRun = this.holdWork = this.holdMain = this.holdJump = false;
+      this.holdRun = this.holdWork = this.holdDig = this.holdMain = this.holdJump = false;
       this.mouseEdge = 0;
       this.stick.x = this.stick.y = 0;
     };
@@ -740,7 +756,10 @@ export class NascenteEngine {
     };
     this.onWheel = (e) => {
       const turn = Math.sign(e.deltaY);
-      if (this.build) this.block = (this.block + turn + BLOCKS.length) % BLOCKS.length;
+      if (this.build) {
+        const row = shelf(this.save.bag, this.block);
+        this.block = row[(row.indexOf(this.block) + turn + row.length) % row.length];
+      }
       else this.camDist = Math.min(8, Math.max(3.4, this.camDist + turn * 0.22));
     };
     this.onContext = (e) => e.preventDefault();
@@ -1022,6 +1041,9 @@ export class NascenteEngine {
     if (window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
     this.works.dispose();
     this.pool.dispose();
+    this.flow.dispose();
+    this.crack.dispose();
+    this.audio.falls(0);
     this.travelers.dispose();
     this.biomeDetails.dispose();
     this.terrain.dispose();
@@ -1147,7 +1169,7 @@ export class NascenteEngine {
 
   private dress() {
     const t = TIERS[this.tier];
-    this.terrain.setDetail(t.detail, t.rich);
+    this.terrain.setDetail(t.detail, t.rich, t.carved);
     this.air.setShadow(t.shadow);
   }
 
@@ -1211,7 +1233,7 @@ export class NascenteEngine {
     if (this.edge("KeyF") && this.probe) this.req.attack = true;
     for (let i = 0; i < 9; i++) {
       if (!this.edge(`Digit${i + 1}`)) continue;
-      if (this.build) this.selectBlock(i);
+      if (this.build) this.selectBlock(shelfPage(this.save.bag, this.block)[i] ?? this.block);
       else if (i < 4) this.req.skill = i;
     }
     if (this.edge("Space")) this.req.jump = true;
@@ -1275,7 +1297,7 @@ export class NascenteEngine {
       this.takeWish();
       this.movePlayer(dt);
       if (this.build && this.req.place) this.doPlace();
-      if (this.build && this.req.brk) this.doBreak();
+      this.stepDig(dt);
       this.combat.sweep(dt);
     }
 
@@ -1511,6 +1533,8 @@ export class NascenteEngine {
       // Manche até a metade anda; cheio corre.
       const pace = inp.len === 0 ? 0 : inp.len < 0.55 ? 0.36 : 0.36 + ((inp.len - 0.55) / 0.45) * 0.64;
       let max = RUN_SPEED * race.spd * this.combat.speed * (1 - Math.min(0.45, this.swim.sub * 0.4)) * this.horde.drag();
+      const stream = this.flow.look(p.x, p.y + 0.2, p.z);
+      if (stream) max *= 0.68;
       if (this.sprinting) max *= SPRINT;
       // Travado no alvo, recuar e andar de lado é mais lento que avançar.
       else if (foe) max *= 0.74 + Math.max(0, inp.y) * 0.2 - Math.max(0, -inp.y) * 0.12;
@@ -1552,6 +1576,9 @@ export class NascenteEngine {
       p.pushX *= drag;
       p.pushZ *= drag;
     }
+    // A correnteza empurra quem está nela.
+    const current = this.flow.look(p.x, p.y + 0.2, p.z);
+    if (current && p.rollT <= 0) this.slide(p, current.dx * 1.3 * dt, current.dz * 1.3 * dt, HERO_R);
     this.planar = Math.hypot(p.x - ox, p.z - oz) / dt;
     this.turn += (wrapAngle(p.yaw - oldYaw) / dt - this.turn) * Math.min(1, dt * 9);
 
@@ -1579,6 +1606,8 @@ export class NascenteEngine {
     const drop = p.vy;
     p.vy = Math.max(-26, p.vy - 27 * dt);
     if (this.gliding) p.vy = Math.max(p.vy, -2.6);
+    // A queda d'água segura o corpo, e pular dentro dela faz subir.
+    if (current?.fall) p.vy = this.held("Space") || this.holdJump ? 3.6 : Math.max(p.vy, -4.5);
     p.y += p.vy * dt;
     if (p.vy > 0 && this.world.solid(Math.floor(p.x), Math.floor(p.y + 1.85), Math.floor(p.z))) p.vy = 0;
     const g = this.world.floorY(p.x, p.z, p.y + 0.5, true);
@@ -2285,22 +2314,115 @@ export class NascenteEngine {
       this.say("Sem blocos.");
       return;
     }
+    if (this.block === WATER_BLOCK) {
+      if (this.world.isWater(cell.x, cell.y, cell.z)) return;
+      if (!this.flow.add(cell.x, cell.y, cell.z)) return this.refuse("Você já despejou água demais. Recolha alguma nascente.");
+      this.save.bag[this.block] -= 1;
+      this.audio.splash(0.4);
+      return;
+    }
     if (!this.world.placeCell(cell.x, cell.y, cell.z, this.block)) return;
     this.save.bag[this.block] -= 1;
     this.terrain.touch(cell.x, cell.z);
+    this.settle(cell.x, cell.y, cell.z);
     this.audio.place();
   }
 
-  private doBreak() {
+  /** Areia e cascalho em volta desta célula descem se ficaram sem apoio. */
+  private settle(x: number, y: number, z: number) {
+    const p = this.player;
+    const here = Math.floor(p.x) === x && Math.floor(p.z) === z;
+    const foot = Math.floor(p.y);
+    const moved = this.world.settle(x, y, z, (cy) => here && (cy === foot || cy === foot + 1));
+    if (!moved.length) return;
+    this.terrain.touch(x, z);
+    this.bursts.emit(x + 0.5, y + 0.2, z + 0.5, { n: 10, color: 0xcdb892, size: 0.22, speed: 1.2, up: 0.6, life: 0.6, spread: 0.5 });
+    this.audio.boom(1.5);
+  }
+
+  /** Cavar leva tempo. Um toque basta para um bloco; segurando, passa para o próximo. */
+  private stepDig(dt: number) {
+    this.digWait = Math.max(0, this.digWait - dt);
+    if (!this.build) {
+      this.dig = null;
+      return;
+    }
+    const hold = this.holdDig || this.holdMain || this.held("KeyX");
     const cell = this.aimBreak;
-    if (!cell) return;
-    const law = this.works.may("dig", cell.x, cell.y, cell.z);
-    if (!law.ok) return this.refuse(law.why);
-    const got = this.world.breakCell(cell.x, cell.y, cell.z);
+    const d = this.dig;
+    if (d && (!cell || cell.x !== d.x || cell.y !== d.y || cell.z !== d.z)) this.dig = null;
+    if (!this.dig && (this.req.brk || (hold && this.digWait <= 0)) && cell) {
+      const p = this.player;
+      if (this.block === WATER_BLOCK && !this.world.solid(cell.x, cell.y, cell.z)) return this.scoop(cell);
+      const law = this.works.may("dig", cell.x, cell.y, cell.z);
+      if (!law.ok || cell.y < 2) {
+        this.digWait = 0.9;
+        return this.refuse(law.ok ? "Rocha-mãe: daqui não passa." : law.why);
+      }
+      if (p.poseT <= 0) p.yaw = Math.atan2(p.x - cell.x - 0.5, p.z - cell.z - 0.5);
+      this.dig = { ...cell, t: 0, beat: 0 };
+    }
+    const now = this.dig;
+    if (!now) return;
+    now.t += dt;
+    now.beat -= dt;
+    const { x, y, z } = now;
+    const m = this.world.cell(x, y, z);
+    if (now.beat <= 0) {
+      now.beat = 0.2;
+      const metal = DEFS[m]?.hard > 0.5;
+      this.audio.chip(metal);
+      const color = BLOCKS[this.world.dropAt(x, y, z)]?.color ?? 0x8d877e;
+      this.bursts.emit(x + 0.5, y + 0.6, z + 0.5, { n: 4, color, size: 0.09, speed: 2.2, up: 1.8, life: 0.45, spread: 0.45, fall: 8 });
+    }
+    if (now.t >= this.works.digTime(x, y, z)) this.finishDig(x, y, z, m);
+  }
+
+  private finishDig(x: number, y: number, z: number, m: number) {
+    this.dig = null;
+    // A mira só acha o próximo bloco no quadro seguinte.
+    this.digWait = 0.07;
+    const ore = DEFS[m]?.ore;
+    const color = BLOCKS[this.world.dropAt(x, y, z)]?.color ?? 0x8d877e;
+    const got = this.world.breakCell(x, y, z);
     if (got === null) return;
-    give(this.save, `b:${BLOCKS[got].id}`, 1);
-    this.terrain.touch(cell.x, cell.z);
-    this.audio.place();
+    if (ore) {
+      const def = ORES[ore];
+      this.works.gain(ore, 1 + (Math.random() < this.works.gear.tools.picareta * 0.05 ? 1 : 0), x + 0.5, y + 0.9, z + 0.5);
+      this.gainXp(Math.ceil(def.xp / 2));
+      this.bursts.emit(x + 0.5, y + 0.5, z + 0.5, { n: 14, color: def.color, size: 0.13, speed: 2.8, up: 2.4, life: 0.6, spread: 0.3, fall: 8 });
+      this.audio.loot();
+    } else {
+      give(this.save, `b:${BLOCKS[got].id}`, 1);
+      this.audio.place();
+    }
+    this.bursts.emit(x + 0.5, y + 0.5, z + 0.5, { n: 9, color, size: 0.12, speed: 2, up: 1.6, life: 0.5, spread: 0.45, fall: 8 });
+    this.terrain.touch(x, z);
+    this.settle(x, y, z);
+  }
+
+  /** Com a água na mão, tirar enche a mochila em vez de cavar. */
+  private scoop(cell: Cell) {
+    this.digWait = 0.3;
+    const law = this.works.may("place", cell.x, cell.y, cell.z);
+    if (!law.ok) return this.refuse(law.why);
+    this.flow.take(cell.x, cell.y, cell.z);
+    this.works.gain("b:agua", 1, cell.x + 0.5, cell.y + 1, cell.z + 0.5);
+    this.audio.splash(0.3);
+  }
+
+  /** Água que corre: malha, respingo no pé da queda e som. */
+  private runFlow(dt: number, x: number, y: number, z: number) {
+    this.flow.update(x, z, this.t, dt);
+    let loud = 0;
+    for (const f of this.flow.feet) {
+      const d = Math.hypot(f.x - x, f.y - y, f.z - z);
+      if (d > 26) continue;
+      const size = Math.min(1, f.tall / 9);
+      loud = Math.max(loud, (1 - d / 26) * (0.35 + size * 0.65));
+      if (Math.random() < dt * 9) this.bursts.emit(f.x, f.y + 0.1, f.z, { n: 1, color: FOAM, size: 0.16 + size * 0.16, speed: 0.9, up: 0.9 + size, life: 0.6, spread: 0.6, fall: 3 });
+    }
+    this.audio.falls(this.paused ? 0 : loud);
   }
 
   private refuse(why: string) {
@@ -2388,8 +2510,11 @@ export class NascenteEngine {
       if (b.alive) b.mesh.position.set(b.x, b.y, b.z);
     }
 
+    this.runFlow(dt, x, y, z);
     if (this.build && !p.dead) this.aim();
     else this.ghost.visible = false;
+    if (this.dig) this.crack.show(this.dig.x, this.dig.y, this.dig.z, this.dig.t / Math.max(0.01, this.works.digTime(this.dig.x, this.dig.y, this.dig.z)));
+    else this.crack.hide();
     const law = this.build && this.aimPlace ? this.works.may("place", this.aimPlace.x, this.aimPlace.y, this.aimPlace.z) : null;
     this.denied = law && !law.ok ? law.why : "";
     this.works.draw(dt, this.t, this.build);
@@ -2798,7 +2923,9 @@ export class NascenteEngine {
       const y = Math.floor(o.y + d.y * t);
       const z = Math.floor(o.z + d.z * t);
       if (y < 0 || y >= MAX_Y) break;
-      if (this.world.solid(x, y, z)) {
+      // Com a água na mão a mira para nela; com bloco, atravessa.
+      const wet = this.block === WATER_BLOCK && last !== null && (this.world.isWater(x, y, z) || this.flow.look(x, y, z)?.level === 8);
+      if (wet || this.world.solid(x, y, z)) {
         this.aimBreak = { x, y, z };
         this.aimPlace = last;
         break;
@@ -3235,6 +3362,7 @@ export class NascenteEngine {
     // Mundo muito construído pesa: as obras só vão para o disco quando mudam.
     const built = this.world.changes !== this.kept;
     if (built) Object.assign(this.save, this.world.exportEdits());
+    this.save.springs = [...this.flow.mine];
     if (!writeSave(this.save, built)) return false;
     this.kept = this.world.changes;
     return saveSeen(this.save.seed, this.terrain.seen);

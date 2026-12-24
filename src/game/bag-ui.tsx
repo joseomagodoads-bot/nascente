@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { BlockIcon } from "@/game/block-icon";
+import { blockIndex, type BlockId } from "@/game/content";
 import type { NascenteEngine } from "@/game/engine";
 import {
   canPay,
@@ -269,6 +271,7 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
 const TABS: { id: Recipe["tab"]; name: string }[] = [
   { id: "ferramentas", name: "Ferramentas" },
   { id: "fundir", name: "Fundir" },
+  { id: "blocos", name: "Blocos" },
   { id: "armas", name: "Armas" },
   { id: "casa", name: "Casa e poções" },
 ];
@@ -545,13 +548,7 @@ function Svg({ children }: { children: ReactNode }) {
 function ItemIcon({ item }: { item: ItemDef }) {
   const c = hex(item.color);
   if (item.group === "bloco")
-    return (
-      <Svg>
-        <path d="M16 4 28 10v13L16 29 4 23V10z" fill={c} stroke="#6b6050" strokeWidth=".7" />
-        <path d="M16 16v13L4 23V10z" fill="rgba(0,0,0,.18)" />
-        <path d="M16 16v13l12-6V10z" fill="rgba(0,0,0,.36)" />
-      </Svg>
-    );
+    return <BlockIcon block={blockIndex(item.id.slice(2) as BlockId)} className="size-8" />;
   if (item.group === "barra")
     return (
       <Svg>

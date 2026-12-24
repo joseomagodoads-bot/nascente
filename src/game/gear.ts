@@ -10,6 +10,21 @@ export type ItemId = OreId | BarId | "fruta" | "pocao" | "pao" | "tonico" | `b:$
 
 export type ItemDef = { id: ItemId; name: string; color: number; group: "bloco" | "minerio" | "barra" | "uso"; text: string };
 
+const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
+  areia: "Cai se não tiver apoio embaixo. Vira vidro na forja.",
+  cascalho: "Cai se não tiver apoio embaixo. Aparece no leito dos rios e em bolsões na rocha.",
+  argila: "Fica no fundo dos rios. Vira ladrilho na forja.",
+  ardosia: "Rocha escura das camadas fundas.",
+  basalto: "Rocha do fundo do mundo e dos vulcões.",
+  vidro: "Deixa passar a luz e a vista.",
+  lanterna: "Ilumina em volta. A luz faz a curva, mas não atravessa parede.",
+  cristal: "Luz fria. Vem dos cristais do gelo e das cavernas fundas.",
+  cogumelo: "Luz verde das cavernas rasas.",
+  ametista: "Cresce dentro dos geodos, no fundo da terra. Brilha de leve.",
+  agua: "Mire num rio ou nascente e tire com ela na mão. Despejada, escorre e desce.",
+  magma: "Rocha quente do fundo do mundo. Ilumina de leve.",
+};
+
 export const ITEMS: ItemDef[] = [
   { id: "pao", name: "Pão de viagem", color: 0xe2a251, group: "uso", text: "Recupera 40% da vida. Feito por Rute na feira de Valdória." },
   { id: "tonico", name: "Tônico de hortelã", color: 0x5ccdaa, group: "uso", text: "Recupera 60% do fôlego. Vendido por Íris na feira de Valdória." },
@@ -29,7 +44,7 @@ export const ITEMS: ItemDef[] = [
     group: "barra",
     text: "Vira ferramenta ou arma na bigorna.",
   })),
-  ...BLOCKS.map((b): ItemDef => ({ id: `b:${b.id}`, name: b.name, color: b.color, group: "bloco", text: "Bloco de construção. Só vale no seu terreno." })),
+  ...BLOCKS.map((b): ItemDef => ({ id: `b:${b.id}`, name: b.name, color: b.color, group: "bloco", text: BLOCK_TEXT[b.id] ?? "Bloco de construção." })),
 ];
 
 export function itemDef(id: ItemId): ItemDef {
@@ -46,9 +61,9 @@ export const TOOL_KINDS: ToolKind[] = ["picareta", "machado", "pa"];
 
 export const TOOL_NAME: Record<ToolKind, string> = { picareta: "Picareta", machado: "Machado", pa: "Pá" };
 export const TOOL_TEXT: Record<ToolKind, string> = {
-  picareta: "Arranca minério e corta pedra.",
+  picareta: "Arranca minério e corta pedra. Nível maior quebra mais rápido.",
   machado: "Derruba árvore mais rápido.",
-  pa: "Cava terra e areia no seu terreno.",
+  pa: "Cava terra, areia, cascalho e argila.",
 };
 
 export type Metal = "pedra" | Exclude<OreId, "carvao">;
@@ -63,10 +78,11 @@ export function metalColor(m: Metal): number {
   return m === "pedra" ? 0x8d8a84 : ORES[m].color;
 }
 
+const SOFT: BlockId[] = ["terra", "areia", "cascalho", "argila", "neve", "musgo"];
 /** Ferramenta que corta cada bloco do chão. */
 export function diggerFor(block: number): ToolKind {
   const id = BLOCKS[block]?.id;
-  return id === "terra" || id === "areia" ? "pa" : "picareta";
+  return id && SOFT.includes(id) ? "pa" : "picareta";
 }
 
 /* -------------------------------- armas ------------------------------- */
@@ -187,7 +203,7 @@ export type Make =
   | { kind: "weapon"; metal: Metal }
   | { kind: "station"; station: StationKind };
 
-export type Recipe = { id: string; at: StationKind; tab: "ferramentas" | "armas" | "fundir" | "casa"; make: Make; cost: Cost };
+export type Recipe = { id: string; at: StationKind; tab: "ferramentas" | "armas" | "fundir" | "blocos" | "casa"; make: Make; cost: Cost };
 
 const metalCost = (m: Metal, n: number): Cost => (m === "pedra" ? [["b:pedra", n * 2]] : [[`barra_${m}`, n]]);
 
@@ -225,8 +241,30 @@ function buildRecipes(): Recipe[] {
       cost: [[id, 2], ["carvao", ORES[id].need > 3 ? 2 : 1]],
     });
   }
+  const block = (id: BlockId, n: number, at: StationKind, cost: Cost) => out.push({ id: `b_${id}`, at, tab: "blocos", make: { kind: "item", id: `b:${id}`, n }, cost });
+  block("vidro", 4, "forja", [["b:areia", 4], ["carvao", 1]]);
+  block("ladrilho", 4, "forja", [["b:argila", 4], ["carvao", 1]]);
+  block("telha_vermelha", 4, "forja", [["b:argila", 3], ["b:terra", 1], ["carvao", 1]]);
+  block("telha_azul", 4, "forja", [["b:argila", 3], ["b:ardosia", 1], ["carvao", 1]]);
+  block("lanterna", 2, "bancada", [["b:madeira", 2], ["carvao", 1]]);
+  block("pedra_lavrada", 4, "bancada", [["b:pedra", 4]]);
+  block("pedra_polida", 4, "bancada", [["b:pedra", 2], ["b:andesito", 2]]);
+  block("pedra_musgosa", 4, "bancada", [["b:pedra", 3], ["b:musgo", 1]]);
+  block("pedra_esculpida", 2, "bancada", [["b:pedra_lavrada", 2]]);
+  block("pedregulho", 4, "bancada", [["b:pedra", 3], ["b:cascalho", 1]]);
+  block("ardosia_lavrada", 4, "bancada", [["b:ardosia", 4]]);
+  block("arenito_lavrado", 4, "bancada", [["b:arenito", 4]]);
+  block("tronco", 2, "bancada", [["b:madeira", 4]]);
+  block("folhas", 4, "bancada", [["b:madeira", 1], ["fruta", 1]]);
+  block("feno", 4, "bancada", [["b:folhas", 4]]);
+  block("estante", 2, "bancada", [["b:madeira", 6]]);
+  block("reboco", 4, "bancada", [["b:areia", 2], ["b:calcario", 2]]);
+  block("enxaimel", 4, "bancada", [["b:reboco", 3], ["b:madeira", 1]]);
+  block("bloco_cobre", 2, "bigorna", [["barra_cobre", 2]]);
+  block("bloco_ferro", 2, "bigorna", [["barra_ferro", 2]]);
+  block("bloco_ouro", 2, "bigorna", [["barra_ouro", 2]]);
   out.push(
-    { id: "tijolo", at: "forja", tab: "fundir", make: { kind: "item", id: "b:tijolo", n: 4 }, cost: [["b:terra", 4], ["carvao", 1]] },
+    { id: "tijolo", at: "forja", tab: "blocos", make: { kind: "item", id: "b:tijolo", n: 4 }, cost: [["b:terra", 4], ["carvao", 1]] },
     { id: "pocao", at: "bancada", tab: "casa", make: { kind: "item", id: "pocao", n: 1 }, cost: [["fruta", 3]] },
     { id: "c_bancada", at: "bancada", tab: "casa", make: { kind: "station", station: "bancada" }, cost: [["b:madeira", 10]] },
     { id: "c_forja", at: "bancada", tab: "casa", make: { kind: "station", station: "forja" }, cost: [["b:pedra", 16], ["carvao", 4]] },

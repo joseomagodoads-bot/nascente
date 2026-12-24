@@ -69,6 +69,7 @@ export type Target =
   | { kind: "tree"; id: number; drop: number; x: number; y: number; z: number };
 
 const WOOD = 1;
+const CRYSTAL = 29;
 /** Oficinas de todos: ao lado da fogueira e na ferraria de Valdória. */
 const SHOPS = [{ x: Math.floor(SPAWN_X) - 6, z: Math.floor(SPAWN_Z) - 3 }, SMITHY];
 
@@ -337,7 +338,7 @@ export class Works {
     const id = t.kind === "tree" ? -1 - t.id : t.vein.id;
     return {
       tool: toolFor(t),
-      name: t.kind === "vein" ? ORES[t.vein.ore].name : t.drop === WOOD ? "Árvore" : t.drop === 4 ? "Cristal" : "Rocha",
+      name: t.kind === "vein" ? ORES[t.vein.ore].name : t.drop === WOOD ? "Árvore" : t.drop === CRYSTAL ? "Cristal" : "Rocha",
       left: Math.max(0, 1 - (this.dents.get(id) ?? 0) / Math.ceil(hits)),
       why,
     };
@@ -470,13 +471,28 @@ export class Works {
     if (act === "dig") {
       if (this.stations().some((s) => s.x === x && s.z === z && s.y === y + 1)) return { ok: false, why: "Recolha a peça de cima antes." };
       if (!own) {
+        const ore = DEFS[world.cell(x, y, z)]?.ore;
+        const level = this.gear.tools.picareta;
+        if (ore && level < ORES[ore].need) return { ok: false, why: `${ORES[ore].name} pede picareta de nível ${ORES[ore].need}. A sua é ${level}.` };
         const tool = diggerFor(world.dropAt(x, y, z));
-        if (this.gear.tools[tool] < 1) return { ok: false, why: `Precisa de ${tool === "pa" ? "uma pá" : "uma picareta"} para cavar isto.` };
+        // Terra e areia saem até na mão, só que devagar.
+        if (tool !== "pa" && this.gear.tools[tool] < 1) return { ok: false, why: "Precisa de uma picareta para cavar isto." };
       }
     }
     if (act === "place" && world.placed.size >= MAX_PLACED) return { ok: false, why: `Você já ergueu ${MAX_PLACED} blocos, o limite do mundo.` };
     if (act === "dig" && !own && world.carved.size >= MAX_CARVED) return { ok: false, why: "Você já cavou o máximo que o mundo guarda." };
     return v;
+  }
+
+  /** Segundos para arrancar este bloco. O que o jogador ergueu sai rápido, para corrigir obra sem castigo. */
+  digTime(x: number, y: number, z: number): number {
+    const { world } = this.host;
+    if (world.placed.has(cellKey(x, y, z))) return 0.16;
+    const def = DEFS[world.cell(x, y, z)];
+    if (!def) return 0;
+    const level = def.ore ? this.gear.tools.picareta - ORES[def.ore].need + 1 : this.gear.tools[diggerFor(def.drop)];
+    if (level < 1) return def.hard * 2.4;
+    return def.hard / (1 + 0.45 * Math.max(0, level - 1));
   }
 
   claim(): Done {

@@ -35,6 +35,8 @@ export type Save = {
   carved: number[];
   /** Buracos cavados onde a água entrou. */
   flooded?: number[];
+  /** Água despejada pelo jogador: a célula de cada nascente. */
+  springs?: number[];
   threat: number[];
   kills: number;
   deaths: number;
@@ -85,7 +87,8 @@ export function loadSave(): Save | null {
     if (!soul) return null;
     data.unborn = !CLASSES.some((c) => c.id === (data.soul as Partial<Soul>).cls);
     data.soul = soul;
-    if (data.bag.length !== BLOCKS.length) data.bag = emptyBag();
+    // Bloco novo entra no fim da lista: a mochila antiga só cresce.
+    data.bag = BLOCKS.map((_, i) => data.bag[i] ?? 0);
     if (data.threatByKind) data.threat = MONSTER_KINDS.map(k => data.threatByKind?.[k] ?? 0);
     if (data.threat.length !== MONSTER_KINDS.length) {
       // Save de antes de cada bioma ter os próprios monstros: leva a ameaça das doze espécies antigas.
@@ -112,6 +115,7 @@ export function loadSave(): Save | null {
       data.placed = [];
       data.carved = [];
       data.flooded = [];
+      data.springs = [];
       data.x = SPAWN_X;
       data.y = SPAWN_Y;
       data.z = SPAWN_Z;
