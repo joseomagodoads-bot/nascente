@@ -23,7 +23,7 @@ export type RaceId =
   | "goblin";
 
 /** Desenho da pele no shader do herói. */
-export const PAT = { none: 0, scales: 1, fur: 2, bark: 3, cloth: 4, leather: 5, metal: 6, stone: 7 } as const;
+export const PAT = { none: 0, scales: 1, fur: 2, bark: 3, cloth: 4, leather: 5, metal: 6, stone: 7, mail: 9 } as const;
 
 export type BodySpec = {
   /** Escala geral, largura, perna e cabeça em relação ao humano. */

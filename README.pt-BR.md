@@ -6,6 +6,14 @@ Para jogar sem instalação, abra `Nascente.html` no Chrome ou Edge com WebGL 2.
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Elenco 3D
+
+Em **Entrar no mundo → Elenco**, selecione um dos 30 heróis. O primeiro é a guerreira Acólito Sagrado. Arraste para girar, toque no ícone de rosto para aproximar e use **Classe → Golpes** para testar o movimento. As abas Raça, Classe e Aparência continuam livres. Escolher um herói muda raça, classe e visual, mantendo os dons sorteados da alma e seus graus. Os personagens já salvos recebem as novas malhas ao carregar.
+
+Na fogueira, procure Lia e Nilo. Outros nove moradores estão na feira, no castelo, na Bastilha e em Elísia.
+
+Com as dependências instaladas, `node scripts/modelos.mjs` gera 41 arquivos GLB na pasta `Personagens/`. Os heróis incluem repouso e corrida. Os moradores têm animação de repouso. A exportação usa materiais PBR e cores por vértice. Os efeitos de superfície, a física do chicote e as habilidades completas são calculados pelo jogo em tempo real. Para validar as 600 combinações de raça e classe e os moradores sem gerar arquivos, execute `node scripts/modelos.mjs --check --all`.
+
 ## Como testar a atualização
 
 - **Oficina**. Abra Fabricar junto da bancada. Em **Bancada 3 × 3**, escolha um modelo e use **Preencher** ou monte o desenho. A grade aceita desenhos espelhados e deslocados e também misturas de ordem livre.

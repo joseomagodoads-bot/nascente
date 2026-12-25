@@ -168,7 +168,11 @@
 .nv-dig {position:absolute;top:calc(50% + 22px);left:50%;transform:translateX(-50%);background:#041422e6;color:#fff5dd;pointer-events:none;padding:6px 13px;border-radius:6px;display:grid;gap:2px;text-align:center;font-size:.82rem;line-height:1.25;max-width:min(19rem,65vw);}
 .nv-dig span {color:#fed286;}
 .nv-dig progress {height:6px;accent-color:#fcc96e;width:100%;}
-.nv-birth section button[role=tab] {font-size:1rem;}
+.nv-birth section button[role=tab] {font-size:clamp(.8rem,3.5vw,1rem);}
+.nv-birth>div:first-child {background:radial-gradient(ellipse at 50% 45%,#182738 0,#0a1421 58%,#060f19 100%);}
+.nv-birth>div:first-child header {text-shadow:0 1px 5px #03080e;}
+.nv-birth>div:first-child canvas {cursor:grab;}
+.nv-birth>div:first-child canvas:active {cursor:grabbing;}
 .nv-birth section>.safe-b button {font-family:var(--font-display);letter-spacing:.04em;}
 .nv-birth .sheet-scroll button.rounded-full {border-radius:6px;}
 @media(max-width:560px) {

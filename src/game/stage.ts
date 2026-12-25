@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { domsOf, type Dom } from "@/game/classes";
 import { classById } from "@/game/classes";
 import type { Soul } from "@/game/content";
@@ -15,40 +16,60 @@ export class Stage {
   private readonly ro: ResizeObserver;
   private hero: Hero | null = null;
   private soul: Soul | null = null;
-  private yaw = 0.35;
+  private yaw = 0.19;
   private grab: { id: number; x: number } | null = null;
   private t = 0;
   private show: { dom: Dom; t: number; next: number } | null = null;
   private queue: Dom[] = [];
   private zoom = 0;
   private near = 0;
+  private modelTop = 0;
+  private readonly bounds = new THREE.Box3();
+  private readonly rigidParts: THREE.Mesh[] = [];
   private z = 0;
   private y = 0;
   private hop: { v: number; y: number } | null = null;
   private dash: { v: number; left: number } | null = null;
   private readonly empty = new THREE.Object3D();
-  private readonly disc: THREE.Mesh;
+  private readonly floor: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
+  private readonly lighting?: THREE.WebGLRenderTarget;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.scene.add(new THREE.HemisphereLight(0xe8e2d4, 0x4a3a2c, 1.5));
-    const key = new THREE.DirectionalLight(0xffe6c4, 2.6);
-    key.position.set(2.4, 4.6, 3.4);
+    // Luz indireta pré-filtrada uma vez por palco. Mantém o reflexo do metal durante o giro.
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.84;
+    if (this.renderer.extensions.has("EXT_color_buffer_float") || this.renderer.extensions.has("EXT_color_buffer_half_float")) {
+      const room = new RoomEnvironment();
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.lighting = pmrem.fromScene(room, 0, 0.1, 100, { size: 64 });
+      this.scene.environment = this.lighting.texture;
+      this.scene.environmentIntensity = 0.28;
+      room.dispose();
+      pmrem.dispose();
+    }
+    this.scene.add(new THREE.HemisphereLight(0xd5e3ff, 0x765c53, this.lighting ? 0.36 : 1.55));
+    const key = new THREE.DirectionalLight(0xffe2c4, 1.92);
+    key.position.set(-3.8, 5.2, 4.1);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
-    Object.assign(key.shadow.camera, { left: -2, right: 2, top: 2.8, bottom: -1.2, near: 1, far: 12 });
-    key.shadow.bias = -0.0006;
-    key.shadow.normalBias = 0.02;
-    const back = new THREE.DirectionalLight(0xd06a32, 1.6);
-    back.position.set(-3, 2.4, -3.5);
-    this.scene.add(key, back);
-    this.disc = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.12, 48), new THREE.MeshStandardMaterial({ color: 0x4a4036, roughness: 0.95 }));
-    this.disc.position.y = -0.06;
-    this.disc.receiveShadow = true;
-    this.scene.add(this.disc);
+    Object.assign(key.shadow.camera, { left: -1.7, right: 1.7, top: 2.7, bottom: -0.85, near: 1, far: 12 });
+    key.shadow.camera.updateProjectionMatrix();
+    key.shadow.bias = -0.00028;
+    key.shadow.normalBias = 0.005;
+    const back = new THREE.DirectionalLight(0xb1ceff, 2.42);
+    back.position.set(2, 2.7, -3.5);
+    const fill = new THREE.DirectionalLight(0xf7e1cf, 0.33);
+    fill.position.set(3.5, 1.3, 3.1);
+    this.scene.add(key, back, fill);
+    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.ShadowMaterial({ opacity: 0.26 }));
+    this.floor.rotation.x = -Math.PI / 2;
+    this.floor.position.y = -0.003;
+    this.floor.receiveShadow = true;
+    this.scene.add(this.floor);
     this.vfx = new Vfx(this.scene);
     this.timer.connect(document);
     canvas.addEventListener("pointerdown", this.down);
@@ -93,6 +114,15 @@ export class Stage {
     const next = new Hero(soul);
     this.hero?.dispose();
     this.hero = next;
+    this.rigidParts.length = 0;
+    next.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.receiveShadow = true;
+      if (o === next.mesh || !o.frustumCulled) return;
+      o.geometry.computeBoundingBox();
+      this.rigidParts.push(o);
+    });
+    this.modelTop = next.mesh.geometry.boundingBox!.max.y * next.height;
     this.scene.add(next.group);
     this.show = null;
     this.hop = this.dash = null;
@@ -105,6 +135,13 @@ export class Stage {
     this.near = on ? 1 : 0;
     // A arma na mão taparia o rosto.
     this.hero?.hold(on ? this.empty : null);
+    for (const part of this.rigidParts) part.visible = !on;
+    if (on) {
+      this.show = null;
+      this.queue = [];
+      this.hop = this.dash = null;
+      this.z = this.y = 0;
+    }
   }
 
   play(index: number) {
@@ -179,9 +216,24 @@ export class Stage {
     this.zoom += (this.near - this.zoom) * (1 - Math.exp(-dt * 7));
     const tall = hero.height;
     const aspect = this.camera.aspect;
-    const full = Math.max(4.1, aspect < 0.8 ? 3.4 / aspect : 4.1) * (0.35 + tall * 0.65) + (this.show ? 0.9 : 0);
-    const dist = full + (1.75 - full) * this.zoom;
-    const look = tall * 0.92 + (tall * 1.36 - tall * 0.92) * this.zoom;
+    const d = hero.dims;
+    const eye = (d.thigh + d.shin + d.sole + d.headY + 0.1 * d.headR) * tall;
+    // Um chifre ou a ponta de um cajado não deve sair da tela ao girar.
+    // Medir as caixas das peças rígidas evita percorrer a pele animada a cada quadro.
+    let high = Math.max(eye + 0.2 * tall, this.modelTop);
+    if (!this.show && !this.near) {
+      for (const part of this.rigidParts) {
+        if (!part.visible || !part.geometry.boundingBox) continue;
+        part.updateWorldMatrix(true, false);
+        this.bounds.copy(part.geometry.boundingBox).applyMatrix4(part.matrixWorld);
+        high = Math.max(high, this.bounds.max.y + Math.max(0, this.bounds.max.z) * 0.14);
+      }
+    }
+    high = Math.min(high, 2.57 * tall);
+    const full = Math.max(2.38, 1.72 / aspect) * high + (this.show ? 0.9 : 0);
+    const portrait = Math.max(0.86, 0.83 / aspect) * d.headR * tall;
+    const dist = full + (portrait - full) * this.zoom;
+    const look = high * 0.54 + (eye - 0.084 * tall - high * 0.54) * this.zoom;
     const cam = this.camera.position;
     const k = 1 - Math.exp(-dt * 8);
     cam.x = 0;
@@ -200,8 +252,12 @@ export class Stage {
     this.canvas.removeEventListener("pointercancel", this.up);
     this.vfx.dispose();
     this.hero?.dispose();
-    this.disc.geometry.dispose();
-    (this.disc.material as THREE.Material).dispose();
+    this.rigidParts.length = 0;
+    this.floor.geometry.dispose();
+    this.floor.material.dispose();
+    this.scene.traverse(o => { if (o instanceof THREE.DirectionalLight) o.shadow.dispose(); });
+    this.scene.environment = null;
+    this.lighting?.dispose();
     this.renderer.dispose();
   }
 }

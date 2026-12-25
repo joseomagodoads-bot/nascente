@@ -111,8 +111,14 @@ export function buildWeapon(cls: ClassDef): WeaponModel {
   switch (w) {
     case "sword":
       hilt(s, 0.15, -0.075, C.grip, C.gold, 0.105);
-      blade(s, 0.09, 0.98, 0.075, 0.02, C.steel, C.edge);
-      s.ball([0, 0.085, 0], [0.014, 0.018, 0.018], cls.outfit.main, GEM);
+      blade(s, 0.09, 0.932, 0.061, 0.015, C.steel, C.edge, { tip: 0.105, taper: 0.33 });
+      s.cyl([0, 0.084, 0], 0.021, 0.023, 0xb68d48, GOLD);
+      for (const sign of [-1, 1]) {
+        s.tube([[sign * 0.008, 0.105, 0], [sign * 0.007, 0.28, 0], [sign * 0.007, 0.786, 0]],
+          [0.001, 0.0026, 0.0004], 0x6a6870, DARK, 0, { segs: 5, steps: 2 });
+        s.ball([sign * 0.02, 0.085, 0], [0.005, 0.009, 0.009], 0x902d22, STEEL);
+      }
+      tip = 0.932;
       break;
     case "greatsword":
       hilt(s, 0.34, -0.26, 0x2a2a34, C.iron, 0.17);
@@ -405,6 +411,49 @@ function arrow(s: Sculpt, hue: number) {
   for (let i = 0; i < 3; i++) s.box([Math.sin(i * 2.1) * 0.014, 0.05, Math.cos(i * 2.1) * 0.014], [0.004, 0.09, 0.024], hue, CLOTH, 0, [0, i * 2.1, 0]);
 }
 
+/** Tábua convexa com verso, aro rebatido, rebites e umbo. O brasão acompanha a curvatura. */
+function roundShield(s: Sculpt) {
+  const tau = 2 * Math.PI;
+  const radius = 0.238;
+  const face: Surf = [0.64, 0.06, 0, PAT.leather];
+  const aged: Surf = [0.37, 0.68, 0, PAT.metal];
+  const depth = (r: number) => 0.039 * (1 - (r / radius) ** 2);
+  const circle = (r: number, a: number, offset = 0): Vec3 =>
+    [r * Math.cos(a), r * Math.sin(a) * 1.083, depth(r) + offset];
+  for (const back of [false, true]) {
+    s.grid(12, 56, (j, i) => circle(0.001 + j * (radius - 0.001) / 11, tau * i / 56, back ? -0.019 : 0),
+      true, back ? 0x49291c : 0x771e1b, back ? WOOD : face, 0, true);
+  }
+  const rolled: [number, number][] = [
+    [0.215, -0.022], [0.218, -0.026], [0.236, -0.022], [0.241, -0.018],
+    [0.241, 0.004], [0.238, 0.008], [0.22, 0.008], [0.215, 0.004], [0.215, -0.001],
+  ];
+  s.grid(rolled.length, 64, (j, i) => circle(rolled[j][0], tau * i / 64, rolled[j][1]), true, 0xb3a798, aged);
+  for (let i = 0; i < 28; i++) {
+    const a = tau * (i + 0.5) / 28;
+    s.ball(circle(0.228, a, 0.008), [0.0055, 0.0055, 0.004], i % 2 ? 0x837766 : 0x948678, aged, 0, [0, 0, 0], true);
+  }
+  // Losango em degraus, sem interpolar cores entre o símbolo e o couro.
+  for (let row = -5; row <= 5; row++) {
+    const w = (5.5 - Math.abs(row)) * 0.026;
+    s.grid(3, 11, (j, i) => {
+      const x = w * (i / 5 - 1);
+      const y = 0.031 * (row + j / 2 - 0.5);
+      return [x, y, depth(Math.hypot(x, y / 1.083)) + 0.0015];
+    }, false, 0xd3bb8f, face, 0, true);
+  }
+  const turn: Vec3 = [Math.PI / 2, 0, 0];
+  s.cyl([0, 0, 0.043], 0.061, 0.011, 0x514638, DARK, 0, turn);
+  s.ball([0, 0, 0.042], [0.055, 0.055, 0.044], 0xbdb8ae, aged);
+  for (let i = 0; i < 8; i++) {
+    const a = tau * i / 8;
+    s.ball([0.056 * Math.cos(a), 0.056 * Math.sin(a), 0.049], 0.003, C.gold, GOLD, 0, [0, 0, 0], true);
+  }
+  // O centro da empunhadura é a origem usada pelo pulso.
+  s.cyl([0, 0, -0.069], 0.015, 0.154, C.grip, GRIP);
+  for (const sign of [-1, 1]) s.box([0, sign * 0.069, -0.027], [0.028, 0.018, 0.095], C.iron, DARK);
+}
+
 function buildOff(kind: Offhand, cls: ClassDef): THREE.BufferGeometry {
   const s = new Sculpt();
   const hue = cls.hue;
@@ -412,9 +461,11 @@ function buildOff(kind: Offhand, cls: ClassDef): THREE.BufferGeometry {
   switch (kind) {
     // O escudo olha para +z e a mão fica atrás dele.
     case "shield":
+      roundShield(s);
+      break;
     case "tower": {
-      const tall = kind === "tower" ? 0.4 : 0.29;
-      const wide = kind === "tower" ? 0.25 : 0.27;
+      const tall = 0.36;
+      const wide = 0.222;
       const rows = 15;
       const cols = 15;
       const edge = (u: number, v: number) => Math.max(Math.abs(u), Math.abs(v));
@@ -424,23 +475,32 @@ function buildOff(kind: Offhand, cls: ClassDef): THREE.BufferGeometry {
         (r, c) => {
           const v = (r / (rows - 1)) * 2 - 1;
           const u = (c / (cols - 1)) * 2 - 1;
-          const narrow = kind === "tower" ? 1 - Math.max(0, v) ** 3 * 0.35 : Math.sqrt(1 - v * v * 0.93);
+          const narrow = 1 - Math.max(0, v) ** 3 * 0.35;
           return [u * wide * narrow, -v * tall, 0.05 * (1 - u * u) - 0.02 * v * v];
         },
         false,
         (x, y, _z, out) => {
           const v = -y / tall;
-          const narrow = kind === "tower" ? 1 - Math.max(0, v) ** 3 * 0.35 : Math.sqrt(Math.max(0.05, 1 - v * v * 0.93));
+          const narrow = 1 - Math.max(0, v) ** 3 * 0.35;
           const u = x / (wide * narrow);
           const cross = Math.abs(x) < 0.03 || Math.abs(y - tall * 0.2) < 0.03;
-          out.set(edge(u, v) > 0.84 ? o.trim : kind === "tower" ? (cross ? o.trim : o.main) : Math.abs(u) + Math.abs(v) < 0.5 ? o.trim : o.main);
+          out.set(edge(u, v) > 0.87 || cross ? o.trim : 0x304263);
         },
         STEEL,
         0,
         true,
       );
-      s.ball([0, kind === "tower" ? tall * 0.2 : 0, 0.052], [0.05, 0.05, 0.032], kind === "tower" ? hue : C.steel, kind === "tower" ? GEM : STEEL);
-      s.box([0, 0, -0.012], [0.05, 0.2, 0.02], C.grip, GRIP);
+      s.ball([0, tall * 0.2, 0.052], [0.05, 0.05, 0.032], hue, GEM);
+      for (const sign of [-1, 1]) {
+        for (let i = -5; i <= 5; i++) {
+          const v = i / 5.5;
+          const u = sign * 0.944;
+          s.ball([wide * (1 - Math.max(0, v) ** 3 * 0.35) * u, -v * tall, 0.05 * (1 - u * u) - 0.02 * v * v],
+            0.008, C.iron, STEEL, 0, [0, 0, 0], true);
+        }
+        s.box([0, sign * 0.075, -0.01], [0.032, 0.018, 0.13], C.iron, STEEL);
+      }
+      s.cyl([0, 0, -0.069], 0.014, 0.16, C.grip, GRIP);
       break;
     }
     case "tome": {

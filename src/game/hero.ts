@@ -1,3 +1,4 @@
+import { shadeCharacter } from "./character-shade";
 import * as THREE from "three";
 import { classById, type Stance } from "@/game/classes";
 import { CH, CHANNELS, applyKey, sampleClip, type Key, type Pose } from "@/game/clips";
@@ -46,7 +47,7 @@ type StanceDef = {
 
 const STANCES: Record<Stance, StanceDef> = {
   guard: {
-    idle: { r: [0.35, 0, -0.32, 1.05], l: [0.55, 0, 0.12, 1.25], s: [0.08, -0.28, 0], g: [0.28, -0.18], b: 2.45, c: 3.1 },
+    idle: { r: [0.22, -0.08, -0.36, 1.13], l: [0.19, 0.04, 0.34, 1.19], s: [0.045, -0.22, 0], g: [0.24, -0.19], b: 2.67, c: 3.1 },
     run: { r: [0.05, 0, -0.35, 0.95], l: [0.6, 0, 0.12, 1.35], s: [0.1, -0.1, 0], b: 1.2, c: 3.1 },
     swing: [0.45, 0.12],
   },
@@ -126,7 +127,7 @@ function take(s: Soulful, d: Dims, rest: Parameters<typeof buildBody>[2]) {
   const key = `${s.race}|${s.cls}|${Object.values(s.look).join()}`;
   let hit = cache.get(key);
   if (!hit) {
-    hit = { body: buildBody(s, d, rest), weapon: buildWeapon(classById(s.cls)), uses: 0 };
+    hit = { body: shadeCharacter(buildBody(s, d, rest)), weapon: buildWeapon(classById(s.cls)), uses: 0 };
     cache.set(key, hit);
   }
   hit.uses++;
@@ -320,6 +321,9 @@ export class Hero {
     this.tool = tool;
     for (const g of [this.armR, this.armL]) for (const o of g.children) if (o instanceof THREE.Mesh || o instanceof THREE.Line) o.visible = !tool;
     if (this.arrow) this.arrow.visible = !tool;
+    if (this.shield) this.shield.visible = !tool;
+    if (this.float) this.float.visible = !tool;
+    if (this.lash) this.lash.mesh.visible = !tool;
     if (tool) this.armR.add(tool);
   }
 
@@ -670,6 +674,13 @@ export class Hero {
       e.z += (s * (open * 0.75 - 0.18 + flap + Math.sin(m.t * 1.7) * 0.03) - e.z) * kf;
       e.x += (run * 0.25 - e.x) * kf;
     }
+    // As asas de luz da guarda se recolhem sob o estandarte e se abrem no salto.
+    if (this.soul.race === "acolito" && this.soul.cls === "guerreiro") {
+      const target = m.glide || (!m.grounded && !m.swim) ? 1.4 : 0.001;
+      const size = b.wingL.scale.x + (target - b.wingL.scale.x) * kf;
+      b.wingL.scale.setScalar(size);
+      b.wingR.scale.setScalar(size);
+    }
     if (m.t > this.blinkAt + 0.13) this.blinkAt = m.t + 1.6 + Math.random() * 3.6;
     const shut = m.dead ? m.dead.u > 0.5 : m.t > this.blinkAt;
     b.lids.scale.y = shut ? 0.12 : 1;
@@ -680,15 +691,15 @@ export class Hero {
     const c = this.cur;
     if (this.shield) {
       m1.identity();
-      for (const o of [b.shoulderL, b.elbowL]) {
+      for (const o of [b.shoulderL, b.elbowL, b.wristL]) {
         o.updateMatrix();
         m1.multiply(o.matrix);
       }
-      v1.set(0, -this.dims.fore * 0.62, 0).applyMatrix4(m1);
+      v1.set(0, -0.048, 0.004).applyMatrix4(m1);
       const front = smooth(c[CH.lx] + c[CH.le] * 0.35, 0.35, 1.25);
-      const yaw = 1.35 * (1 - front) + 0.12;
-      this.shield.position.copy(v1).add(v2.set(Math.sin(yaw) * 0.075, 0.02, Math.cos(yaw) * 0.075));
-      this.shield.rotation.set(0.05 - c[CH.sx] * 0.6 + (1 - front) * 0.25, yaw, 0);
+      const yaw = 0.76 * (1 - front) + 0.16;
+      this.shield.rotation.set(-0.1 - c[CH.sx] * 0.42, yaw, 0);
+      this.shield.position.copy(v1).add(v2.set(0, 0, 0.069).applyQuaternion(this.shield.quaternion));
     }
     if (this.float) {
       m1.identity();

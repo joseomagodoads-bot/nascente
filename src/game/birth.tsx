@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Dices, Play, Swords } from "lucide-react";
+import { ChevronLeft, ChevronRight, Dices, Play, Swords, ScanFace, Scan, Check } from "lucide-react";
 import { CLASSES, classById, domsOf, type ClassDef } from "@/game/classes";
 import { rollSoul, type Soul } from "@/game/content";
 import { BEARDS, BULKS, CAPES, DYES, FRAMES, HAIR_STYLES, HEADS, MANE_STYLES, MARKS, MARK_COLORS, TALLS, fitLook, lookSizes, rollLook, type Look } from "@/game/looks";
 import { RACES, raceById } from "@/game/races";
+import { ROSTER } from "@/game/roster";
 import { Stage } from "@/game/stage";
 
-type Tab = "raca" | "classe" | "visual";
+type Tab = "elenco" | "raca" | "classe" | "visual";
 const TABS: { id: Tab; name: string }[] = [
+  { id: "elenco", name: "Elenco" },
   { id: "raca", name: "Raça" },
   { id: "classe", name: "Classe" },
   { id: "visual", name: "Aparência" },
@@ -20,7 +22,12 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stage = useRef<Stage | null>(null);
   const [soul, setSoul] = useState<Soul>(() => from ?? rollSoul());
-  const [tab, setTab] = useState<Tab>(from ? "classe" : "raca");
+  const [tab, setTab] = useState<Tab>(from ? "classe" : "elenco");
+  const [portrait, setPortrait] = useState(false);
+  function focusHead(on: boolean) {
+    setPortrait(on);
+    stage.current?.face(on);
+  }
   const [fail, setFail] = useState(false);
   const race = raceById(soul.race);
   const cls = classById(soul.cls);
@@ -45,7 +52,7 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
   }
   function open(next: Tab) {
     setTab(next);
-    stage.current?.face(false);
+    focusHead(false);
   }
 
   return (
@@ -63,11 +70,16 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
             Voltar
           </button>
         </header>
+        <button type="button" aria-label={portrait ? "Ver corpo inteiro" : "Ver rosto"}
+          onClick={() => focusHead(!portrait)}
+          className="absolute bottom-3 left-3 grid size-12 place-items-center rounded-full border border-line bg-bg/85 text-accent active:scale-95">
+          {portrait ? <Scan className="size-5" /> : <ScanFace className="size-5" />}
+        </button>
         <button
           type="button"
           onClick={() => {
             setSoul(rollSoul());
-            stage.current?.face(false);
+            focusHead(false);
           }}
           className="absolute right-3 bottom-3 flex h-12 items-center gap-2 rounded-full border border-line bg-bg/85 px-4 text-sm font-medium text-fg active:scale-95"
         >
@@ -91,6 +103,27 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
           ))}
         </div>
         <div key={tab} className="sheet-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          {tab === "elenco" && (
+            <>
+              <p className="mb-2 text-sm text-muted">Escolha um herói ou monte o seu nas outras abas.</p>
+              <div className="flex flex-col">
+                {ROSTER.map((preset, index) => {
+                  const selected = preset.cls === soul.cls && preset.race === soul.race &&
+                    (Object.keys(preset.look) as (keyof Look)[]).every(k => preset.look[k] === soul.look[k]);
+                  return <button type="button" key={preset.cls} aria-pressed={selected}
+                    onClick={() => { put({ ...preset, look: { ...preset.look } }); focusHead(false); }}
+                    className={`flex min-h-14 items-center gap-3 border-b border-line px-2 text-left hover:bg-white/5 ${selected ? "bg-accent/10" : ""}`}>
+                    <span className="font-mono text-xs text-accent">{String(index + 1).padStart(2, "0")}</span>
+                    <span className="flex-1">
+                      <span className="block text-base font-medium leading-5">{classById(preset.cls).name}</span>
+                      <span className="block text-xs text-muted">{raceById(preset.race).name}</span>
+                    </span>
+                    {selected ? <Check className="size-5 text-accent" /> : <ChevronRight className="size-4 text-muted" />}
+                  </button>;
+                })}
+              </div>
+            </>
+          )}
           {tab === "raca" && (
             <>
               <Chips items={RACES} value={soul.race} onPick={(id) => put({ race: id, look: fitLook(soul.look, id) })} />
@@ -112,10 +145,10 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
           {tab === "classe" && (
             <>
               <Chips items={ORDERED} value={soul.cls} onPick={(id) => put({ cls: id })} />
-              <Kit key={cls.id} soul={soul} onPlay={(i) => (i < 0 ? stage.current?.combo() : stage.current?.play(i))} />
+              <Kit key={cls.id} soul={soul} onPlay={(i) => { focusHead(false); if (i < 0) stage.current?.combo(); else stage.current?.play(i); }} />
             </>
           )}
-          {tab === "visual" && <Looks soul={soul} onLook={(look) => put({ look })} onFace={(on) => stage.current?.face(on)} />}
+          {tab === "visual" && <Looks soul={soul} onLook={(look) => put({ look })} onFace={focusHead} />}
         </div>
         <div className="safe-b shrink-0 border-t border-line px-4 pt-3">
           <button type="button" onClick={() => onBorn(soul)} className="mb-3 h-14 w-full rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.99]">
