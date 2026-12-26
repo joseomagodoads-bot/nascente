@@ -719,4 +719,5 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
   g.rotation.x = pitch;
   // Voando em círculo, o corpo inteiro inclina para dentro da curva.
   g.rotation.z = roll + (s.bank ?? 0);
+  rig.updatePortrait?.();
 }

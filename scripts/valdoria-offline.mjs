@@ -8,7 +8,7 @@ const path = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const result = await build({
   configFile: path("desktop/vite.config.mjs"),
   base: "./",
-  build: { write: false, assetsInlineLimit: 1000000 },
+  build: { write: false, assetsInlineLimit: 2500000 },
 });
 const files = (Array.isArray(result) ? result : [result]).flatMap((r) => r.output);
 const scripts = files.filter((f) => f.type === "chunk");
@@ -31,10 +31,10 @@ if (process.argv.includes("--compact")) {
   let cursor = 0;
   for (const match of js.matchAll(models)) {
     const input = Buffer.from(match[1], "base64");
-    if (input.toString("ascii", 0, 4) !== "NHD2") continue;
+    if (!["NHD1", "NHD2"].includes(input.toString("ascii", 0, 4))) continue;
     const offset = 16 + input.readUInt32LE(12);
     const jpeg = await sharp(input.subarray(offset))
-      .jpeg({ quality: 86, chromaSubsampling: "4:4:4", mozjpeg: true })
+      .jpeg({ quality: 72, chromaSubsampling: "4:2:0", mozjpeg: true })
       .toBuffer();
     parts.push(js.slice(cursor, match.index + match[0].length - match[1].length));
     parts.push(Buffer.concat([input.subarray(0, offset), jpeg]).toString("base64"));

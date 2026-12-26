@@ -237,3 +237,42 @@
   .touch-bar {padding-bottom:max(5px,env(safe-area-inset-bottom));}
   .nv-run:has(.touch-bar) header.safe-t>div:first-child>p.truncate.text-xs {display:none;}
 }
+
+/* Acesso direto ao elenco sem iniciar partida nem ocupar um espaço de mundo. */
+.nv-tools .nv-models {
+  display:flex; align-items:center; gap:.55rem; padding:0 15px; min-height:44px;
+  font-weight:600; font-size:.9rem; color:var(--color-fg); background:#061724e8;
+  border:1px solid #e6be7790; border-radius:24px; text-shadow:0 1px 2px #000;
+}
+.nv-models svg,.nv-models small {color:var(--gold)}
+.nv-models small {font-size:.73rem;letter-spacing:.04em;border-left:var(--hairline);padding-left:.55rem}
+.nv-appearance {
+  width:100%; color:#fff3dc; background:#04131dc9; border:var(--hairline);
+  padding:7px 12px; border-radius:8px; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; gap:10px;
+  line-height:1.26; font-size:.9rem;
+}
+.nv-appearance input {width:17px;height:17px;accent-color:var(--gold);flex-shrink:0;}
+.nv-appearance small {display:block;color:#d6e1e1;font-size:.74rem;margin-top:2px}
+.nv-links:has(.nv-appearance) {margin-top:clamp(12px,3vh,36px)}
+@media (orientation:portrait) {
+  .nv-tools {top:calc(env(safe-area-inset-top,0px) + 10px);left:14px;right:14px;gap:6px}
+  .nv-tools .nv-models {margin-right:auto;font-size:.82rem;padding:0 12px;gap:7px}
+  .nv-appearance {grid-column:1 / -1;width:min(100%,310px);justify-self:center;}
+  .nv-links:has(.nv-appearance){margin:0}
+}
+@media (orientation:portrait) and (max-width:350px) {
+  .nv-tools .nv-models{font-size:.76rem;gap:5px;padding:0 8px;}
+  .nv-tools .nv-models svg{display:none;}
+}
+@media (orientation:landscape) and (max-height:535px) {
+  .nv-links:has(.nv-appearance){margin-top:6px;}
+  .nv-appearance{padding:5px;min-height:35px;font-size:.8rem;}
+  .nv-appearance small {display:none;}
+  .nv-gate:has(.nv-appearance) .nv-sun{display:none;}
+  .nv-gate:has(.nv-appearance) .nv-title{width:78%;margin:auto;}
+  .nv-links:has(.nv-appearance) button:not(.nv-primary){min-height:37px}
+}
+@media (orientation:landscape) and (max-height:355px) {
+  .nv-gate:has(.nv-appearance) .nv-brand{display:none;}
+}

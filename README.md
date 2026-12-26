@@ -1,6 +1,8 @@
 # Nascente — Paths of Valdória
 
-The 30 cast presets and 11 residents are built directly from their articulated 3D meshes. The game waits for geometry and texture data before creating each character. Entering the world reuses the same resource with an independent skeleton. Open **Elenco** and look for **Modelo HD**. The browser loads each actor on demand. The offline HTML embeds all 41. Class changes from a cast preset select the corresponding race and outfit. Other custom race/class/appearance combinations retain the procedural character system. Run `node scripts/modelos.mjs` to export the animated GLBs with textures and equipment.
+**V2.1** · Open **Testar modelos 3D** to rotate the 30 heroes, Lia and the Celestial without starting or changing a game. For custom saves, **Continuar em HD** uses a class preset for display only. Uncheck **Usar visual HD da classe** to see your custom appearance.
+
+The 30 cast presets and 11 residents are built directly from their articulated 3D meshes. The game waits for geometry and texture data before creating each character. Entering the world reuses the same resource with an independent skeleton. Open **Elenco** and look for **Modelo HD**. The offline HTML embeds all 42 models, including the Celestial. Class changes from a cast preset select the corresponding race and outfit. Other custom race/class/appearance combinations retain the procedural character system. Run `node scripts/modelos.mjs` to export the animated GLBs with textures and equipment.
 
 An open-world 3D action RPG that runs in the browser, on phones and computers. You are born with a random race, class, face and gifts, wake up next to a campfire, and walk into a world that never ends.
 
@@ -18,7 +20,7 @@ Three.js animates the cast meshes and generates the terrain, monsters and custom
 
 Run `npm run offline` to embed the original textures. The smaller download in this repository uses `npm run offline -- --compact` with optional `sharp` installed. It recompresses the JPEGs at the same resolution and retains the original mesh and animation data.
 
-Run `node scripts/modelos.mjs` to export the 41 characters as GLB files in `Personagens/`. The portable models include vertex colors and PBR materials. The game adds surface patterns, physics and combat effects at runtime. Run `node scripts/test-elenco.mjs` to simulate delayed image decoding, cancellation, failure and retry, and verify that no procedural body is built for the cast. Use `node scripts/modelos.mjs --check --all` to validate every race and class pairing plus all 11 residents.
+Run `node scripts/modelos.mjs` to export the 41 characters as GLB files in `Personagens/`. The export covers the heroes and residents. The Celestial is included in the game. The game adds surface patterns, physics and combat effects at runtime. Run `node scripts/test-elenco.mjs` to simulate delayed image decoding, cancellation, failure and retry, and verify that no procedural body is built for the cast. Use `node scripts/modelos.mjs --check --all` to validate every race and class pairing plus all 11 residents.
 
 > **Single player.** Worlds are stored in the current browser profile, not in GitHub. Keep the HTML in the same location. Different file paths, browsers and the Windows app may use separate saves. Back up browser data before migrating. Clearing site data can erase worlds.
 

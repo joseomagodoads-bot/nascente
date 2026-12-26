@@ -1,3 +1,5 @@
+import { portrait } from "./portrait-rig";
+import { acquireHD, hasHD, prepareHD } from "./hd-model";
 import * as THREE from "three";
 import { BONE_SHADOW } from "@/game/sculpt";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -65,6 +67,7 @@ export type MonsterRig = {
   glow: THREE.MeshBasicMaterial;
   glowColor: THREE.Color;
   aura: THREE.Mesh;
+  updatePortrait?: () => void;
   /** Esmaece quem está no limite do que se enxerga: 0 sumido, 1 inteiro. */
   veil(alpha: number): void;
   /** Troca entre a malha de perto e a de longe. */
@@ -141,7 +144,7 @@ class Kit {
   crestOn = "body";
   height = 1.8;
 
-  constructor(private readonly rough = false) {}
+  constructor(private readonly rough = false, private readonly jointsOnly = false) {}
 
   j(name: string, parent: string | null, x: number, y: number, z: number, rot: V3 = [0, 0, 0], ...tags: string[]) {
     this.plan.push({ name, parent, pos: [x, y, z], rot, tags: [name, ...tags], solid: [], glow: [] });
@@ -162,15 +165,18 @@ class Kit {
   }
 
   put(joint: string, shape: Shape | THREE.BufferGeometry, color: number, s: V3, p: V3 = [0, 0, 0], r: V3 = [0, 0, 0]) {
+    if (this.jointsOnly) return;
     this.at(joint).solid.push(paint(this.form(shape, s, p, r), color, false));
   }
 
   shine(joint: string, shape: Shape | THREE.BufferGeometry, color: number, s: V3, p: V3 = [0, 0, 0], r: V3 = [0, 0, 0]) {
+    if (this.jointsOnly) return;
     this.at(joint).glow.push(paint(this.form(shape, s, p, r), color, true));
   }
 
   /** Osso com carne: desce de y=0 até -len, com uma bola na articulação. */
   limb(joint: string, len: number, r0: number, r1: number, color: number) {
+    if (this.jointsOnly) return;
     const g = indexed(new THREE.CylinderGeometry(r0, r1, len, this.rough ? 6 : 9));
     this.put(joint, g, color, [1, 1, 1], [0, -len / 2, 0]);
     this.put(joint, "ball", color, [r0 * 2.1, r0 * 2.1, r0 * 2.1]);
@@ -1517,6 +1523,7 @@ type Cut = {
 };
 
 const cuts = new Map<string, Cut>();
+let cancelCelestialWarmup: (() => void) | undefined;
 
 function weld(list: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
   if (!list.length) return null;
@@ -1544,7 +1551,9 @@ function tie(list: THREE.BufferGeometry[], joint: number) {
 function cutOf(kind: string, look: Look): Cut {
   const old = cuts.get(kind);
   if (old) return old;
-  const k = new Kit();
+  // A Celestial consome o mesmo esquema de articulações das outras
+  // criaturas. A anatomia e as asas vêm apenas da malha 42.
+  const k = new Kit(false, kind === "celestial");
   BODIES[look.a](k, look);
   const cut: Cut = {
     plan: k.plan.map((p) => ({ name: p.name, parent: p.parent, pos: p.pos, rot: p.rot, tags: p.tags })),
@@ -1566,9 +1575,11 @@ export function bake(kind: string, look: Look): boolean {
   const cut = cuts.get(kind);
   if (!cut) {
     cutOf(kind, look);
+    if (kind === "celestial" && typeof Image !== "undefined" && !hasHD(42))
+      cancelCelestialWarmup = prepareHD(42, () => {}, () => {});
     return true;
   }
-  if (cut.rough) return false;
+  if (cut.rough || kind === "celestial") return false;
   const k = new Kit(true);
   BODIES[look.a](k, look);
   for (const g of [...k.plan.flatMap((p) => p.glow), ...k.crests.flat()]) g.dispose();
@@ -1578,6 +1589,8 @@ export function bake(kind: string, look: Look): boolean {
 
 /** Joga fora as formas guardadas. Só quando o jogo fecha. */
 export function clearKit() {
+  cancelCelestialWarmup?.();
+  cancelCelestialWarmup = undefined;
   for (const c of cuts.values()) {
     c.solid?.dispose();
     c.rough?.dispose();
@@ -1679,14 +1692,54 @@ export function makeMonster(kind: string, look: Look): MonsterRig {
     shaded = on;
     for (const c of casters) c.castShadow = on;
   };
+  let close = true;
+  let model: ReturnType<typeof portrait> | undefined;
+  let updatePortrait: (() => void) | undefined;
+  let release: (() => void) | undefined;
+  let cancel: (() => void) | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  if (kind === "celestial" && typeof Image !== "undefined") {
+    // Os adornos de nível podem ser ativados pela horda durante o download.
+    // Inclua-os na cena só quando o corpo estiver pronto.
+    group.remove(...crest, aura);
+    const named = new Map(joints.map(j => [j.name, j]));
+    updatePortrait = () => model?.animate(named);
+    const load = () => {
+      cancel = prepareHD(42, () => {
+        const parts = acquireHD(42, { tint: { flash: { value: solid.emissive }, fade } });
+        release = parts.release;
+        model = portrait(42, parts.body, parts.material);
+        model.animate(named);
+        model.near(close);
+        model.mesh.castShadow = shaded;
+        casters.push(model.mesh);
+        if (model.weapon) {
+          model.weapon.material.emissive = solid.emissive;
+          fading(model.weapon.material, "lancaHD", fade);
+        }
+        group.add(model.mesh, ...crest, aura);
+      }, () => {
+        release?.();
+        retry = setTimeout(load, 3000);
+      });
+    };
+    load();
+  }
   return {
+    updatePortrait,
     veil: (alpha) => (fade.value = alpha), shade,
     near(on) {
+      close = on;
+      model?.near(on);
       if (flesh && cut.solid && cut.rough) flesh.geometry = on ? cut.solid : cut.rough;
     },
     group, look, joints, tags, height: cut.height, crest, solid, glow, glowColor: new THREE.Color(1, 1, 1), aura,
     dispose() {
       group.removeFromParent();
+      cancel?.();
+      clearTimeout(retry);
+      model?.dispose();
+      release?.();
       skeleton.dispose();
       solid.dispose();
       glow.dispose();

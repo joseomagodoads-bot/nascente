@@ -83,7 +83,8 @@ import {
 } from "@/game/content";
 import { BlockIcon } from "@/game/block-icon";
 import { BagPanel } from "@/game/bag-ui";
-import { prepareHD, presetNumber } from "./hd-model";
+import { CastViewer } from "./cast-viewer";
+import { displaySoul, prepareHD, presetNumber } from "./hd-model";
 import { Birth } from "@/game/birth";
 import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
@@ -105,7 +106,7 @@ import { WorldMap } from "@/game/worldmap";
 import { hunts, regions, MONSTERS as huntList } from "./hunts/rules";
 import type { Mode } from "./hunts/encounters";
 
-type Phase = "gate" | "birth" | "choose" | "world";
+type Phase = "gate" | "models" | "birth" | "choose" | "world";
 
 /** Painéis que pausam o jogo e soltam o mouse. */
 type Panel = "none" | "visit" | "menu" | "map" | "mochila" | "fabricar";
@@ -117,16 +118,18 @@ export function NascenteApp() {
   const [error, setError] = useState("");
   const [seed, setSeed] = useState("");
   const [same, setSame] = useState(false);
+  const [classModel, setClassModel] = useState(false);
   const saveRef = useRef<Save | null>(null);
   const existing = shelf?.save;
   useEffect(() => {
     if (phase !== "gate" || !shelf) return;
-    const saved = existing && presetNumber(existing.soul);
+    const saved = existing && presetNumber(displaySoul(existing.soul,true));
     // O modelo inicial fica pronto durante a permanência na tela de entrada.
     return prepareHD(saved || 1, () => {}, () => {});
   }, [phase, existing, shelf]);
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("modelos") === "1") setPhase("models");
     try {
       gameAudio.mix(loadPrefs());
       setShelf(worldShelf());
@@ -162,7 +165,8 @@ export function NascenteApp() {
     };
   }, [phase]);
 
-  function enter(save: Save) {
+  function enter(save: Save, useClassModel = false) {
+    setClassModel(useClassModel);
     saveRef.current = save;
     setPhase("world");
   }
@@ -204,11 +208,14 @@ export function NascenteApp() {
               seed={seed}
               onSeed={setSeed}
               onRestore={activate}
-              onContinue={() => existing && (existing.unborn ? setPhase("choose") : enter(existing))}
+              onModels={() => setPhase("models")}
+              onContinue={(useHD) => existing && (existing.unborn ? setPhase("choose") : enter(existing, useHD))}
               onBorn={(keep) => { setError(""); setSame(keep); setPhase("birth"); }}
             />
           ) : !error && <p className="p-6 text-muted">Abrindo o mundo…</p>}
         </>
+      ) : phase === "models" ? (
+        <CastViewer onBack={() => setPhase("gate")} />
       ) : phase === "birth" ? (
         <Birth note={same ? "Nova alma na semente " + existing?.seed : "Semente " + parseSeed(seed)} onBorn={born} onBack={() => setPhase("gate")} />
       ) : phase === "choose" && existing ? (
@@ -219,7 +226,7 @@ export function NascenteApp() {
           onBack={() => setPhase("gate")}
         />
       ) : (
-        <World save={saveRef.current!} onWorlds={() => {
+        <World save={saveRef.current!} useClassModel={classModel} onWorlds={() => {
           setShelf(worldShelf());
           setSeed(randomSeed());
           setError("");
@@ -230,7 +237,7 @@ export function NascenteApp() {
   );
 }
 
-function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
+function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: boolean; onWorlds: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<HTMLCanvasElement>(null);
@@ -285,10 +292,11 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
     const floats = floatRef.current;
     const map = mapRef.current;
     if (!canvas || !floats || !map) return;
+    const visual = displaySoul(save.soul, useClassModel);
     let live: NascenteEngine | undefined;
     const start = () => {
       try {
-        const engine = new NascenteEngine(canvas, floats, map, save, setHud);
+        const engine = new NascenteEngine(canvas, floats, map, save, setHud, visual);
         live = engine;
         engineRef.current = engine;
         engine.onMouse = (on, asked) => {
@@ -303,14 +311,14 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
           : message);
       }
     };
-    const cancel = prepareHD(presetNumber(save.soul), start, () =>
+    const cancel = prepareHD(presetNumber(visual), start, () =>
       setFail("Falhou o carregamento do personagem. Verifique a conexão e abra o mundo novamente."));
     return () => {
       cancel();
       live?.dispose();
       engineRef.current = null;
     };
-  }, [save, openPanel]);
+  }, [save, openPanel, useClassModel]);
 
   useEffect(() => {
     // Trocou de aparelho no meio do jogo: nada fica apertado do outro.

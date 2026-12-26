@@ -12,12 +12,15 @@ try {
   await writeFile(
     entry,
     `
+    export {makeMonster, clearKit} from "@/game/monster-kit";
+    export {poseMonster} from "@/game/monster-pose";
+    export {MONSTERS} from "@/game/bestiary";
     export {Hero} from "@/game/hero";
     export {ROSTER} from "@/game/roster";
     export {Stage} from "@/game/stage";
     export {TravelersView} from "@/game/travelers-view";
     export {PEOPLE} from "@/game/crossroads";
-    export {prepareHD,hasHD} from "@/game/hd-model";
+    export {prepareHD,hasHD,displaySoul,presetNumber} from "@/game/hd-model";
     export {Scene,ShaderLib,Vector3,PerspectiveCamera,Object3D} from "three";
   `,
   );
@@ -44,7 +47,7 @@ try {
     ],
     build: {
       write: false,
-      assetsInlineLimit: 1000000,
+      assetsInlineLimit: 2500000,
       target: "es2022",
       minify: false,
       rollupOptions: { input: entry, preserveEntrySignatures: "strict" },
@@ -72,6 +75,10 @@ try {
   };
   const {
     Hero,
+    makeMonster,
+    clearKit,
+    poseMonster,
+    MONSTERS,
     Stage,
     ROSTER,
     TravelersView,
@@ -83,6 +90,8 @@ try {
     Object3D,
     prepareHD,
     hasHD,
+    displaySoul,
+    presetNumber,
   } = await import(pathToFileURL(moduleFile));
   const stage = Object.assign(Object.create(Stage.prototype), {
     hero: null,
@@ -186,11 +195,73 @@ try {
     await prepare(i + 31);
     update();
     const root = scene.getObjectByName("traveler:" + actor.id);
-    assert.equal(root.children.length, 2);
+    assert.equal(root.children.length, actor.id === "lia" ? 1 : 2);
+    if (actor.id === "lia") assert.equal(root.children[0].skeleton.bones.length, 32);
     for (const part of root.children)
       assert(part.material.map && part.geometry.attributes.hdSurface);
   }
   residents.dispose();
+  const spawn = () => makeMonster("celestial", MONSTERS.celestial.look);
+  const celestial = spawn(),
+    other = spawn(),
+    removed = spawn();
+  removed.dispose();
+  celestial.group.traverseVisible((node) => assert(!node.isMesh));
+  await prepare(42);
+  const flying = celestial.group.getObjectByName("Celestial HD");
+  const second = other.group.getObjectByName("Celestial HD");
+  assert(!removed.group.getObjectByName("Celestial HD"));
+  assert.equal(flying.geometry, second.geometry);
+  assert.notEqual(flying.skeleton, second.skeleton);
+  assert(flying.getObjectByName("Lança de Luz"));
+  celestial.near(false);
+  const far = flying.geometry.index.count;
+  celestial.near(true);
+  assert(flying.geometry.index.count > far);
+  for (const anim of ["tiro", "estocada", "rasante", null]) {
+    poseMonster(celestial, {
+      t: 1.5,
+      dt: 1 / 30,
+      id: 1,
+      phase: 0.6,
+      speed: 3,
+      flying: true,
+      alert: true,
+      anim,
+      wind: 0.8,
+      hit: 0.3,
+      since: 0.15,
+      hurt: 0,
+      daze: 0,
+      dead: 0,
+      asleep: 0,
+    });
+    celestial.group.updateMatrixWorld(true);
+    flying.skeleton.update();
+    for (let j = 0; j < flying.geometry.attributes.position.count; j += 109) {
+      assert(Number.isFinite(flying.getVertexPosition(j, new Vector3()).lengthSq()));
+    }
+  }
+  celestial.dispose();
+  other.dispose();
+  clearKit();
+  for (let i = 0; i < ROSTER.length; i++) {
+    const old = {
+      ...ROSTER[i],
+      race: ROSTER[(i + 1) % ROSTER.length].race,
+      look: { ...ROSTER[i].look, bulk: 4 },
+      dom: "x",
+      ranks: [1, 2, 3, 4],
+    };
+    const before = structuredClone(old);
+    assert.equal(displaySoul(old, false), old);
+    const hd = displaySoul(old, true);
+    assert.deepEqual(old, before);
+    assert.equal(presetNumber(hd), i + 1);
+    assert.equal(hd.cls, old.cls);
+    assert.equal(hd.dom, old.dom);
+    assert.deepEqual(hd.ranks, old.ranks);
+  }
   assert.equal(globalThis.oldBodies, 0);
   const first = ROSTER[0];
   assert.equal(
@@ -200,7 +271,7 @@ try {
   assert.equal(globalThis.oldBodies, 1);
   stage.hero.dispose();
   console.log(
-    "OK: 30 heróis e 11 moradores sem corpo provisório. Troca rápida, falha, repetição, retomada em cache, armadura e personalização verificadas.",
+    "OK: 30 heróis, 11 moradores e Celestial sem corpo provisório. Troca rápida, falha, repetição, retomada em cache, armadura e personalização verificadas.",
   );
 } finally {
   await rm(work, { recursive: true, force: true });

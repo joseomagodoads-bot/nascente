@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { BookOpen, ChevronLeft, Compass, Copy, Dices, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
+import { Box, BookOpen, ChevronLeft, Compass, Copy, Dices, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
 import { gameAudio } from "./audio";
 import { classById } from "./classes";
 import { DESK_KEYS } from "./desk-keys";
@@ -12,13 +12,14 @@ import type { Save } from "./save";
 import { parseSeed, randomSeed, type Archive } from "./seed";
 import { SeedMap } from "./seed-map";
 import { shell } from "./shell";
+import { presetNumber } from "./hd-model";
 import { Wordmark } from "./wordmark";
 
 type Screen = "new" | "library" | "same" | "options" | "guide" | Archive;
 type Props = {
   existing: Save | null; copies: Archive[]; seed: string;
   onSeed: (seed: string) => void; onRestore: (copy: Archive) => void;
-  onBorn: (keep: boolean) => void; onContinue: () => void;
+  onBorn: (keep: boolean) => void; onContinue: (hd: boolean) => void; onModels: () => void;
 };
 
 function Panel({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
@@ -68,9 +69,11 @@ export function Guide({ desk }: { desk: boolean }) {
   </div>;
 }
 
-export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
+export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onContinue, onModels }: Props) {
   const [screen, show] = useState<Screen | null>(null);
   const [prefs] = useState(loadPrefs);
+  const canUseHD = !!existing && !existing.unborn && !presetNumber(existing.soul);
+  const [useHD, setUseHD] = useState(true);
   const [full, setFull] = useState(false);
   const [muted, setMuted] = useState(prefs.muted);
   const [copyMessage, setCopyMessage] = useState("");
@@ -134,6 +137,9 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
       } as CSSProperties}/>)}
     </div>
     <div className="nv-tools">
+      <button type="button" className="nv-models" onClick={onModels}>
+        <Box aria-hidden="true" size={17}/><span>Testar modelos 3D</span><small>V2.1</small>
+      </button>
       <button type="button" className="nv-icon" aria-label={muted ? "Ativar som" : "Silenciar"} onClick={() => {
         applyOptions(prefs, { muted: !muted }); setMuted(!muted);
         if (muted) gameAudio.ui("confirm");
@@ -147,10 +153,14 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
       <Wordmark />
       <nav ref={nav} aria-label="Menu principal" className="nv-links">
         <button type="button" className="nv-primary" data-sound="confirm"
-          onClick={() => existing ? onContinue() : candidate === null ? show("new") : onBorn(false)}>
-          <span>{existing ? "Continuar" : "Entrar no mundo"}</span>
+          onClick={() => existing ? onContinue(canUseHD && useHD) : candidate === null ? show("new") : onBorn(false)}>
+          <span>{existing ? (canUseHD && useHD ? "Continuar em HD" : "Continuar") : "Entrar no mundo"}</span>
         </button>
         {existing && <p className="nv-current">{existing.unborn ? "Escolher classe" : classById(existing.soul.cls).name + " · " + raceById(existing.soul.race).name} · Nv. {existing.level}</p>}
+        {canUseHD && <label className="nv-appearance">
+          <input type="checkbox" checked={useHD} onChange={e => setUseHD(e.currentTarget.checked)} />
+          <span>Usar visual HD da classe<small>Raça e progresso salvos ficam iguais</small></span>
+        </label>}
         <button type="button" onClick={() => show("new")}><Compass />{existing ? "Novo mundo" : "Escolher semente"}</button>
         {(existing || copies.length > 0) && <button type="button" onClick={() => show("library")}><Map />Meus mundos</button>}
         <button type="button" onClick={() => show("options")}><Settings />Configurações</button>

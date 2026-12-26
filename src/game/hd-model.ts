@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { gunzipSync } from "three/addons/libs/fflate.module.js";
-import type { HeroMaterial } from "./sculpt";
+
 import { ROSTER } from "./roster";
 import type { Soulful } from "./hero-body";
 
@@ -47,6 +47,14 @@ export function presetNumber(s: Soulful) {
         ),
     ) + 1
   );
+}
+
+// Uma aparência de exibição nunca é gravada sobre a alma do jogador.
+// Reutilizar a classe preserva as empunhaduras e as animações das habilidades.
+export function displaySoul<T extends Soulful>(soul: T, useClassModel: boolean): T {
+  if (!useClassModel || presetNumber(soul)) return soul;
+  const match = ROSTER.find((p) => p.cls === soul.cls);
+  return match ? { ...soul, ...match, look: { ...match.look } } : soul;
 }
 
 // NHD2 inclui uma região de material por vértice após os pesos. Os cinco canais de posição e UV e a sequência de índices usam
@@ -107,7 +115,8 @@ export function decodeHD(buffer: ArrayBuffer) {
   // Rugosidade, metalicidade e dispersão difusa em canais normalizados.
   const surface = new Uint8Array(n * 3);
   for (let i = 0; i < n; i++) {
-    const kind = v2 ? bytes[21 * n + i] : 0;
+    const bone = joints[i * 4];
+    const kind = v2 ? bytes[21 * n + i] : bone === 3 ? 1 : bone === 4 ? 3 : bone >= 29 ? 2 : 4;
     const values = SURFACES[kind];
     if (!values) throw Error("Acabamento inválido");
     surface.set(values, i * 3);
@@ -163,7 +172,8 @@ async function readHD(id: number, signal: AbortSignal): Promise<ModelHD> {
     buffer = bytes.buffer;
   } else {
     const r = await fetch(url, { signal });
-    if (!r.ok) throw Error("Falha ao carregar o modelo " + id);
+    if (!r.ok || r.headers.get("content-type")?.includes("text/html"))
+      throw Error("Falha ao carregar o modelo " + id);
     buffer = await r.arrayBuffer();
   }
   if (signal.aborted) throw new Error("Troca cancelada");
@@ -279,7 +289,7 @@ export type PreparedHD = {
   release?: () => void;
 };
 
-export function acquireHD(id: number, base: HeroMaterial, spectral?: number): PreparedHD {
+export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Color }; fade: { value: number } } }, spectral?: number): PreparedHD {
   const slot = pool.get(id);
   if (!slot) throw Error("O modelo do personagem ainda não está pronto.");
   pool.delete(id);
@@ -292,7 +302,7 @@ export function acquireHD(id: number, base: HeroMaterial, spectral?: number): Pr
     roughness: 1,
     metalness: 1,
   });
-  material.name = "Valdória HD " + id;
+  material.name = "Valdoria_HD_" + id;
   if (spectral !== undefined) {
     material.color.set(0x282333);
     material.emissive.set(spectral).multiplyScalar(0.28);

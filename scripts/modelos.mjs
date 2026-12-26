@@ -37,7 +37,7 @@ async function loadHD(id) {
     assert.equal(hdSurface.count, uv.count);
     assert.equal(uv.itemSize, 2);
     assert(uv.array.every(t => t >= 0 && t <= 1));
-    assert.equal(Boolean(skinWeight), id <= ROSTER.length);
+    assert.equal(Boolean(skinWeight), id <= ROSTER.length || id === 31 || id === 42);
     // O glTF reserva a junta 0 para todos os canais sem influência.
     if (skinWeight) {
       for (let j = 0; j < skinWeight.array.length; j++) {
@@ -313,7 +313,7 @@ for (const [i, person] of PEOPLE.entries()) {
   const hd = loaded = await loadHD(actorNumber(actor.id));
   pose(0);
   const root = scene.getObjectByName("traveler:" + actor.id);
-  assert(root && root.children.length === 2);
+  assert(root && root.children.length === (actor.id === "lia" ? 1 : 2));
   const id = actorNumber(actor.id);
   assert.equal(id, i + ROSTER.length + 1);
   assert.equal(root.children[0].geometry, hd.body);
@@ -321,7 +321,7 @@ for (const [i, person] of PEOPLE.entries()) {
   if (!checking) {
     root.name = "Morador_" + actor.id;
     root.children[0].name = "Corpo";
-    root.children[1].name = "Cabeca";
+    if (root.children[1]) root.children[1].name = "Cabeca";
     await save(root, [sample(root, "Repouso", 2.62, pose)], actor.name, i + ROSTER.length, hd);
   }
 }

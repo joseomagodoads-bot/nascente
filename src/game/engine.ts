@@ -424,6 +424,7 @@ export class NascenteEngine {
     mapCanvas: HTMLCanvasElement,
     save: Save,
     onHud: (h: HudSnap) => void,
+    initialAppearance: Soul = save.soul,
   ) {
     this.canvas = canvas;
     this.floatRoot = floatRoot;
@@ -507,7 +508,7 @@ export class NascenteEngine {
     this.dress();
 
     this.vfx = new Vfx(this.scene, false);
-    this.hero = new Hero(save.soul);
+    this.hero = new Hero(initialAppearance);
     this.scene.add(this.hero.group);
     this.player.visual = 1.08 * this.hero.height;
     this.trailGeo = new THREE.BufferGeometry();

@@ -1,3 +1,4 @@
+import { portrait } from "./portrait-rig";
 import { actorNumber, prepareHD, acquireHD, hasHD, type PreparedHD } from "./hd-model";
 import { shadeCharacter } from "./character-shade";
 import { NECK, resident, residentHeight } from "./resident-model";
@@ -125,6 +126,7 @@ type Model = {
   root: THREE.Group;
   body: THREE.Mesh;
   head?: THREE.Mesh;
+  portrait?: ReturnType<typeof portrait>;
   releaseHD?: () => void;
   props?: THREE.Mesh;
   sparks?: THREE.InstancedMesh;
@@ -180,6 +182,18 @@ export class TravelersView {
       root.add(mesh);
       return mesh;
     };
+    // Lia tem um esqueleto completo, incluindo braços, dedos e cabelo.
+    // Não passe pelo modelo de duas peças nem crie arco, aljava ou carta.
+    if (id === 31 && hd && hd.body.hasAttribute("skinWeight")) {
+      const rig = portrait(31, hd.body, hd.material);
+      root.scale.setScalar(residentHeight(a.id));
+      root.add(rig.mesh);
+      const model: Model = { root, body: rig.mesh, portrait: rig, releaseHD: hd.release,
+        color: a.color, kind: a.kind, phase: (seed % 257) / 257 * tau, seen: this.frame };
+      this.scene.add(root);
+      this.actors.set(a.id, model);
+      return model;
+    }
     const pieces = hd ? undefined : a.kind !== "gate" ? resident(a) : undefined;
     const body = hd ? add(hd.body, hd.material) : add(pieces ? shadeCharacter(pieces[0].build(false)) : gate(a, seed).build(false), this.surface);
     const head = hd?.head ? add(hd.head, hd.material) : pieces ? add(shadeCharacter(pieces[1].build(false)).translate(0,-NECK,0), this.surface) : undefined;
@@ -211,6 +225,7 @@ export class TravelersView {
 
   private remove(id: string, m: Model) {
     m.root.removeFromParent();
+    m.portrait?.dispose();
     m.releaseHD?.();
     m.props?.geometry.dispose();
     if (!m.releaseHD) {
@@ -253,11 +268,18 @@ export class TravelersView {
         this.signal.position.set(a.x, a.y + 2.32 + 0.07 * Math.sin(2.5 * t), a.z);
         this.signal.rotation.y = t * 1.4;
       }
-      if (m.head) {
+      if (m.portrait || m.head) {
         const breath = 0.01 * Math.sin(2.4 * t);
         const facing = Math.atan2(x - a.x, z - a.z) - a.yaw;
         const turn = Math.atan2(Math.sin(facing), Math.cos(facing));
         const look = Math.max(0, 1 - d2 / 36) * Math.max(0, 1 - Math.abs(turn) / 2.5);
+        if (m.portrait) {
+          m.portrait.near(d2 < 13 ** 2);
+          m.portrait.lookAtVisitor(t, turn * look);
+          m.body.castShadow = d2 < 25 ** 2;
+          continue;
+        }
+        if (!m.head) continue;
         m.body.scale.y = 1 + breath;
         m.head.position.y = NECK * m.body.scale.y;
         m.head.rotation.set(0.029 * Math.sin(t * 1.9), turn * look + 0.085 * Math.sin(0.87 * t), 0.024 * Math.cos(t));
