@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { SkyUniforms } from "@/game/atmosphere";
-import { cellAt, cellKey, LIMIT, MAX_Y, type World } from "@/game/world";
+import { cellAt, cellKey, LIMIT, MAX_Y, MIN_Y, type World } from "@/game/world";
 
 /**
  * Água que corre: nascentes nas paredes e nas cavernas, e as que o jogador
@@ -33,7 +33,7 @@ export type Bed = {
 
 function valid(x: number, y: number, z: number) {
   return Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(z)
-    && Math.abs(x) < LIMIT && Math.abs(z) < LIMIT && y >= 1 && y < MAX_Y;
+    && Math.abs(x) < LIMIT && Math.abs(z) < LIMIT && y >= MIN_Y && y < MAX_Y;
 }
 
 function depth(c: Wet) {
@@ -60,9 +60,9 @@ export function pour(bed: Bed, x: number, y: number, z: number, out: Map<number,
     if (open === null) whole = false;
     let state = WALL;
     if (open && !bed.sea(px, py, pz)) {
-      const below = py > 1 && bed.open(px, py - 1, pz);
+      const below = py === MIN_Y || bed.open(px, py - 1, pz);
       if (below === null) whole = false;
-      state = below || (py > 1 && bed.sea(px, py - 1, pz)) ? DROP : FLOOR;
+      state = below || bed.sea(px, py - 1, pz) ? DROP : FLOOR;
     }
     terrain.set(k, state);
     return state;
@@ -336,7 +336,7 @@ export class Flow {
         continue;
       }
       const { x, y, z } = c;
-      if (c.fall && (y === 1 || this.bed.open(x, y - 1, z) === false)) {
+      if (c.fall && y > MIN_Y && this.bed.open(x, y - 1, z) === false) {
         let up = y;
         while (up - y < 60 && live(x, up + 1, z)) up++;
         this.feet.push({ x: x + 0.5, y, z: z + 0.5, tall: up - y + 1 });

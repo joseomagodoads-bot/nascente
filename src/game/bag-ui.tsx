@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Minus, Plus, X } from "lucide-react";
+import { Flame, Minus, Plus, Search, X } from "lucide-react";
+import { normalizeTerm, MaterialBook } from "@/game/material-book";
+import { kilnRecipe, kilnSeconds } from "@/game/homestead";
 import { CraftGrid } from "@/game/craft-grid";
 import { BlockIcon } from "@/game/block-icon";
 import { blockIndex, type BlockId } from "@/game/content";
@@ -54,7 +56,7 @@ import {
 } from "@/game/kit";
 import { PLOT_R } from "@/game/rules";
 
-export type BagTab = "mochila" | "fabricar" | "terreno";
+export type BagTab = "mochila" | "fabricar" | "terreno" | "atlas";
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 const chip = (on: boolean) => `h-11 shrink-0 border-b-2 px-1 text-[13px] font-medium sm:px-2 sm:text-sm ${on ? "border-[#dfaa61] text-[#ffdb9a]" : "border-transparent text-muted hover:text-fg"}`;
@@ -77,11 +79,11 @@ export function BagPanel({ engine, start = "mochila", onClose }: { engine: Nasce
         role="dialog"
         inert={!!forging}
         aria-label="Mochila"
-        className="safe-t safe-b flex h-full w-full flex-col bg-bg sm:h-[min(660px,100%)] sm:max-w-[820px] sm:rounded-md sm:border sm:border-[#80613f] sm:!pt-0 sm:!pb-0"
+        className="safe-t safe-b flex h-full w-full flex-col bg-bg sm:h-[min(660px,100%)] sm:max-w-[920px] sm:rounded-md sm:border sm:border-[#80613f] sm:!pt-0 sm:!pb-0"
       >
         <div className="flex items-center gap-1 border-b border-line px-2 py-2">
           <div className="flex min-w-0 flex-1 gap-1" role="tablist">
-            {(["mochila", "fabricar", "terreno"] as const).map((t) => (
+            {(["mochila", "fabricar", "atlas", "terreno"] as const).map((t) => (
               <button
                 key={t}
                 type="button"
@@ -91,7 +93,7 @@ export function BagPanel({ engine, start = "mochila", onClose }: { engine: Nasce
                   setTab(t);
                   setNote(null);
                 }}
-                className={`h-11 min-w-0 flex-1 rounded-sm font-display text-[15px] capitalize sm:flex-none sm:px-5 sm:text-lg ${tab === t ? "bg-[#372b1b] text-[#ffdb9a]" : "text-muted hover:text-fg"}`}
+                className={`h-11 min-w-0 flex-1 rounded-sm font-display text-sm capitalize sm:flex-none sm:px-5 sm:text-lg ${tab === t ? "bg-[#372b1b] text-[#ffdb9a]" : "text-muted hover:text-fg"}`}
               >
                 {t}
               </button>
@@ -107,6 +109,7 @@ export function BagPanel({ engine, start = "mochila", onClose }: { engine: Nasce
         <div className="flex min-h-0 flex-1 flex-col">
           {tab === "mochila" && <Pack engine={engine} tell={tell} />}
           {tab === "fabricar" && <Craft engine={engine} tell={tell} onForge={setForging} />}
+          {tab === "atlas" && <div className="min-h-0 flex-1 overflow-y-auto p-4"><MaterialBook /></div>}
           {tab === "terreno" && <Land engine={engine} tell={tell} />}
         </div>
       </div>
@@ -129,11 +132,12 @@ type Tell = (r: { ok: boolean; text: string }) => void;
 
 /* ------------------------------- mochila ------------------------------- */
 
-const GROUPS: { id: ItemDef["group"] | "tudo" | "arma"; name: string }[] = [
+const GROUPS: { id: ItemDef["group"] | "tudo" | "arma" | "campo"; name: string }[] = [
   { id: "tudo", name: "Tudo" },
   { id: "arma", name: "Armas" },
   { id: "defesa", name: "Defesa" },
   { id: "uso", name: "Consumo" },
+  { id: "campo", name: "Cultivo" },
   { id: "minerio", name: "Minérios" },
   { id: "barra", name: "Barras" },
   { id: "bloco", name: "Blocos" },
@@ -147,8 +151,19 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
   const [group, setGroup] = useState<(typeof GROUPS)[number]["id"]>("tudo");
   const [pick, setPick] = useState<Pick | null>(null);
   const [hover, setHover] = useState<Pick | null>(null);
-  const items = ITEMS.filter((i) => (group === "tudo" || i.group === group) && countOf(save, i.id) > 0);
-  const weapons = group === "tudo" || group === "arma" ? [...gear.weapons].sort((a, b) => weaponStats(b).dmg - weaponStats(a).dmg) : [];
+  const [query,setQuery]=useState("");
+  const [sort,setSort]=useState("type");
+  const word=normalizeTerm(query);
+  const harvest=["b:sementes","b:terra_arada","trigo","b:feno","b:grama","pao"];
+  const items=ITEMS.filter(i=>(group==="tudo" || i.group===group || group==="campo"&&harvest.includes(i.id)) &&
+    countOf(save,i.id)>0 && normalizeTerm(i.name).includes(word)).sort((a,b)=>
+    (sort==="count"?countOf(save,b.id)-countOf(save,a.id):sort==="type"?a.group.localeCompare(b.group):0) || a.name.localeCompare(b.name,"pt-BR"));
+  const selectTool=(tool:ToolKind|"auto")=>tell(engine.act(w=>{
+    if(tool!=="auto"&&!w.gear.tools[tool])return {ok:false,text:"Fabrique a ferramenta primeiro."};
+    w.gear.selectedTool=tool;
+    return {ok:true,text:tool==="auto"?"Escolha automática ativada.":TOOL_NAME[tool]+" selecionada. Para trocar, volte à mochila."};
+  }));
+  const weapons = group === "tudo" || group === "arma" ? [...gear.weapons].filter(w=>normalizeTerm(weaponName(w,works.held())).includes(word)).sort((a, b) => weaponStats(b).dmg - weaponStats(a).dmg) : [];
   // Uma peça selecionada continua em foco enquanto o mouse atravessa a grade.
   const selected = pick?.kind === "weapon" && !weapons.some((w) => w.id === pick.id) ? null : pick;
   const shown = selected ?? hover;
@@ -160,6 +175,7 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
       key={key}
       type="button"
       aria-label={label}
+      title={label}
       aria-pressed={same(p)}
       onClick={() => setPick(p)}
       onPointerEnter={(e) => e.pointerType === "mouse" && setHover(p)}
@@ -174,7 +190,10 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3">
-        <h3 className="text-sm font-semibold text-fg">Ferramentas</h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-fg">Ferramentas</h3>
+          <button type="button" aria-pressed={gear.selectedTool==="auto"} onClick={()=>selectTool("auto")} className="min-h-10 rounded-md border border-line px-3 text-xs text-muted aria-pressed:border-accent aria-pressed:text-accent">Automático</button>
+        </div>
         <div className="mt-2 grid grid-cols-3 gap-2">
           {TOOL_KINDS.map((t) => {
             const level = gear.tools[t];
@@ -183,8 +202,9 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
               <button
                 key={t}
                 type="button"
-                onClick={() => setPick({ kind: "tool", id: t })}
-                className={`flex min-h-14 min-w-0 flex-col items-center gap-1 rounded-md border px-1 py-2 text-center lg:flex-row lg:gap-2 lg:py-1 lg:text-left ${same({ kind: "tool", id: t }) ? "border-[#e9b367] bg-[#372b1b]" : "border-line"}`}
+                aria-pressed={gear.selectedTool===t}
+                onClick={() => {setPick({ kind: "tool", id: t });if(m)selectTool(t);}}
+                className={`flex min-h-14 min-w-0 flex-col items-center gap-1 rounded-md border px-1 py-2 text-center lg:flex-row lg:gap-2 lg:py-1 lg:text-left ${gear.selectedTool===t ? "border-[#e9b367] bg-[#372b1b]" : "border-line"}`}
               >
                 <ToolIcon kind={t} color={m ? hex(metalColor(m)) : "#5a5044"} />
                 <span className="w-full min-w-0">
@@ -196,6 +216,34 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
             );
           })}
         </div>
+        <div className="mt-4 flex gap-2">
+          <label className="nv-find min-w-0 flex-1"><Search size={16}/><input value={query} type="search" aria-label="Buscar na mochila" placeholder="Buscar na mochila" onChange={e=>{setQuery(e.target.value);setPick(null);setHover(null)}}/></label>
+          <select value={sort} aria-label="Ordenar itens" className="rounded-md border border-line bg-bg px-2 text-sm text-fg" onChange={e=>setSort(e.target.value)}>
+            <option value="type">Por tipo</option><option value="count">Qtd.</option><option value="name">A a Z</option>
+          </select>
+        </div>
+        <div className="mt-1 flex gap-x-3 overflow-x-auto pb-1">
+          {GROUPS.map((g) => (
+            <button key={g.id} type="button" aria-pressed={group === g.id} onClick={() => { setGroup(g.id); setPick(null); setHover(null); }} className={chip(group === g.id)}>
+              {g.name}
+            </button>
+          ))}
+        </div>
+        <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(56px,1fr))] gap-2">
+          {weapons.map((w) =>
+            slot(
+              { kind: "weapon", id: w.id },
+              `w${w.id}`,
+              weaponName(w, works.held()),
+              <WeaponIcon family={w.family} color={hex(metalColor(w.metal))} />,
+              <span style={{ color: QUALITY[w.quality].color }}>{w.plus ? `+${w.plus}` : "◆"}</span>,
+              equipped === w.id,
+            ),
+          )}
+          {items.map((i) => slot({ kind: "item", id: i.id }, i.id, `${i.name}, ${countOf(save, i.id)}`, <ItemIcon item={i} />, countOf(save, i.id)))}
+        </div>
+        {!items.length && !weapons.length && <p className="mt-4 text-sm text-muted">Nenhum item neste filtro.</p>}
+        <p className="my-3 text-xs text-muted">{items.length+weapons.length} tipos · {gear.reserve.length} pilhas no alforje</p>
         <Outfit engine={engine} select={setPick} />
         <details className="mt-3 rounded-md border border-line px-3">
           <summary className="cursor-pointer py-3 text-sm font-semibold text-fg">
@@ -211,27 +259,7 @@ function Pack({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
             </div>
           ))}
         </details>
-        <div className="mt-2 flex flex-wrap justify-between gap-x-1 pb-1">
-          {GROUPS.map((g) => (
-            <button key={g.id} type="button" aria-pressed={group === g.id} onClick={() => { setGroup(g.id); setPick(null); setHover(null); }} className={chip(group === g.id)}>
-              {g.name}
-            </button>
-          ))}
-        </div>
-        <div className="mt-2 grid grid-cols-5 gap-2 sm:grid-cols-6">
-          {weapons.map((w) =>
-            slot(
-              { kind: "weapon", id: w.id },
-              `w${w.id}`,
-              weaponName(w, works.held()),
-              <WeaponIcon family={w.family} color={hex(metalColor(w.metal))} />,
-              <span style={{ color: QUALITY[w.quality].color }}>{w.plus ? `+${w.plus}` : "◆"}</span>,
-              equipped === w.id,
-            ),
-          )}
-          {items.map((i) => slot({ kind: "item", id: i.id }, i.id, `${i.name}, ${countOf(save, i.id)}`, <ItemIcon item={i} />, countOf(save, i.id)))}
-        </div>
-        {!items.length && !weapons.length && <p className="mt-4 text-sm text-muted">Nada aqui ainda.</p>}
+
       </div>
       <div key={shown ? shown.kind + shown.id : "none"} className="max-h-[47%] min-h-16 shrink-0 overflow-y-auto border-t border-line px-4 py-3 sm:h-full sm:max-h-none sm:w-[41%] sm:border-t-0 sm:border-l">
         <Detail engine={engine} pick={shown} tell={tell} />
@@ -361,7 +389,12 @@ function ArmorDetail({ engine, a, tell }: { engine: NascenteEngine; a: Armor; te
 
 function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | null; tell: Tell }) {
   const { save, works } = engine;
-  if (!pick) return <p className="text-sm text-muted">Escolha um item para ver o que ele faz.</p>;
+  if (!pick) return <>
+    <h3 className="font-display text-lg text-fg">Coleta e construção</h3>
+    <p className="mt-2 text-sm text-muted">Toque em uma ferramenta para fixá-la ou use Automático. Selecione um bloco na grade para construir.</p>
+    <p className="mt-3 text-sm text-muted">Consulte o Atlas para ver texturas, ferramentas e a altura dos veios.</p>
+    <div className="mt-3 border-t border-line pt-3 text-sm text-accent">{save.crops?.length??0} canteiros plantados · {save.burns?.length??0} lotes na fornalha</div>
+    </>;
   if (pick.kind === "tool") {
     const m = TOOL_METALS[save.gear.tools[pick.id]];
     return (
@@ -438,7 +471,7 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
       <div className="mt-3 flex flex-wrap gap-2">
         {def.group === "bloco" && n > 0 && (
           <button type="button" className={go} onClick={() => {
-            engine.selectBlock(blockIndex(def.id.slice(2) as BlockId));
+            engine.equipBlock(blockIndex(def.id.slice(2) as BlockId));
             tell({ok: true, text: def.name + " selecionado para construir."});
           }}>
             Selecionar bloco
@@ -448,7 +481,7 @@ function Detail({ engine, pick, tell }: { engine: NascenteEngine; pick: Pick | n
           onClick={() => tell(engine.act((w) => w.drink(def.id)))}>
           {save.gear.kit.wait > 0 ? `Espere ${Math.ceil(save.gear.kit.wait)} s` : "Beber infusão"}
         </button>}
-        {def.group === "uso" && !isBrew(def.id) && !["reparo", "frasco", "balde"].includes(def.id) && (
+        {def.group === "uso" && !isBrew(def.id) && !["reparo", "frasco", "balde", "trigo"].includes(def.id) && (
           <button type="button" className={go} disabled={n <= 0} onClick={() => tell(engine.use(def.id))}>
             Usar
           </button>
@@ -482,7 +515,7 @@ function ToolCare({ engine, tool, tell }: { engine: NascenteEngine; tool: ToolKi
   const left = toolLeft(gear, tool);
   const total = TOOL_LIFE[gear.tools[tool]];
   const kits = countOf(engine.save, "reparo");
-  const station = gear.tools[tool] < 2 ? "bancada" : "bigorna";
+  const station = gear.tools[tool] <= 2 ? "bancada" : "bigorna";
   const near = engine.works.nearStations().includes(station);
   const cost = mendCost(gear, tool);
   return (
@@ -558,38 +591,73 @@ const TABS: { id: Recipe["tab"]; name: string }[] = [
   { id: "casa", name: "Casa e poções" },
 ];
 
+function Oven({engine,tell}:{engine:NascenteEngine;tell:Tell}){
+  const furnace=engine.works.kiln();
+  const [time,tick]=useState(Date.now);
+  const job=furnace?.burn;
+  useEffect(()=>{
+    if(!job)return;
+    tick(Date.now());
+    const timer=setInterval(()=>tick(Date.now()),250);
+    return ()=>clearInterval(timer);
+  },[job]);
+  if(!furnace)return null;
+  const m=job&&RECIPES.find(r=>r.id===job.recipe)?.make;
+  const ready=job&&time>=job.end;
+  return <div className="mx-4 my-2 flex items-center gap-3 rounded-md border border-[#996737] bg-[#2c211b] px-3 py-2 text-sm text-fg">
+    <Flame className="size-5 shrink-0 text-accent" />
+    <div className="min-w-0 flex-1">
+      <strong>Fornalha</strong> <span className="text-xs text-muted"> {furnace.x}, {furnace.y}, {furnace.z}</span>
+      {job && m?.kind==="item"?<>
+        <p>{itemDef(m.id).name} ×{job.batches*m.n} · {ready?"Pronto":Math.ceil((job.end-time)/1000)+" s"}</p>
+        <progress aria-label="Progresso da fornalha" className="block h-1.5 w-full accent-[#f0ac59]" value={Math.max(0,time-job.start)} max={job.end-job.start}/>
+      </>:<p className="text-xs text-muted">Escolha o que fundir ou assar. O lote fica aqui até ser recolhido.</p>}
+    </div>
+    {job&&<button type="button" disabled={!ready} className={go} onClick={()=>tell(engine.act(w=>w.takeBatch()))}>Recolher</button>}
+  </div>
+}
 function Craft({ engine, tell, onForge }: { engine: NascenteEngine; tell: Tell; onForge: (r: Recipe) => void }) {
   const { save, works } = engine;
   const near = works.nearStations();
+  const furnace=works.kiln();
+  const [query,setQuery]=useState("");
   const site = works.stationSite();
   const [tab, setTab] = useState<Recipe["tab"] | "agora">(() => {
+    if(furnace)return "fundir";
     if (!near.length && works.mine()) return "casa";
     return near.includes("forja") && !near.includes("bancada") ? "fundir" : "ferramentas";
   });
   const [batch, setBatch] = useState<{ id: string; times: number } | null>(null);
   const available = RECIPES.filter((r) => !(r.make.kind === "tool" && save.gear.tools[r.make.tool] >= r.make.level));
-  const ready = (r: Recipe) => works.hasWorkshop(r, near) && batchLimit(save, r) > 0 &&
+  const ready = (r: Recipe) => !(furnace?.burn&&kilnRecipe(r)) && works.hasWorkshop(r, near) && batchLimit(save, r) > 0 &&
     (r.make.kind !== "weapon" || save.gear.weapons.length < WEAPON_CAP) &&
     (r.make.kind !== "station" || site.ok);
   const now = available.filter(ready);
-  const list = tab === "agora" ? now : available.filter((r) => r.tab === tab);
+  const q=normalizeTerm(query);
+  const list=q?available.filter(r=>{
+    const m=r.make;
+    const label=m.kind==="tool"?TOOL_NAME[m.tool]+" "+metalName(TOOL_METALS[m.level]!):m.kind==="station"?STATION_NAME[m.station]:m.kind==="weapon"?ARMS[works.held()].name+" "+metalName(m.metal):itemDef(m.id).name;
+    return normalizeTerm(label).includes(q);
+  }):tab==="agora"?now:available.filter(r=>r.tab===tab).sort((a,b)=>Number(now.includes(b))-Number(now.includes(a)));
   const family = ARMS[works.held()].name;
   return (
     <>
-      <div className="flex shrink-0 flex-wrap justify-center gap-x-2 px-2 sm:justify-between">
+      <div className="flex shrink-0 gap-x-3 overflow-x-auto px-3 sm:justify-between">
         {[{ id: "agora" as const, name: `Fazer agora (${now.length})` }, ...TABS].map((t) => (
-          <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => { setTab(t.id); setBatch(null); }} className={chip(tab === t.id)}>
+          <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => { setTab(t.id); setBatch(null);setQuery(""); }} className={chip(tab === t.id)}>
             {t.name}
           </button>
         ))}
       </div>
-      <p className="px-4 pt-3 text-sm text-muted">
+      <label className="nv-find mx-4 my-2"><Search size={16}/><input type="search" aria-label="Buscar receita" placeholder="Buscar receita em todas as categorias" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+      <ul key={tab} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+      {furnace?<li><Oven engine={engine} tell={tell}/></li>:<li className="pb-1 text-xs text-muted">
         {near.length ? `Ao alcance: ${near.map((s) => STATION_NAME[s].toLowerCase()).join(", ")}.` :
           works.mine() ? "Monte uma bancada à mão no seu terreno em Casa e poções." :
           "Há uma ferraria ao lado da fogueira e outra em Valdória."}
-      </p>
-      <ul key={tab} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-        <li><CraftGrid engine={engine} tell={tell} onForge={onForge} /></li>
+      </li>}
+        {!q && <li><CraftGrid engine={engine} tell={tell} onForge={onForge} /></li>}
+        {q&&!list.length&&<li className="my-2 text-sm text-muted">Nenhuma receita encontrada.</li>}
         {list.map((r) => {
           const m = r.make;
           const canMake = now.includes(r);
@@ -634,6 +702,7 @@ function Craft({ engine, tell, onForge }: { engine: NascenteEngine; tell: Tell; 
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-fg">{name}</span>
                 {text && <span className="block text-xs leading-snug text-muted">{text}</span>}
+                {furnace&&kilnRecipe(r)&&<span className="block text-xs text-accent">{furnace.burn?"Fornalha ocupada":kilnSeconds(r,times)+" s na fornalha"}</span>}
                 <CostLine engine={engine} cost={r.cost.map(([id,n]) => [id,n * times])} />
                 {full && <span className="block text-xs text-[#ffa298]">{m.kind === "item" && itemLimit(m.id) === 1 ? "Você já possui esta peça." : "Libere espaço na pilha de destino."}</span>}
                 {m.kind === "weapon" && save.gear.weapons.length >= WEAPON_CAP && <span className="block text-xs text-[#ffa298]">Mochila de armas cheia.</span>}
@@ -646,7 +715,7 @@ function Craft({ engine, tell, onForge }: { engine: NascenteEngine; tell: Tell; 
                   disabled={!canMake}
                   onClick={make}
                 >
-                  {r.id === "carvoaria" ? "Queimar" : r.tab === "fundir" ? "Fundir" : m.kind === "weapon" ? "Forjar" : "Fazer"}
+                  {r.id === "assar_pao"?"Assar":r.id === "carvoaria" ? "Queimar" : r.tab === "fundir" ? "Fundir" : m.kind === "weapon" ? "Forjar" : "Fazer"}
                 </button>
                 {!works.hasWorkshop(r, near) && <span className="text-xs text-muted">Na {STATION_NAME[r.at].toLowerCase()}</span>}
                 {canMake && max > 1 && (

@@ -91,7 +91,7 @@ const mul = (a: Rgb, m: number): Rgb => [a[0] * m, a[1] * m, a[2] * m];
  * O quarto byte da cor. Nestas camadas ele diz onde entra a cor do bioma, do
  * minério ou onde o vidro existe; em todas as outras é a altura do relevo.
  */
-export const MASKED: readonly number[] = [TEX.grassSide, TEX.holySide, TEX.ore, TEX.oreDeep, TEX.cap, TEX.glass];
+export const MASKED: readonly number[] = [TEX.grassSide, TEX.holySide, TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.cap, TEX.glass];
 export const TEX_SIZE = N;
 
 export type BlockTextures = { albedo: THREE.DataArrayTexture; relief: THREE.DataArrayTexture; pixels: Uint8Array; dispose: () => void };
@@ -473,6 +473,217 @@ export function makeBlockTextures(aniso: number): BlockTextures {
   paint[TEX.plain] = (i, u, v) => {
     const edge = step01(0.01, 0.05, Math.min(u, 1 - u, v, 1 - v));
     return { c: mul(mix([0.6, 0.61, 0.62], [0.74, 0.74, 0.73], soft[i] * 0.7 + fine[i] * 0.3), 0.7 + edge * 0.3), h: edge * 0.6, gloss: 0.45 };
+  };
+
+  // Minérios regionais com prismas de seis faces. A máscara cobre só o cristal.
+  const prizes = [
+    [0.26, 0.59, 0.116], [0.52, 0.68, 0.15], [0.72, 0.44, 0.106],
+    [0.54, 0.29, 0.103], [0.315, 0.335, 0.075], [0.715, 0.72, 0.062],
+  ];
+  paint[TEX.oreHex] = (i, u, v) => {
+    const rock = rockPx(i, [0.24, 0.24, 0.27], [0.55, 0.51, 0.48]);
+    for (const [x, y, size] of prizes) {
+      const dx = (u - x - (v - y) * 0.26) / size;
+      const dy = (v - y) / (size * 1.13);
+      const d = Math.max(Math.abs(dx), Math.abs(dx) * 0.5 + Math.abs(dy) * 0.86);
+      if (d > 1.08) continue;
+      if (d > 0.95) return { c: mul(rock.c, 0.45), h: 0.15 };
+      const light = d < 0.46 ? 0.94 : (Math.abs(dx) > Math.abs(dy) * 1.72 ? 0.76 : dy < 0 ? 0.52 : 0.91) - dx * 0.12;
+      return { c: mul([1, 1, 1], light + fine[i] * 0.1), h: 1.15 - d * 0.54, tint: 1, gloss: 1, glow: light * 0.47 };
+    }
+    return rock;
+  };
+  // Redes de fissuras luminescentes nos minérios míticos.
+  paint[TEX.oreRift] = (i, _u, v) => {
+    const rock = slatePx(i, v);
+    const rift = Math.min(crack.edge[i], big.edge[i] + 0.17) + 0.17 * (mid[i] - 0.5);
+    const vein = 1 - step01(0.11, 0.19 + 0.16 * soft[i], rift);
+    if (!vein) return rock;
+    const h = clamp(0.32 + 0.44 * fine[i] + 0.28 * (1 - rift), 0, 1);
+    return { c: mix(rock.c, [h, h, h], vein), h: rock.h * (1 - 0.54 * vein), tint: vein, gloss: vein, glow: vein * h * 0.92 };
+  };
+
+  // Duna de óxido, escória e areia de quartzo. A ondulação corre sem costuras.
+  const wave = (x: number) => 0.5 + 0.5 * Math.sin(x * 2 * Math.PI);
+  paint[TEX.redSand] = (i, u, v) => {
+    const wind = wave(v * 8 + u * 2 + soft[i] * 1.7);
+    const gritLine = 0.1 * (grains.id[i] - 0.5) + 0.35 * grit[i];
+    const h = 0.4 * wind + gritLine + 0.18 * soft[i];
+    return { c: mix([0.56, 0.23, 0.09], [0.97, 0.61, 0.32], h), h, gloss: grit[i] > 0.87 ? 0.45 : 0.05 };
+  };
+  paint[TEX.blackSand] = (i) => {
+    const glaze = grains.id[i] > 0.92 && grains.edge[i] > 0.45;
+    const h = 0.38 * fine[i] + 0.18 * grains.edge[i] + 0.42 * grit[i];
+    return { c: glaze ? [0.6, 0.32, 0.21] : mix([0.1, 0.09, 0.14], [0.41, 0.38, 0.4], h), h, gloss: glaze ? 1 : 0.15 };
+  };
+  paint[TEX.whiteSand] = (i, u, v) => {
+    const dune = wave(u * 3 - v * 4 + soft[i]);
+    const h = 0.48 * dune + 0.4 * grit[i] + 0.1 * fine[i];
+    return { c: mix([0.78, 0.72, 0.64], [1, 0.99, 0.93], h), h, gloss: grit[i] > 0.7 ? 0.75 : 0.15 };
+  };
+  paint[TEX.loam] = (i) => {
+    const fleck = grains.id[i] > 0.92 && grains.edge[i] > 0.48;
+    const h = 0.41 * mid[i] + 0.35 * fine[i] + 0.24 * grit[i];
+    return { c: fleck ? [0.63, 0.47, 0.29] : mix([0.16, 0.095, 0.07], [0.52, 0.35, 0.21], h), h };
+  };
+  paint[TEX.peat] = (i, u, v) => {
+    const fiber = wave(19 * v + 3 * u + 1.4 * soft[i] + fine[i]);
+    const h = 0.24 * fiber + 0.37 * fine[i] + 0.35 * mid[i];
+    return { c: mix([0.14, 0.094, 0.06], [0.46, 0.37, 0.23], h), h: Math.max(0.35, h), gloss: h < 0.4 ? 0.68 : 0.06 };
+  };
+  paint[TEX.redDirt] = (i) => {
+    const clod = step01(0.01, 0.2, small.edge[i]);
+    const h = 0.26 * mid[i] + 0.18 * grit[i] + 0.24 * small.id[i] + 0.3 * clod;
+    return { c: mix([0.32, 0.14, 0.1], [0.78, 0.36, 0.22], h), h };
+  };
+  paint[TEX.podzol] = (i, u, v) => {
+    const remnant = small.id[i] * 0.72 + small.edge[i] * 0.26;
+    const h = 0.22 * mid[i] + 0.36 * grit[i] + 0.42 * remnant;
+    if (remnant < 0.5) return paint[TEX.loam](i, u, v);
+    const fiber = wave((small.id[i] < 0.7 ? 17 : -19) * u + 9 * v + mid[i]);
+    return { c: mix([0.39, 0.23, 0.06], [0.85, 0.63, 0.23], h * 0.75 + fiber * 0.25), h: h + 0.1 * fiber };
+  };
+
+  // Foliação metamórfica, quartzo, rocha vesicular e cristais de gelo.
+  paint[TEX.gneiss] = (i, u, v) => {
+    const band = wave(v * 5 + u * 2 + 1.7 * soft[i] + mid[i] * 0.6);
+    const mica = grains.id[i] > 0.8 && grains.edge[i] > 0.6;
+    const h = 0.42 * band + 0.37 * fine[i] + 0.21 * grit[i];
+    return { c: mica ? [0.82, 0.77, 0.72] : mix([0.29, 0.24, 0.27], [0.83, 0.75, 0.73], h), h, gloss: mica ? 0.82 : 0.15 };
+  };
+  paint[TEX.quartzite] = (i) => {
+    const line = 1 - step01(0.025, 0.16, big.edge[i]);
+    const h = 0.25 + 0.3 * grains.id[i] + 0.36 * grains.edge[i] - 0.16 * line;
+    return { c: mix([0.62, 0.54, 0.68], [0.99, 0.99, 1], line * 0.36 + soft[i] * 0.42 + h * 0.48), h, gloss: 0.5 + h * 0.42 };
+  };
+  paint[TEX.pumice] = (i) => {
+    const pore = step01(0.42, 0.77, grains.edge[i] + (fine[i] - 0.5) * 0.45);
+    const h = 0.5 + mid[i] * 0.24 + grit[i] * 0.19 - pore * 0.51;
+    return { c: mix([0.31, 0.24, 0.22], [0.84, 0.77, 0.67], h), h };
+  };
+  paint[TEX.hail] = (i) => {
+    const h = 0.29 + 0.42 * step01(0.02, 0.82, small.edge[i]) + 0.2 * small.id[i];
+    return { c: mix([0.48, 0.67, 0.77], [1, 1, 1], h), h, gloss: 0.8 };
+  };
+  paint[TEX.schist] = (i, u, v) => {
+    const stratum = 13 * v + 4 * u + 1.3 * soft[i] + big.id[i] * 0.24;
+    const f = stratum - Math.floor(stratum);
+    const h = 0.1 + step01(0.01, 0.12, f) * (0.4 + f * 0.25) + 0.18 * grit[i];
+    return { c: mix([0.15, 0.17, 0.2], [0.57, 0.66, 0.61], h * 0.7 + mid[i] * 0.3), h, gloss: f > 0.74 ? 0.56 : 0.18 };
+  };
+  paint[TEX.onyx] = (i, u, v) => {
+    const vein = wave(2 * u + v * 3 + 1.35 * soft[i] + mid[i] * 0.24);
+    const band = step01(0.93, 0.99, vein);
+    const c = mix([0.06, 0.047, 0.09], [0.33, 0.21, 0.34], vein);
+    return { c: mix(c, [0.85, 0.65, 0.42], band * (0.32 + fine[i] * 0.4)), h: 0.44 + vein * 0.12, gloss: 0.98 };
+  };
+
+  // Anéis ondulados, casca fissurada, tábuas com nó e filetes embutidos.
+  paint[TEX.timberTop] = (i, u, v) => {
+    const radius = Math.hypot(u - 0.49, v - 0.48) + 0.042 * (fine[i] - 0.5) + 0.05 * (soft[i] - 0.5);
+    const ring = wave(16 * radius);
+    if (radius > 0.43) return { c: [0.36, 0.25, 0.2], h: 0.64 + 0.2 * fine[i] };
+    return { c: mix([0.58, 0.43, 0.33], [0.96, 0.86, 0.7], ring), h: 0.42 + ring * 0.18 };
+  };
+  const trunk = (base: Rgb, raised: Rgb, count: number, sap?: Rgb) =>
+    (i: number, u: number, v: number): Px => {
+      const fold = wave(count * u + 1.6 * soft[i] + 0.5 * mid[i] + 0.14 * Math.sin(2 * Math.PI * v));
+      const seam = (1 - step01(0, 0.07, fold)) * step01(0.32, 0.68, mid[i]);
+      const h = Math.sqrt(fold) * 0.5 + grit[i] * 0.12 + mid[i] * 0.32;
+      const c = mix(base, raised, h);
+      return { c: sap ? mix(c, sap, seam) : c, h, gloss: sap ? seam : 0.04, glow: sap ? seam * 0.7 : 0 };
+    };
+  paint[TEX.holyBark] = trunk([0.47, 0.33, 0.19], [1, 0.95, 0.86], 9, [1, 0.9, 0.36]);
+  paint[TEX.abyssBark] = trunk([0.11, 0.085, 0.12], [0.46, 0.25, 0.27], 7, [1, 0.41, 0.1]);
+  paint[TEX.darkBark] = trunk([0.12, 0.08, 0.13], [0.51, 0.35, 0.42], 11);
+  paint[TEX.pineBark] = trunk([0.24, 0.11, 0.05], [0.7, 0.43, 0.21], 12);
+  paint[TEX.mangrove] = trunk([0.28, 0.12, 0.11], [0.65, 0.34, 0.25], 5);
+  paint[TEX.boards] = (i, u, v) => {
+    const row = Math.floor(v * 4);
+    const x = (u + row * 0.37) % 1, y = (v * 4) % 1;
+    const edge = step01(0.005, 0.025, Math.min(x, 1 - x, y * 0.25, (1 - y) * 0.25));
+    const knot = Math.hypot((x - 0.34) * 0.58, (y - 0.42) * 0.24);
+    const fiber = wave(8 * y + 3.8 * Math.exp(-12 * knot) + soft[i] * 1.5 + 0.47 * mid[i]);
+    const tone = (0.68 + fiber * 0.16 + hash01(row, 8, 67) * 0.11 + grit[i] * 0.08) * (0.4 + 0.6 * edge);
+    return { c: mul([1, 0.987, 0.95], tone), h: 0.27 + edge * 0.47 + fiber * 0.06, gloss: 0.18 };
+  };
+  paint[TEX.gilt] = (i, u, v) => {
+    const frame = Math.min(Math.abs(v - 0.065), Math.abs(v - 0.935));
+    const x = Math.abs(u * 4 - Math.floor(u * 4) - 0.5);
+    const trim = frame < 0.019 || Math.abs(x + frame * 3 - 0.31) < 0.043;
+    return trim ? { c: [1, 0.85, 0.46], h: 0.97, gloss: 0.93 } : paint[TEX.boards](i, u, v);
+  };
+
+  // Chapa martelada com medalhão central nos metais raros.
+  paint[TEX.royalMetal] = (i, u, v) => {
+    const x = Math.abs(u - 0.5), y = Math.abs(v - 0.5);
+    const oct = Math.max(x, y, (x + y) * 0.71);
+    if (oct > 0.37) return paint[TEX.metal](i, u, v);
+    const band = Math.abs(oct - 0.315) < 0.012 || Math.abs(oct - 0.36) < 0.011;
+    const star = Math.min(x, y) + 0.37 * Math.max(x, y) < 0.107 || Math.abs(x - y) + (x + y) * 0.22 < 0.069;
+    const h = band ? 0.33 : star ? 0.94 : 0.62 + 0.16 * big.id[i];
+    const g = (band ? 0.4 : star ? 1 : 0.76) + grit[i] * 0.075;
+    return { c: [g, g, g], h, gloss: 0.91, glow: star ? 0.43 : 0 };
+  };
+
+  // Tijolos refratários, arco da boca e grade da fornalha.
+  paint[TEX.furnace] = (i, u, v) => {
+    const x = Math.abs(u - 0.5);
+    const arch = Math.hypot(x, Math.max(0, v - 0.44));
+    if (v > 0.16 && arch < 0.3) {
+      const grate = (v < 0.37 && Math.abs((u * 9) % 1 - 0.5) < 0.115) || Math.abs(v - 0.33) < 0.018;
+      if (grate) return { c: [0.29, 0.2, 0.13], h: 0.74, gloss: 0.7 };
+      const ember = (1 - step01(0.28, 0.64, v)) * step01(0.06, 0.8, mid[i] + soft[i] * 0.62 + 0.16 * wave(6 * u));
+      return { c: mix([0.12, 0.05, 0.03], [1, 0.55 + fine[i] * 0.36, 0.05], ember), h: 0.07 + 0.16 * ember, glow: ember };
+    }
+    if (v > 0.16 && arch < 0.395) {
+      const joint = v > 0.44 ? wave(Math.atan2(x, v - 0.44) * 2.86) < 0.04 : Math.abs(v - 0.3) < 0.011;
+      return joint ? { c: [0.18, 0.13, 0.11], h: 0.21 } : { c: mul([0.66, 0.49, 0.32], 0.75 + mid[i] * 0.38), h: 0.84 + fine[i] * 0.1 };
+    }
+    if (v < 0.1 || v > 0.91) return { c: mul([0.21, 0.18, 0.17], 0.8 + fine[i] * 0.6), h: 0.9, gloss: 0.63 };
+    return brickPx(i, u, v, 3, 6, [0.25, 0.22, 0.2], [0.47, 0.37, 0.32], [0.12, 0.11, 0.1], 101);
+  };
+  paint[TEX.furnaceTop] = (i, u, v) => {
+    const r = Math.hypot(u - 0.5, v - 0.5);
+    if (r < 0.26) {
+      if (Math.abs((u * 8) % 1 - 0.5) < 0.19) return { c: [0.24, 0.2, 0.16], h: 0.75, gloss: 0.87 };
+      return { c: [0.63, 0.15, 0.02], h: 0.13, glow: soft[i] * 0.57 };
+    }
+    if (r < 0.33) return { c: [0.38, 0.31, 0.25], h: 0.83, gloss: 0.85 };
+    return paint[TEX.stoneBrick](i, u, v);
+  };
+  paint[TEX.seeds] = (i) => {
+    const h = step01(0.04, 0.85, nuggets.edge[i]);
+    return { c: mix([0.53, 0.31, 0.07], [1, 0.88, 0.48], h + nuggets.id[i] * 0.25), h };
+  };
+
+  // Medalhões em chumbo com cacos coloridos. O brilho vem apenas do vidro.
+  const mosaic = (blue: boolean) => (i: number, u: number, v: number): Px => {
+    const x = Math.abs(u - 0.5), y = Math.abs(v - 0.5);
+    const r = Math.hypot(x, y);
+    const angle = Math.atan2(y, x) / (2 * Math.PI);
+    const petals = blue ? 8 : 12;
+    const edge = blue ? 0.31 - 0.14 * Math.abs(Math.sin(angle * Math.PI * petals)) : 0.16 + 0.13 * wave(petals * angle + 0.25);
+    const rim = Math.max(x, y);
+    if (rim > 0.46 || Math.abs(r - 0.39) < 0.015 || Math.abs(r - edge) < 0.012 || Math.abs(r - 0.093) < 0.013 ||
+        (r > 0.09 && Math.abs(Math.sin(angle * Math.PI * petals)) < 0.029 / r))
+      return { c: [0.14, 0.12, 0.13], h: 0.94, gloss: 0.77 };
+    const amber: Rgb = [1, 0.74, 0.29];
+    const bright: Rgb = blue ? [0.42, 0.82, 1] : [1, 0.42, 0.54];
+    const dark: Rgb = blue ? [0.16, 0.27, 0.65] : [0.57, 0.09, 0.23];
+    const c = r < 0.095 || rim > 0.426 ? amber : r < edge ? bright : r > 0.39 ? mix(amber, bright, 0.55) : dark;
+    const h = small.id[i] * 0.25 + mid[i] * 0.4 + 0.19;
+    return { c: mul(c, 0.63 + h * 0.75), h, glow: 0.25 + h * 0.46, gloss: 0.94 };
+  };
+  paint[TEX.stained] = mosaic(true);
+  paint[TEX.rose] = mosaic(false);
+  paint[TEX.panel] = (i, u, v) => {
+    const edge = Math.min(u, v, 1 - u, 1 - v);
+    const frame = edge < 0.12 || Math.abs(edge - 0.2) < 0.026;
+    const grain = wave(21 * (Math.abs(u - 0.5) > Math.abs(v - 0.5) && frame ? u : v) + 1.7 * soft[i] + 0.33 * mid[i]);
+    const groove = Math.abs(edge - 0.12) < 0.018 || Math.abs(edge - 0.23) < 0.016;
+    const tone = (frame ? 0.81 : 0.66) + grain * 0.11 + mid[i] * 0.08;
+    return { c: mul([1, 0.98, 0.9], groove ? tone * 0.58 : tone), h: (groove ? 0.15 : frame ? 0.83 : 0.46) + 0.085 * grain, gloss: 0.47 };
   };
 
   const a = new Uint8Array(N * N * 4 * TEX_COUNT);

@@ -1,3 +1,4 @@
+import { DEFS, MATTER, METAL_BLOCKS, PLACED } from "@/game/blocks";
 import { armorFor, KIT_ITEMS, KIT_RECIPES, readKit, weaponLife, type ArmorId, type Infusion, type Kit } from "@/game/kit";
 import type { Weapon as ClassWeapon } from "@/game/classes";
 import { BLOCKS, blockIndex, type BlockId } from "@/game/content";
@@ -7,11 +8,26 @@ import type { Plot } from "@/game/rules";
 /* ------------------------------- itens ------------------------------- */
 
 export type BarId = `barra_${Exclude<OreId, "carvao">}`;
-export type ItemId = ArmorId | Infusion | "frasco" | "balde" | "amuleto" | OreId | BarId | "fruta" | "pocao" | "pao" | "tonico" | "reparo" | `b:${BlockId}`;
+export type ItemId = ArmorId | Infusion | "frasco" | "balde" | "amuleto" | OreId | BarId | "trigo" | "fruta" | "pocao" | "pao" | "tonico" | "reparo" | `b:${BlockId}`;
 
 export type ItemDef = { id: ItemId; name: string; color: number; group: "defesa" | "bloco" | "minerio" | "barra" | "uso"; text: string };
 
 const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
+  lampiao_solar: "Espalha luz dourada e afasta criaturas das áreas iluminadas.",
+  vitral_celeste: "Mosaico de vidro com uma estrela de gelária. Emite luz azul.",
+  vitral_rubro: "Rosácea de vidro e draconita que emite luz rubra.",
+  grama: "A cobertura acompanha a cor da região. Remova a grama na bancada para obter terra.",
+  terra_arada: "Canteiro para trigo. Coloque no chão e selecione as sementes para plantar.",
+  sementes: "Selecione na construção e plante sobre terra arada. Colha as espigas douradas para obter trigo e novas sementes.",
+  fornalha: "Coloque no chão para fundir metais, queimar carvão ou assar pão.",
+  areia_vermelha: "Cai sem apoio. Vira arenito rubro na bancada.",
+  areia_negra: "Areia vulcânica solta. Funda com carvão para fazer vidro.",
+  areia_branca: "Grãos claros e soltos. Funda com carvão para fazer vidro.",
+  carvalho: "Rende quatro tábuas de madeira comum na bancada.",
+  madeira_seca: "Rende duas tábuas comuns ou carvão na fornalha.",
+  madeira_celestial: "Tronco dourado do Sagrado. Rende tábuas celestiais.",
+  madeira_abissal: "Tronco de veios ardentes. Rende tábuas do abismo.",
+  madeira_escura: "Tronco da floresta escura. Rende tábuas de tom violeta.",
   areia: "Cai se não tiver apoio embaixo. Vira vidro na forja.",
   cascalho: "Cai se não tiver apoio embaixo. Aparece no leito dos rios e em bolsões na rocha.",
   argila: "Fica no fundo dos rios. Vira ladrilho na forja.",
@@ -27,8 +43,25 @@ const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
   magma: "Rocha quente do fundo do mundo. Ilumina de leve.",
 };
 
+const REGION: Partial<Record<OreId, string>> = {
+  verdita: "Floresta", brejita: "Pântano", kheprita: "Deserto", gelaria: "Gelo",
+  umbrita: "Trevas", solarita: "Sagrado", draconita: "Vulcão", infernita: "Vulcão",
+};
+
+function blockText(id: BlockId, slot: number) {
+  const text = BLOCK_TEXT[id] ?? (id.startsWith("tabua_") ? "Use na obra ou apare na bancada para obter madeira comum." :
+    id.startsWith("bloco_") ? "Metal fundido. Recicle para recuperar uma barra." : "Bloco de construção.");
+  const def = DEFS[PLACED[slot]];
+  if (!def || id === "agua" || id === "lava" || id === "sementes") return text;
+  const tool = diggerFor(slot);
+  const level = def.need ?? (tool === "picareta" ? 1 : 0);
+  const name = tool === "pa" ? "Pá" : tool === "picareta" ? "Picareta" : "Machado";
+  return text + " " + name + (level ? " de nível " + level + " ou superior." : " ou mão livre.");
+}
+
 export const ITEMS: ItemDef[] = [
-  { id: "pao", name: "Pão de viagem", color: 0xe2a251, group: "uso", text: "Recupera 40% da vida. Feito por Rute na feira de Valdória." },
+  { id: "trigo", name: "Trigo", color: 0xe7b64d, group: "uso", text: "Asse três espigas com carvão para fazer pão. Também rende sementes ou feno na bancada." },
+  { id: "pao", name: "Pão de viagem", color: 0xe2a251, group: "uso", text: "Recupera 40% da vida. Asse com trigo e carvão ou compre na feira de Valdória." },
   { id: "tonico", name: "Tônico de hortelã", color: 0x5ccdaa, group: "uso", text: "Recupera 60% do fôlego. Vendido por Íris na feira de Valdória." },
   { id: "fruta", name: "Fruta", color: 0xc8483c, group: "uso", text: "Cai das árvores. Cura 18% da vida." },
   { id: "pocao", name: "Poção", color: 0xe0476a, group: "uso", text: "Cura 50% da vida." },
@@ -41,7 +74,7 @@ export const ITEMS: ItemDef[] = [
     name: id === "carvao" ? ORES[id].name : `Minério de ${ORES[id].name.toLowerCase()}`,
     color: ORES[id].color,
     group: "minerio",
-    text: id === "carvao" ? "Alimenta a forja." : `Funda na forja para virar barra. Pede picareta de nível ${ORES[id].need}.`,
+    text: (REGION[id] ? REGION[id] + ". " : "") + (id === "carvao" ? "Combustível para forja e fornalha. Picareta de nível 1." : `Funda com carvão para obter uma barra. Picareta de nível ${ORES[id].need}.`),
   })),
   ...ORE_IDS.filter((id) => id !== "carvao").map((id): ItemDef => ({
     id: `barra_${id}` as BarId,
@@ -50,7 +83,7 @@ export const ITEMS: ItemDef[] = [
     group: "barra",
     text: "Vira ferramenta ou arma na bigorna.",
   })),
-  ...BLOCKS.map((b): ItemDef => ({ id: `b:${b.id}`, name: b.name, color: b.color, group: "bloco", text: BLOCK_TEXT[b.id] ?? "Bloco de construção." })),
+  ...BLOCKS.map((b, slot): ItemDef => ({ id: `b:${b.id}`, name: b.name, color: b.color, group: "bloco", text: blockText(b.id, slot) })),
 ];
 
 export function itemDef(id: ItemId): ItemDef {
@@ -80,7 +113,7 @@ export const TOOL_TEXT: Record<ToolKind, string> = {
 export type Metal = "pedra" | Exclude<OreId, "carvao">;
 
 /** Nível 0 é mão vazia. O índice é o nível. */
-export const TOOL_METALS: (Metal | null)[] = [null, "pedra", "cobre", "ferro", "mitril", "adamante"];
+export const TOOL_METALS: (Metal | null)[] = [null, "pedra", "cobre", "ferro", "mitril", "adamante", "nitrio", "oricalco", "magistrel"];
 
 export function metalName(m: Metal): string {
   return m === "pedra" ? "Pedra" : ORES[m].name;
@@ -90,7 +123,7 @@ export function metalColor(m: Metal): number {
 }
 
 /** Golpes que cada nível aguenta antes de ficar gasto. O índice é o nível. */
-export const TOOL_LIFE = [0, 90, 180, 320, 620, 1000];
+export const TOOL_LIFE = [0, 90, 180, 320, 620, 1000, 1460, 2060, 3000];
 
 /* ----------------------------- encantamentos --------------------------- */
 
@@ -120,13 +153,16 @@ export function charmCost(level: number): Cost {
   return [["b:ametista", level * 2], ["barra_ouro", level]];
 }
 
-const SOFT: BlockId[] = ["terra", "areia", "cascalho", "argila", "neve", "musgo"];
-const WOODEN: BlockId[] = ["madeira", "tronco", "folhas", "estante", "enxaimel", "feno", "lanterna"];
-/** Ferramenta que corta cada bloco do chão. */
+/** O material da célula, e não o que ela deixa cair, determina o utensílio. */
+export function toolForMaterial(material: number): ToolKind {
+  const matter = MATTER[material];
+  if (matter === "madeira" || matter === "folha") return "machado";
+  if (matter === "terra" || matter === "areia") return "pa";
+  return "picareta";
+}
+
 export function diggerFor(block: number): ToolKind {
-  const id = BLOCKS[block]?.id;
-  if (id && WOODEN.includes(id)) return "machado";
-  return id && SOFT.includes(id) ? "pa" : "picareta";
+  return toolForMaterial(PLACED[block]);
 }
 
 /* -------------------------------- armas ------------------------------- */
@@ -207,6 +243,15 @@ export const EDGE: Record<Metal, Edge> = {
   umbrita: { dmg: 1.48, speed: 1.02, perk: "vampiro", text: "Devolve 6% do dano como vida." },
   solarita: { dmg: 1.48, speed: 1.02, perk: "sol", text: "Cada abate cura 8% da vida." },
   adamante: { dmg: 1.68, speed: 0.95, perk: "peso", text: "O golpe interrompe o ataque do monstro." },
+  platina: { dmg: 1.39, speed: 1.08, perk: "luz", text: "35% mais dano em mortos-vivos e demônios." },
+  cobalto: { dmg: 1.56, speed: 1.08, perk: "gelo", text: "O golpe deixa o alvo lento." },
+  nitrio: { dmg: 1.76, speed: 1.14, perk: "leve", text: "Lâmina veloz com 14% de bônus de velocidade." },
+  oricalco: { dmg: 1.91, speed: 1.02, perk: "peso", text: "Interrompe o ataque do monstro." },
+  magistrel: { dmg: 2.08, speed: 1.1, perk: "sol", text: "Cada abate restaura 8% da vida." },
+  verdita: { dmg: 1.19, speed: 1.04, perk: "sol", text: "Cada abate restaura 8% da vida." },
+  brejita: { dmg: 1.33, speed: 0.99, perk: "vampiro", text: "Recupera 6% do dano como vida." },
+  kheprita: { dmg: 1.34, speed: 1.06, perk: "fortuna", text: "15% de chance de causar dano dobrado." },
+  infernita: { dmg: 1.93, speed: 1.04, perk: "brasa", text: "Incendeia o alvo por 3 segundos." },
   draconita: { dmg: 1.72, speed: 1, perk: "brasa", text: "Queima o alvo por 3 segundos." },
 };
 
@@ -263,7 +308,7 @@ function buildRecipes(): Recipe[] {
       const n = tool === "pa" ? 2 : 3;
       out.push({
         id: `${tool}_${m}`,
-        at: m === "pedra" ? "bancada" : "bigorna",
+        at: m === "pedra" || m === "cobre" ? "bancada" : "bigorna",
         tab: "ferramentas",
         make: { kind: "tool", tool, level },
         cost: [...metalCost(m, m === "pedra" ? 1 : n), ["b:madeira", 2]],
@@ -290,10 +335,56 @@ function buildRecipes(): Recipe[] {
     });
   }
   const block = (id: BlockId, n: number, at: StationKind, cost: Cost) => out.push({ id: `b_${id}`, at, tab: "blocos", make: { kind: "item", id: `b:${id}`, n }, cost });
+  block("pedra", 2, "bancada", [["b:cascalho", 4]]);
+  block("fornalha", 1, "bancada", [["b:pedra", 8], ["b:madeira", 1]]);
+  block("terra_arada", 3, "bancada", [["b:terra", 3]]);
+  block("terra", 1, "bancada", [["b:grama", 1]]);
+  block("grama", 2, "bancada", [["b:terra", 2], ["b:folhas", 1]]);
+  block("sementes", 3, "bancada", [["b:folhas", 2]]);
+  block("onix_lavrado", 4, "bancada", [["b:onix", 4]]);
+  block("quartzito_lavrado", 4, "bancada", [["b:quartzito", 4]]);
+  block("gnaisse_lavrado", 4, "bancada", [["b:gnaisse", 4]]);
+  block("arenito_rubro", 2, "bancada", [["b:areia_vermelha", 4]]);
+  block("viga_pinho", 2, "bancada", [["b:tabua_pinho", 4]]);
+  block("viga_celestial", 2, "bancada", [["b:tabua_celestial", 4]]);
+  block("viga_abissal", 2, "bancada", [["b:tabua_abissal", 4]]);
+  for (const [log, board] of [
+    ["carvalho", "madeira"], ["madeira_seca", "madeira"], ["betula", "tabua_betula"],
+    ["madeira_escura", "tabua_escura"], ["madeira_celestial", "tabua_celestial"],
+    ["madeira_abissal", "tabua_abissal"], ["pinho", "tabua_pinho"], ["mangue", "tabua_mangue"],
+  ] as const) {
+    out.push({ id: "serrar_" + log, at: "bancada", tab: "blocos", make: { kind: "item", id: `b:${board}`, n: log === "madeira_seca" ? 2 : 4 }, cost: [[`b:${log}`, 1]] });
+    if (board !== "madeira") out.push({ id: "aparar_" + board, at: "bancada", tab: "blocos", make: { kind: "item", id: "b:madeira", n: 1 }, cost: [[`b:${board}`, 1]] });
+  }
+  for (const [id] of METAL_BLOCKS) {
+    block(`bloco_${id}`, 2, "bigorna", [[`barra_${id}`, 2]]);
+    out.push({ id: "reciclar_" + id, at: "forja", tab: "fundir", make: { kind: "item", id: `barra_${id}`, n: 1 }, cost: [[`b:bloco_${id}`, 1]] });
+  }
+  for (const id of ["areia_branca", "areia_negra", "areia_vermelha"] as const)
+    out.push({ id: "vidro_" + id, at: "forja", tab: "blocos", make: { kind: "item", id: "b:vidro", n: 4 }, cost: [[`b:${id}`, 4], ["carvao", 1]] });
+  for (const id of ["humus", "turfa", "serrapilheira", "terra_roxa", "lama"] as const)
+    out.push({ id: "arar_" + id, at: "bancada", tab: "blocos", make: { kind: "item", id: "b:terra_arada", n: 1 }, cost: [[`b:${id}`, 1]] });
+  out.push(
+    { id: "assar_pao", at: "forja", tab: "fundir", make: { kind: "item", id: "pao", n: 2 }, cost: [["trigo", 3], ["carvao", 1]] },
+    { id: "debulhar", at: "bancada", tab: "blocos", make: { kind: "item", id: "b:sementes", n: 2 }, cost: [["trigo", 1]] },
+    { id: "enfardar", at: "bancada", tab: "blocos", make: { kind: "item", id: "b:feno", n: 2 }, cost: [["trigo", 4]] },
+    { id: "carvao_seco", at: "forja", tab: "fundir", make: { kind: "item", id: "carvao", n: 1 }, cost: [["b:madeira_seca", 1]] },
+    { id: "carvao_turfa", at: "forja", tab: "fundir", make: { kind: "item", id: "carvao", n: 1 }, cost: [["b:turfa", 3]] },
+  );
   block("vidro", 4, "forja", [["b:areia", 4], ["carvao", 1]]);
   block("ladrilho", 4, "forja", [["b:argila", 4], ["carvao", 1]]);
   block("telha_vermelha", 4, "forja", [["b:argila", 3], ["b:terra", 1], ["carvao", 1]]);
   block("telha_azul", 4, "forja", [["b:argila", 3], ["b:ardosia", 1], ["carvao", 1]]);
+  block("telha_marrom", 4, "forja", [["b:argila", 3], ["b:turfa", 1], ["carvao", 1]]);
+  block("marmore_lavrado", 4, "bancada", [["b:marmore", 4]]);
+  block("tijolo_sombrio", 4, "forja", [["b:rocha_sombria", 4], ["carvao", 1]]);
+  block("lampiao_solar", 3, "bancada", [["b:lanterna", 3], ["barra_solarita", 1]]);
+  block("janela", 2, "bancada", [["b:madeira", 2], ["b:vidro", 2]]);
+  block("janela_abissal", 2, "bancada", [["b:tabua_abissal", 2], ["b:vidro", 2]]);
+  block("vitral_celeste", 4, "forja", [["b:vidro", 4], ["gelaria", 1], ["carvao", 1]]);
+  block("vitral_rubro", 4, "forja", [["b:vidro", 4], ["draconita", 1], ["carvao", 1]]);
+  block("painel_carvalho", 4, "bancada", [["b:madeira", 4]]);
+  block("painel_escuro", 4, "bancada", [["b:tabua_escura", 4]]);
   block("lanterna", 2, "bancada", [["b:madeira", 2], ["carvao", 1]]);
   block("pedra_lavrada", 4, "bancada", [["b:pedra", 4]]);
   block("pedra_polida", 4, "bancada", [["b:pedra", 2], ["b:andesito", 2]]);
@@ -391,6 +482,7 @@ export type Gear = {
   /** Identidade do jogador nas regras de terreno. */
   me: string;
   items: Partial<Record<ItemId, number>>;
+  selectedTool: ToolKind | "auto";
   tools: Record<ToolKind, number>;
   /** Batidas que cada ferramenta já levou. */
   wear: Record<ToolKind, number>;
@@ -411,6 +503,7 @@ export function emptyGear(): Gear {
   return {
     me: `p${Math.random().toString(36).slice(2, 10)}`,
     items: { fruta: 2 },
+    selectedTool: "auto",
     tools: { picareta: 0, machado: 0, pa: 0 },
     wear: { picareta: 0, machado: 0, pa: 0 },
     charms: { picareta: {}, machado: {}, pa: {} },
@@ -474,6 +567,7 @@ export function readGear(raw: Partial<Gear> | undefined): Gear {
       .slice(0, RESERVE_CAP).map(({ id, n }) => ({ id, n })),
     kit: readKit(raw.kit, items),
     items,
+    selectedTool: TOOL_KINDS.find((tool) => tool === raw.selectedTool && base.tools[tool] > 0) ?? "auto",
     tools: base.tools,
     wear: base.wear,
     charms: base.charms,

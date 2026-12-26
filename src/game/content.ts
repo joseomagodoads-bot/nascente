@@ -1,3 +1,4 @@
+import { ADDITIONS } from "@/game/blocks";
 import type { Banner, HudBoss } from "@/game/horde";
 import type { Rank } from "@/game/bestiary";
 import type { StationKind } from "@/game/gear";
@@ -156,7 +157,8 @@ export type BlockId =
   | "magma"
   | "pedra_esculpida"
   | "agua"
-  | "lava";
+  | "lava"
+  | (typeof ADDITIONS)[number][1];
 
 export const BLOCKS: { id: BlockId; name: string; color: number }[] = [
   { id: "terra", name: "Terra", color: 0x6b4a2e },
@@ -206,6 +208,7 @@ export const BLOCKS: { id: BlockId; name: string; color: number }[] = [
   // Não é bloco: vira nascente em `flow.ts`. Bloco novo entra depois dela, e PLACED precisa de um lugar vago (M.AIR) nesta posição.
   { id: "agua", name: "Água", color: 0x3f9fc4 },
   { id: "lava", name: "Lava", color: 0xff7023 },
+  ...ADDITIONS.map(([, id, name, color]) => ({ id, name, color })),
 ];
 export const LAVA_BLOCK = BLOCKS.findIndex((b) => b.id === "lava");
 export const WATER_BLOCK = BLOCKS.findIndex((b) => b.id === "agua");
@@ -373,6 +376,7 @@ export type HudSnap = {
   food: { name: string; n: number; wait: number; left: number } | null;
   /** Bancada, forja, bigorna ou mesa de encantar ao alcance. */
   stations: StationKind[];
+  kiln?: boolean;
   /** Dono do chão onde o jogador está. */
   zone: string;
   clockLabel: string;

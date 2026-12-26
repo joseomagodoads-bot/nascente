@@ -10,7 +10,7 @@ registerHooks({
     return next(spec.startsWith("@/") ? new URL(`../${spec.slice(2)}.ts`, import.meta.url).href : spec, context);
   },
 });
-const { cellKey, LIMIT, MAX_Y, World, WATER } = await import("./world.ts");
+const { cellKey, LIMIT, MIN_Y, MAX_Y, World, WATER } = await import("./world.ts");
 const { Flow, MAX_SPRINGS, pour } = await import("./flow.ts");
 
 type Out = Parameters<typeof pour>[4];
@@ -200,4 +200,14 @@ test("no mundo real, cavar sob a nascente cria uma queda, tampar a interrompe e 
   assert.equal(flow.look(x + 1, y, z), null);
   assert.equal(flow.mine.size, 0);
   assert.equal(world.isWater(x, y, z), false);
+});
+
+test("um fluxo atravessa o nível zero e some no vazio sem formar poça flutuante", () => {
+  const out: Out = new Map();
+  const shaft = { open: () => true, sea: () => false };
+  assert.ok(pour(shaft, 7, 2, 4, out));
+  assert.equal(out.size, 3 - MIN_Y);
+  for (const y of [1, 0, -1, -123, MIN_Y]) assert(out.get(cellKey(7, y, 4))?.fall);
+  assert(!out.has(cellKey(7, MIN_Y - 1, 4)));
+  assert(!out.has(cellKey(8, MIN_Y, 4)));
 });

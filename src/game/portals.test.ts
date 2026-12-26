@@ -26,6 +26,7 @@ const { Combat } = await import("./combat.ts");
 const { Portals } = await import("./portals.ts");
 const { portalExit, stands, frameAt } = await import("./portals.ts");
 const { M } = await import("./blocks.ts");
+const { MIN_Y } = await import("./world.ts");
 const a = { x: -3, y: 30, z: 100, w: 5, h: 5, along: "x" as const };
 const b = { x: 40, y: 20, z: 9, w: 2, h: 3, along: "z" as const };
 const player = { x: -0.5, y: 30, z: 100.35, yaw: 0.4 };
@@ -132,7 +133,7 @@ test("arcos de saves antigos escolhem o mais próximo, e pares prontos mantêm a
 
 test("registros inválidos, fora do mundo ou repetidos não criam saídas", t => {
   const { open } = network([west]);
-  const gates = open([null as unknown as Portal, {...west}, {...west}, {...west, x: 499999}, {...east, y: -2}, {...east, w: 7.5}]);
+  const gates = open([null as unknown as Portal, {...west}, {...west}, {...west, x: 499999}, {...east, y: MIN_Y-1}, {...east, w: 7.5}]);
   t.after(() => gates.dispose());
   assert.equal(gates.list.length, 1);
   assert.equal(gates.after(west), null);

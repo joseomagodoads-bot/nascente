@@ -1,4 +1,4 @@
-import { DEFS, PLACED } from "@/game/blocks";
+import { DEFS, M, PLACED } from "@/game/blocks";
 import { LAVA_BLOCK, WATER_BLOCK } from "@/game/content";
 import { MASKED, TEX_SIZE } from "@/game/textures";
 
@@ -25,7 +25,8 @@ function face(i: number, side: number): HTMLCanvasElement {
     for (const [x, y, w] of [[3, 7, 11], [17, 13, 10], [6, 21, 8], [19, 26, 9]]) g.fillRect(x, y, w, 2);
     return c;
   }
-  const def = DEFS[PLACED[i]];
+  // Índices negativos são amostras de rocha bruta para o catálogo.
+  const def = DEFS[i < 0 ? -1 - i : PLACED[i]];
   const layer = side ? def.side : def.top;
   const tint = def.tint === "biome" ? [0.36, 0.62, 0.22] : def.tint;
   const masked = MASKED.includes(layer);
@@ -50,6 +51,27 @@ function draw(i: number): string {
   c.width = c.height = 64;
   const g = c.getContext("2d")!;
   g.imageSmoothingEnabled = false;
+  if (PLACED[i] === M.SEED) {
+    // Estas sementes cabem na barra de construção, mas são plantadas, não empilhadas.
+    for (const [x, y, angle] of [[20, 20, -0.55], [39, 28, 0.75], [22, 45, 0.94], [46, 48, -0.3]]) {
+      g.save();
+      g.translate(x, y);
+      g.rotate(angle);
+      g.lineWidth = 2.5;
+      g.strokeStyle = "#4b2918";
+      g.fillStyle = "#edb34d";
+      g.beginPath();
+      g.ellipse(0, 0, 7, 12, 0, 0, 2 * Math.PI);
+      g.fill();
+      g.stroke();
+      g.fillStyle = "#fff0ac";
+      g.beginPath();
+      g.ellipse(-2, 0, 1.8, 8, 0, 0, 2 * Math.PI);
+      g.fill();
+      g.restore();
+    }
+    return c.toDataURL();
+  }
   const wall = face(i, 1);
   const put = (img: HTMLCanvasElement, m: [number, number, number, number, number, number], shade: number) => {
     g.setTransform(...m);
@@ -70,6 +92,7 @@ function draw(i: number): string {
 
 export function blockImage(block: number): string | null {
   if (!pixels || typeof document === "undefined") return null;
+  if (!DEFS[block < 0 ? -1 - block : PLACED[block]]) return null;
   let url = made.get(block);
   if (!url) made.set(block, (url = draw(block)));
   return url;

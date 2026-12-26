@@ -8,6 +8,9 @@ export type Grid = (Ingredient | null)[];
  * arco do balde usa as três barras de ferro de sua única linha. Uma pilha
  * pode ocupar uma casa quando o custo excede a área útil da grade. */
 const shapes: Record<string, string[]> = {
+  picareta_cobre: ["AAA", ".B.", ".B."],
+  machado_cobre: ["AA", "AB", ".B"],
+  pa_cobre: ["AA", "B.", "B."],
   picareta_pedra: ["ABA", ".B."],
   machado_pedra: ["AA", "B.", "B."],
   pa_pedra: ["A", "B", "B"],
@@ -15,6 +18,11 @@ const shapes: Record<string, string[]> = {
   balde: ["A.A", ".A."],
   frasco: ["AA"],
   reparo: [".A.", "B.B"],
+  b_painel_carvalho: ["A.A", "...", "A.A"],
+  b_painel_escuro: ["A.A", "...", "A.A"],
+  b_fornalha: ["AAA", "ABA", "AAA"],
+  b_terra_arada: ["AAA"],
+  b_arenito_rubro: ["AA", "AA"],
   b_lanterna: ["A", "B", "A"],
   b_pedra_lavrada: ["AA", "AA"],
   b_pedra_esculpida: ["A", "A"],

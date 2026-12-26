@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { SkyUniforms } from "@/game/atmosphere";
 import { M } from "@/game/blocks";
-import { LIMIT, MAX_Y, type World } from "@/game/world";
+import { LIMIT, MAX_Y, MIN_Y, type World } from "@/game/world";
 
 /** Portal erguido pelo jogador: um vão retangular em pé, cercado de obsidiana. `along` é o eixo da largura. */
 export type Portal = { x: number; y: number; z: number; w: number; h: number; along: "x" | "z"; pair?: number; cooldown?: number };
@@ -21,7 +21,7 @@ function dimensions(p: Portal) {
 }
 
 function valid(p: Portal) {
-  return dimensions(p) && p.y >= 1 && p.y + p.h < MAX_Y && Math.abs(p.x) < LIMIT && Math.abs(p.z) < LIMIT &&
+  return dimensions(p) && p.y >= MIN_Y + 1 && p.y + p.h < MAX_Y && Math.abs(p.x) < LIMIT && Math.abs(p.z) < LIMIT &&
     p[p.along] - 1 > -LIMIT && p[p.along] + p.w < LIMIT;
 }
 

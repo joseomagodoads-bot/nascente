@@ -1,5 +1,17 @@
 # Nascente — Paths of Valdória
 
+## V2.2 · Building and the Golden Threshold
+
+Open **Blocos** on the title screen or add `?materiais=1` to the game URL. Search the atlas for the tool, recipe or depth of a material. Try **ferro**, **madeira celestial** and **fornalha**. Free aim follows the camera vertically. Release target lock before aiming at the sky.
+
+At the camp workbench, use two stone and two wood to make a stone pickaxe. Mine copper to make the pickaxe that cuts iron. Select a tool in **Mochila** to keep it equipped. **Automático** switches among your tools when the material changes. Large trees take longer to fell.
+
+Craft a furnace with eight stone and one wood, place it on open ground and use **Fabricar → Fundir** nearby. Collect completed batches before moving it. Plant wheat on tilled soil near water for the shortest growing time. The furnace and crops keep time while the game is closed.
+
+The last cave layer opens onto a golden reflection of the landscape. There is no floor under the openings. Falling through kills the hero.
+
+## V2.1 · Characters
+
 **V2.1** · Open **Testar modelos 3D** to rotate the 30 heroes, Lia and the Celestial without starting or changing a game. For custom saves, **Continuar em HD** uses a class preset for display only. Uncheck **Usar visual HD da classe** to see your custom appearance.
 
 The 30 cast presets and 11 residents are built directly from their articulated 3D meshes. The game waits for geometry and texture data before creating each character. Entering the world reuses the same resource with an independent skeleton. Open **Elenco** and look for **Modelo HD**. The offline HTML embeds all 42 models, including the Celestial. Class changes from a cast preset select the corresponding race and outfit. Other custom race/class/appearance combinations retain the procedural character system. Run `node scripts/modelos.mjs` to export the animated GLBs with textures and equipment.
@@ -60,7 +72,7 @@ Hunts use the same hero, class abilities, inventory, XP, map and save as explora
 - **Souls-style combat.** Directional dodges, lock-on, telegraphed attacks, and separate stamina and mana.
 - **Valdória settlements.** Eleven residents, five permanent gates, five trades and a delivery quest. Gates also offer one-way trips to the nearest example of each regional structure within 550 blocks. New worlds include seven types of regional structure. Existing map-v4 worlds keep the earlier terrain layout.
 - **Monster progression.** Ranks from F to SSS+ unlock attacks and traits. Levels 1 to 10 determine strength within a rank. Find recorded rivals under **Caçadas** and defeat them for trophies.
-- **Caves, mining and forging.** Three underground layers, eleven ores, tools, smelting and a weapon for every class.
+- **Caves, mining and forging.** Twelve cave layers down to Y −224, twenty ores, eight tool tiers, smelting and a weapon for every class.
 - **Building.** 44 blocks with relief textures, from granite and slate to glass, tiles and lanterns. Place and remove them in any open area, and claim land that only you can change.
 - **Digging.** Blocks crack before they come loose, harder rock takes longer, and sand and gravel fall when nothing holds them. Loose ores sit deeper as they get rarer, and some rocks hide amethyst geodes. Digging slows down underwater and in mid-air.
 - **Tool wear and charms.** Tools wear out and are repaired with their own metal. An enchanting table adds speed, sturdiness or extra ore to tools, and damage, attack speed or life steal to weapons. Higher levels need bookshelves around the table.

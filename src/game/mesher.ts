@@ -1,7 +1,7 @@
 import { DEFS, M, SPRITE, TEX, type Rgb } from "@/game/blocks";
 import { clamp, fbm, hash01, smooth, step01 } from "@/game/noise";
 import { CARVE, SITES, type Blueprint } from "@/game/structures";
-import { CAVE_TOP, CHUNK, MAX_Y, SPAWN_X, SPAWN_Z, WATER, WATER_GAP, cellAt, chunkId, type Chunk, type World } from "@/game/world";
+import { CAVE_TOP, CHUNK, MAX_Y, MIN_Y, SPAWN_X, SPAWN_Z, WATER, WATER_GAP, cellAt, cellKey, chunkId, type Chunk, type World } from "@/game/world";
 
 /** Malha pronta para virar BufferGeometry. As posições contam a partir de `at`, para não perder precisão longe do zero. */
 export type Mesh = {
@@ -154,8 +154,14 @@ DEFS.forEach((d, m) => (LEAFY[m] = d.kind === "leaf" ? 1 : 0));
 /** Fração das moitas de capim que entra na malha. Aparelho fraco usa menos. */
 let lushness = 1;
 
-/** Malha do pedaço: a superfície, ou só o que fica abaixo de CAVE_TOP. */
-export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): ChunkMeshes {
+/** Faixas sucessivas se sobrepõem, mantendo o jogador no miolo da malha.
+ * O primeiro andar não precisa gerar os dados de Y negativo para ver uma boca. */
+export function caveBand(y: number): number {
+  return Math.max(MIN_Y, y >= 18 ? 1 : -32 * Math.ceil((18 - y) / 32));
+}
+
+/** Malha da superfície ou de uma faixa vertical de no máximo 80 blocos. */
+export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band = 1): ChunkMeshes {
   lushness = lush;
   const x0 = c.cx * CHUNK;
   const z0 = c.cz * CHUNK;
@@ -167,8 +173,17 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
     around.push(n);
     if (n && (dx === 0 || dz === 0)) low = Math.min(low, Math.max(n.low, 1));
   }
-  high = cave ? CAVE_TOP : Math.min(MAX_Y - 1, high + 1);
-  if (cave) low = 3;
+  // Os buffers locais precisam de uma margem de um bloco para oclusão.
+  // A posição dos vértices, texturas e luzes permanece em coordenadas do mundo.
+  const offset = cave ? band - 1 : 0;
+  high = cave ? Math.min(CAVE_TOP - offset, 81) : Math.min(MAX_Y - 1, high + 1);
+  if (cave) low = 1;
+  if (offset < 0) for (const n of around) if (n) world.deepCells(n);
+  const read = (n: Chunk, from: number, y: number) => {
+    const wy = y + offset;
+    if (wy < MIN_Y) return M.AIR;
+    return wy < 0 ? n.deep![from + (wy - MIN_Y) * 256] : n.vox[from + wy * 256];
+  };
   // Cópia com um bloco de margem: vizinho de face vira soma de índice.
   pad.fill(0, 0, (high + 1) * PP);
   for (let z = 0; z < P; z++) for (let x = 0; x < P; x++) {
@@ -176,7 +191,7 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
     const from = ((x + 15) & 15) + ((z + 15) & 15) * CHUNK;
     let top = 0;
     for (let y = Math.max(0, low - 1); y <= high; y++) {
-      const m = n ? n.vox[from + y * 256] : y < 52 ? M.SAND : 0;
+      const m = n ? read(n, from, y) : y < 52 ? M.SAND : 0;
       pad[x + z * P + y * PP] = m;
       if (m && !CLEAR[m] && !LEAFY[m]) top = y + 1;
     }
@@ -187,7 +202,8 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
   for (const n of around) {
     if (!n) continue;
     for (let i = 0; i < n.lights.length && lights.length < 46 * 6; i += 6) {
-      if (n.lights[i + 1] < CAVE_TOP - 4 !== cave && Math.abs(n.lights[i + 1] - CAVE_TOP) > 9) continue;
+      const ly = n.lights[i + 1] - offset;
+      if (ly < low - 1 || ly > high + 1) continue;
       const lx = n.lights[i];
       const lz = n.lights[i + 2];
       if (lx > x0 - 8 && lx < x0 + 24 && lz > z0 - 8 && lz < z0 + 24) for (let k = 0; k < 6; k++) lights.push(n.lights[i + k]);
@@ -206,7 +222,7 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
     const from = ((bx + 16) & 15) + ((bz + 16) & 15) * CHUNK;
     let top = 0;
     if (n) for (let y = base; y <= high; y++) {
-      const m = n.vox[from + y * 256];
+      const m = read(n, from, y);
       if (!m || CLEAR[m]) continue;
       wall[x + z * L + y * LL] = 1;
       if (!LEAFY[m]) top = y + 1;
@@ -246,7 +262,7 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
   for (let i = 0; i < lights.length; i += 6) {
     // Cada lâmpada anda célula a célula: o que está atrás da parede fica no escuro.
     const sx = Math.floor(lights[i]) - x0 + REACH;
-    const sy = Math.floor(lights[i + 1]);
+    const sy = Math.floor(lights[i + 1]) - offset;
     const sz = Math.floor(lights[i + 2]) - z0 + REACH;
     if (sx < 0 || sz < 0 || sx >= L || sz >= L || sy < base || sy > high) continue;
     let tail = 0;
@@ -324,7 +340,8 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
         const q = leafy || def.kind === "tree" || def.clear ? treeQ : solidQ;
         const wx = x0 + x;
         const wz = z0 + z;
-        const dim = 0.93 + hash01(wx, wz + y * 57, 7) * 0.1;
+        const wy = y + offset;
+        const dim = 0.93 + hash01(wx, wz + wy * 57, 7) * 0.1;
         let open = 0;
         for (let f = 0; f < 6; f++) {
           const near = pad[k + step[f]];
@@ -333,7 +350,7 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
           const { n, u, v } = FACES[f];
           const face = f === 2 ? def.top : f === 3 ? def.bottom : def.side;
           // Minério fundo aparece na ardósia, e não na pedra clara.
-          const layer = face === TEX.ore && y < 36 ? TEX.oreDeep : face;
+          const layer = face === TEX.ore && wy < 36 ? TEX.oreDeep : face;
           const cell = k + step[f];
           const su = u[0] + u[2] * P + u[1] * PP;
           const sv = v[0] + v[2] * P + v[1] * PP;
@@ -366,7 +383,7 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
             const cu = CORNER[i][0];
             const cv = CORNER[i][1];
             const vx = wx + (n[0] > 0 ? 1 : 0) + u[0] * cu + v[0] * cv;
-            const vy = y + (n[1] > 0 ? 1 : 0) + u[1] * cu + v[1] * cv;
+            const vy = wy + (n[1] > 0 ? 1 : 0) + u[1] * cu + v[1] * cv;
             const vz = wz + (n[2] > 0 ? 1 : 0) + u[2] * cu + v[2] * cv;
             const t = f === 3 || layer === TEX.snow ? WHITE : def.tint;
             const bio = t === "biome";
@@ -380,7 +397,7 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
           }
           q.close(ao[0] + ao[2] < ao[1] + ao[3]);
         }
-        if (leafy && open) bushy(wx, y, wz, m, open, (a, b, i) => (def.tint === "biome" ? tint(a, b, i) : (def.tint as Rgb)[i]));
+        if (leafy && open) bushy(wx, wy, wz, m, open, (a, b, i) => (def.tint === "biome" ? tint(a, b, i) : (def.tint as Rgb)[i]));
       }
     }
   }
@@ -388,6 +405,9 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1): Chunk
     const h = c.col[x + z * CHUNK];
     const p = x + 1 + (z + 1) * P;
     if (h <= low || h >= high || pad[p + h * PP] || !pad[p + (h - 1) * PP]) continue;
+    // A lavoura do jogador tem estágio e geometria próprios. O trigo decorativo só nasce na fazenda natural.
+    const groundKey = cellKey(x0 + x, h - 1, z0 + z);
+    if (world.placed.has(groundKey) || world.crops.has(groundKey)) continue;
     const shade = h >= sky[p] ? 1 : 0.6;
     decorate(world, x0 + x, h, z0 + z, pad[p + (h - 1) * PP], c.bio[x + z * CHUNK], shade, (k) => tint(x0 + x + 0.5, z0 + z + 0.5, k));
   }
@@ -501,7 +521,7 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
   // Manchas contínuas cruzam bordas dos pedaços. Cada detalhe substitui um
   // tufo ou uma pedra que já existia, sem novos vértices nem colisão.
   const patch = smooth(x * 0.095, z * 0.095, s + 321);
-  if (top === M.GRASS && biome === 0) {
+  if ((top === M.GRASS || top === M.PODZOL) && biome === 0) {
     const lush = fbm(x * 0.07, z * 0.07, s + 61);
     const meadow = smooth(x * 0.045, z * 0.045, s + 64);
     if (roll < 0.3 + lush * 0.75) tuft(px, y, pz, 1.05, 0.34 + lush * 0.36, spin, SPRITE.grass, c, light);
@@ -607,6 +627,8 @@ export function paintTile(world: World, tx: number, tz: number): Uint8Array {
 }
 
 const MAP_COLOR: Record<number, number[]> = {
+  [M.REDSAND]: [194,103,66], [M.BLACKSAND]: [53,48,48], [M.WHITESAND]: [229,215,178],
+  [M.PEAT]: [75,57,36], [M.PODZOL]: [113,84,48],
   76: [128, 124, 118], 77: [150, 156, 162], 2: [120, 88, 58], 3: [122, 122, 120], 4: [214, 180, 120], 5: [186, 134, 84], 6: [232, 240, 248], 7: [160, 208, 230],
   8: [74, 66, 44], 9: [58, 46, 72], 10: [48, 42, 60], 12: [222, 212, 188], 13: [78, 68, 64], 14: [58, 52, 52], 15: [240, 96, 26],
   16: [168, 138, 98], 17: [196, 160, 78],

@@ -17,7 +17,9 @@ import {
 } from "@/game/content";
 import { createAudio, type AudioBus } from "@/game/audio";
 import { itemDef, countOf, give, STACK, toolLeft, type Arm, type ItemId } from "@/game/gear";
-import { digPlan, digRate, followSeam, sameDig, type Dig } from "@/game/mining";
+import { GoldenDepths, FarmView, lostInVoid } from "@/game/depths-view";
+import { growth, harvest, plant } from "@/game/homestead";
+import { digRate, followSeam, sameDig, type Dig } from "@/game/mining";
 import { Pace } from "@/game/pace";
 import { drawsOnCpu, firstRung, TIERS, tierOf } from "@/game/quality";
 import { loadPrefs, savePrefs, type Prefs } from "@/game/prefs";
@@ -26,7 +28,7 @@ import { Atmosphere, Bursts } from "@/game/atmosphere";
 import { Rehearsal } from "@/game/rehearse";
 import { Terrain } from "@/game/terrain";
 import { SITES } from "@/game/structures";
-import { MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, LIMIT, World, cellKey } from "@/game/world";
+import { MIN_Y, CAVE_NAME, caveLayer, MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, LIMIT, World, cellKey } from "@/game/world";
 import { CLASSES, MONSTER_KINDS, RANK_COLOR, STAGES, defOf, lootOf, mobXp, stageIndex } from "@/game/bestiary";
 import { Horde, type Mob } from "@/game/horde";
 import { capacity, distance, facing, hunts, offset, refuge, stage, type Source } from "./hunts/rules";
@@ -37,6 +39,7 @@ import { dropGroup } from "@/game/props";
 import { classById } from "@/game/classes";
 import { DEATHS, FIDGETS } from "@/game/clips";
 import { Combat } from "@/game/combat";
+import { aimAt, assistScore } from "@/game/combat-aim";
 import { Hero, type HeroMotion } from "@/game/hero";
 import { AIR_DODGE, BACKSTEP, CANCEL_AT, dodgeMove, ROLL, STRIKE_AT, rollTravel } from "@/game/motion";
 import { raceById } from "@/game/races";
@@ -147,6 +150,9 @@ export class NascenteEngine {
   /** Botão de tirar bloco seguro no celular. */
   holdDig = false;
   readonly works: Works;
+  private readonly depths: GoldenDepths;
+  private readonly fields: FarmView;
+  private waitHarvest=false;
   /** Arma forjada em uso, ou null. */
   arm: Arm | null = null;
   /** Botão esquerdo do mouse segurado. */
@@ -223,6 +229,7 @@ export class NascenteEngine {
   private readonly focus = new THREE.Vector3();
   private turn = 0;
   private swingAt = 0;
+  private swingPitch = 0;
   private hitStop = 0;
   private place = "";
   /** Celular começa com menos alcance que o PC. */
@@ -432,13 +439,15 @@ export class NascenteEngine {
     this.save = save;
     this.onHud = onHud;
     this.world = new World(save.seed, save.landmarks === true);
+    this.depths=new GoldenDepths(this.scene,this.world);
+    this.fields=new FarmView(this.scene);
     this.travelers = new TravelersView(this.scene);
     this.biomeDetails = new BiomeDetails(this.scene, this.world);
     this.world.loadEdits(save.placed, save.carved, save.flooded);
     this.audio = createAudio();
     this.audio.mix(this.prefs);
     this.player.x = Number.isFinite(save.x) ? save.x : SPAWN_X;
-    this.player.y = save.y || SPAWN_Y;
+    this.player.y = Number.isFinite(save.y) ? save.y : SPAWN_Y;
     this.player.z = Number.isFinite(save.z) ? save.z : SPAWN_Z;
     this.player.yaw = this.player.face = save.yaw || 0;
     this.camYaw = save.cam || 0;
@@ -588,7 +597,8 @@ export class NascenteEngine {
       arm: () => this.arm,
       pace: () => this.planar,
       immersed: (x, y, z) => this.swim.immersed(x, y, z),
-      canReach: (m) => Math.abs(this.player.y - m.y - m.alt) < 1.65 && this.inSight(m),
+      canReach: (m) => this.inSight(m),
+      aim: (range) => this.facePrey(range),
       hurtMob: (m, dmg, kx, kz, basic, heavy) => this.hurtMob(m, dmg, kx, kz, basic, heavy),
       pushMob: (m, dx, dz) => this.pushMob(m, dx, dz),
       slide: (dx, dz) => this.slide(this.player, dx, dz, HERO_R),
@@ -673,7 +683,7 @@ export class NascenteEngine {
       this.pings.push(ping);
     }
 
-    this.putPlayer(this.player.x, this.player.z);
+    this.putPlayer(this.player.x,this.player.z,save.y);
     // standY escolhe a superfície. Ao salvar dentro de um arco subterrâneo,
     // recupere o vão de chegada e não o topo da moldura.
     this.resumeRift(save);
@@ -938,7 +948,7 @@ export class NascenteEngine {
   }
   beginAttack() {
     if (this.paused || this.player.dead || this.build) return;
-    if (this.works.target && this.lock < 0) this.requestAttack();
+    if (this.workInView()) this.requestAttack();
     else this.chargeStart ??= this.t;
   }
   releaseAttack(cancel = false) {
@@ -978,6 +988,14 @@ export class NascenteEngine {
   }
   requestBuild() {
     this.req.build = true;
+  }
+  equipBlock(i:number) {
+    if(i<0||i>=BLOCKS.length)return;
+    this.selectBlock(i);
+    this.build=true;
+    this.dig=null;
+    this.lock=-1;
+    this.pushHud(true);
   }
   selectBlock(i: number) {
     if (i >= 0 && i < BLOCKS.length) this.block = i;
@@ -1110,6 +1128,8 @@ export class NascenteEngine {
     this.ro.disconnect();
     if (window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
     this.works.dispose();
+    this.depths.dispose();
+    this.fields.dispose();
     this.pool.dispose();
     this.flow.dispose();
     this.lava.dispose();
@@ -1246,12 +1266,24 @@ export class NascenteEngine {
     this.air.setShadow(t.shadow);
   }
 
-  private putPlayer(x: number, z: number) {
+  private putPlayer(x: number, z: number, savedY?: number) {
     this.resetIntent();
     const p = this.player;
     p.x = p.ox = x;
     p.z = p.oz = z;
     p.y = this.world.standY(x, z) ?? this.world.floorY(x, z, MAX_Y - 1);
+    // Ao retomar, preserve galerias, túneis e construções elevadas. Nunca
+    // carregue o jogador dentro de rocha recém-gerada ou sob o último nível.
+    if(savedY!==undefined && Number.isFinite(savedY) && savedY>=MIN_Y && savedY<MAX_Y){
+      const floor=this.world.floorY(x,z,savedY+.03,true);
+      const ix=Math.floor(x),iz=Math.floor(z);
+      if(floor>=MIN_Y && savedY-floor<=4 && !this.world.solid(ix,floor,iz) && !this.world.solid(ix,floor+1,iz))p.y=floor;
+    }
+    if(p.y<MIN_Y) {
+      p.x=p.ox=x=SPAWN_X;
+      p.z=p.oz=z=SPAWN_Z;
+      p.y=SPAWN_Y;
+    }
     // Lugar com água: aparece boiando, não no fundo.
     const surface = this.world.waterSurface(x, p.y, z);
     if (surface !== null && !this.world.solid(Math.floor(x), Math.floor(surface + 0.45), Math.floor(z)))
@@ -1327,7 +1359,7 @@ export class NascenteEngine {
     // Cursor solto encostado na borda continua girando.
     if (this.mouseEdge !== 0 && this.lock < 0) this.owedYaw -= this.mouseEdge * 2.4 * this.prefs.look * dt;
 
-    if ((this.holdWork || (this.holdMain && !this.build) || this.held("KeyF")) && this.works.target && this.player.poseT <= 0) this.req.attack = true;
+    if ((this.holdWork || (this.holdMain && !this.build) || this.held("KeyF")) && this.player.poseT <= 0 && this.workInView()) this.req.attack = true;
 
     if (this.build && this.edge("KeyT") && !this.works.mine()) this.claimHere();
 
@@ -1717,7 +1749,7 @@ export class NascenteEngine {
     const was = p.grounded;
     const drop = p.vy;
     p.vy = Math.max(-26, p.vy - 27 * dt);
-    if (this.gliding) p.vy = Math.max(p.vy, -2.6);
+    if (this.gliding && p.y>=MIN_Y) p.vy = Math.max(p.vy, -2.6);
     // A queda d'água segura o corpo, e pular dentro dela faz subir.
     if (current?.fall) p.vy = this.held("Space") || this.holdJump ? 3.6 : Math.max(p.vy, -4.5);
     p.y += p.vy * dt;
@@ -1750,7 +1782,7 @@ export class NascenteEngine {
       if (drop < -12 && inp.len > 0.4 && p.rollT <= 0 && !p.dead) this.tumble("aterrissa", this.velX, this.velZ);
       else if (drop < -12) p.landT = 0;
     }
-    if (p.y < -2) this.killPlayer("O chão sumiu.");
+    if (lostInVoid(p.y)) this.killPlayer("A floresta dourada era uma miragem. Você caiu no vazio.");
   }
 
   /** Segurar o botão de rolar com o manche apontado: dispara, gastando fôlego. */
@@ -1920,6 +1952,7 @@ export class NascenteEngine {
   private playClip(id: string, dur: number) {
     const p = this.player;
     p.clip = id;
+    this.swingPitch = 0;
     p.left = false;
     p.poseDur = dur;
     p.poseT = 0.001;
@@ -1966,21 +1999,18 @@ export class NascenteEngine {
   }
 
   private facePrey(range: number) {
-    const p = this.player;
-    const held = this.lockMob();
-    const prey = held ?? this.aimedMob(range) ?? this.nearestWild(range);
-    if (!prey) {
-      // Sem ninguém perto, tiro e magia vão para onde a mira aponta.
-      if (this.combat.basic.shot && !this.touch) p.yaw = this.camYaw;
-      return { fx: -Math.sin(p.yaw), fz: -Math.cos(p.yaw), dist: 99, dy: 0, x: p.x, z: p.z };
-    }
-    const dx = prey.x - p.x;
-    const dz = prey.z - p.z;
-    const dist = Math.hypot(dx, dz) || 1;
-    const fx = dx / dist;
-    const fz = dz / dist;
-    if (held) p.yaw = Math.atan2(-fx, -fz);
-    return { fx, fz, dist, dy: (prey.y - p.y) / dist, x: prey.x, z: prey.z };
+    // A câmera já inclui órbita, encosta, recuo de parede e olhar para o céu.
+    // Somente o travamento explícito pode escolher alguém fora da mira.
+    const prey = this.lockMob() ?? this.aimedMob(range);
+    return aimAt(this.player, this.camera.getWorldDirection(this.ray), this.camYaw, prey);
+  }
+
+  /** Não trocar um golpe no ar por coleta só por estar ao lado de uma árvore. */
+  private workInView() {
+    const t = this.works.target;
+    if (!t || this.lock >= 0 || this.build) return false;
+    const d = this.camera.getWorldDirection(this.ray);
+    return d.y < .35 && !this.aimedMob(this.combat.basic.shot ? this.combat.basic.range : 5);
   }
 
   /** Quanto o herói ainda anda no meio de um golpe: quem atira ou toca anda mais. */
@@ -2049,7 +2079,7 @@ export class NascenteEngine {
   /** Arma o golpe. O dano só sai quando a lâmina passa, em `landStrike`. */
   private basicAttack(charged = false): boolean {
     const p = this.player;
-    if (this.works.target && !this.build && this.lock < 0) return this.startWork();
+    if (this.workInView()) return this.startWork();
     if (p.attackCd > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || this.combat.casting || this.combat.arts.busy) return false;
     // Sem fôlego não se levanta a espada; magia não pede fôlego.
     if (p.stamina <= 0 && this.combat.basic.stam[0] > 0) return false;
@@ -2058,27 +2088,24 @@ export class NascenteEngine {
     const blow = this.combat.swing(p.combo, p.comboT > 0);
     if (!blow) return false;
     p.comboT = blow.dur + 0.35;
-    const stick = this.readStick();
-    if (stick.len > 0.3) {
-      const to = this.toWorld(stick.x, stick.y);
-      p.yaw = Math.atan2(-to.x, -to.z);
-    }
     const basic = this.combat.basic;
     const see = basic.shot ? basic.range : Math.max(3.6, basic.range + 1.2);
     const aim = this.facePrey(see);
-    if (aim.dist < see) p.yaw = Math.atan2(-aim.fx, -aim.fz);
+    p.yaw = Math.atan2(-aim.fx, -aim.fz);
     const counter = this.precision > this.t && !charged;
     this.strength = charged ? 2.1 : counter ? 1.55 : 1;
     this.precision = 0;
     this.playClip(blow.clip, blow.dur * (counter ? 0.7 : 1));
     p.left = blow.left;
     this.swingAt = blow.i;
+    this.swingPitch = aim.pitch;
     if (blow.stam) this.spend(blow.stam);
     this.audio.swing(blow.heavy || charged);
     this.toil = null;
     p.striking = true;
     p.lunge = basic.shot ? 0 : aim.dist < see ? Math.max(0, Math.min(1.4, aim.dist - basic.range * 0.55)) : 0.45;
     if (counter && !basic.shot) p.lunge += 0.75;
+    p.lunge *= Math.cos(aim.pitch);
     p.lungeX = aim.fx;
     p.lungeZ = aim.fz;
     return true;
@@ -2088,7 +2115,10 @@ export class NascenteEngine {
     const p = this.player;
     p.striking = false;
     const c = this.combat;
-    c.land(this.swingAt, c.basic.shot ? this.facePrey(c.basic.range + 1) : null, this.strength);
+    const aim = this.facePrey(c.basic.range + (c.basic.shot ? 1 : .5));
+    p.yaw = Math.atan2(-aim.fx, -aim.fz);
+    this.swingPitch = aim.pitch;
+    c.land(this.swingAt, aim, this.strength);
     this.strength = 1;
   }
 
@@ -2099,15 +2129,6 @@ export class NascenteEngine {
     p.striking = false;
     p.lunge = 0;
     const aim = this.facePrey(10);
-    if (aim.dist > 90) {
-      const stick = this.readStick();
-      if (stick.len > 0.3) {
-        const to = this.toWorld(stick.x, stick.y);
-        const n = Math.hypot(to.x, to.z) || 1;
-        aim.fx = to.x / n;
-        aim.fz = to.z / n;
-      }
-    }
     p.yaw = Math.atan2(-aim.fx, -aim.fz);
     return this.combat.begin(index, aim);
   }
@@ -2457,7 +2478,26 @@ export class NascenteEngine {
     this.audio.hurt();
   }
 
+  private sow(){
+    const a=this.aimBreak;
+    if(!a)return this.refuse("Mire no chão para plantar.");
+    const {x,y,z}=a;
+    const law=this.works.may("place",x,y+1,z);
+    if(!law.ok)return this.refuse(law.why);
+    if(!this.world.inBounds(x,y+1,z)||this.world.solid(x,y+1,z)||this.flow.look(x,y+1,z)||this.lava.look(x,y+1,z))
+      return this.refuse("Deixe espaço livre sobre a terra.");
+    let wet=false;
+    for(let i=-2;i<=2&&!wet;i++)for(let j=-2;j<=2&&!wet;j++)for(let h=y-1;h<=y+1;h++)
+      if(this.world.isWater(x+i,h,z+j)||this.flow.look(x+i,h,z+j)){wet=true;break;}
+    const r=plant(this.save,cellKey(x,y,z),this.world.cell(x,y,z),wet);
+    if(!r.ok)return this.refuse(r.text);
+    this.audio.block("folha",.7);
+    this.say(r.text);
+    this.persist();
+  }
+
   private doPlace() {
+    if(this.block===blockIndex("sementes"))return this.sow();
     const cell = this.aimPlace;
     if (!cell) return;
     const p = this.player;
@@ -2467,6 +2507,7 @@ export class NascenteEngine {
     if (cell.x === px && cell.z === pz && (cell.y === py || cell.y === py + 1)) return this.refuse("Dê um passo para trás.");
     const law = this.works.may(this.block === WATER_BLOCK || this.block === LAVA_BLOCK ? "water" : "place", cell.x, cell.y, cell.z);
     if (!law.ok) return this.refuse(law.why);
+    if(this.save.crops?.some(row=>row.key===cellKey(cell.x,cell.y-1,cell.z)))return this.refuse("Colha o trigo antes de construir aqui.");
     if ((this.save.bag[this.block] ?? 0) <= 0) {
       this.say(this.block === LAVA_BLOCK ? "Use um balde de ferro em uma fonte de lava." : this.block === WATER_BLOCK ? "Recolha água de um rio, lago ou nascente." : "Sem blocos.");
       return;
@@ -2493,6 +2534,7 @@ export class NascenteEngine {
     this.audio.block(MATTER[this.world.cell(cell.x, cell.y, cell.z)], 0.5);
     this.settle(cell.x, cell.y, cell.z);
     this.noteFrame(cell.x, cell.y, cell.z);
+    if(this.block===blockIndex("fornalha"))this.say("Fornalha pronta. Abra Fabricar por perto e escolha Fundir.");
   }
 
   /** Areia e cascalho em volta desta célula descem se ficaram sem apoio. */
@@ -2530,9 +2572,18 @@ export class NascenteEngine {
     const placed = this.world.placed.get(cellKey(x, y, z));
     const now = this.dig;
     const active = now && sameDig(now, this.aimBreak, material, placed, this.save.gear);
-    const plan = active ? now.plan : digPlan(this.save.gear, material, placed);
+    const crop=this.save.crops?.find(row=>row.key===cellKey(x,y,z));
+    if(crop){
+      const progress=growth(crop);
+      return {name:progress>=1?"Trigo maduro":"Trigo · "+Math.floor(progress*100)+"%",tool:progress>=1?"Quebrar para colher":(crop.irrigated?"Irrigado":"Crescendo")+" · "+Math.ceil((crop.ripe-Date.now())/1000)+" s",why:"",progress};
+    }
+    if(this.block===blockIndex("sementes"))return {name:"Sementes de trigo",tool:"Colocar sobre terra, grama ou canteiro",why:"",progress:0};
+    const plan = active ? now.plan : this.works.planAt(x,y,z);
     const law = this.works.may("dig", x, y, z);
-    return { name: plan.name, tool: plan.label, progress: active ? now.progress : 0, why: law.ok ? "" : law.why };
+    const progress=active?now.progress:0;
+    const seconds=(1-progress)*plan.seconds/this.works.miningBoost();
+    const tool=plan.label+" · "+seconds.toFixed(1).replace(".",",")+" s"+(active?" · "+Math.floor(progress*100)+"%":"");
+    return { name: plan.name, tool, progress, why: law.ok ? "" : law.why };
   }
 
   /** Cavar leva tempo. Um toque basta para um bloco; segurando, passa para o próximo. */
@@ -2554,6 +2605,19 @@ export class NascenteEngine {
     }
     const hold = this.holdDig || this.holdMain || this.held("KeyX");
     const cell = this.aimBreak;
+    if(!hold)this.waitHarvest=false;
+    if(this.waitHarvest)return;
+    if(cell && (this.req.brk || hold) && this.save.crops?.length){
+      const key=cellKey(cell.x,cell.y,cell.z);
+      if(this.save.crops.some(row=>row.key===key)){
+        this.dig=null; this.waitHarvest=true;
+        const law=this.works.may("place",cell.x,cell.y+1,cell.z);
+        if(!law.ok)return this.refuse(law.why);
+        const result=harvest(this.save,key);
+        if(!result.ok)return this.refuse(result.text);
+        this.audio.loot(); this.say(result.text); this.persist(); return;
+      }
+    }
     const d = this.dig;
     if (d && !sameDig(d, cell, this.world.cell(d.x, d.y, d.z), this.world.placed.get(cellKey(d.x, d.y, d.z)), this.save.gear)) this.dig = null;
     if (!this.dig && (this.req.brk || (hold && this.digWait <= 0)) && cell) {
@@ -2565,7 +2629,7 @@ export class NascenteEngine {
       }
       if (p.poseT <= 0) p.yaw = Math.atan2(p.x - cell.x - 0.5, p.z - cell.z - 0.5);
       const { x, y, z } = cell;
-      const plan = digPlan(this.save.gear, this.world.cell(x, y, z), this.world.placed.get(cellKey(x, y, z)));
+      const plan = this.works.planAt(x,y,z);
       this.dig = { x, y, z, plan, progress: 0, beat: 0 };
     }
     const now = this.dig;
@@ -2599,9 +2663,18 @@ export class NascenteEngine {
     const ore = DEFS[m]?.ore;
     const color = BLOCKS[this.world.dropAt(x, y, z)]?.color ?? 0x8d877e;
     const own = this.world.placed.has(cellKey(x, y, z));
+    if(!own && DEFS[m].kind==="tree" && MATTER[m]==="madeira"){
+      const tree=this.world.treeOf(x,y,z);
+      if(tree){
+        const hit=this.works.strike({kind:"tree",id:tree.id,drop:DEFS[m].drop,x,y,z},true);
+        if(hit?.broke){this.audio.chip(false);this.audio.loot();this.shake=Math.max(this.shake,.14);}
+        return;
+      }
+    }
     const got = this.world.breakCell(x, y, z);
     if (got === null) return;
     this.audio.block(MATTER[m], 1);
+    if(!own && m===M.GRASS && Math.random()<.4) this.works.gain("b:sementes",1,x+.5,y+1,z+.5);
     if (ore) {
       const def = ORES[ore];
       const g = this.save.gear;
@@ -2682,7 +2755,7 @@ export class NascenteEngine {
           m.leap || m.dashT > 0 || m.asleep > 0 || this.horde.gone(m) || this.horde.hunts.custom(m)) continue;
       if (m.x === m.ox && m.z === m.oz) continue;
       const exit = this.portals.creature(m, Math.max(0.9, m.crown * m.scale), this.t, this.player,
-        spot => refuge(spot, CAMP) || this.world.guarded(spot.x, spot.z) || this.works.landAt(spot.x, spot.z) ||
+        spot => refuge(spot, CAMP) || this.world.guarded(spot.x, spot.z, spot.y) || this.works.landAt(spot.x, spot.z) ||
           this.world.lampNear(spot.x, spot.y, spot.z, LAMP_CALM) || !!this.flow.look(spot.x, spot.y, spot.z) || !!this.lava.look(spot.x, spot.y, spot.z) ||
           Math.hypot(this.player.x - spot.x, this.player.y - spot.y, this.player.z - spot.z) < 1 ||
           this.mobs.some(other => other !== m && other.alive && Math.hypot(other.x - spot.x, other.y - spot.y, other.z - spot.z) < 1));
@@ -2835,7 +2908,10 @@ export class NascenteEngine {
     this.air.update(dt, this.t, biome.id, this.camera.position, x, y, z, this.camSnap, depth, this.terrain.sight, underwater);
     const fireNear = Math.max(0, 1 - Math.hypot(x - SPAWN_X - 1.4, y - SPAWN_Y, z - SPAWN_Z - 0.2) / 11);
     this.audio.scene(biome.id, this.air.hour, depth, underwater, this.paused, fireNear);
+    this.terrain.syncCrops(this.save.crops);
     this.terrain.update(x, z, this.camera.position, dt, p.y);
+    this.depths.update(x,y,z,this.t);
+    this.fields.update(this.save,x,y,z,this.t);
     const objective = this.save.dispatch === "levando" ? "dario" : this.save.dispatch ? "" : "lia";
     this.travelers.update(CONTACTS, x, z, this.t, objective);
     this.biomeDetails.update(x, y, z, TIERS[this.tier].rich);
@@ -2991,6 +3067,8 @@ export class NascenteEngine {
       grounded: p.grounded || p.air < 0.08,
       vy: p.vy,
       strafe: this.strafe,
+      attackPitch: p.poseT > 0 && !rolling && !p.dead && !swim
+        ? this.combat.arts.attackPitch ?? this.combat.run?.src.pitch ?? this.swingPitch : 0,
       roll: rolling && !p.dead && !tumble ? (p.rollBack ? "back" : "roll") : "none",
       rollU: u,
       clip,
@@ -3154,8 +3232,8 @@ export class NascenteEngine {
       if (Math.abs(off) < 0.02 || Math.abs(this.owedYaw) > 0.02) this.recenter = false;
     }
     this.lockTilt = 0;
-    // Olhando para o alto, sair correndo ou lutar traz o herói de volta à tela.
-    if (this.prefs.follow && this.camPitch < ORBIT_LOW && this.camFree <= 0 && !this.dragging && (this.planar > 2 || p.poseT > 0)) this.camPitch += (0.05 - this.camPitch) * ease(2.4);
+    // Correr recentraliza a câmera só fora de um golpe.
+    if (this.prefs.follow && this.camPitch < ORBIT_LOW && this.camFree <= 0 && !this.dragging && this.planar > 2 && p.poseT <= 0) this.camPitch += (0.05 - this.camPitch) * ease(2.4);
     // O toque chega aos trancos; a câmera consome o que deve em poucos quadros.
     const k = ease(30);
     this.camYaw += this.owedYaw * k;
@@ -3191,20 +3269,12 @@ export class NascenteEngine {
     const c = this.camera.position;
     const d = this.camera.getWorldDirection(this.ray);
     let best: Mob | null = null;
-    let near = 1e9;
+    let bestScore = Infinity;
     for (const m of this.mobs) {
       if (!m.alive || m.team !== "wild" || this.horde.gone(m) || m.asleep > 0.5) continue;
-      if (Math.hypot(m.x - p.x, m.z - p.z) - m.scale * 0.5 > range) continue;
-      const half = m.crown * m.scale * 0.5;
-      const x = m.x - c.x;
-      const y = m.y + m.alt + half - c.y;
-      const z = m.z - c.z;
-      const t = x * d.x + y * d.y + z * d.z;
-      if (t < 1 || t > near) continue;
-      // Folga de um palmo em volta do corpo.
-      const side = Math.hypot(x - d.x * t, z - d.z * t);
-      if (side > 0.35 + m.scale * 0.5 || Math.abs(y - d.y * t) > half + 0.35 || !this.inSight(m)) continue;
-      near = t;
+      const score = assistScore(c, d, p, m, range, this.touch);
+      if (score >= bestScore || !this.inSight(m)) continue;
+      bestScore = score;
       best = m;
     }
     return best;
@@ -3317,13 +3387,13 @@ export class NascenteEngine {
     const o = this.raycaster.ray.origin;
     const d = this.raycaster.ray.direction;
     const hit = traceBlock(o, d, Math.max(0.5, this.camReal - 0.4), this.camReal + 7,
-      (x,y,z) => y >= 0 && y < MAX_Y && this.world.solid(x,y,z),
+      (x,y,z) => y >= MIN_Y && y < MAX_Y && this.world.solid(x,y,z),
       this.block === WATER_BLOCK ? (x,y,z) => this.world.waterSurface(x,y,z) ?? this.flow.surfaceAt(x,y,z)
         : this.block === LAVA_BLOCK ? (x,y,z) => this.lava.surfaceAt(x,y,z) : undefined);
     this.aimBreak = hit?.hit ?? null;
     const face = hit?.face;
     this.aimPlace = face && this.world.inBounds(face.x, face.y, face.z) ? face : null;
-    if (!this.aimPlace) {
+    if (!this.aimPlace && Math.abs(d.y)<.25) {
       const fx = -Math.sin(this.player.yaw);
       const fz = -Math.cos(this.player.yaw);
       const x = Math.floor(this.player.x + fx * 2.1);
@@ -3332,7 +3402,7 @@ export class NascenteEngine {
       if (!this.world.solid(x, y, z)) this.aimPlace = { x, y, z };
       else if (!this.world.solid(x, y + 1, z)) this.aimPlace = { x, y: y + 1, z };
     }
-    if (!this.aimBreak) {
+    if (!this.aimBreak && Math.abs(d.y)<.25) {
       // Mira no horizonte: vale o bloco logo à frente dos pés.
       const x = Math.floor(this.player.x - Math.sin(this.player.yaw) * 1.4);
       const z = Math.floor(this.player.z - Math.cos(this.player.yaw) * 1.4);
@@ -3700,7 +3770,7 @@ export class NascenteEngine {
       level: p.level,
       xp: p.xp,
       xpNeed: xpNeed(p.level),
-      biome: CAVE_NAME[this.world.caveAt(p.x, p.y + 0.5, p.z)] ?? this.world.placeAt(p.x, p.z)?.name ?? biome.name,
+      biome: caveLayer(p.y+.5) ? CAVE_NAME[caveLayer(p.y+.5)]+" · Y "+Math.floor(p.y) : this.world.placeAt(p.x,p.z)?.name ?? biome.name,
       biomeId,
       race: raceById(this.save.soul.race).name,
       cls: this.combat.cls.name,
@@ -3731,6 +3801,7 @@ export class NascenteEngine {
       work: p.dead ? null : this.works.hud(),
       excavation: this.excavation(),
       stations: this.works.nearStations(),
+      kiln: !!this.works.kiln(),
       zone: this.works.zone(),
       clockLabel: skyLabel(this.air.day, this.air.hour),
       hasPlot: this.works.mine() !== null,
@@ -3749,7 +3820,7 @@ export class NascenteEngine {
     this.save.level = p.level;
     this.save.xp = p.xp;
     this.save.hp = p.hp;
-    const home = !!this.horde.hunts.active || p.dead;
+    const home = !!this.horde.hunts.active || p.dead || p.y<MIN_Y;
     this.save.x = home ? SPAWN_X : p.x;
     this.save.y = home ? SPAWN_Y : p.y;
     this.save.z = home ? SPAWN_Z : p.z;
@@ -3768,8 +3839,7 @@ export class NascenteEngine {
   }
 }
 
-/** Nome da camada no topo da tela. A posição 0 é a superfície. */
-const CAVE_NAME = [undefined, "Grutas", "Galerias de Prata", "Coração da Terra"];
+
 
 /** Lado do minimapa, em blocos. */
 const MAP_SPAN = 240;

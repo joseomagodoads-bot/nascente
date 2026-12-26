@@ -9,7 +9,7 @@ registerHooks({
 });
 const { World, cellKey } = await import("./world.ts");
 const { M, PLACED } = await import("./blocks.ts");
-const { BLOCKS, WATER_BLOCK, blockIndex, shelf, shelfPage } = await import("./content.ts");
+const { BLOCKS, LAVA_BLOCK, WATER_BLOCK, blockIndex, shelf, shelfPage } = await import("./content.ts");
 const { RECIPES, itemDef } = await import("./gear.ts");
 const { pour } = await import("./flow.ts");
 
@@ -32,9 +32,17 @@ function yard() {
 }
 
 test("todo bloco da mochila tem célula, e quebrar devolve o mesmo bloco", () => {
-  assert.equal(PLACED.length, WATER_BLOCK);
+  assert.equal(PLACED.length, BLOCKS.length);
+  assert.equal(WATER_BLOCK, 44);
+  assert.equal(LAVA_BLOCK, 45);
+  assert.equal(PLACED[WATER_BLOCK], M.AIR);
+  assert.equal(PLACED[LAVA_BLOCK], M.AIR);
   const { w, x, g, z } = yard();
   PLACED.forEach((_m, i) => {
+    if (!_m || _m === M.SEED) {
+      assert.equal(w.placeCell(x, g, z, i), false, BLOCKS[i].id);
+      return;
+    }
     assert.ok(w.placeCell(x, g, z, i), BLOCKS[i].id);
     assert.equal(w.breakCell(x, g, z), i, BLOCKS[i].id);
   });

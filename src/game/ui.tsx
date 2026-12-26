@@ -257,7 +257,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
   const deskRef = useRef(desk);
   deskRef.current = desk;
 
-  const atStation = (hud?.stations.length ?? 0) > 0;
+  const atStation = (hud?.stations.length ?? 0) > 0 || !!hud?.kiln;
   const near = useRef(false);
   near.current = atStation || !!hud?.hasPlot;
   const dead = useRef(false);
@@ -329,6 +329,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!engineRef.current || fail || birth || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if(e.code!=="Escape" && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement))return;
       if (e.code === "Tab" && (panel !== "none" || sheet)) return;
       const bag = panel === "mochila" || panel === "fabricar";
       // Na água o C afunda, não abre a bancada.
@@ -581,7 +582,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
             <p className="text-xs leading-snug text-danger">{hud.work.why}</p>
           ) : (
             <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line">
-              <div className="h-full bg-accent transition-[width] duration-100" style={{ width: `${hud.work.left * 100}%` }} />
+              <div className="h-full bg-accent transition-[width] duration-100" style={{ width: `${(1-hud.work.left) * 100}%` }} />
             </div>
           )}
         </div>

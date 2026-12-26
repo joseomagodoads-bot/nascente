@@ -4,7 +4,8 @@ import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
 import { CLASSES } from "@/game/classes";
 import type { Portal } from "@/game/portals";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION, rekey } from "@/game/world";
-import { BLOCKS, mendSoul, type BlockId, type Soul } from "@/game/content";
+import { readHomestead, type Crop, type Burn } from "@/game/homestead";
+import { BLOCKS, blockIndex, mendSoul, type BlockId, type Soul } from "@/game/content";
 
 export const SAVE_KEY = "nascente-save-v1";
 export const EDITS_KEY = "nascente-obras-v1";
@@ -39,6 +40,8 @@ export type Save = {
   bag: number[];
   placed: { k: number; t: number }[];
   carved: number[];
+  crops?: Crop[];
+  burns?: Burn[];
   /** Buracos cavados onde a água entrou. */
   flooded?: number[];
   /** Água despejada pelo jogador: a célula de cada nascente. */
@@ -63,6 +66,8 @@ export function emptyBag(): number[] {
   bag[0] = 24;
   bag[1] = 16;
   bag[2] = 12;
+  bag[blockIndex("sementes")] = 3;
+  bag[blockIndex("terra_arada")] = 3;
   return bag;
 }
 
@@ -108,7 +113,8 @@ export function unpackSave(raw: string | null, edits: string | null): Save | nul
     data.unborn = !CLASSES.some((c) => c.id === (data.soul as Partial<Soul>).cls);
     data.soul = soul;
     // Bloco novo entra no fim da lista: a mochila antiga só cresce.
-    data.bag = BLOCKS.map((_, i) => data.bag[i] ?? 0);
+    const starter = emptyBag();
+    data.bag = BLOCKS.map((_, i) => data.bag[i] ?? (i >= 46 ? starter[i] : 0));
     if (data.threatByKind) data.threat = MONSTER_KINDS.map(k => data.threatByKind?.[k] ?? 0);
     if (data.threat.length !== MONSTER_KINDS.length) {
       // Save de antes de cada bioma ter os próprios monstros: leva a ameaça das doze espécies antigas.
@@ -132,6 +138,8 @@ export function unpackSave(raw: string | null, edits: string | null): Save | nul
     if (data.map !== WORLD_VERSION) {
       // O mapa cresceu: a alma continua, as obras antigas voltam para a mochila.
       for (const p of data.placed ?? []) if (data.bag[p.t] !== undefined) data.bag[p.t] += 1;
+      data.crops = [];
+      data.burns = [];
       data.placed = [];
       data.carved = [];
       data.flooded = [];
@@ -144,6 +152,7 @@ export function unpackSave(raw: string | null, edits: string | null): Save | nul
       leaveWorld(data);
       data.map = WORLD_VERSION;
     }
+    readHomestead(data);
     versions.set(data, { raw, edits, rewrite });
     return data;
   } catch {

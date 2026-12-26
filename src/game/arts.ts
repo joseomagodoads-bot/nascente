@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { beamHits, bodyDistance, facing, inArc } from "./combat-aim";
 import type { Act, FormId, Basic } from "@/game/classes";
 import type { Host } from "@/game/combat";
 import type { Mob } from "@/game/horde";
@@ -11,7 +12,7 @@ import { haloAt, type Live } from "@/game/vfx";
  * raça, classe e estado valham igual em tudo.
  */
 
-export type Src = { power: number; dom: boolean; ult: boolean; hue: number; fx: number; fz: number; ax: number; az: number; aimed: boolean; echo?: boolean; charged?: boolean };
+export type Src = { power: number; dom: boolean; ult: boolean; hue: number; fx: number; fz: number; pitch?: number; ax: number; ay?: number; az: number; target?: number; aimed: boolean; echo?: boolean; charged?: boolean };
 export type Hit = { basic?: boolean; first?: boolean; ranged?: boolean; st?: Act["st"]; t?: number; knock?: number; heal?: number; k?: string; label?: string; up?: number; stT?: number };
 type Spot = { x: number; z: number };
 
@@ -368,16 +369,18 @@ export class Arts {
   }
 
   private aim(src: Src, r: number): Mob | null {
-    const { p } = this.c.h;
+    const { p, mobs, canReach } = this.c.h;
+    const from = { x: p.x, y: p.y + 1.1, z: p.z };
+    const dir = facing(src);
     let best: Mob | null = null;
-    let score = 1e9;
-    for (const m of this.c.inside(p.x, p.z, r, -1, src.fx, src.fz)) {
-      const dx = m.x - p.x;
-      const dz = m.z - p.z;
-      const d = Math.hypot(dx, dz) || 1;
-      const s = src.aimed ? Math.hypot(m.x - src.ax, m.z - src.az) : d * (2 - (dx * src.fx + dz * src.fz) / d);
-      if (s < score) {
-        score = s;
+    let score = Infinity;
+    for (const m of mobs) {
+      if (!m.alive || m.team !== "wild" || !beamHits(from, dir, r, m) || !canReach(m)) continue;
+      const d = bodyDistance(from,m);
+      if (d > r) continue;
+      if (m.id === src.target) return m;
+      if (d < score) {
+        score = d;
         best = m;
       }
     }
@@ -700,10 +703,15 @@ export class Arts {
       b.tick -= dt;
       if (b.tick <= 0) {
         b.tick = 0.15;
-        const fx = -Math.sin(p.yaw);
-        const fz = -Math.cos(p.yaw);
-        this.c.inside(p.x, p.z, r, b.a.s ?? 0.6, fx, fz).forEach((m) => this.c.strike(m, b.src, b.a.m ?? 0.25, { st: b.a.st, ranged: true }, fx, fz));
-        for (let i = 1; i <= 3; i++) vfx.bursts.emit(p.x + fx * i * r * 0.28, p.y + 0.9, p.z + fz * i * r * 0.28, { n: 3, color: b.a.hue ?? b.src.hue, size: 0.2 + i * 0.09, speed: 1.8, up: 1.2, life: 0.4, spread: i * 0.3 });
+        const d = facing(b.src);
+        for (const m of h.mobs) {
+          if (m.alive && m.team === "wild" && inArc(p,b.src,r,b.a.s ?? .6,m) && h.canReach(m))
+            this.c.strike(m,b.src,b.a.m ?? .25,{ st:b.a.st, ranged:true });
+        }
+        for (let i = 1; i <= 3; i++) {
+          const dist = i * r * .28;
+          vfx.bursts.emit(p.x + d.x * dist, p.y + .9 + d.y * dist, p.z + d.z * dist, { n: 3, color: b.a.hue ?? b.src.hue, size: 0.2 + i * 0.09, speed: 1.8, up: 1.2, life: 0.4, spread: i * 0.3 });
+        }
       }
       b.t -= dt;
       return b.t > 0 && p.poseT > 0 && p.rollT <= 0;
@@ -866,13 +874,20 @@ export class Arts {
   }
 
   /** Vira o herói devagar para o alvo mais à frente enquanto o golpe dura. */
+  get attackPitch() {
+    return this.rays[0]?.src.pitch ?? this.breaths[0]?.src.pitch;
+  }
+
   private steer(b: Hold, r: number, rate: number, dt: number) {
-    const { p } = this.c.h;
-    const m = this.aim({ ...b.src, fx: -Math.sin(p.yaw), fz: -Math.cos(p.yaw), aimed: false }, r);
-    if (!m) return;
-    const off = Math.atan2(p.x - m.x, p.z - m.z) - p.yaw;
+    const { p, aim } = this.c.h;
+    const next = aim(r);
+    const off = Math.atan2(-next.fx, -next.fz) - p.yaw;
     const w = Math.atan2(Math.sin(off), Math.cos(off));
     p.yaw += Math.max(-rate * dt, Math.min(rate * dt, w));
+    b.src.fx = -Math.sin(p.yaw);
+    b.src.fz = -Math.cos(p.yaw);
+    const pitch = b.src.pitch ?? 0;
+    b.src.pitch = pitch + Math.max(-rate * dt, Math.min(rate * dt, next.pitch - pitch));
   }
 
   /** Leva o herói até lá sem atravessar parede. */

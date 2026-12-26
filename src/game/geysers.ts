@@ -1,12 +1,9 @@
 import { lineOfSight } from "@/game/monster-mind";
 import { M } from "@/game/blocks";
-import { h32 } from "@/game/noise";
-import { cellKey, MAX_Y, type World } from "@/game/world";
+import { cellKey, MAX_Y, SULFUR_TILE as TILE, sulfurSpot, type World } from "@/game/world";
 import type { Bursts } from "@/game/atmosphere";
 import type { Mob } from "@/game/horde";
 
-const SALT = -904_011_478;
-const TILE = 10;
 const RANGE = 12;
 const TICKS = 20;
 const PERIOD = 240;
@@ -37,9 +34,7 @@ export function sulfurPass(tick: number, w: World, hero: Point, mobs: readonly M
   let warn = false;
   for (let i = Math.floor((hero.x - RANGE) / TILE); i <= Math.floor((hero.x + RANGE) / TILE); i++) {
     for (let j = Math.floor((hero.z - RANGE) / TILE); j <= Math.floor((hero.z + RANGE) / TILE); j++) {
-      const key = h32(i, j, w.seed ^ SALT);
-      const x = TILE * i + 2 + key % 6;
-      const z = TILE * j + 2 + (key >>> 8) % 6;
+      const { key, x, z } = sulfurSpot(i, j, w.seed);
       if (!w.has(x, z) || w.biomeId(x, z) !== "vulcao") continue;
       const y = w.groundColumn(x, z);
       const d = Math.hypot(hero.x - x - 0.5, hero.y - y, hero.z - z - 0.5);

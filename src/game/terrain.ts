@@ -4,11 +4,11 @@ import { bindBlockPixels } from "@/game/block-image";
 import { makeBlockTextures, makeNoiseTexture, makeSprites, type BlockTextures } from "@/game/textures";
 import { Forge, jobId, work, type Job, type Made } from "@/game/forge";
 import ForgeCrew from "@/game/forge.worker?worker&inline";
-import { PAINT, TILE, meshChunk, meshLowerWater, type ChunkMeshes, type Mesh } from "@/game/mesher";
+import { PAINT, TILE, caveBand, meshChunk, meshLowerWater, type ChunkMeshes, type Mesh } from "@/game/mesher";
 import { TEX } from "@/game/blocks";
 import { SITES } from "@/game/structures";
 import { POOL_STEP, SOAK, SOAK_HEAD, SURFACE, WaterField, poolGeometry, waterMaterial } from "@/game/water";
-import { CAVE_TOP, CHUNK, WORLD, chunkId, chunkX, chunkZ, type World } from "@/game/world";
+import { CAVE_TOP, CHUNK, WORLD, cellAt, chunkId, chunkX, chunkZ, type World } from "@/game/world";
 
 /** Pontos do mapa em 1024 blocos: um a cada 4. */
 export const SURVEY = 256;
@@ -79,6 +79,8 @@ export class Terrain {
   private readonly near = new Map<number, THREE.Mesh[]>();
   /** Malhas do subsolo, feitas só quando o herói desce ou chega perto de uma boca. */
   private readonly caves = new Map<number, THREE.Mesh[]>();
+  private readonly builtBand = new Map<number, number>();
+  private band = 1;
   private readonly tiles = new Map<number, THREE.Mesh | null>();
   private readonly sites = new THREE.Group();
   private under = false;
@@ -209,12 +211,33 @@ export class Terrain {
     }
   }
 
+  private lastCrops?: readonly { key: number }[];
+
+  /** Plantar acrescenta uma posição. Colher substitui a lista inteira.
+   * O crescimento, por sua vez, não refaz a malha da fazenda. */
+  syncCrops(crops?: readonly { key: number }[]) {
+    if (this.lastCrops === crops && this.world.crops.size === (crops?.length ?? 0)) return;
+    const next = new Set(crops?.map((crop) => crop.key));
+    const change = (key: number, planted: boolean) => {
+      this.world.setCrop(key, planted);
+      const [x, , z] = cellAt(key);
+      const id = chunkId(x >> 4, z >> 4);
+      this.forge.outdate(x >> 4, z >> 4);
+      if (this.near.has(id)) this.redo.add(id);
+    };
+    for (const key of this.world.crops) if (!next.has(key)) change(key, false);
+    for (const key of next) if (!this.world.crops.has(key)) change(key, true);
+    this.lastCrops = crops;
+  }
+
   /** Prepara o que cerca o jogador antes do primeiro quadro. */
   warm(x: number, z: number, y = 99) {
     this.at = "";
     this.sight = 60;
     this.planCaves(x, y, z);
-    for (const id of this.wantCave.splice(0)) this.now({ t: "cave", x: chunkX(id), z: chunkZ(id) });
+    // A volta imediata de um save é síncrona. O restante é montado no trabalhador.
+    for (const id of this.wantCave) if (span(id, x, z) < 25) this.now(this.caveJob(id));
+    this.wantCave = this.wantCave.filter((id) => this.builtBand.get(id) !== this.band);
     this.plan(x, z);
     for (const id of this.wantNear.filter((i) => span(i, x, z) < 30)) this.now(this.nearJob(id));
     this.wantNear = this.wantNear.filter((i) => !this.near.has(i));
@@ -226,7 +249,7 @@ export class Terrain {
     this.planCaves(x, y, z);
     for (const id of this.dirty) {
       this.now(this.nearJob(id));
-      if (this.caves.has(id)) this.now({ t: "cave", x: chunkX(id), z: chunkZ(id) });
+      if (this.caves.has(id)) this.now(this.caveJob(id));
     }
     this.dirty.clear();
 
@@ -264,6 +287,10 @@ export class Terrain {
 
   private readonly tileBusy = new Set<number>();
 
+  private caveJob(id: number): Job {
+    return { t: "cave", x: chunkX(id), z: chunkZ(id), band: this.band };
+  }
+
   private nearJob(id: number): Job {
     return { t: "near", x: chunkX(id), z: chunkZ(id), lush: this.detail.lush };
   }
@@ -271,7 +298,7 @@ export class Terrain {
   private now(job: Job) {
     if (job.t === "near" || job.t === "cave") {
       const chunk = this.world.chunk(job.x, job.z);
-      this.accept({ job, meshes: meshChunk(this.world, chunk, job.t === "cave", job.t === "near" ? job.lush : 1) }, 0, 0, true);
+      this.accept({ job, meshes: meshChunk(this.world, chunk, job.t === "cave", job.t === "near" ? job.lush : 1, job.t === "cave" ? job.band : 1) }, 0, 0, true);
     } else this.accept(work(this.world, job), 0, 0, true);
   }
 
@@ -313,7 +340,7 @@ export class Terrain {
         job = { t: "map", x: chunkX(id), z: chunkZ(id) };
       } else if (this.wantCave.length) {
         const id = this.wantCave.shift()!;
-        job = { t: "cave", x: chunkX(id), z: chunkZ(id) };
+        job = this.caveJob(id);
       } else if (this.wantNear.length && (!this.wantFar.length || Math.min(...this.wantNear.map((i) => span(i, x, z))) < 44 || this.tiles.size > 12)) {
         job = this.nearJob(pull(this.wantNear, byChunk));
       } else if (this.wantFar.length) {
@@ -357,6 +384,8 @@ export class Terrain {
       this.wet(job.x, job.z, made.paint);
       return;
     }
+    // Uma escada pode ter levado o jogador a outra altura enquanto a malha viajava.
+    if (job.t === "cave" && job.band !== this.band) return;
     // Mudou enquanto era feito: pede de novo.
     if (!sure && job.t !== "data" && !made.meshes) {
       if (job.t === "cave") this.wantCave.push(id);
@@ -374,21 +403,27 @@ export class Terrain {
     const cx = Math.floor(x / CHUNK);
     const cz = Math.floor(z / CHUNK);
     const deep = y < CAVE_TOP + 9 && this.world.groundColumn(Math.floor(x), Math.floor(z)) > y + 3;
-    const reach = deep ? 4 : 2;
+    // Histerese na borda evita refazer os pedaços durante um salto.
+    const next = caveBand(y);
+    if (next < this.band || y > this.band + 52 || (next === 1 && y > 22)) this.band = next;
     this.wantCave = [];
-    const mouths = deep ? [] : this.world.mouths(x, z, 50);
-    if (deep || mouths.length) {
+    const around = (centerX: number, centerZ: number, reach: number) => {
       for (let dz = -reach; dz <= reach; dz++) for (let dx = -reach; dx <= reach; dx++) {
-        const a = deep ? cx + dx : Math.floor(mouths[0].x / CHUNK) + Math.sign(dx) * (Math.abs(dx) > 1 ? 1 : 0);
-        const b = deep ? cz + dz : Math.floor(mouths[0].z / CHUNK) + Math.sign(dz) * (Math.abs(dz) > 1 ? 1 : 0);
-        const id = chunkId(a, b);
-        if (!this.caves.has(id) && !this.wantCave.includes(id) && !this.forge?.busy.has(jobId({ t: "cave", x: a, z: b }))) this.wantCave.push(id);
+        const id = chunkId(centerX + dx, centerZ + dz);
+        if (this.builtBand.get(id) !== this.band && !this.wantCave.includes(id) && !this.forge?.busy.has(jobId(this.caveJob(id)))) this.wantCave.push(id);
       }
-      this.wantCave.sort((a, b) => span(a, x, z) - span(b, x, z));
+    };
+    if (deep) around(cx, cz, this.detail.near <= 3 ? 3 : 4);
+    else {
+      for (const mouth of this.world.mouths(x, z, 50)) around(Math.floor(mouth.x / CHUNK), Math.floor(mouth.z / CHUNK), 1);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (this.world.mineAt(cx + dx, cz + dz)) around(cx + dx, cz + dz, 1);
+      }
     }
+    this.wantCave.sort((a, b) => span(a, x, z) - span(b, x, z));
     for (const id of this.caves.keys()) if (span(id, x, z) > 6.5 * CHUNK) this.dropCave(id);
     // Lá no fundo não se vê o céu: poupa o aparelho de desenhar a superfície.
-    const under = this.world.caveAt(x, y, z) > 0 && y < CAVE_TOP - 6 && this.world.mouths(x, z, 24).length === 0;
+    const under = y < 0 || (this.world.caveAt(x, y, z) > 0 && y < CAVE_TOP - 6 && this.world.mouths(x, z, 24).length === 0);
     if (under === this.under) return;
     this.under = under;
     for (const o of this.group.children) if (o.userData.cave !== true) o.visible = !under;
@@ -405,11 +440,13 @@ export class Terrain {
       this.group.add(p);
     }
     this.caves.set(id, parts);
+    this.builtBand.set(id, this.band);
   }
 
   private dropCave(id: number) {
     for (const p of this.caves.get(id) ?? []) this.scrap(p);
     this.caves.delete(id);
+    this.builtBand.delete(id);
   }
 
   private scrap(p: THREE.Mesh) {
@@ -630,15 +667,17 @@ function edgeOf(id: number, x: number, z: number) {
 type Shared = SkyUniforms & Record<string, { value: unknown }>;
 
 const isLayer = (list: readonly number[]) => `(${list.map((t) => `vLayer == ${t}.0`).join(" || ")})`;
-const GLOWING = [TEX.lava, TEX.crystal, TEX.window, TEX.darkWindow, TEX.lamp, TEX.rune, TEX.ore, TEX.oreDeep, TEX.cap, TEX.amethyst, TEX.magma];
+const GLOWING = [TEX.lava, TEX.crystal, TEX.window, TEX.darkWindow, TEX.lamp, TEX.rune, TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.cap, TEX.amethyst, TEX.magma, TEX.furnace, TEX.furnaceTop, TEX.holyBark, TEX.abyssBark, TEX.royalMetal, TEX.stained, TEX.rose];
 /** Rocha e terra soltas, que podem girar a textura em cada bloco. */
 const LOOSE = [
   TEX.dirt, TEX.stone, TEX.snow, TEX.mud, TEX.gloom, TEX.gloomRock, TEX.lime, TEX.ash, TEX.basalt, TEX.obsidian,
+  TEX.loam, TEX.peat, TEX.redDirt, TEX.podzol, TEX.quartzite, TEX.pumice, TEX.hail,
   TEX.granite, TEX.diorite, TEX.andesite, TEX.gravel, TEX.riverClay, TEX.bedrock, TEX.amethyst, TEX.magma,
 ];
 /** Chão e obra em que a textura precisa seguir de um bloco ao outro. */
-const STEADY = [TEX.sand, TEX.sandstone, TEX.slate, TEX.path, TEX.cobble, TEX.stoneBrick, TEX.mossBrick, TEX.slateBrick, TEX.sandBrick, TEX.carved, TEX.brick, TEX.darkBrick, TEX.marbleBrick, TEX.clay, TEX.plank, TEX.shelf];
-const SOFT = [TEX.grass, TEX.moss, TEX.grassSide, TEX.holySide, TEX.snowSide, TEX.ore, TEX.oreDeep, TEX.ice];
+const STEADY = [TEX.sand, TEX.sandstone, TEX.slate, TEX.path, TEX.cobble, TEX.stoneBrick, TEX.mossBrick, TEX.slateBrick, TEX.sandBrick, TEX.carved, TEX.brick, TEX.darkBrick, TEX.marbleBrick, TEX.clay, TEX.plank, TEX.shelf,
+  TEX.redSand, TEX.blackSand, TEX.whiteSand, TEX.gneiss, TEX.schist, TEX.onyx, TEX.boards, TEX.furnace, TEX.furnaceTop, TEX.gilt, TEX.royalMetal];
+const SOFT = [TEX.grass, TEX.moss, TEX.grassSide, TEX.holySide, TEX.snowSide, TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.ice];
 /** 2: gira e tem relevo fundo. 1: só relevo fundo. Fração: só a quina marcada. */
 const BLOCKY = `float blocky = ${isLayer(LOOSE)} ? 2.0 : ${isLayer(STEADY)} ? 1.0 : ${isLayer(SOFT)} ? 0.45 : 0.0;`;
 
@@ -708,7 +747,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          float macro = texture2D(uNoise, (vWp.xz + vWp.y * 0.7) * 0.013).g;
          vec3 tone = vTint.rgb * vTint.rgb;
          // Na lateral do capim só a franja leva a cor do bioma; a terra fica como é.
-         bool gem = ${isLayer([TEX.ore, TEX.oreDeep, TEX.cap])};
+         bool gem = ${isLayer([TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.cap])};
          if (gem || ${isLayer([TEX.grassSide, TEX.holySide])}) tone = mix(vec3(1.0), tone, tex.a);
          diffuseColor.rgb = tex.rgb * tone * (0.78 + macro * 0.44);
          vec2 lean = vec2(0.0);

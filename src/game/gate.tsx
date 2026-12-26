@@ -1,3 +1,4 @@
+import { MaterialBook } from "@/game/material-book";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Box, BookOpen, ChevronLeft, Compass, Copy, Dices, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
 import { gameAudio } from "./audio";
@@ -15,7 +16,7 @@ import { shell } from "./shell";
 import { presetNumber } from "./hd-model";
 import { Wordmark } from "./wordmark";
 
-type Screen = "new" | "library" | "same" | "options" | "guide" | Archive;
+type Screen = "materials" | "new" | "library" | "same" | "options" | "guide" | Archive;
 type Props = {
   existing: Save | null; copies: Archive[]; seed: string;
   onSeed: (seed: string) => void; onRestore: (copy: Archive) => void;
@@ -53,6 +54,11 @@ export function Guide({ desk }: { desk: boolean }) {
       "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque duas vezes no manche para rolar."} Esquive no instante do golpe para contra-atacar.</p>
     <h3><MapPinned /> Coleta e construção</h3>
     <p>Chegue perto de árvores ou veios e segure o ataque. Na ferraria da fogueira, use a bancada para fabricar ferramentas. {desk ? "Pressione B para construir. Segure o clique para cavar e use o botão direito para colocar um bloco." : "Toque em Construir, mire e segure Tirar bloco para cavar. O martelo coloca o bloco selecionado."}</p>
+    <p>A mira livre segue a altura da câmera. Para acertar um alvo voando, olhe para cima. Desative a trava para escolher um ângulo livre.</p>
+    <p>Em Mochila, fixe a pá, o machado ou a picareta. O modo automático troca de ferramenta conforme o alvo. Na construção, a barra de quebra mostra a duração do trabalho.</p>
+    <h3><Flame /> Fornalha e plantação</h3>
+    <p>Faça a fornalha na bancada e coloque o bloco. Abra Fabricar por perto, escolha Fundir e recolha o lote quando a brasa virar um ponto dourado. Faça carvão com madeira.</p>
+    <p>Selecione as sementes e use Colocar sobre terra ou grama. Terra arada e água por perto aceleram a safra. Use Quebrar quando o trigo dourar. A colheita devolve sementes. Junte três trigos e um carvão para fazer pão.</p>
     <h3><Waves /> Água e canais</h3>
     <p>{desk ? "Na construção, pressione U. Clique na água para recolher e use o botão direito para despejar." : "Em Construir, escolha Água. Mire no rio e toque em Recolher água. Mire no chão e toque nas ondas para despejar."} Você pode recolher água de rios, lagos e nascentes. Em uma queda, procure a origem da correnteza.</p>
     <p>Para fazer um canal, cave até um rio abaixo da linha da água. Feche a passagem com blocos para secar o trecho sem outra entrada. Segure {desk ? "Espaço" : "Pular"} para subir pela cachoeira.</p>
@@ -71,6 +77,14 @@ export function Guide({ desk }: { desk: boolean }) {
 
 export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onContinue, onModels }: Props) {
   const [screen, show] = useState<Screen | null>(null);
+  useEffect(()=>{
+    if(new URLSearchParams(location.search).get("materiais")==="1"){
+      show("materials");
+      const url=new URL(location.href);
+      url.searchParams.delete("materiais");
+      history.replaceState(history.state,"",url);
+    }
+  },[]);
   const [prefs] = useState(loadPrefs);
   const canUseHD = !!existing && !existing.unborn && !presetNumber(existing.soul);
   const [useHD, setUseHD] = useState(true);
@@ -126,7 +140,7 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
     }
   }
 
-  const titles = { new: "Novo mundo", library: "Meus mundos", same: "Nova alma", guide: "Como jogar", options: "Configurações" };
+  const titles = { materials:"Atlas de materiais", new: "Novo mundo", library: "Meus mundos", same: "Nova alma", guide: "Como jogar", options: "Configurações" };
   return <main className={"nv-gate" + (prefs.steady ? " nv-steady" : "")}>
     <div className="nv-scenery" aria-hidden />
     <div className="nv-embers" aria-hidden>
@@ -138,8 +152,9 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
     </div>
     <div className="nv-tools">
       <button type="button" className="nv-models" onClick={onModels}>
-        <Box aria-hidden="true" size={17}/><span>Testar modelos 3D</span><small>V2.1</small>
+        <Box aria-hidden="true" size={17}/><span>Testar modelos 3D</span><small>V2.2</small>
       </button>
+      <button type="button" className="nv-models nv-materials" aria-label="Atlas de materiais" onClick={()=>show("materials")}><BookOpen size={17}/><span>Blocos</span></button>
       <button type="button" className="nv-icon" aria-label={muted ? "Ativar som" : "Silenciar"} onClick={() => {
         applyOptions(prefs, { muted: !muted }); setMuted(!muted);
         if (muted) gameAudio.ui("confirm");
@@ -168,6 +183,7 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
       </nav>
     </div>
     {screen && <Panel key={typeof screen === "string" ? screen : screen.key} title={typeof screen === "string" ? titles[screen] : "Ativar mundo salvo"} close={close}>
+      {screen === "materials" && <MaterialBook/>}
       {screen === "options" && <Options prefs={prefs} />}
       {screen === "guide" && <Guide desk={desk}/>}
       {screen === "new" && <form onSubmit={e => { e.preventDefault(); if (candidate !== null) onBorn(false); }} className="nv-world">

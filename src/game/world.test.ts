@@ -8,7 +8,7 @@ registerHooks({
     return next(spec.startsWith("@/") ? new URL(`../${spec.slice(2)}.ts`, import.meta.url).href : spec, context);
   },
 });
-const { World, WORLD, MAX_Y, WATER, cellAt, cellKey, chunkId, chunkX, chunkZ, rekey } = await import("./world.ts");
+const { World, WORLD, MIN_Y, MAX_Y, WATER, CAVE_NAME, caveLayer, oreBands, cellAt, cellKey, chunkId, chunkX, chunkZ, rekey } = await import("./world.ts");
 const { work } = await import("./forge.ts");
 
 const FAR = [[-40, -7], [131, -52], [-3000, 4100], [21000, -21000]];
@@ -81,4 +81,155 @@ test("a cópia do mundo que recebe as mudanças monta a mesma malha", () => {
   const [a, b] = [work(main, job), work(twin, job)];
   assert.deepEqual(a.meshes!.solid, b.meshes!.solid);
   assert.ok(a.meshes!.solid!.pos.every((v) => v > -2 && v < 160), "posições contam a partir do pedaço");
+});
+
+const { DEFS, M, ORE_BLOCK } = await import("./blocks.ts");
+const { caveBand } = await import("./mesher.ts");
+const { ORE_IDS } = await import("./ores.ts");
+
+test("subsolo sob demanda mantém chaves antigas e obras nos dois lados de Y zero", () => {
+  const world = new World(9);
+  const x = -319_293, z = 278_454;
+  assert.equal(world.chunk(x >> 4, z >> 4).deep, undefined);
+  const cells = [1, 0, -1, -75, MIN_Y];
+  for (const y of cells) {
+    const key = cellKey(x, y, z);
+    assert(Number.isSafeInteger(key));
+    assert.deepEqual(cellAt(key), [x, y, z]);
+    if (world.cell(x, y, z)) assert.notEqual(world.breakCell(x, y, z), null);
+    assert.equal(world.cell(x, y, z), M.AIR);
+  }
+  assert.equal(world.solid(x, MIN_Y - 1, z), false);
+  assert.equal(world.wall(x, MIN_Y - 2, z), false);
+  assert.equal(world.floorY(x, z, MIN_Y) < MIN_Y, true);
+  assert.equal(world.placeCell(x, MIN_Y - 1, z, 2), false);
+  assert.equal(world.breakCell(x, MIN_Y - 1, z), null);
+  assert.equal(world.placeCell(x, MIN_Y, z, 2), true);
+  const edited = world.exportEdits();
+  world.forget(0, 0, 2);
+  const copy = new World(9);
+  copy.loadEdits(edited.placed, edited.carved);
+  for (const w of [world, copy]) {
+    for (const y of cells) assert.equal(w.cell(x, y, z), y === MIN_Y ? M.STONE : M.AIR);
+    assert.equal(w.breakCell(x, MIN_Y, z), 2);
+    assert.equal(w.cell(x, MIN_Y, z), M.AIR);
+  }
+});
+
+test("as doze camadas têm veios acessíveis e cada bioma tem seu minério", () => {
+  const world = new World(9);
+  const areas = [
+    [530, 616, "verdita"], [190, 770, "brejita"], [839, 811, "kheprita"],
+    [750, 109, "gelaria"], [100, 461, "umbrita"], [873, 422, "solarita"], [275, 155, "infernita"],
+  ] as const;
+  const observed = new Set<string>();
+  const levels = new Set<number>();
+  for (const [x, z, ore] of areas) {
+    const veins = world.veinsNear(x, z, 32);
+    const v = veins.find((v) => v.ore === ore);
+    assert.ok(v, ore);
+    assert.equal(world.cell(v.x, v.y, v.z), M.AIR);
+    assert.equal(world.cell(v.x, v.y + 1, v.z), M.AIR);
+    assert(world.veinsNear(x, z, 32, v.y).some((match) => match.id === v.id));
+    assert(world.veinsNear(x, z, 32, -200).every((match) => Math.abs(match.y + 200) <= 32));
+    for (const vein of veins) {
+      observed.add(vein.ore);
+      levels.add(caveLayer(vein.y));
+    }
+  }
+  assert.deepEqual(observed, new Set(ORE_IDS));
+  for (const ore of ORE_IDS) assert(oreBands(ORE_BLOCK[ore]).length, ore);
+  assert.equal(CAVE_NAME.length, 13);
+  assert.equal(levels.size, 13);
+});
+
+test("o último poço dá para o vazio, sem rocha indestrutível ou piso invisível", () => {
+  const w = new World(9);
+  const x = 528, y = -207, z = 562;
+  for (let i = y; i >= MIN_Y - 2; i--) {
+    assert.equal(w.solid(x, i, z), false);
+    assert.equal(w.wall(x, i, z), false);
+  }
+  assert(w.floorY(x, z, y) < MIN_Y);
+  assert.equal(caveLayer(y), 12);
+  const chunk = w.chunk(x >> 4, z >> 4);
+  assert(!chunk.vox.includes(M.BEDROCK));
+  assert(!w.deepCells(chunk).includes(M.BEDROCK));
+});
+
+test("a malha móvel cobre a mina de ponta a ponta e coincide após descarte de pedaços", () => {
+  const w = new World(9);
+  const copy = new World(9);
+  const x = -173, z = -308;
+  const cx = x >> 4, cz = z >> 4;
+  w.onEdit = (e) => copy.apply(e);
+  for (let y = 49; y >= MIN_Y; y--) {
+    if (w.cell(x, y, z)) assert.notEqual(w.breakCell(x, y, z), null);
+  }
+  assert.equal(w.floorY(x, z, 49) < MIN_Y, true);
+  const slices = [...new Set(Array.from({ length: 50 - MIN_Y }, (_, i) => caveBand(49 - i)))];
+  const walls = new Set<number>();
+  for (const band of slices) {
+    const job = { t: "cave", x: cx, z: cz, band } as const;
+    const mesh = work(w, job).meshes!.solid!;
+    assert(mesh && mesh.pos.every(Number.isFinite));
+    const lo = band, hi = Math.min(band + 80, 50);
+    for (let j = 0; j < mesh.pos.length; j += 3) {
+      const y = mesh.pos[j + 1];
+      assert(y >= lo && y <= hi);
+      walls.add(y);
+    }
+    if (band === MIN_Y) {
+      copy.forget(0, 0, 2);
+      assert.deepEqual(work(copy, job).meshes!.solid, mesh);
+    }
+  }
+  assert(walls.has(MIN_Y));
+  assert(walls.has(-1) && walls.has(0) && walls.has(1));
+});
+
+test("a árvore informa porte, espécie e raiz para o corte e preserva troncos colocados", () => {
+  const w = new World(9);
+  const tree = w.treeOf(532, 65, 623);
+  assert(tree && tree.h === 11 && tree.kind === 3 && tree.log === M.LOG);
+  assert.deepEqual([tree.x, tree.y, tree.z], [532, 65, 623]);
+  const log = DEFS[M.LOG].drop;
+  const { x, y, z } = tree;
+  assert.equal(w.breakCell(x, y, z), log);
+  assert.ok(w.placeCell(x, y, z, log));
+  assert.equal(w.treeOf(x, y, z), null);
+  w.fell(tree.id, true);
+  assert.equal(w.cell(x, y, z), M.LOG);
+  assert.equal(w.treeAt(x, z), null);
+});
+
+test("cavar sob os pés com X e Z negativos atravessa a cota zero de um em um", async () => {
+  const { traceBlock } = await import("./block-target.ts");
+  const w = new World(9), x = -335, z = -115;
+  for (let y = 4; y >= 2; y--) if (w.solid(x, y, z)) w.breakCell(x, y, z);
+  for (const y of [1, 0, -1]) {
+    const feet = w.floorY(x + 0.5, z + 0.5, y + 1, true);
+    assert.equal(feet, y + 1);
+    const eye = { x: x + 0.5, y: feet + 1.6, z: z + 0.5 };
+    const target = traceBlock(eye, { x: 0, y: -1, z: 0 }, 0.1, 4, (a,b,c) => w.solid(a,b,c));
+    assert.deepEqual(target?.hit, { x, y, z });
+    assert.deepEqual(target?.face, { x, y: y + 1, z });
+    assert.notEqual(w.breakCell(x, y, z), null);
+    assert.equal(w.floorY(x + 0.5, z + 0.5, y + 1, true), y);
+  }
+});
+
+test("plantar em terra arada troca a espiga decorativa pelo cultivo sem criar uma colisão", () => {
+  const w = new World(9), copy = new World(9);
+  w.onEdit = (e) => copy.apply(e);
+  const x = 325, y = 64, z = 409, key = cellKey(x, y, z);
+  const job = { t: "near", x: x >> 4, z: z >> 4, lush: 1 } as const;
+  const count = () => work(copy, job).meshes!.grass?.pos.length ?? 0;
+  assert.equal(w.cell(x, y, z), M.SOIL);
+  const before = count();
+  w.setCrop(key, true);
+  assert(!w.solid(x, y + 1, z));
+  assert(count() < before);
+  w.setCrop(key, false);
+  assert.equal(count(), before);
 });

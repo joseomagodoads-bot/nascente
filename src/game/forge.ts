@@ -11,7 +11,7 @@ export type Job =
   | { t: "near"; x: number; z: number; lush: number }
   /** Só os blocos do pedaço, para quem anda por ali sem ser visto de perto. */
   | { t: "data"; x: number; z: number }
-  | { t: "cave"; x: number; z: number }
+  | { t: "cave"; x: number; z: number; band?: number }
   /** Quadro do horizonte, com o retrato do mapa. */
   | { t: "far"; x: number; z: number }
   | { t: "map"; x: number; z: number }
@@ -21,7 +21,7 @@ export type Made = { job: Job; chunk?: Chunk; meshes?: ChunkMeshes; mesh?: Mesh 
 
 /** O que o lado de lá recebe. `n` conta as mudanças já enviadas. */
 export type Order =
-  | { t: "start"; seed: number; useLandmarks: boolean; placed: { k: number; t: number }[]; carved: number[]; felled: number[] }
+  | { t: "start"; seed: number; useLandmarks: boolean; placed: { k: number; t: number }[]; carved: number[]; felled: number[]; crops: number[] }
   | { t: "edit"; edits: Edit[]; n: number }
   | { t: "forget"; x: number; z: number; keep: number }
   | { t: "job"; job: Job };
@@ -36,14 +36,14 @@ export function work(world: World, job: Job): Made {
   if (job.t === "data") return { job, chunk: world.chunk(x, z) };
   if (job.t === "cave") {
     const chunk = world.chunk(x, z);
-    return { job, chunk, meshes: meshChunk(world, chunk, true) };
+    return { job, chunk, meshes: meshChunk(world, chunk, true, 1, job.band) };
   }
   if (job.t === "site") return { job, mesh: meshSite(world, x) };
   const paint = paintTile(world, x, z);
   return job.t === "map" ? { job, paint } : { job, paint, mesh: meshFar(world, x, z) };
 }
 
-export const jobId = (j: Job) => `${j.t}${j.x},${j.z}`;
+export const jobId = (j: Job) => `${j.t}${j.x},${j.z}${j.t === "cave" ? ":" + (j.band ?? 1) : ""}`;
 
 /** Manda trabalho e recolhe o que ficou pronto. */
 export class Forge {
@@ -70,7 +70,7 @@ export class Forge {
       crew.onerror = () => this.solo();
       const { placed, carved } = world.exportEdits();
       this.crew = crew;
-      this.send({ t: "start", seed: world.seed, useLandmarks: world.useLandmarks, placed, carved, felled: [...world.felled] });
+      this.send({ t: "start", seed: world.seed, useLandmarks: world.useLandmarks, placed, carved, felled: [...world.felled], crops: [...world.crops] });
       world.onEdit = (e) => this.edits.push(e);
     } catch {
       this.solo();

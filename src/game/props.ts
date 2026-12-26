@@ -157,7 +157,7 @@ export function makeMarker(cloth: number): THREE.Group {
   return g;
 }
 
-const BARK: Record<number, number> = { [M.LOG]: 0x6a4a2c, [M.DARKLOG]: 0x41332f, [M.DEADLOG]: 0x7d705c, [M.BIRCH]: 0xc9c2b2, [M.CACTUS]: 0x4e7a3a };
+const BARK: Record<number, number> = { [M.HOLYLOG]:0xe4b967,[M.ABYSSLOG]:0x5a2038,[M.PINELOG]:0x634032,[M.MANGROVE]:0x673d23, [M.LOG]: 0x6a4a2c, [M.DARKLOG]: 0x41332f, [M.DEADLOG]: 0x7d705c, [M.BIRCH]: 0xc9c2b2, [M.CACTUS]: 0x4e7a3a };
 const CROWN: Record<number, number> = {
   [M.LEAF]: 0x4c7a34, [M.NEEDLE]: 0x35563a, [M.SNOWNEEDLE]: 0x86a596, [M.DARKLEAF]: 0x4a2a55, [M.GOLDLEAF]: 0xd8a63c, [M.SWAMPLEAF]: 0x4d5c30,
 };

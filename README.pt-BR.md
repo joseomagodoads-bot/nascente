@@ -6,6 +6,21 @@ Para jogar sem instalação, abra `Nascente.html` no Chrome ou Edge com WebGL 2.
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Construção e Limiar Dourado, versão 2.2
+
+Abra **Blocos** no menu inicial ou acrescente `?materiais=1` ao endereço do jogo. No Atlas, procure **ferro** para ver a profundidade e a picareta exigida. Procure **fornalha** para ver a receita. O Atlas também fica na mochila.
+
+1. **Teste a mira.** Solte a trava de alvo, aponte para cima e dispare uma flecha. Repita mirando para baixo. A assistência dá prioridade à criatura na mira. Golpes de alcance curto continuam dependendo da distância até o corpo do alvo.
+2. **Escolha a ferramenta.** Na bancada junto à fogueira, faça uma picareta de pedra com duas pedras e duas madeiras. Extraia cobre e faça uma picareta de cobre para conseguir ferro. Na mochila, toque na pá para fixá-la e tente cavar terra e depois pedra. Selecione a picareta para continuar ou escolha **Automático** para trocar de ferramenta conforme o bloco.
+3. **Corte uma árvore.** Compare um tronco fino com um tronco de seção 2 × 2. A altura, a espessura, a dureza e o machado alteram o tempo até a queda. Serre os troncos para obter tábuas.
+4. **Acenda a fornalha.** Na bancada, use oito pedras e uma madeira. Selecione a fornalha na mochila e coloque-a em terreno livre fora da área protegida. Perto dela, abra **Fabricar → Fundir**, escolha uma receita e recolha o lote quando ficar pronto. Recolha o conteúdo antes de desmontar a fornalha.
+5. **Plante trigo.** Selecione sementes e plante sobre terra ou grama. Sem água, o trigo amadurece em 120 segundos na terra comum e em 60 segundos na terra arada. Com água próxima no plantio, a terra arada leva 36 segundos. Use a ação de quebrar na base do trigo dourado para receber dois trigos e duas sementes. Asse três trigos com um carvão para obter dois pães. Tanto o cultivo como a fornalha continuam contando o tempo com a partida fechada.
+6. **Explore em segurança.** As 12 camadas de cavernas chegam a Y −224. O Limiar Dourado reflete o relevo e exibe uma floresta ao fundo. O reflexo não tem colisão. Cair pelo vão mata o personagem.
+
+O catálogo tem 20 minérios e oito níveis de ferramentas. Os índices do inventário antigo foram mantidos. O jogo dá três sementes e três blocos de terra arada ao criar um mundo ou abrir pela primeira vez uma mochila anterior a esta versão.
+
+Referências técnicas consultadas para trabalhar com regiões de terreno e o tempo da fornalha incluem [Godot Voxel](https://github.com/Zylann/godot_voxel) e [a fornalha do Luanti](https://github.com/luanti-org/minetest_game/blob/master/mods/default/furnace.lua). A implementação de Nascente usa TypeScript e Three.js.
+
 ## Elenco 3D, versão 2.1
 
 Abra **Testar modelos 3D** no menu ou use `?modelos=1` para girar os 30 heróis, a Lia e a Celestial sem abrir uma partida. A Lia aparece no acampamento e a Celestial é uma inimiga do bioma Sagrado.
@@ -98,7 +113,7 @@ Para verificar o terreno com Node 24, use `node --test src/game/*.test.ts` e `no
 - `src/game/quality.ts` e `pace.ts`: quatro níveis de qualidade e a escada que sobe e desce sozinha. Dá para fixar um nível e ligar o medidor de FPS no Menu.
 - `src/game/water.ts` e `swim.ts`: a superfície vista dos dois lados, marolas, raios de luz, nado, mergulho e fôlego. `World.isWater` diz onde há água, e buraco cavado ao lado dela inunda.
 - `src/game/structures.ts`: as três grandes construções (`SITES`) e as mini construções sorteadas (`MINIS`). Mudar `x`/`z` em `SITES` leva junto terreno, bioma e marcador do mapa.
-- Embaixo da terra há três camadas de cavernas, ligadas por poços com rampa. As bocas aparecem no mapa como arcos escuros. `ORES` em `blocks.ts` lista os minérios, e `pickOre` em `world.ts` diz em que camada e bioma cada um nasce.
+- As 12 camadas de cavernas estão em `src/game/world.ts`. O Atlas consulta as faixas de profundidade em `oreBands`. A lista de minérios está em `src/game/ores.ts`. O reflexo do Limiar Dourado está em `src/game/depths-view.ts` e não grava blocos no mapa.
 - `src/game/blocks.ts` e `src/game/textures.ts`: materiais e texturas, pintadas por código. O alfa de cada textura guarda a altura do relevo, menos nas de `MASKED`, em que marca onde entra a cor. A ordem de `BLOCKS` e `PLACED` está nos saves: bloco novo entra sempre no fim.
 - `src/game/mesher.ts`: a luz do céu e a de cada lâmpada se espalham célula a célula, então param em parede e contornam quina.
 - `src/game/flow.ts`: água que corre. `World.springsNear` diz onde há nascente, e `pour` calcula por onde a água desce e se espalha. As que o jogador despeja ficam no save.

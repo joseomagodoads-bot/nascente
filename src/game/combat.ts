@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { beamHits, bodyDistance, chestY, facing, inArc, type AttackAim } from "./combat-aim";
+import { traceBlock } from "./block-target";
 import { Arts, FORMS, type Hit, type Src } from "@/game/arts";
 import { makeAlly, type AllyBody } from "@/game/allies";
 import type { AudioBus } from "@/game/audio";
@@ -40,6 +42,7 @@ export type Host = {
   pace: () => number;
   hurtMob: (m: Mob, dmg: number, kx: number, kz: number, basic?: boolean, heavy?: boolean) => number;
   canReach: (m: Mob) => boolean;
+  aim: (range: number) => AttackAim;
   pushMob: (m: Mob, dx: number, dz: number) => void;
   slide: (dx: number, dz: number) => void;
   floor: (x: number, z: number, y: number) => number;
@@ -286,14 +289,17 @@ export class Combat {
   }
 
   /** O golpe básico passa: corta em volta ou solta o tiro. */
-  land(i: number, aim: { fx: number; fz: number; dist: number; x: number; z: number } | null = null, strength = 1) {
+  land(i: number, aim: AttackAim | null = null, strength = 1) {
     const { p, vfx } = this.h;
     const b = this.basic;
-    const fx = -Math.sin(p.yaw);
-    const fz = -Math.cos(p.yaw);
+    const fx = aim?.fx ?? -Math.sin(p.yaw);
+    const fz = aim?.fz ?? -Math.cos(p.yaw);
     let mul = b.mul[i % b.mul.length] * (this.faint ? 0.55 : 1) * strength;
-    const aimed = aim !== null && aim.dist < 20 && aim.fx * fx + aim.fz * fz > 0.2;
-    const src: Src = { power: this.basePower(), dom: false, ult: false, hue: this.cls.hue, fx: aimed ? aim.fx : fx, fz: aimed ? aim.fz : fz, ax: aim?.x ?? 0, az: aim?.z ?? 0, aimed, charged: strength > 2 };
+    const src: Src = {
+      power: this.basePower(), dom: false, ult: false, hue: this.cls.hue, fx, fz,
+      pitch: aim?.pitch, ax: aim?.x ?? 0, ay: aim?.y, az: aim?.z ?? 0,
+      target: aim?.target, aimed: aim?.target !== undefined, charged: strength > 2,
+    };
     if (this.enchanted > 0) {
       this.enchanted--;
       mul *= 1.7;
@@ -301,7 +307,7 @@ export class Combat {
     }
     if (b.shot) return this.shootBasic(src, mul, i);
     const last = i === b.clips.length - 1;
-    vfx.slash(p.x, p.y, p.z, p.yaw, b.range, src.hue, b.look ?? (b.arc <= -0.9 ? "spin" : b.arc > 0.75 ? "thrust" : "arc"), i % 2 === 1, 0.2);
+    vfx.slash(p.x, p.y, p.z, Math.atan2(-fx,-fz), b.range, src.hue, b.look ?? (b.arc <= -0.9 ? "spin" : b.arc > 0.75 ? "thrust" : "arc"), i % 2 === 1, 0.2, src.pitch);
     const blow = this.cls.id === "guerreiro" && this.pips >= 3;
     if (blow) {
       mul *= 2;
@@ -309,8 +315,7 @@ export class Combat {
       vfx.ring(p.x + fx, p.y, p.z + fz, 2.4, this.cls.hue, 0.35);
     }
     let n = 0;
-    for (const m of this.inside(p.x, p.z, b.range, b.arc, fx, fz)) {
-      if (!this.h.canReach(m)) continue;
+    for (const m of this.blade(p, src, b.range, b.arc)) {
       this.strike(m, src, mul * (n > 2 ? 0.7 : 1), { basic: true, first: n === 0, st: blow ? "stun" : b.st, t: blow ? 1 : undefined });
       n++;
     }
@@ -353,14 +358,14 @@ export class Combat {
   // ---- dons
 
   /** Começa o dom. Devolve false para o botão continuar guardado mais um instante. */
-  begin(i: number, aim: { fx: number; fz: number; dist: number; x: number; z: number }): boolean {
+  begin(i: number, aim: AttackAim): boolean {
     const { p, vfx } = this.h;
     const dom = this.doms[i];
     if (this.again(i)) return this.follow(dom, aim);
     const finisher = dom.acts.find(a => a.k === "execute");
     if (finisher) {
       const range = Math.max(finisher.r ?? 3.5, dom.acts.find(a => a.k === "blink")?.d ?? 0);
-      if (!this.inside(p.x,p.z,range,-1,aim.fx,aim.fz).some(m=>this.h.canReach(m))) {
+      if (!this.blade(p, aim, range, -1).length) {
         this.h.say(`Sem alvo livre a ${range.toLocaleString("pt-BR")} blocos.`);
         return true;
       }
@@ -407,8 +412,8 @@ export class Combat {
       } else if (this.lastDom !== i) this.gainPip(1);
     } else if (id === "druida") this.bloom();
     this.lastDom = i;
-    const aimed = aim.dist < 12;
-    const src: Src = { power, dom: true, ult, hue: this.cls.hue, fx: aim.fx, fz: aim.fz, ax: aim.x, az: aim.z, aimed };
+    const aimed = aim.target !== undefined && aim.dist < 12;
+    const src: Src = { power, dom: true, ult, hue: this.cls.hue, fx: aim.fx, fz: aim.fz, pitch: aim.pitch, ax: aim.x, ay: aim.y, az: aim.z, target: aim.target, aimed };
     this.h.playClip(dom.clip, dom.dur);
     this.h.audio.cast(ult);
     this.run = { acts: dom.acts, next: 0, src };
@@ -431,10 +436,10 @@ export class Combat {
   }
 
   /** A etapa seguinte sai de graça, mirada de novo. */
-  private follow(dom: Dom, aim: { fx: number; fz: number; dist: number; x: number; z: number }) {
+  private follow(dom: Dom, aim: AttackAim) {
     const c = this.stages!;
     const step = dom.next![c.stage++];
-    const src: Src = { ...c.src, fx: aim.fx, fz: aim.fz, ax: aim.x, az: aim.z, aimed: aim.dist < 12 };
+    const src: Src = { ...c.src, fx: aim.fx, fz: aim.fz, pitch: aim.pitch, ax: aim.x, ay: aim.y, az: aim.z, target: aim.target, aimed: aim.target !== undefined && aim.dist < 12 };
     this.h.playClip(step.clip, step.dur);
     this.h.audio.cast(false);
     this.run = { acts: step.acts, next: 0, src };
@@ -474,11 +479,11 @@ export class Combat {
     }
     const cy = this.h.floor(cx, cz, p.y);
     const hue = a.hue ?? src.hue;
-    if (a.k !== "zone") vfx.act(a, { x: ox, y: oy, z: oz, yaw: Math.atan2(-fx, -fz), hue: src.hue, hero: this.h.hero(), ax: area ? cx : undefined, az: area ? cz : undefined, floor: (x, z) => this.h.floor(x, z, p.y), flip: this.flip });
+    if (a.k !== "zone" && a.k !== "beam") vfx.act(a, { x: ox, y: oy, z: oz, pitch: src.pitch, getPitch: a.k === "breath" ? () => src.pitch ?? 0 : undefined, yaw: Math.atan2(-fx, -fz), hue: src.hue, hero: this.h.hero(), ax: area ? cx : undefined, az: area ? cz : undefined, floor: (x, z) => this.h.floor(x, z, p.y), flip: this.flip });
     if (src.ult && m > 1) this.h.shake(0.34);
     switch (a.k) {
       case "cut": {
-        const hits = this.inside(ox, oz, a.r ?? 3, a.s ?? 0.1, fx, fz);
+        const hits = this.blade({x:ox,y:oy,z:oz}, src, a.r ?? 3, a.s ?? 0.1);
         for (const o of hits) this.strike(o, src, m, a);
         if (hits.length) {
           this.h.freezeFrame(src.ult ? 0.06 : 0.04);
@@ -495,8 +500,8 @@ export class Combat {
         break;
       }
       case "execute": {
-        const hits = this.inside(p.x, p.z, a.r ?? 3.5, a.look === "spin" ? -1 : 0, fx, fz).sort((x, y) => x.hp / x.max - y.hp / y.max).slice(0, a.n ?? 1);
-        for (const o of hits) if (this.h.canReach(o)) this.strike(o, src, m * (o.hp / o.max < 0.4 ? 2 : 1), a);
+        const hits = this.blade(p, src, a.r ?? 3.5, a.look === "spin" ? -1 : 0).sort((x, y) => x.hp / x.max - y.hp / y.max).slice(0, a.n ?? 1);
+        for (const o of hits) this.strike(o, src, m * (o.hp / o.max < 0.4 ? 2 : 1), a);
         if (hits.length) {
           this.h.freezeFrame(0.09);
           this.h.shake(0.3);
@@ -507,14 +512,20 @@ export class Combat {
         this.shoot(a, src, false, from);
         break;
       case "beam": {
-        const len = a.r ?? 8;
+        // O desenho e o teste de acerto percorrem o mesmo raio 3D.
+        const from = new THREE.Vector3(ox, oy + 1.1, oz);
+        const dir = facing(src);
+        let len = a.r ?? 8;
+        const stop = traceBlock(from, dir, 0, len, this.h.solid);
+        if (stop) {
+          const c = stop.hit;
+          const edge = (x:number, dx:number, i:number) => dx ? (i + (dx < 0 ? 1 : 0) - x) / dx : -Infinity;
+          len = Math.max(0,edge(ox,dir.x,c.x),edge(from.y,dir.y,c.y),edge(oz,dir.z,c.z));
+        }
+        vfx.beam(from,new THREE.Vector3(dir.x,dir.y,dir.z),len,.26,hue);
         for (const o of this.h.mobs) {
-          if (!o.alive || o.team !== "wild" || Math.abs(o.y - p.y) > 2.6) continue;
-          const dx = o.x - p.x;
-          const dz = o.z - p.z;
-          const along = dx * fx + dz * fz;
-          if (along < -0.4 || along > len || Math.abs(dx * fz - dz * fx) > 0.75 + o.scale * 0.3) continue;
-          this.strike(o, src, m, a);
+          if (o.alive && o.team === "wild" && beamHits(from,dir,len,o) && this.h.canReach(o))
+            this.strike(o, src, m, a);
         }
         break;
       }
@@ -682,7 +693,11 @@ export class Combat {
 
   // ---- acertar
 
-  /** Monstros vivos no raio, dentro do ângulo. Quem está colado sempre conta. */
+  private blade(p: {x:number;y:number;z:number}, src: {fx:number;fz:number;pitch?:number}, r: number, arc: number) {
+    return this.h.mobs.filter(m => m.alive && m.team === "wild" && inArc(p,src,r,arc,m) && this.h.canReach(m));
+  }
+
+  /** Áreas no chão, mantidas separadas dos ataques direcionais. */
   private inside(x: number, z: number, r: number, dot: number, fx: number, fz: number) {
     return this.h.mobs.filter((m) => {
       if (!m.alive || m.team !== "wild" || Math.abs(m.y - this.h.p.y) > 3) return false;
@@ -864,21 +879,22 @@ export class Combat {
     let first = true;
     for (let i = 0; i < (a.n ?? 3); i++) {
       let best: Mob | null = null;
-      let bd = i === 0 ? (a.r ?? 9) : 5.5;
+      const length = i === 0 ? a.r ?? 9 : 5.5;
+      const origin = i ? from : new THREE.Vector3(p.x,p.y+1.1,p.z);
+      const dir = facing(src);
+      let bd = Infinity;
       for (const m of this.h.mobs) {
-        if (!m.alive || m.team !== "wild" || seen.has(m.id) || Math.abs(m.y - p.y) > 4) continue;
-        const dx = m.x - (i ? from.x : p.x);
-        const dz = m.z - (i ? from.z : p.z);
-        const d = Math.hypot(dx, dz);
-        if (i === 0 && d > 1.5 && (dx * src.fx + dz * src.fz) / d < 0.3) continue;
-        if (d < bd) {
-          bd = d;
+        if (!m.alive || m.team !== "wild" || seen.has(m.id)) continue;
+        const d = bodyDistance(origin,m);
+        if (d > length || (!i && !beamHits(origin,dir,length,m,.88)) || !this.h.canReach(m)) continue;
+        const score = !i && m.id === src.target ? -1 : d;
+        if (score < bd) {
+          bd = score;
           best = m;
         }
       }
       if (!best) {
-        // Sem ninguém perto, o raio estala no ar.
-        if (i === 0) vfx.bolt(from, new THREE.Vector3(p.x + src.fx * 5, p.y + 0.6, p.z + src.fz * 5), hue, 0.1);
+        if (i === 0) vfx.bolt(from, origin.addScaledVector(new THREE.Vector3(dir.x,dir.y,dir.z),5), hue, 0.1);
         break;
       }
       seen.add(best.id);
@@ -903,26 +919,26 @@ export class Combat {
     const ox = at?.x ?? p.x + Math.max(-0.7, Math.min(0.7, from.x - p.x));
     const oz = at?.z ?? p.z + Math.max(-0.7, Math.min(0.7, from.z - p.z));
     const oy = at ? this.h.floor(at.x, at.z, p.y + 0.6) + 0.9 : Math.max(p.y + 0.7, Math.min(p.y + 2, from.y));
-    const gap = src.aimed ? Math.hypot(src.ax - ox, src.az - oz) : 9;
-    const prey = src.aimed ? this.h.mobs.find((m) => m.alive && Math.hypot(m.x - src.ax, m.z - src.az) < 0.8) : undefined;
-    const ty = prey ? prey.y + prey.alt + prey.crown * prey.scale * 0.5 : p.y + 1;
+    // Identidade e altura impedem que um inimigo no solo roube o disparo
+    // de outro voando logo acima dele. O leque gira em torno da mesma mira.
+    const prey = src.aimed ? this.h.mobs.find(m => m.alive && m.team === "wild" && m.id === src.target) : undefined;
+    const dx = (prey?.x ?? src.ax) - ox;
+    const dz = (prey?.z ?? src.az) - oz;
+    const dy = (prey ? chestY(prey) : src.ay ?? oy) - oy;
+    const flat = Math.hypot(dx,dz);
+    const direction = src.aimed ? {
+      fx: flat > 1e-6 ? dx/flat : src.fx, fz: flat > 1e-6 ? dz/flat : src.fz,
+      pitch: Math.atan2(dy,flat),
+    } : src;
+    const g = shape === "flask" || shape === "net" ? 14 : 0;
+    const time = Math.max(.15, (src.aimed ? Math.min(11,Math.hypot(flat,dy)) : 9) / v);
     if (basic && !at) vfx.spark(from.x, from.y, from.z, src.hue, 0.7, 0.14);
     for (let i = 0; i < n; i++) {
       if (this.bolts.length > 44) return;
-      const w = Math.atan2(src.fx, src.fz) + (i - (n - 1) / 2) * (a.s ?? 0.16);
-      let dx = Math.sin(w);
-      let dz = Math.cos(w);
-      if (src.aimed && n === 1) {
-        const l = gap || 1;
-        dx = (src.ax - ox) / l;
-        dz = (src.az - oz) / l;
-      }
-      const lob = shape === "flask" || shape === "net";
-      const time = Math.max(0.2, Math.min(gap, 11) / v);
-      const g = lob ? 14 : 0;
+      const d = facing(direction,(i - (n - 1) / 2) * (a.s ?? .16));
       this.bolts.push({
-        x: ox, y: oy, z: oz, vx: dx * v, vz: dz * v,
-        vy: lob ? (ty - 0.4 - oy) / time + (g * time) / 2 : ((ty - oy) / Math.max(1.5, gap)) * v,
+        x: ox, y: oy, z: oz, vx: d.x * v, vz: d.z * v,
+        vy: d.y * v + (g * time) / 2,
         g, life: a.t && (a.back || shape === "axe") ? a.t * 2 : basic ? this.basic.range / v + 0.25 : 1.15, dmg: a.m ?? 1,
         r: (a.r ?? 0.42) + (shape === "crescent" ? 0.35 : 0), hits: new Set(), pierce: !!a.pierce, home: !!a.home, back: !!a.back || shape === "axe", jumps: a.jump ?? 0,
         act: a, src, shot: vfx.shot(shape, a.hue ?? src.hue, a.boom && a.boom > 2 ? 1.35 : 1), basic,
@@ -935,26 +951,27 @@ export class Combat {
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const b = this.bolts[i];
       b.life -= dt;
-      const v = Math.hypot(b.vx, b.vz) || 1;
+      const speed = Math.hypot(b.vx,b.vy,b.vz) || 1;
       if (b.back && b.life < (b.act.t ?? 0.7)) {
         // O machado volta para a mão e pode acertar de novo.
         if (b.dmg > 0 && b.hits.size && !b.hits.has(-1)) b.hits.clear();
         b.hits.add(-1);
-        const dx = p.x - b.x;
-        const dz = p.z - b.z;
-        const l = Math.hypot(dx, dz) || 1;
-        b.vx = (dx / l) * v;
-        b.vz = (dz / l) * v;
-        b.vy = (p.y + 1 - b.y) * 4;
+        const dx = p.x - b.x, dy = p.y + 1 - b.y, dz = p.z - b.z;
+        const l = Math.hypot(dx,dy,dz);
         if (l < 0.8) b.life = 0;
+        const gain = speed / Math.max(.001,l);
+        b.vx = dx * gain;
+        b.vy = dy * gain;
+        b.vz = dz * gain;
       } else if (b.home) {
-        const m = this.nearest(b.x, b.z, 9, b.hits);
+        const m = this.nextBoltTarget(b, 9, true);
         if (m) {
-          const l = Math.hypot(m.x - b.x, m.z - b.z) || 1;
+          const dx = m.x - b.x, dy = chestY(m) - b.y, dz = m.z - b.z;
+          const gain = speed / Math.max(.001,Math.hypot(dx,dy,dz));
           const k = Math.min(1, dt * 9);
-          b.vx += (((m.x - b.x) / l) * v - b.vx) * k;
-          b.vz += (((m.z - b.z) / l) * v - b.vz) * k;
-          b.vy += ((m.y + 0.9 - b.y) * 5 - b.vy) * k;
+          b.vx += (dx*gain - b.vx)*k;
+          b.vy += (dy*gain - b.vy)*k;
+          b.vz += (dz*gain - b.vz)*k;
         }
       }
       b.vy -= b.g * dt;
@@ -966,7 +983,7 @@ export class Combat {
       let end = b.life <= 0 || (!b.back && this.h.solid(b.x, b.y, b.z));
       for (const m of this.h.mobs) {
         if (end || !m.alive || m.team !== "wild" || b.hits.has(m.id)) continue;
-        if (Math.hypot(m.x - b.x, m.z - b.z) > b.r + m.scale * 0.35 || b.y < m.y - 0.4 || b.y > m.y + m.alt + m.crown * m.scale + 0.6) continue;
+        if (Math.hypot(m.x - b.x, m.z - b.z) > b.r + m.scale * 0.35 || b.y < m.y + m.alt - 0.4 || b.y > m.y + m.alt + m.crown * m.scale + 0.6) continue;
         const first = b.hits.size === 0;
         b.hits.add(m.id);
         if (!b.act.boom) {
@@ -981,25 +998,41 @@ export class Combat {
       if (!end) continue;
       if (b.act.boom) this.explode(b);
       if (b.act.plant) this.arts.plant(b.x, this.h.floor(b.x, b.z, p.y + 0.8), b.z, b.src.hue, b.shot.shape);
-      if (b.act.then && !(b.act.fuse && b.hits.size)) for (const a of b.act.then) this.doAct(a, { ...b.src, fx: b.vx / v, fz: b.vz / v, aimed: false }, b);
+      if (b.act.then && !(b.act.fuse && b.hits.size)) {
+        const flat = Math.hypot(b.vx,b.vz);
+        for (const a of b.act.then) this.doAct(a, { ...b.src, fx: flat ? b.vx/flat : b.src.fx, fz: flat ? b.vz/flat : b.src.fz,
+          pitch: Math.atan2(b.vy,flat), target:undefined, aimed: false }, b);
+      }
       vfx.endShot(b.shot, !b.back);
       this.bolts.splice(i, 1);
     }
   }
 
+  private nextBoltTarget(b: Bolt, range: number, forward: boolean) {
+    let best: Mob | null = null;
+    const speed = Math.hypot(b.vx,b.vy,b.vz);
+    for (const m of this.h.mobs) {
+      if (!m.alive || m.team !== "wild" || b.hits.has(m.id)) continue;
+      const x=m.x-b.x, y=chestY(m)-b.y, z=m.z-b.z;
+      const d=Math.hypot(x,y,z);
+      if (d>=range || (forward && x*b.vx + y*b.vy + z*b.vz < .45 * d * speed)) continue;
+      range=d;
+      best=m;
+    }
+    return best;
+  }
+
   /** Pula para o próximo que ainda não apanhou. */
   private bounce(b: Bolt) {
-    const m = this.nearest(b.x, b.z, 8, b.hits);
+    const m = this.nextBoltTarget(b, 8, false);
     if (!m) return false;
     b.jumps--;
     if (b.act.boom) this.explode(b);
-    const v = Math.hypot(b.vx, b.vz) || 1;
-    const dx = m.x - b.x;
-    const dz = m.z - b.z;
-    const l = Math.hypot(dx, dz) || 1;
-    b.vx = (dx / l) * v;
-    b.vz = (dz / l) * v;
-    b.vy = ((m.y + 0.9 - b.y) / l) * v;
+    const dx=m.x-b.x, dy=chestY(m)-b.y, dz=m.z-b.z;
+    const gain=Math.hypot(b.vx,b.vy,b.vz) / Math.max(.001,Math.hypot(dx,dy,dz));
+    b.vx = dx * gain;
+    b.vz = dz * gain;
+    b.vy = dy * gain;
     b.life = 1;
     this.h.vfx.spark(b.x, b.y, b.z, b.src.hue, 1.4, 0.18);
     return true;
@@ -1021,18 +1054,21 @@ export class Combat {
     const { vfx } = this.h;
     const r = b.act.boom!;
     const hue = b.act.hue ?? b.src.hue;
-    const y = this.h.floor(b.x, b.z, b.y + 0.5);
+    const y = b.y;
     vfx.ring(b.x, y, b.z, r, hue, 0.4);
     vfx.flash(b.x, y, b.z, hue, r > 2 ? 1 : 0.5);
     vfx.bursts.emit(b.x, y + 0.3, b.z, { n: r > 2 ? 18 : 8, color: hue, size: 0.26, speed: r * 2, up: 2.2, life: 0.5, spread: 0.3 });
     if (r > 2) this.h.shake(0.12);
     let n = 0;
-    for (const m of this.inside(b.x, b.z, r, -1, 0, 1)) this.strike(m, b.src, b.dmg, { ...b.act, basic: b.basic, first: n++ === 0, ranged: true }, m.x - b.x, m.z - b.z);
+    for (const m of this.h.mobs) {
+      if (!m.alive || m.team !== "wild" || bodyDistance(b,m) > r) continue;
+      this.strike(m, b.src, b.dmg, { ...b.act, basic: b.basic, first: n++ === 0, ranged: true }, m.x - b.x, m.z - b.z);
+    }
     if (n) this.h.audio.hit();
-    if (b.act.label === "acido") this.addZone({ at: 0, k: "zone", r: r * 0.9, t: 6, m: 0.2, st: "poison", hue, label: "acido" }, b.src, b.x, y, b.z);
+    if (b.act.label === "acido" && Math.abs(this.h.floor(b.x,b.z,y+.5)-y)<1.5) this.addZone({ at: 0, k: "zone", r: r * 0.9, t: 6, m: 0.2, st: "poison", hue, label: "acido" }, b.src, b.x, this.h.floor(b.x,b.z,y+.5), b.z);
     // Reação: fogo em cima de ácido.
     if (b.act.label === "fogo" || b.act.st === "burn") {
-      for (const z of this.zones.filter((o) => o.acid && Math.hypot(o.x - b.x, o.z - b.z) < o.r + r)) {
+      for (const z of this.zones.filter((o) => o.acid && Math.hypot(o.x - b.x, o.y - b.y, o.z - b.z) < o.r + r)) {
         z.t = 0;
         vfx.stop(z.art);
         vfx.pillar(z.x, z.y, z.z, z.r * 0.6, 0xffb03a, 5, 0.6);

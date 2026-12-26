@@ -524,13 +524,13 @@ export class Vfx {
     this.live.push({ mesh, t: 0, dur, tick: (u) => (mat.opacity = 1 - u, mesh.scale.setScalar(size * (0.6 + u * 0.7))), end: () => mat.dispose() });
   }
 
-  slash(x: number, y: number, z: number, yaw: number, r: number, hue: number, look: Act["look"] = "arc", flip = false, dur = 0.26) {
+  slash(x: number, y: number, z: number, yaw: number, r: number, hue: number, look: Act["look"] = "arc", flip = false, dur = 0.26, pitch = 0) {
     // `yaw` é o do motor: 0 olha para -z.
     const face = yaw + Math.PI;
     const add = (geo: THREE.BufferGeometry, tilt: number, size: number, h: number, delay = 0, back = false) => {
       const { mesh, live } = this.take(geo, Mode.Arc, hue, dur, 1);
       mesh.rotation.order = "YXZ";
-      mesh.rotation.set(0.06, face, tilt);
+      mesh.rotation.set(-pitch, face, tilt);
       mesh.position.set(x, y + h, z);
       mesh.scale.set(back ? -size : size, size, size);
       live.t = -delay;
@@ -543,7 +543,7 @@ export class Vfx {
         break;
       case "slam":
         add(wide, Math.PI / 2, r * 0.9, 0.9);
-        this.crack(x - Math.sin(yaw) * r * 0.6, y, z - Math.cos(yaw) * r * 0.6, r * 0.55, hue);
+        if (pitch < .3) this.crack(x - Math.sin(yaw) * r * 0.6, y, z - Math.cos(yaw) * r * 0.6, r * 0.55, hue);
         break;
       case "thrust":
         add(narrow, 0, r * 1.05, 1.05);
@@ -668,13 +668,13 @@ export class Vfx {
   }
 
   /** Sopro em leque, colado no herói enquanto durar. */
-  flame(hue: number, r: number, dur: number, follow: () => { x: number; y: number; z: number; yaw: number }) {
+  flame(hue: number, r: number, dur: number, follow: () => { x: number; y: number; z: number; yaw: number; pitch?: number }) {
     for (const k of [0, 1, 2]) {
       const { mesh } = this.take(narrow, Mode.Flame, hue, dur, 1.25 - k * 0.2, (u) => {
         const p = follow();
         const g = Math.min(1, u * 6);
         mesh.position.set(p.x, p.y + 0.75 + k * 0.28, p.z);
-        mesh.rotation.set((k - 1) * -0.1, p.yaw + Math.PI + Math.sin(this.t * 9 + k * 2) * 0.05, (k - 1) * 0.5);
+        mesh.rotation.set((k - 1) * -0.1 - (p.pitch ?? 0), p.yaw + Math.PI + Math.sin(this.t * 9 + k * 2) * 0.05, (k - 1) * 0.5);
         mesh.scale.set(r * g, r * g, r * g);
       });
       mesh.rotation.order = "YXZ";
@@ -883,7 +883,7 @@ export class Vfx {
    * Desenho de um `Act` com a origem nos pés e `yaw` do motor (0 olha para -z).
    * `solo` é a vitrine: ali os projéteis também são desenhados aqui.
    */
-  act(a: Act, o: { x: number; y: number; z: number; yaw: number; hue: number; hero: Hero; ax?: number; az?: number; floor?: (x: number, z: number) => number; flip?: boolean; solo?: boolean }) {
+  act(a: Act, o: { x: number; y: number; z: number; yaw: number; pitch?: number; getPitch?: () => number; hue: number; hero: Hero; ax?: number; az?: number; floor?: (x: number, z: number) => number; flip?: boolean; solo?: boolean }) {
     const hue = a.hue ?? o.hue;
     const fx = -Math.sin(o.yaw);
     const fz = -Math.cos(o.yaw);
@@ -897,7 +897,7 @@ export class Vfx {
     const size = hero.group.scale.y;
     switch (a.k) {
       case "cut":
-        this.slash(x, y + (size - 1) * 0.8, z, o.yaw, r, hue, a.look ?? ((a.s ?? 0) <= -0.8 ? "spin" : "arc"), o.flip);
+        this.slash(x, y + (size - 1) * 0.8, z, o.yaw, r, hue, a.look ?? ((a.s ?? 0) <= -0.8 ? "spin" : "arc"), o.flip, .26, o.pitch);
         break;
       case "nova":
         if (a.art) this.glyph(a.art, cx, cy, cz, r * 1.05, hue, a.art === "echo" ? 0.7 : 0.9);
@@ -956,7 +956,7 @@ export class Vfx {
         this.pillar(x + fx * 1.6, y, z + fz * 1.6, 0.7, hue, 3.5, 0.6);
         break;
       case "execute":
-        this.slash(x, y, z, o.yaw, Math.min(r, 5), hue, a.look ?? "cross");
+        this.slash(x, y, z, o.yaw, Math.min(r, 5), hue, a.look ?? "cross", false, .26, o.pitch);
         this.flash(x, y, z, hue, 1.4);
         break;
       case "rewind":
@@ -1002,7 +1002,7 @@ export class Vfx {
   }
 
   /** Os golpes com desenho próprio. Em `solo` a vitrine mostra também o que o combate moveria. */
-  private art(a: Act, o: { x: number; y: number; z: number; yaw: number; hue: number; hero: Hero; cx: number; cy: number; cz: number; r: number; fx: number; fz: number; solo?: boolean; floor?: (x: number, z: number) => number }) {
+  private art(a: Act, o: { x: number; y: number; z: number; yaw: number; pitch?: number; getPitch?: () => number; hue: number; hero: Hero; cx: number; cy: number; cz: number; r: number; fx: number; fz: number; solo?: boolean; floor?: (x: number, z: number) => number }) {
     const { x, y, z, hue, hero, r, fx, fz, cx, cy, cz, solo } = o;
     const at = () => hero.group.position;
     const t = solo ? Math.min(1.6, a.t ?? 1) : (a.t ?? 1);
@@ -1036,7 +1036,7 @@ export class Vfx {
         if (solo) this.twister(cx, cy, cz, Math.min(1.2, r * 0.5), hue, t);
         break;
       case "breath":
-        this.flame(hue, solo ? 2.4 : r, t, () => ({ x: at().x, y: at().y, z: at().z, yaw: solo ? o.yaw : hero.group.rotation.y + Math.PI }));
+        this.flame(hue, solo ? 2.4 : r, t, () => ({ x: at().x, y: at().y, z: at().z, yaw: solo ? o.yaw : hero.group.rotation.y + Math.PI, pitch: o.getPitch?.() ?? o.pitch }));
         break;
       case "ray":
         if (solo) this.beam(v1.set(x, y + 1.1, z).clone(), v2.set(fx, 0, fz).clone(), 3, 0.22, hue, t);

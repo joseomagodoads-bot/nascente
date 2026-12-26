@@ -63,7 +63,6 @@ export const KIT_RECIPES: Recipe[] = [
     id, tab: "casa", at: "bancada", make: { kind: "item", id, n: 1 },
     cost: [["frasco", 1], ["b:agua", 1], ...ingredients[id]],
   })),
-  { id: "assar_pao", tab: "casa", at: "forja", make: { kind: "item", id: "pao", n: 2 }, cost: [["b:feno", 1], ["b:agua", 1], ["carvao", 1]] },
   { id: "tonico", tab: "casa", at: "bancada", make: { kind: "item", id: "tonico", n: 1 }, cost: [["b:folhas", 2], ["b:agua", 1]] },
 ];
 

@@ -22,6 +22,8 @@ export type HeroMotion = {
   vy: number;
   /** Direção do passo em relação ao corpo: 0 em frente, ±π de costas. */
   strafe?: number;
+  /** Elevação em radianos, positiva para o céu. */
+  attackPitch?: number;
   roll: "none" | "roll" | "back";
   rollU: number;
   /** Golpe, dom, queda ou gesto, com a fração já tocada. */
@@ -572,12 +574,16 @@ export class Hero {
     b.shinR.rotation.x = c[CH.kr];
     b.ankleL.rotation.x = clamp(c[CH.gl] - c[CH.kl], -0.75, 0.6) * (m.grounded ? 0.92 : 0.3) + (m.grounded ? 0 : 0.35);
     b.ankleR.rotation.x = clamp(c[CH.gr] - c[CH.kr], -0.75, 0.6) * (m.grounded ? 0.92 : 0.3) + (m.grounded ? 0 : 0.35);
-    b.waist.rotation.set(c[CH.sx] * 0.4, c[CH.sy] * 0.45 - b.hips.rotation.y, c[CH.sz] * 0.4);
-    b.spine.rotation.set(c[CH.sx] * 0.6, c[CH.sy] * 0.55, c[CH.sz] * 0.6);
-    b.head.rotation.set(c[CH.hx], c[CH.hy], -c[CH.sz] * 0.5);
-    b.shoulderR.rotation.set(-c[CH.rx], c[CH.ry], c[CH.rz]);
+    // Os pés ficam plantados. Distribuir a inclinação pela cadeia do braço
+    // mantém arma, punho, escudo e rastro na direção do golpe.
+    const u = m.clip?.u ?? 0;
+    const lift = (m.attackPitch ?? 0) * clamp(Math.min(u * 5, (1 - u) * 3.5));
+    b.waist.rotation.set(c[CH.sx] * 0.4 - lift * 0.18, c[CH.sy] * 0.45 - b.hips.rotation.y, c[CH.sz] * 0.4);
+    b.spine.rotation.set(c[CH.sx] * 0.6 - lift * 0.24, c[CH.sy] * 0.55, c[CH.sz] * 0.6);
+    b.head.rotation.set(c[CH.hx] - lift * 0.3, c[CH.hy], -c[CH.sz] * 0.5);
+    b.shoulderR.rotation.set(-c[CH.rx] - lift * 0.58, c[CH.ry], c[CH.rz]);
     b.elbowR.rotation.x = -c[CH.re];
-    b.shoulderL.rotation.set(-c[CH.lx], c[CH.ly], c[CH.lz]);
+    b.shoulderL.rotation.set(-c[CH.lx] - lift * 0.58, c[CH.ly], c[CH.lz]);
     b.elbowL.rotation.x = -c[CH.le];
     b.fingersR.rotation.z = -1.55 * (1 - c[CH.or]) * -1;
     b.fingersL.rotation.z = -1.55 * (1 - c[CH.ol]) * (this.float ? 0.45 : 1);
