@@ -3,6 +3,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { domsOf, type Dom } from "@/game/classes";
 import { classById } from "@/game/classes";
 import type { Soul } from "@/game/content";
+import { prepareHD, presetNumber } from "./hd-model";
 import { Hero } from "@/game/hero";
 import { Vfx } from "@/game/vfx";
 
@@ -15,6 +16,7 @@ export class Stage {
   private readonly timer = new THREE.Timer();
   private readonly ro: ResizeObserver;
   private hero: Hero | null = null;
+  private cancel?: () => void;
   private soul: Soul | null = null;
   private yaw = 0.19;
   private grab: { id: number; x: number } | null = null;
@@ -109,13 +111,23 @@ export class Stage {
 
   set(soul: Soul, detail?: (state: "loading"|"ready"|"base"|"failed") => void) {
     const same = this.soul && this.soul.race === soul.race && this.soul.cls === soul.cls && JSON.stringify(this.soul.look) === JSON.stringify(soul.look);
-    this.soul = soul;
-    if (same) return;
-    const next = new Hero(soul, { detail: (state, top) => {
-      if (top) this.modelTop = Math.max(this.modelTop, top + 0.05);
-      detail?.(state);
-    } });
+    if (same && this.hero) return;
+    this.cancel?.();
     this.hero?.dispose();
+    this.hero = null;
+    this.rigidParts.length = 0;
+    this.soul = soul;
+    this.show = null;
+    this.queue = [];
+    const id = presetNumber(soul);
+    if (id) detail?.("loading");
+    this.cancel = prepareHD(id, () => {
+      this.place(new Hero(soul));
+      detail?.(id ? "ready" : "base");
+    }, () => detail?.("failed"));
+  }
+
+  private place(next: Hero) {
     this.hero = next;
     this.rigidParts.length = 0;
     next.group.traverse((o) => {
@@ -126,6 +138,13 @@ export class Stage {
       this.rigidParts.push(o);
     });
     this.modelTop = next.mesh.geometry.boundingBox!.max.y * next.height;
+    for (const child of next.mesh.children) {
+      if (child instanceof THREE.SkinnedMesh && child.name === "Insígnias") {
+        child.geometry.computeBoundingBox();
+        this.modelTop = Math.max(this.modelTop, child.geometry.boundingBox!.max.y * next.height);
+      }
+    }
+    this.camera.position.z = 0;
     this.scene.add(next.group);
     this.show = null;
     this.hop = this.dash = null;
@@ -148,13 +167,13 @@ export class Stage {
   }
 
   play(index: number) {
-    if (!this.soul) return;
+    if (!this.soul || !this.hero) return;
     this.start(domsOf(this.soul.cls, this.soul.dom)[index]);
   }
 
   /** A sequência de golpes da classe, um atrás do outro. */
   combo() {
-    if (!this.soul) return;
+    if (!this.soul || !this.hero) return;
     const c = classById(this.soul.cls);
     const b = c.basic;
     const doms = b.clips.map((clip, i): Dom => ({
@@ -246,6 +265,7 @@ export class Stage {
   }
 
   dispose() {
+    this.cancel?.();
     this.renderer.setAnimationLoop(null);
     this.ro.disconnect();
     this.timer.disconnect();

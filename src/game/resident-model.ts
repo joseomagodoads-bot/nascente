@@ -476,14 +476,18 @@ function rangers(b: Sculpt, id: string, pose: Pose, coat: number, propsOnly = fa
   cord(b, curve, [0.006, 0.013, 0.022, 0.018, 0.022, 0.013, 0.006], leather, hide, 7, 5);
   cord(b, [curve[0], curve[6]], 0.002, linen, fabric);
   for (const side of sides) b.cyl([x, y + side * 0.085, z + 0.015], 0.024, 0.019, bronze, metal);
-  cord(b, [[0.124 * d, 1.03, -0.192], [-0.179 * d, 1.412, -0.213]], [0.047, 0.066], strap, hide, 12);
+  // A costura do modelo de Lia já traz a correia cruzando o tórax.
+  const side = propsOnly && lia ? 1 : d;
+  cord(b, [[0.124 * side, 1.03, -0.192], [-0.179 * side, 1.412, -0.213]], [0.047, 0.066], strap, hide, 12);
   for (let j = 0; j < 5; j++) {
-    const q = -0.21 * d + 0.019 * (j - 2), v = 1.607 + Math.sin(j * 4) * 0.035;
-    cord(b, [[-0.088 * d, 1.24, -0.204], [q, v, -0.231]], 0.006, leather, hide, 5);
-    oval(b, [q, v - 0.025, -0.23], [0.012, 0.046, 0.014], linen, fabric, 0.56 * d);
+    const q = -0.21 * side + 0.019 * (j - 2), v = 1.607 + Math.sin(j * 4) * 0.035;
+    cord(b, [[-0.088 * side, 1.24, -0.204], [q, v, -0.231]], 0.006, leather, hide, 5);
+    oval(b, [q, v - 0.025, -0.23], [0.012, 0.046, 0.014], linen, fabric, 0.56 * side);
   }
-  strip(b, [[0.139 * d, 1.037, 0.106], [0.055 * d, 1.134, 0.138], [-0.105 * d, 1.288, 0.163], [-0.167 * d, 1.402, 0.103]], 0.027, strap, hide);
-  for (const u of [1.115, 1.163, 1.211]) stud(b, [0.007, u, 0.145], 0.006);
+  if (!propsOnly) {
+    strip(b, [[0.139 * d, 1.037, 0.106], [0.055 * d, 1.134, 0.138], [-0.105 * d, 1.288, 0.163], [-0.167 * d, 1.402, 0.103]], 0.027, strap, hide);
+    for (const u of [1.115, 1.163, 1.211]) stud(b, [0.007, u, 0.145], 0.006);
+  }
   if (lia) {
     if (!propsOnly) {
       for (let i = 0; i < 9; i++) oval(b, [-0.098 + 0.014 * (i % 2), 1.521 - i * 0.047, 0.104 + Math.sin(i * 0.308) * 0.084], [0.029, 0.041, 0.029], 0x8f3d1f, hair, i % 2 ? 0.58 : -0.58);

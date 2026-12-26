@@ -1,4 +1,4 @@
-import { actorNumber, wearHD } from "./hd-model";
+import { actorNumber, prepareHD, acquireHD, hasHD, type PreparedHD } from "./hd-model";
 import { shadeCharacter } from "./character-shade";
 import { NECK, resident, residentHeight } from "./resident-model";
 import * as THREE from "three";
@@ -146,41 +146,55 @@ export class TravelersView {
   private readonly matrix = new THREE.Matrix4();
   private frame = 0;
 
-  constructor(scene: THREE.Scene) {
+  private readonly waiting = new Map<string, {cancel: () => void; seen: number; retry: number}>();
+
+  constructor(scene: THREE.Scene, private readonly supplied?: (id: number) => PreparedHD) {
     this.scene = scene;
     this.signal.scale.set(0.105, 0.17, 0.105);
     this.signal.visible = false;
     scene.add(this.signal);
   }
 
-  private spawn(a: TravelActor): Model {
+  private spawn(a: TravelActor): Model | undefined {
+    const id = a.kind === "gate" ? 0 : actorNumber(a.id);
+    if (id && !this.supplied && !hasHD(id)) {
+      const old = this.waiting.get(a.id);
+      if (old && old.retry > this.frame) {
+        old.seen = this.frame;
+        return;
+      }
+      const entry = { cancel: () => {}, seen: this.frame, retry: Infinity };
+      this.waiting.set(a.id, entry);
+      entry.cancel = prepareHD(id, () => {
+        this.waiting.delete(a.id);
+      }, () => { entry.retry = this.frame + 180; });
+      return;
+    }
+    const hd = id ? (this.supplied?.(id) ?? acquireHD(id, this.surface)) : undefined;
     const root = new THREE.Group();
     root.name = "traveler:" + a.id;
     const seed = seedOf(a.id);
-    const pieces = a.kind === "gate" ? [gate(a, seed)] : resident(a);
-    const meshes = pieces.map((piece) => {
-      const mesh = new THREE.Mesh(a.kind === "gate" ? piece.build(false) : shadeCharacter(piece.build(false)), this.surface);
+    const add = (geometry: THREE.BufferGeometry, mat: THREE.Material) => {
+      const mesh = new THREE.Mesh(geometry, mat);
       mesh.castShadow = mesh.receiveShadow = true;
       root.add(mesh);
       return mesh;
-    });
-    const model: Model = { root, body: meshes[0], head: meshes[1], color: a.color,
+    };
+    const pieces = hd ? undefined : a.kind !== "gate" ? resident(a) : undefined;
+    const body = hd ? add(hd.body, hd.material) : add(pieces ? shadeCharacter(pieces[0].build(false)) : gate(a, seed).build(false), this.surface);
+    const head = hd?.head ? add(hd.head, hd.material) : pieces ? add(shadeCharacter(pieces[1].build(false)).translate(0,-NECK,0), this.surface) : undefined;
+    const model: Model = { root, body, head, color: a.color, releaseHD:hd?.release,
       kind: a.kind, phase: (seed % 257) / 257 * tau, seen: this.frame };
-    if (model.head) {
+    if (head) {
       root.scale.setScalar(residentHeight(a.id));
-      model.head.geometry.translate(0, -NECK, 0);
-      model.releaseHD = wearHD(actorNumber(a.id), this.surface, (parts, mat) => {
-        if (!parts.head || !model.head) return;
+      if (hd) {
         const props = new THREE.Mesh(resident(a, true)[0].build(false), this.surface);
-        props.receiveShadow = props.castShadow = true;
-        model.body.add(props);
-        model.props = props;
-        model.body.geometry.dispose();
-        model.head.geometry.dispose();
-        model.body.geometry = parts.body;
-        model.head.geometry = parts.head;
-        model.body.material = model.head.material = mat;
-      });
+        if (props.geometry.index?.count) {
+          props.receiveShadow = props.castShadow = true;
+          body.add(props);
+          model.props = props;
+        } else props.geometry.dispose();
+      }
     } else {
       const motes = new THREE.InstancedMesh(this.fleck, this.glow, 22);
       motes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -198,8 +212,8 @@ export class TravelersView {
   private remove(id: string, m: Model) {
     m.root.removeFromParent();
     m.releaseHD?.();
-    if (m.props) m.props.geometry.dispose();
-    else {
+    m.props?.geometry.dispose();
+    if (!m.releaseHD) {
       m.body.geometry.dispose();
       m.head?.geometry.dispose();
     }
@@ -228,6 +242,7 @@ export class TravelersView {
         continue;
       }
       if (!m) m = this.spawn(a);
+      if (!m) continue;
       m.seen = this.frame;
       m.root.visible = true;
       m.root.position.set(a.x, a.y, a.z);
@@ -264,10 +279,16 @@ export class TravelersView {
         motes.instanceMatrix.needsUpdate = true;
       }
     }
+    for (const [id, load] of this.waiting) if (load.seen !== this.frame) {
+      load.cancel();
+      this.waiting.delete(id);
+    }
     for (const [id, m] of this.actors) if (m.seen !== this.frame) this.remove(id, m);
   }
 
   dispose() {
+    for (const load of this.waiting.values()) load.cancel();
+    this.waiting.clear();
     for (const [id, m] of this.actors) this.remove(id, m);
     this.surface.dispose();
     this.signal.removeFromParent();

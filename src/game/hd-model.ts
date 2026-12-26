@@ -8,6 +8,15 @@ const models: Record<string, string> =
   typeof window === "undefined"
     ? {}
     : import.meta.glob<string>("./hd/*.n3d", { query: "?url", import: "default", eager: true });
+const SURFACES = [
+  [178, 4, 0], // couro
+  [132, 0, 255], // pele
+  [159, 3, 28], // cabelo
+  [50, 0, 24], // córnea
+  [211, 0, 0], // tecido
+  [103, 177, 0], // aço escovado
+  [85, 197, 0], // latão
+];
 const villagers = [
   "lia",
   "nilo",
@@ -40,7 +49,7 @@ export function presetNumber(s: Soulful) {
   );
 }
 
-// NHD1. Os cinco canais de posição e UV e a sequência de índices usam
+// NHD2 inclui uma região de material por vértice após os pesos. Os cinco canais de posição e UV e a sequência de índices usam
 // diferenças módulo 65536. A coluna seguinte traz normais, juntas e pesos.
 // A textura JPEG tem a origem no alto, como a UV das pranchas.
 export function decodeHD(buffer: ArrayBuffer) {
@@ -48,8 +57,10 @@ export function decodeHD(buffer: ArrayBuffer) {
   const n = data.getUint32(4, true),
     count = data.getUint32(8, true),
     size = data.getUint32(12, true);
+  const v2 = data.getUint32(0) === 0x4e484432;
+  const stride = v2 ? 22 : 21;
   if (
-    data.getUint32(0) !== 0x4e484431 ||
+    (!v2 && data.getUint32(0) !== 0x4e484431) ||
     !n ||
     n > 65535 ||
     !count ||
@@ -60,9 +71,9 @@ export function decodeHD(buffer: ArrayBuffer) {
   )
     throw Error("Modelo de Valdória inválido");
   const bytes = gunzipSync(new Uint8Array(buffer, 16, size), {
-    out: new Uint8Array(n * 21 + count * 2),
+    out: new Uint8Array(n * stride + count * 2),
   });
-  if (bytes.length !== n * 21 + count * 2) throw Error("Malha incompleta");
+  if (bytes.length !== n * stride + count * 2) throw Error("Malha incompleta");
   const delta = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const xyz = new Float32Array(3 * n),
     uv = new Float32Array(2 * n),
@@ -89,14 +100,24 @@ export function decodeHD(buffer: ArrayBuffer) {
   const idx = new Uint16Array(count);
   let last = 0;
   for (let k = 0; k < count; k++) {
-    last = (last + delta.getUint16(21 * n + 2 * k, true)) & 65535;
+    last = (last + delta.getUint16(stride * n + 2 * k, true)) & 65535;
     if (last >= n) throw Error("Triângulo inválido");
     idx[k] = last;
+  }
+  // Rugosidade, metalicidade e dispersão difusa em canais normalizados.
+  const surface = new Uint8Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const kind = v2 ? bytes[21 * n + i] : 0;
+    const values = SURFACES[kind];
+    if (!values) throw Error("Acabamento inválido");
+    surface.set(values, i * 3);
   }
   const make = (points: Float32Array, indices: Uint16Array, skin: boolean) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(points, 3));
+    g.setAttribute("hdSurface", new THREE.BufferAttribute(surface, 3, true));
     g.setAttribute("normal", new THREE.BufferAttribute(norm, 3));
+    g.normalizeNormals();
     g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     if (skin) {
       g.setAttribute("skinIndex", new THREE.BufferAttribute(joints, 4));
@@ -147,117 +168,193 @@ async function readHD(id: number, signal: AbortSignal): Promise<ModelHD> {
   }
   if (signal.aborted) throw new Error("Troca cancelada");
   const { body, head, jpeg } = decodeHD(buffer);
-  const src = URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
   try {
-    const img = new Image();
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(Error("Textura indisponível"));
-      img.src = src;
-    });
-    if (signal.aborted) throw new Error("Troca cancelada");
-    const map = new THREE.Texture(img);
-    map.flipY = false;
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.anisotropy = 4;
-    map.needsUpdate = true;
-    return {
-      body,
-      head,
-      map,
-      dispose() {
-        body.dispose();
-        head?.dispose();
-        map.dispose();
-      },
-    };
+    const src = URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
+    try {
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(Error("Textura indisponível"));
+        img.src = src;
+      });
+      if (signal.aborted) throw new Error("Troca cancelada");
+      const map = new THREE.Texture(img);
+      map.flipY = false;
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 4;
+      map.needsUpdate = true;
+      return {
+        body,
+        head,
+        map,
+        dispose() {
+          body.dispose();
+          head?.dispose();
+          map.dispose();
+        },
+      };
+    } finally {
+      URL.revokeObjectURL(src);
+    }
   } catch (e) {
     body.dispose();
     head?.dispose();
     throw e;
-  } finally {
-    URL.revokeObjectURL(src);
   }
 }
 
-// Permite trocar rapidamente de personagem e sair do mundo durante o download.
-// Há sempre uma malha funcional disponível enquanto a nova é preparada.
-export function wearHD(
-  id: number,
-  base: HeroMaterial,
-  apply: (m: ModelHD, material: THREE.MeshStandardMaterial) => void,
-  failed?: () => void,
-) {
-  if (!id || typeof Image === "undefined") return;
-  const ctrl = new AbortController();
-  let release: (() => void) | undefined;
-  void readHD(id, ctrl.signal)
-    .then((model) => {
-      if (ctrl.signal.aborted) {
-        model.dispose();
-        return;
-      }
-      const plate = [1, 3, 4, 5, 9, 11, 17, 21, 28, 36, 37, 39].includes(id);
-      const mat = new THREE.MeshStandardMaterial({
-        map: model.map,
-        side: THREE.DoubleSide,
-        roughness: plate ? 0.46 : 0.76,
-        metalness: plate ? 0.25 : 0.035,
+// A tela de criação, a partida e os moradores usam a mesma geometria. Só
+// recursos sem instâncias vivas podem sair da fila dos últimos quatro modelos.
+type Slot = { data: ModelHD; uses: number };
+type Flight = { ctrl: AbortController; promise: Promise<void>; watchers: number };
+const pool = new Map<number, Slot>();
+const pending = new Map<number, Flight>();
+function trim() {
+  let idle = 0;
+  for (const slot of pool.values()) if (!slot.uses) idle++;
+  for (const [id, slot] of pool) {
+    if (idle <= 4) break;
+    if (slot.uses) continue;
+    pool.delete(id);
+    slot.data.dispose();
+    idle--;
+  }
+}
+
+export function hasHD(id: number) {
+  return pool.has(id);
+}
+
+// O consumidor só constrói a personagem quando malha e textura estão prontas.
+// Cancelar uma escolha não interrompe o pedido ainda usado por outra cena.
+export function prepareHD(id: number, ready: () => void, failed: (err: unknown) => void) {
+  if (!id || hasHD(id)) {
+    ready();
+    return () => {};
+  }
+  let task = pending.get(id);
+  if (!task) {
+    const ctrl = new AbortController();
+    const promise = readHD(id, ctrl.signal)
+      .then((data) => {
+        if (ctrl.signal.aborted) return data.dispose();
+        pool.set(id, { data, uses: 0 });
+        trim();
+      })
+      .finally(() => {
+        if (pending.get(id)?.ctrl === ctrl) pending.delete(id);
       });
-      mat.name = "Valdória HD " + id;
-      mat.onBeforeCompile = (sh) => {
-        sh.uniforms.hdFlash = base.tint.flash;
-        sh.uniforms.hdFade = base.tint.fade;
-        sh.fragmentShader = sh.fragmentShader
-          .replace(
-            "#include <common>",
-            "#include <common>\nuniform vec3 hdFlash; uniform float hdFade;",
-          )
-          .replace(
-            "#include <map_fragment>",
-            `#include <map_fragment>
-         if(hdFade<0.999 && fract(dot(floor(gl_FragCoord.xy),vec2(.4375,.3125)))>hdFade) discard;
-         float hdLuma = dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
-         float hdHard = smoothstep(.038,.35,hdLuma);`,
-          )
-          .replace(
-            "#include <roughnessmap_fragment>",
-            "float roughnessFactor = clamp(roughness+.11-.24*hdHard,.27,.91);",
-          )
-          .replace(
-            "#include <metalnessmap_fragment>",
-            "float metalnessFactor = metalness*(.52+.7*hdHard);",
-          )
-          .replace(
-            "#include <normal_fragment_maps>",
-            `#include <normal_fragment_maps>
-          vec3 hdX=dFdx(-vViewPosition), hdY=dFdy(-vViewPosition);
-          vec3 hdU=cross(hdY,normal),hdV=cross(normal,hdX);
-          float hdD=dot(hdX,hdU);
-          float hdGain=.00078*(1.-smoothstep(.0018,.008,max(length(hdX),length(hdY))));
-          vec3 hdGrad=dFdx(hdLuma)*hdU+dFdy(hdLuma)*hdV;
-          normal=normalize(normal-sign(hdD)*hdGain*hdGrad/max(abs(hdD),1e-8));`,
-          )
-          .replace(
-            "#include <opaque_fragment>",
-            `outgoingLight += hdFlash + diffuseColor.rgb * .23;
-          #include <opaque_fragment>`,
-          );
-      };
-      release = () => {
-        mat.dispose();
-        model.dispose();
-      };
-      apply(model, mat);
+    task = { ctrl, promise, watchers: 0 };
+    pending.set(id, task);
+  }
+  task.watchers++;
+  let cancelled = false;
+  void task.promise
+    .then(() => {
+      if (!cancelled) ready();
     })
     .catch((err) => {
-      if (!ctrl.signal.aborted) {
-        console.warn("Valdória HD", id, err);
-        failed?.();
-      }
+      if (!cancelled) failed(err);
     });
   return () => {
-    ctrl.abort();
-    release?.();
+    if (cancelled) return;
+    cancelled = true;
+    if (--task.watchers === 0 && pending.get(id) === task) {
+      // Um efeito pode ser desmontado e recriado no mesmo ciclo (troca
+      // do menu para o palco). Dê ao próximo consumidor a chance de entrar.
+      queueMicrotask(() => {
+        if (task.watchers === 0 && pending.get(id) === task) {
+          pending.delete(id);
+          task.ctrl.abort();
+        }
+      });
+    }
+  };
+}
+
+export type PreparedHD = {
+  body: THREE.BufferGeometry;
+  head?: THREE.BufferGeometry;
+  material: THREE.MeshStandardMaterial;
+  release?: () => void;
+};
+
+export function acquireHD(id: number, base: HeroMaterial, spectral?: number): PreparedHD {
+  const slot = pool.get(id);
+  if (!slot) throw Error("O modelo do personagem ainda não está pronto.");
+  pool.delete(id);
+  pool.set(id, slot);
+  slot.uses++;
+  const { body, head, map } = slot.data;
+  const material = new THREE.MeshStandardMaterial({
+    map,
+    side: THREE.DoubleSide,
+    roughness: 1,
+    metalness: 1,
+  });
+  material.name = "Valdória HD " + id;
+  if (spectral !== undefined) {
+    material.color.set(0x282333);
+    material.emissive.set(spectral).multiplyScalar(0.28);
+  }
+  material.onBeforeCompile = (sh) => {
+    sh.uniforms.hdFlash = base.tint.flash;
+    sh.uniforms.hdFade = base.tint.fade;
+    sh.vertexShader = sh.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute vec3 hdSurface; varying vec3 vFinish;",
+      )
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinish = hdSurface;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying vec3 vFinish; uniform vec3 hdFlash; uniform float hdFade;",
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        if(hdFade<0.999 && fract(dot(floor(gl_FragCoord.xy),vec2(.4375,.3125)))>hdFade) discard;
+        float hdLuma = dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+      `,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        "float roughnessFactor=clamp(vFinish.x + .05*(.5-hdLuma),.17,.94);",
+      )
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor=vFinish.y;")
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        vec3 hdX=dFdx(-vViewPosition), hdY=dFdy(-vViewPosition);
+        vec3 hdU=cross(hdY,normal),hdV=cross(normal,hdX);
+        float hdD=dot(hdX,hdU);
+        float hdGain=mix(.00060,.00011,vFinish.z)*(1.-smoothstep(.0018,.008,max(length(hdX),length(hdY))));
+        vec3 hdGrad=dFdx(hdLuma)*hdU+dFdy(hdLuma)*hdV;
+        normal=normalize(normal-sign(hdD)*hdGain*hdGrad/max(abs(hdD),1e-8));
+      `,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `
+        float hdEdge = pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+        outgoingLight += hdFlash + diffuseColor.rgb * (.145 + vFinish.y*.095);
+        outgoingLight += vFinish.z * hdEdge * vec3(.075,.025,.013);
+        #include <opaque_fragment>
+      `,
+      );
+  };
+  let held = true;
+  return {
+    body,
+    head,
+    material,
+    release() {
+      if (!held) return;
+      held = false;
+      material.dispose();
+      slot.uses--;
+      trim();
+    },
   };
 }

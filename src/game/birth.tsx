@@ -5,6 +5,7 @@ import { rollSoul, type Soul } from "@/game/content";
 import { BEARDS, BULKS, CAPES, DYES, FRAMES, HAIR_STYLES, HEADS, MANE_STYLES, MARKS, MARK_COLORS, TALLS, fitLook, lookSizes, rollLook, type Look } from "@/game/looks";
 import { RACES, raceById } from "@/game/races";
 import { ROSTER } from "@/game/roster";
+import { presetNumber } from "./hd-model";
 import { Stage } from "@/game/stage";
 
 type Tab = "elenco" | "raca" | "classe" | "visual";
@@ -48,8 +49,14 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
   }, []);
   useEffect(() => stage.current?.set(soul, setDetail), [soul]);
 
+  const blocked = fail || detail === "loading" || detail === "failed";
   function put(next: Partial<Soul>) {
     setSoul((s) => ({ ...s, ...next }));
+  }
+  function chooseClass(id: Soul["cls"]) {
+    const preset = ROSTER.find(p => p.cls === id);
+    if (presetNumber(soul) && preset) put({ ...preset, look: { ...preset.look } });
+    else put({ cls:id });
   }
   function open(next: Tab) {
     setTab(next);
@@ -65,8 +72,9 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
           <div>
             <h1 className="font-display text-2xl leading-tight text-fg">{race.name}</h1>
             <p className="text-sm text-accent">{cls.name}</p>
+            {!fail && detail === "base" && <p className="mt-1 text-xs text-accent">Aparência personalizada</p>}
             {!fail && detail !== "base" && <p role="status" className="mt-1 text-xs font-medium text-accent">
-              {detail === "ready" ? "Modelo HD" : detail === "loading" ? "Carregando modelo HD…" : "Modelo leve · HD indisponível"}
+              {detail === "ready" ? "Modelo HD" : detail === "loading" ? "Carregando modelo HD…" : "Falha ao carregar o personagem."}
             </p>}
             {note && <p className="mt-1 max-w-56 text-xs leading-snug text-muted">{note}</p>}
           </div>
@@ -74,6 +82,12 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
             Voltar
           </button>
         </header>
+        {!fail && (detail === "loading" || detail === "failed") && (
+          <div className="absolute inset-0 grid place-items-center pointer-events-none">
+            {detail === "loading" ? <span aria-hidden="true" className="size-8 rounded-full border-2 border-line border-t-accent motion-safe:animate-spin" /> :
+              <button type="button" className="pointer-events-auto rounded-full border border-accent px-5 py-3 text-accent" onClick={() => stage.current?.set(soul, setDetail)}>Tentar novamente</button>}
+          </div>
+        )}
         <button type="button" aria-label={portrait ? "Ver corpo inteiro" : "Ver rosto"}
           onClick={() => focusHead(!portrait)}
           className="absolute bottom-3 left-3 grid size-12 place-items-center rounded-full border border-line bg-bg/85 text-accent active:scale-95">
@@ -82,12 +96,14 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
         <button
           type="button"
           onClick={() => {
-            setSoul(rollSoul());
+            const next = ROSTER[Math.floor(Math.random() * ROSTER.length)];
+            const rolled = rollSoul();
+            setSoul(tab === "elenco" || tab === "classe" ? { ...rolled, ...next, look: { ...next.look } } : rolled);
             focusHead(false);
           }}
           className="absolute right-3 bottom-3 flex h-12 items-center gap-2 rounded-full border border-line bg-bg/85 px-4 text-sm font-medium text-fg active:scale-95"
         >
-          <Dices className="size-5 text-accent" /> Sortear
+          <Dices className="size-5 text-accent" /> {tab === "elenco" || tab === "classe" ? "Sortear elenco" : "Sortear"}
         </button>
       </div>
 
@@ -148,15 +164,21 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
           )}
           {tab === "classe" && (
             <>
-              <Chips items={ORDERED} value={soul.cls} onPick={(id) => put({ cls: id })} />
+              {detail === "base" ? <button type="button" className="mb-3 rounded-full border border-accent px-4 py-2 text-sm text-accent" onClick={()=>{
+                const p=ROSTER.find(x=>x.cls===soul.cls)!;
+                put({ ...p, look:{...p.look} });
+                focusHead(false);
+              }}>Usar modelo da classe e sua raça original</button> :
+                <p className="mb-2 text-sm text-muted">Cada classe do elenco usa sua própria raça e aparência. Você pode personalizar depois.</p>}
+              <Chips items={ORDERED} value={soul.cls} onPick={chooseClass} />
               <Kit key={cls.id} soul={soul} onPlay={(i) => { focusHead(false); if (i < 0) stage.current?.combo(); else stage.current?.play(i); }} />
             </>
           )}
           {tab === "visual" && <Looks soul={soul} onLook={(look) => put({ look })} onFace={focusHead} />}
         </div>
         <div className="safe-b shrink-0 border-t border-line px-4 pt-3">
-          <button type="button" onClick={() => onBorn(soul)} className="mb-3 h-14 w-full rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.99]">
-            {from ? "Continuar" : "Nascer"}
+          <button type="button" disabled={blocked} onClick={() => onBorn(soul)} className="disabled:opacity-50 mb-3 h-14 w-full rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.99]">
+            {detail === "loading" ? "Preparando…" : from ? "Continuar" : "Nascer"}
           </button>
         </div>
       </section>

@@ -98,7 +98,7 @@ export class ArmorView {
   private layer?: THREE.SkinnedMesh;
   private original?: { geo: THREE.BufferGeometry; material: THREE.Mesh["material"] };
 
-  constructor(private body: THREE.SkinnedMesh, private shield: THREE.Mesh | null, private dims: Dims, private rest: Record<BoneId, Vec3>) {}
+  constructor(private body: THREE.SkinnedMesh, private shield: THREE.Mesh | null, private dims: Dims, private rest: Record<BoneId, Vec3>, private paintMaterial: THREE.Material) {}
 
   dress(kit: Kit) {
     const key = SLOTS.map(s => kit.worn[s]).join("|") + (kit.amulet ? "*" : "");
@@ -118,11 +118,11 @@ export class ArmorView {
         attr.setXYZ(i, temp.r, temp.g, temp.b);
       }
       this.shield.geometry = g;
-      this.shield.material = this.body.material;
+      this.shield.material = this.paintMaterial;
     }
     const g = build(this.dims, this.rest, kit, !!this.shield);
     if (!g) return;
-    const m = new THREE.SkinnedMesh(g, this.body.material);
+    const m = new THREE.SkinnedMesh(g, this.paintMaterial);
     m.name = "Armadura";
     m.castShadow = this.body.castShadow;
     m.frustumCulled = false;

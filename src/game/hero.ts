@@ -1,11 +1,11 @@
-import { presetNumber, wearHD } from "./hd-model";
+import { presetNumber, acquireHD, type PreparedHD } from "./hd-model";
 import { shadeCharacter } from "./character-shade";
 import * as THREE from "three";
 import { classById, type Stance } from "@/game/classes";
 import { CH, CHANNELS, applyKey, sampleClip, type Key, type Pose } from "@/game/clips";
 import { ArmorView } from "@/game/hero-armor";
 import type { Kit } from "@/game/kit";
-import { BONES, buildBody, buildSkeleton, dimsOf, heightOf, type BoneId, type Dims, type Soulful } from "@/game/hero-body";
+import { BONES, buildBody, buildAccessories, buildSkeleton, dimsOf, heightOf, type BoneId, type Dims, type Soulful } from "@/game/hero-body";
 import { rollSpin, rollTuck } from "@/game/motion";
 import { BONE_SHADOW, makeHeroMaterial, type HeroMaterial } from "@/game/sculpt";
 import { buildWeapon, type WeaponModel } from "@/game/weapons";
@@ -124,11 +124,11 @@ const ZERO = new Float32Array(CHANNELS);
 /** Malhas prontas por aparência, com contagem de uso: a sombra do ninja usa a mesma do dono. */
 const cache = new Map<string, { body: THREE.BufferGeometry; weapon: WeaponModel; uses: number }>();
 
-function take(s: Soulful, d: Dims, rest: Parameters<typeof buildBody>[2]) {
-  const key = `${s.race}|${s.cls}|${Object.values(s.look).join()}`;
+function take(s: Soulful, d: Dims, rest: Parameters<typeof buildBody>[2], cast: boolean) {
+  const key = `${cast ? "gear" : "custom"}|${s.race}|${s.cls}|${Object.values(s.look).join()}`;
   let hit = cache.get(key);
   if (!hit) {
-    hit = { body: shadeCharacter(buildBody(s, d, rest)), weapon: buildWeapon(classById(s.cls)), uses: 0 };
+    hit = { body: cast ? buildAccessories(s, d, rest) : shadeCharacter(buildBody(s, d, rest)), weapon: buildWeapon(classById(s.cls)), uses: 0 };
     cache.set(key, hit);
   }
   hit.uses++;
@@ -186,7 +186,6 @@ export class Hero {
   private shield: THREE.Mesh | null = null;
   private readonly protection: ArmorView;
   private releaseHD?: () => void;
-  private regalia?: THREE.BufferGeometry;
   private arrow: THREE.Mesh | null = null;
   private string: THREE.Line | null = null;
   private lash: Lash | null = null;
@@ -211,19 +210,24 @@ export class Hero {
   private prone = 0;
   private swam = false;
 
-  constructor(readonly soul: Soulful, o: { shadow?: boolean; ghost?: number; detail?: (state: "loading"|"ready"|"base"|"failed", top?: number) => void } = {}) {
+  constructor(readonly soul: Soulful, o: { shadow?: boolean; ghost?: number; model?: PreparedHD } = {}) {
     const cls = classById(soul.cls);
     this.dims = dimsOf(soul);
     this.height = heightOf(soul);
     this.stance = STANCES[cls.stance];
     const { bones, rest } = buildSkeleton(this.dims);
     this.bones = bones;
-    const got = take(soul, this.dims, rest);
+    const preset = presetNumber(soul);
+    this.material = makeHeroMaterial();
+    this.steel = makeHeroMaterial();
+    // O elenco nasce da própria malha articulada. O gerador de anatomia
+    // só é chamado para uma combinação que o jogador personalizou.
+    const model = o.model ?? (preset ? acquireHD(preset, this.material, o.ghost) : undefined);
+    this.releaseHD = model?.release;
+    const got = take(soul, this.dims, rest, !!model);
     this.key = got.key;
     this.weapon = got.weapon;
     this.two = got.weapon.grip2 !== null;
-    this.material = makeHeroMaterial();
-    this.steel = makeHeroMaterial();
     if (o.ghost !== undefined) {
       for (const m of [this.material, this.steel]) {
         m.color.set(0x15131c);
@@ -231,7 +235,8 @@ export class Hero {
         m.tint.fade.value = 0.72;
       }
     }
-    this.mesh = new THREE.SkinnedMesh(got.body, this.material);
+    this.mesh = new THREE.SkinnedMesh(model?.body ?? got.body, model?.material ?? this.material);
+    this.mesh.name = model ? "Elenco HD " + preset : "Personalizado";
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = o.shadow !== false;
     this.mesh.customDepthMaterial = BONE_SHADOW;
@@ -298,24 +303,15 @@ export class Hero {
       this.lash = new Lash(this.steel);
       this.group.add(this.lash.mesh);
     }
-    const preset = o.ghost === undefined ? presetNumber(soul) : 0;
-    o.detail?.(preset ? "loading" : "base");
-    this.releaseHD = wearHD(preset, this.material, (model, mat) => {
-      // A arma, os acessórios de classe e a armadura equipada continuam
-      // vinculados aos mesmos ossos, inclusive durante uma troca de ferramenta.
-      const full = new THREE.SkinnedMesh(model.body, mat);
-      full.name = "Elenco HD " + preset;
-      full.frustumCulled = false;
-      full.castShadow = this.mesh.castShadow;
-      full.receiveShadow = this.mesh.receiveShadow;
-      full.customDepthMaterial = BONE_SHADOW;
-      full.bind(this.mesh.skeleton, this.mesh.bindMatrix);
-      this.regalia = buildBody(soul, this.dims, rest, true);
-      this.mesh.geometry = this.regalia;
-      this.mesh.add(full);
-      o.detail?.("ready", model.body.boundingBox!.max.y * this.height);
-    }, () => o.detail?.("failed"));
-    this.protection = new ArmorView(this.mesh, this.shield, this.dims, rest);
+    if (model && got.body.index?.count) {
+      const extra = new THREE.SkinnedMesh(got.body, this.material);
+      extra.name = "Insígnias";
+      extra.frustumCulled = false;
+      extra.castShadow = this.mesh.castShadow;
+      extra.bind(this.mesh.skeleton, this.mesh.bindMatrix);
+      this.mesh.add(extra);
+    }
+    this.protection = new ArmorView(this.mesh, this.shield, this.dims, rest, this.material);
     this.pose({ t: 0, dt: 1, phase: 0, speed: 0, grounded: true, vy: 0, roll: "none", rollU: 0 });
   }
 
@@ -325,7 +321,6 @@ export class Hero {
 
   dispose() {
     this.releaseHD?.();
-    this.regalia?.dispose();
     this.protection.dispose();
     this.group.removeFromParent();
     this.material.dispose();

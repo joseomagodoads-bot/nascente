@@ -11,8 +11,6 @@ const game = async (id) => (await runnerImport("./src/game/" + id + ".ts", {
 })).module;
 const { ROSTER } = await game("roster");
 const { Hero } = await game("hero");
-const { buildBody, buildSkeleton } = await game("hero-body");
-const { resident } = await game("resident-model");
 const { decodeHD, actorNumber, presetNumber } = await game("hd-model");
 const { CLASSES, classById } = await game("classes");
 const { RACES, raceById } = await game("races");
@@ -35,7 +33,8 @@ async function loadHD(id) {
   assert(jpg.length > 4 && jpg[0] === 255 && jpg[1] === 216 && jpg.at(-2) === 255 && jpg.at(-1) === 217);
   for (const g of [parts.body, parts.head].filter(Boolean)) {
     assert(g.index?.count && g.index.count % 3 === 0);
-    const { uv, normal, skinWeight, skinIndex } = g.attributes;
+    const { uv, normal, skinWeight, skinIndex, hdSurface } = g.attributes;
+    assert.equal(hdSurface.count, uv.count);
     assert.equal(uv.itemSize, 2);
     assert(uv.array.every(t => t >= 0 && t <= 1));
     assert.equal(Boolean(skinWeight), id <= ROSTER.length);
@@ -59,34 +58,6 @@ async function loadHD(id) {
   return { ...parts, material };
 }
 
-function equipHero(h, hd) {
-  h.mesh.geometry = hd.body;
-  h.mesh.material = hd.material;
-  const extras = buildBody(h.soul, h.dims, buildSkeleton(h.dims).rest, true);
-  if (!extras.index?.count) return;
-  const regalia = new T.SkinnedMesh(extras, h.material);
-  regalia.name = "Regalia";
-  regalia.bind(h.mesh.skeleton, h.mesh.bindMatrix);
-  h.mesh.add(regalia);
-}
-
-function equipActor(root, actor, hd) {
-  const [body, head] = root.children;
-  assert(hd.head);
-  const props = resident(actor, true)[0].build(false);
-  if (props.index?.count) {
-    const extra = new T.Mesh(props, body.material);
-    extra.name = "Regalia";
-    body.add(extra);
-  }
-  body.geometry.dispose();
-  head.geometry.dispose();
-  body.geometry = hd.body;
-  // decodeHD já desconta a altura do pivô do pescoço.
-  head.geometry = hd.head;
-  body.material = head.material = hd.material;
-}
-
 // O JPEG da prancha já está codificado, com origem da UV no alto. Copiá-lo
 // para o BIN evita canvas, recodificação e dependências de imagem no Node.
 function embedTexture(arrayBuffer, { jpeg, material }) {
@@ -98,13 +69,13 @@ function embedTexture(arrayBuffer, { jpeg, material }) {
   const bin = glb.subarray(jsonEnd + 8);
   assert.equal(bin.length % 4, 0);
   assert.equal(doc.buffers.length, 1);
-  const matches = doc.materials.filter(m => m.name === material.name);
-  assert.equal(matches.length, 1);
+  const matches = doc.materials.filter(m => m.name?.startsWith(material.name + "/"));
+  assert(matches.length);
   const bufferView = doc.bufferViews.push({ buffer: 0, byteOffset: bin.length, byteLength: jpeg.length }) - 1;
   const source = (doc.images ??= []).push({ bufferView, mimeType: "image/jpeg" }) - 1;
   const sampler = (doc.samplers ??= []).push({ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }) - 1;
   const index = (doc.textures ??= []).push({ source, sampler }) - 1;
-  matches[0].pbrMetallicRoughness.baseColorTexture = { index };
+  for (const mat of matches) mat.pbrMetallicRoughness.baseColorTexture = { index };
   doc.buffers[0].byteLength = bin.length + jpeg.length;
   const json = Buffer.from(JSON.stringify(doc));
   const padded = n => Math.ceil(n / 4) * 4;
@@ -169,6 +140,38 @@ function portable(root) {
       return;
     }
     const g = o.geometry, idx = g.index.array, surface = g.getAttribute("surf");
+    const finish = g.getAttribute("hdSurface");
+    if (finish) {
+      // glTF expressa metal e rugosidade por material. Reunir os triângulos
+      // por região e compartilhar o mesmo atlas entre todas as peças.
+      const groups = new Map();
+      for (let i = 0; i < idx.length; i += 3) {
+        const [a,b,c] = [idx[i],idx[i+1],idx[i+2]];
+        const read = j => finish.array[j * 3];
+        const q = read(b) === read(c) ? b : a;
+        const key = read(q);
+        if (!groups.has(key)) groups.set(key, {q, faces: []});
+        groups.get(key).faces.push(a,b,c);
+      }
+      const mats = [];
+      g.clearGroups();
+      let cursor = 0;
+      for (const [key, {q,faces}] of groups) {
+        const m = o.material.clone();
+        const label = {178:"Couro",132:"Pele",159:"Cabelo",50:"Olhos",211:"Tecido",103:"Aço",85:"Latão"};
+        m.name = o.material.name + "/" + label[key];
+        m.roughness = finish.getX(q);
+        m.metalness = finish.getY(q);
+        g.addGroup(cursor, faces.length, mats.length);
+        idx.set(faces,cursor);
+        cursor += faces.length;
+        mats.push(m);
+      }
+      g.deleteAttribute("hdSurface");
+      o.material = mats;
+      batches.set(g,mats);
+      return;
+    }
     if (!surface) return;
     // Brilho de pele e veios pode usar cores HDR no jogo. COLOR_0 aceita apenas [0,1].
     const colors = g.getAttribute("color").array;
@@ -265,11 +268,11 @@ for (const [i, preset] of ROSTER.entries()) {
   const cls = classById(preset.cls);
   const title = cls.name + "_" + raceById(preset.race).name;
   for (const race of checking && process.argv.includes("--all") ? RACES.map(r => r.id) : [preset.race]) {
-    const h = new Hero({ ...preset, race, look: fitLook(preset.look, race) });
+    const h = new Hero({ ...preset, race, look: fitLook(preset.look, race) }, { model: race === preset.race ? hd : undefined });
     const root = h.group;
     root.name = "Heroi_" + preset.cls;
     h.mesh.name = "Corpo";
-    if (race === preset.race) equipHero(h, hd);
+    if (race === preset.race) assert.equal(h.mesh.geometry, hd.body);
     const count = verify(root);
     const motion = (u, dt, speed = 0, extra = {}) => {
       h.pose({ t: u * 3, phase: u * 2 * Math.PI, speed, dt, grounded: true, vy: 0, roll: "none", rollU: 0, ...extra });
@@ -302,17 +305,18 @@ for (const [i, preset] of ROSTER.entries()) {
   }
 }
 const scene = new T.Scene();
-const people = new TravelersView(scene);
+let loaded;
+const people = new TravelersView(scene, () => loaded);
 for (const [i, person] of PEOPLE.entries()) {
   const actor = { ...person, x: 0, y: 0, z: 0, yaw: 0 };
   const pose = u => people.update([actor], 0, 6, u * 2.62);
+  const hd = loaded = await loadHD(actorNumber(actor.id));
   pose(0);
   const root = scene.getObjectByName("traveler:" + actor.id);
   assert(root && root.children.length === 2);
   const id = actorNumber(actor.id);
   assert.equal(id, i + ROSTER.length + 1);
-  const hd = await loadHD(id);
-  equipActor(root, actor, hd);
+  assert.equal(root.children[0].geometry, hd.body);
   console.log(number(i + ROSTER.length), actor.name, verify(root));
   if (!checking) {
     root.name = "Morador_" + actor.id;

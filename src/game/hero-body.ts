@@ -136,7 +136,15 @@ const SHINE: Surf = [0.25, 0.1, 0.9, 0];
 const GLOW: Surf = [0.5, 0, 1.6, 0];
 const BONE: Surf = [0.7, 0, 0, PAT.leather];
 
-export function buildBody(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnly = false): THREE.BufferGeometry {
+export function buildBody(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>) {
+  return sculptParts(s, d, rest, false);
+}
+
+export function buildAccessories(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>) {
+  return sculptParts(s, d, rest, true);
+}
+
+function sculptParts(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnly: boolean): THREE.BufferGeometry {
   const sc = new Sculpt();
   const cls = classById(s.cls);
   const race = raceById(s.race).body;

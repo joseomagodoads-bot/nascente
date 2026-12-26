@@ -83,6 +83,7 @@ import {
 } from "@/game/content";
 import { BlockIcon } from "@/game/block-icon";
 import { BagPanel } from "@/game/bag-ui";
+import { prepareHD, presetNumber } from "./hd-model";
 import { Birth } from "@/game/birth";
 import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
@@ -118,6 +119,12 @@ export function NascenteApp() {
   const [same, setSame] = useState(false);
   const saveRef = useRef<Save | null>(null);
   const existing = shelf?.save;
+  useEffect(() => {
+    if (phase !== "gate" || !shelf) return;
+    const saved = existing && presetNumber(existing.soul);
+    // O modelo inicial fica pronto durante a permanência na tela de entrada.
+    return prepareHD(saved || 1, () => {}, () => {});
+  }, [phase, existing, shelf]);
 
   useEffect(() => {
     try {
@@ -278,25 +285,31 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
     const floats = floatRef.current;
     const map = mapRef.current;
     if (!canvas || !floats || !map) return;
-    try {
-      const engine = new NascenteEngine(canvas, floats, map, save, setHud);
-      engineRef.current = engine;
-      engine.onMouse = (on, asked) => {
-        setHeld(on);
-        // Esc com o mouse preso só o solta: quem apertou queria parar.
-        if (!on && !asked && deskRef.current) openPanel("menu");
-      };
-      if (deskRef.current) engine.grabMouse();
-      return () => {
-        engine.dispose();
-        engineRef.current = null;
-      };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Não foi possível abrir o mundo.";
-      setFail(/webgl/i.test(message)
-        ? "O navegador não conseguiu iniciar o 3D. Feche outras abas e tente de novo em um navegador com WebGL 2. No iPhone, abra o jogo no Safari."
-        : message);
-    }
+    let live: NascenteEngine | undefined;
+    const start = () => {
+      try {
+        const engine = new NascenteEngine(canvas, floats, map, save, setHud);
+        live = engine;
+        engineRef.current = engine;
+        engine.onMouse = (on, asked) => {
+          setHeld(on);
+          if (!on && !asked && deskRef.current) openPanel("menu");
+        };
+        if (deskRef.current) engine.grabMouse();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Não foi possível abrir o mundo.";
+        setFail(/webgl/i.test(message)
+          ? "O navegador não conseguiu iniciar o 3D. Feche outras abas e tente de novo em um navegador com WebGL 2. No iPhone, abra o jogo no Safari."
+          : message);
+      }
+    };
+    const cancel = prepareHD(presetNumber(save.soul), start, () =>
+      setFail("Falhou o carregamento do personagem. Verifique a conexão e abra o mundo novamente."));
+    return () => {
+      cancel();
+      live?.dispose();
+      engineRef.current = null;
+    };
   }, [save, openPanel]);
 
   useEffect(() => {
@@ -307,7 +320,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (fail || birth || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!engineRef.current || fail || birth || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === "Tab" && (panel !== "none" || sheet)) return;
       const bag = panel === "mochila" || panel === "fabricar";
       // Na água o C afunda, não abre a bancada.

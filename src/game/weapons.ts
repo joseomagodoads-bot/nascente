@@ -250,12 +250,18 @@ export function buildWeapon(cls: ClassDef): WeaponModel {
       break;
     case "staffFire":
       shaft(s, -0.72, 0.72, 0.019, 0x4a2a20, WOOD, 3, C.gold);
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        s.tube([[0, 0.68, 0], [Math.sin(a) * 0.085, 0.78, Math.cos(a) * 0.085], [Math.sin(a) * 0.07, 0.92, Math.cos(a) * 0.07], [Math.sin(a) * 0.022, 1.0, Math.cos(a) * 0.022]], [0.014, 0.015, 0.01, 0.001], C.gold, GOLD, 0, { segs: 6 });
+      // Braseiro com linguetas torcidas em torno de um núcleo incandescente.
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2;
+        const pt = (r: number, y: number, twist: number): Vec3 =>
+          [Math.sin(a+twist)*r, y, Math.cos(a+twist)*r];
+        s.tube([pt(.008,.68,0),pt(.064,.735,.18),pt(.088,.8,.35),pt(.081,.875,.59)], [.015,.014,.01,.001], 0xb47a38, GOLD, 0, {segs:8});
+        s.tube([pt(.019,.736,.38),pt(.057,.802,.61),pt(.035,.862,.83),pt(.055,.915+.018*i,1.4)],
+          [.011,.027,.019,.001], i%2 ? 0xff6c11 : 0xe83a0b, GLOW, 0, {segs:9});
       }
-      s.ball([0, 0.83, 0], 0.055, 0xff7a2a, GLOW);
-      s.cone([0, 0.85, 0], 0.036, 0.13, 0xffc04a, GLOW);
+      s.loft([[.71,.006,.006],[.758,.045,.046],[.82,.052,.049,.006,0],
+        [.879,.035,.029,-.014,.007],[.944,.018,.017,.013,.009],[1.016,.001,.001,-.024,.018]],
+        (_x,y,_z,out)=>out.set(y<.795 ? 0xffed9c : y<.87 ? 0xffb32b : 0xff490b), GLOW, 0,{segs:12,steps:3});
       tip = 0.86;
       root = 0.5;
       break;
@@ -416,7 +422,7 @@ function roundShield(s: Sculpt) {
   const tau = 2 * Math.PI;
   const radius = 0.238;
   const face: Surf = [0.64, 0.06, 0, PAT.leather];
-  const aged: Surf = [0.37, 0.68, 0, PAT.metal];
+  const aged: Surf = [0.31, 0.69, 0, PAT.metal];
   const depth = (r: number) => 0.039 * (1 - (r / radius) ** 2);
   const circle = (r: number, a: number, offset = 0): Vec3 =>
     [r * Math.cos(a), r * Math.sin(a) * 1.083, depth(r) + offset];
@@ -450,7 +456,11 @@ function roundShield(s: Sculpt) {
   }
   const turn: Vec3 = [Math.PI / 2, 0, 0];
   s.cyl([0, 0, 0.043], 0.061, 0.011, 0x514638, DARK, 0, turn);
-  s.ball([0, 0, 0.042], [0.055, 0.055, 0.044], 0xbdb8ae, aged);
+  s.grid(13, 32, (j,i) => {
+    const a = tau*i/32, b = j*Math.PI/24;
+    const r = Math.max(.0001,.055*Math.cos(b));
+    return [r*Math.cos(a),r*Math.sin(a),.047+.044*Math.sin(b)];
+  }, true, rubbed(0xb0a899), aged, 0, true);
   for (let i = 0; i < 8; i++) {
     const a = tau * i / 8;
     s.ball([0.056 * Math.cos(a), 0.056 * Math.sin(a), 0.049], 0.003, C.gold, GOLD, 0, [0, 0, 0], true);
