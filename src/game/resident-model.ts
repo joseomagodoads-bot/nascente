@@ -410,7 +410,7 @@ function arms(b: Sculpt, a: TravelActor, who: Identity, grip: Pose) {
   }
 }
 
-function guards(b: Sculpt, id: string, coat: number) {
+function guards(b: Sculpt, id: string, coat: number, propsOnly = false) {
   const [x, , z] = guardPose[0];
   b.cyl([x, 1.006, z], 0.019, 2.005, boot, hide);
   for (const y of [0.056, 0.97, 1.201, 1.92, 1.96]) b.cyl([x, y, z], 0.024, 0.023, brass, metal);
@@ -427,7 +427,7 @@ function guards(b: Sculpt, id: string, coat: number) {
   for (const d of sides) for (let i = -2; i <= 2; i++) stud(b, [u + d * 0.176, v + 0.144 * i, w + 0.038], 0.007);
   b.loft([[v - 0.188, 0.001, 0.001, u, w + 0.087], [v, 0.092, 0.048, u, w + 0.083], [v + 0.188, 0.001, 0.001, u, w + 0.087]],
     brass, metal, 0, { steps: 1, segs: 4 });
-  if (id === "dario") {
+  if (id === "dario" && !propsOnly) {
     for (const d of sides) stud(b, [d * 0.162, 1.39, 0.119], 0.034);
     b.grid(12, 26, (i, j) => {
       const t = i / 11, x = (j / 25 - 0.5) * 2;
@@ -466,10 +466,10 @@ function pouch(b: Sculpt, d: number) {
   stud(b, [x, 0.886, 0.181], 0.012);
 }
 
-function rangers(b: Sculpt, id: string, pose: Pose, coat: number) {
+function rangers(b: Sculpt, id: string, pose: Pose, coat: number, propsOnly = false) {
   const lia = id === "lia";
-  mantle(b, coat, lia);
-  pouch(b, lia ? 1 : -1);
+  if (!propsOnly) mantle(b, coat, lia);
+  if (!propsOnly) pouch(b, lia ? 1 : -1);
   const [x, y, z] = pose[lia ? 0 : 1], d = lia ? -1 : 1;
   const curve: Vec3[] = [[x + d * 0.036, y - 0.596, z - 0.202], [x + d * 0.063, y - 0.475, z - 0.105], [x + d * 0.03, y - 0.239, z + 0.015], [x, y, z],
     [x + d * 0.03, y + 0.239, z + 0.015], [x + d * 0.063, y + 0.475, z - 0.105], [x + d * 0.036, y + 0.596, z - 0.202]];
@@ -485,8 +485,10 @@ function rangers(b: Sculpt, id: string, pose: Pose, coat: number) {
   strip(b, [[0.139 * d, 1.037, 0.106], [0.055 * d, 1.134, 0.138], [-0.105 * d, 1.288, 0.163], [-0.167 * d, 1.402, 0.103]], 0.027, strap, hide);
   for (const u of [1.115, 1.163, 1.211]) stud(b, [0.007, u, 0.145], 0.006);
   if (lia) {
-    for (let i = 0; i < 9; i++) oval(b, [-0.098 + 0.014 * (i % 2), 1.521 - i * 0.047, 0.104 + Math.sin(i * 0.308) * 0.084], [0.029, 0.041, 0.029], 0x8f3d1f, hair, i % 2 ? 0.58 : -0.58);
-    b.cyl([-0.096, 1.112, 0.16], 0.027, 0.023, brass, metal);
+    if (!propsOnly) {
+      for (let i = 0; i < 9; i++) oval(b, [-0.098 + 0.014 * (i % 2), 1.521 - i * 0.047, 0.104 + Math.sin(i * 0.308) * 0.084], [0.029, 0.041, 0.029], 0x8f3d1f, hair, i % 2 ? 0.58 : -0.58);
+      b.cyl([-0.096, 1.112, 0.16], 0.027, 0.023, brass, metal);
+    }
     b.box([0.272, 1.273, 0.29], [0.166, 0.116, 0.019], linen, fabric, 0, [0, 0, 0.31]);
     cord(b, [[0.183, 1.301, 0.301], [0.276, 1.272, 0.301], [0.327, 1.345, 0.301]], 0.002, bronze, hide, 4, 1);
     stud(b, [0.276, 1.272, 0.306], 0.023, 0x87231b);
@@ -494,7 +496,7 @@ function rangers(b: Sculpt, id: string, pose: Pose, coat: number) {
   }
 }
 
-function keepers(b: Sculpt, id: string, [grip]: Pose, coat: number) {
+function keepers(b: Sculpt, id: string, [grip]: Pose, coat: number, propsOnly = false) {
   const [x, , z] = grip;
   const sira = id === "sira";
   b.cyl([x, 0.88, z], 0.02, 1.748, leather, hide);
@@ -502,13 +504,13 @@ function keepers(b: Sculpt, id: string, [grip]: Pose, coat: number) {
   hoop(b, [x, 1.836, z], 0.113, 0.012, brass);
   if (sira) {
     b.loft([[1.734, 0.001, 0.001, x, z], [1.836, 0.049, 0.049, x, z], [1.938, 0.001, 0.001, x, z]], 0xffbc37, glow, 0, { segs: 5, steps: 1 });
-    for (const d of sides) for (let i = 0; i < 3; i++) {
+    if (!propsOnly) for (const d of sides) for (let i = 0; i < 3; i++) {
       const k = d * (0.084 + i * 0.009);
       cord(b, [[k * 0.79, 1.664, 0.049], [k, 1.59, 0.059], [k, 1.423, 0.1], [k * 0.87, 1.301, 0.153], [k * 0.67, 1.194, 0.141]], [0.011, 0.018, 0.017, 0.002], 0xede2c6, hair);
     }
     stud(b, [0, 1.015, 0.169], 0.031, brass);
   } else {
-    mantle(b, coat, false);
+    if (!propsOnly) mantle(b, coat, false);
     pouch(b, -1);
     for (let i = 0; i < 3; i++) cord(b, [[x, 1.767, z], [x + (i - 1) * 0.021, 1.815, z], [x + 0.018 * i, 1.899 - i * 0.013, z]],
       [0.003, 0.025, 0.001], i ? 0xed5c12 : 0xffbd40, glow, 7, 4);
@@ -523,22 +525,24 @@ function keepers(b: Sculpt, id: string, [grip]: Pose, coat: number) {
   }
 }
 
-function merchants(b: Sculpt, id: string) {
+function merchants(b: Sculpt, id: string, propsOnly = false) {
   const rute = id === "rute";
-  pouch(b, -1);
-  b.loft([[0.872, 0.148, 0.033, 0, -0.187], [0.936, 0.191, 0.118, 0, -0.216], [1.291, 0.193, 0.125, 0, -0.213],
-    [1.339, 0.111, 0.024, 0, -0.211]], strap, hide, 0, { ...short, square: 3.9 });
-  b.box([0, 1.204, -0.328], [0.369, 0.214, 0.053], leather, hide);
-  b.box([0, 1.167, -0.356], [0.047, 0.193, 0.017], strap, hide);
-  b.box([0, 1.103, -0.367], [0.062, 0.048, 0.013], brass, metal);
-  b.box([0, 1.104, -0.371], [0.046, 0.033, 0.015], strap, hide);
-  for (const d of sides) stud(b, [d * 0.149, 1.124, -0.36], 0.008);
-  b.cyl([0, 1.385, -0.226], 0.079, 0.438, linen, fabric, 0, [0, 0, 1.571]);
-  for (const d of sides) {
-    const x = 0.126 * d;
-    b.cyl([x, 1.385, -0.226], 0.083, 0.029, strap, hide, 0, [0, 0, 1.571]);
-    strip(b, [[x, 1.061, 0.105], [x, 1.277, 0.13], [x, 1.407, 0.084], [x, 1.432, 0], [x, 1.36, -0.144]], 0.023, strap, hide);
-    stud(b, [x, 1.306, 0.132], 0.012);
+  if (!propsOnly) {
+    pouch(b, -1);
+    b.loft([[0.872, 0.148, 0.033, 0, -0.187], [0.936, 0.191, 0.118, 0, -0.216], [1.291, 0.193, 0.125, 0, -0.213],
+      [1.339, 0.111, 0.024, 0, -0.211]], strap, hide, 0, { ...short, square: 3.9 });
+    b.box([0, 1.204, -0.328], [0.369, 0.214, 0.053], leather, hide);
+    b.box([0, 1.167, -0.356], [0.047, 0.193, 0.017], strap, hide);
+    b.box([0, 1.103, -0.367], [0.062, 0.048, 0.013], brass, metal);
+    b.box([0, 1.104, -0.371], [0.046, 0.033, 0.015], strap, hide);
+    for (const d of sides) stud(b, [d * 0.149, 1.124, -0.36], 0.008);
+    b.cyl([0, 1.385, -0.226], 0.079, 0.438, linen, fabric, 0, [0, 0, 1.571]);
+    for (const d of sides) {
+      const x = 0.126 * d;
+      b.cyl([x, 1.385, -0.226], 0.083, 0.029, strap, hide, 0, [0, 0, 1.571]);
+      strip(b, [[x, 1.061, 0.105], [x, 1.277, 0.13], [x, 1.407, 0.084], [x, 1.432, 0], [x, 1.36, -0.144]], 0.023, strap, hide);
+      stud(b, [x, 1.306, 0.132], 0.012);
+    }
   }
   if (rute) {
     b.loft([[1.021, 0.064, 0.065, 0, 0.231], [1.096, 0.168, 0.104, 0, 0.241], [1.15, 0.186, 0.113, 0, 0.233]], linen, fabric, 0, smooth);
@@ -606,19 +610,21 @@ export function residentHeight(id: string) {
   return cast[id]?.height ?? 1;
 }
 
-export function resident(a: TravelActor): [Sculpt, Sculpt] {
+export function resident(a: TravelActor, propsOnly = false): [Sculpt, Sculpt] {
   const body = new Sculpt(), head = new Sculpt();
   const who = cast[a.id] ?? { ...cast.joca, coat: a.color };
   const pose = hands[a.id] ?? guardPose;
-  portrait(head, a.id, who);
-  headwear(head, a, who);
-  dress(body, a, who);
-  arms(body, a, who, pose);
+  if (!propsOnly) {
+    portrait(head, a.id, who);
+    headwear(head, a, who);
+    dress(body, a, who);
+    arms(body, a, who, pose);
+  }
   switch (a.kind) {
-    case "guard": guards(body, a.id, who.coat); break;
-    case "ranger": rangers(body, a.id, pose, who.coat); break;
-    case "keeper": keepers(body, a.id, pose, who.coat); break;
-    case "merchant": merchants(body, a.id); break;
+    case "guard": guards(body, a.id, who.coat, propsOnly); break;
+    case "ranger": rangers(body, a.id, pose, who.coat, propsOnly); break;
+    case "keeper": keepers(body, a.id, pose, who.coat, propsOnly); break;
+    case "merchant": merchants(body, a.id, propsOnly); break;
     case "smith": smith(body, pose); break;
     case "scribe": scribe(body, pose); break;
   }

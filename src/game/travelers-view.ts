@@ -1,3 +1,4 @@
+import { actorNumber, wearHD } from "./hd-model";
 import { shadeCharacter } from "./character-shade";
 import { NECK, resident, residentHeight } from "./resident-model";
 import * as THREE from "three";
@@ -124,6 +125,8 @@ type Model = {
   root: THREE.Group;
   body: THREE.Mesh;
   head?: THREE.Mesh;
+  releaseHD?: () => void;
+  props?: THREE.Mesh;
   sparks?: THREE.InstancedMesh;
   phase: number;
   kind: TravelActor["kind"];
@@ -166,6 +169,18 @@ export class TravelersView {
     if (model.head) {
       root.scale.setScalar(residentHeight(a.id));
       model.head.geometry.translate(0, -NECK, 0);
+      model.releaseHD = wearHD(actorNumber(a.id), this.surface, (parts, mat) => {
+        if (!parts.head || !model.head) return;
+        const props = new THREE.Mesh(resident(a, true)[0].build(false), this.surface);
+        props.receiveShadow = props.castShadow = true;
+        model.body.add(props);
+        model.props = props;
+        model.body.geometry.dispose();
+        model.head.geometry.dispose();
+        model.body.geometry = parts.body;
+        model.head.geometry = parts.head;
+        model.body.material = model.head.material = mat;
+      });
     } else {
       const motes = new THREE.InstancedMesh(this.fleck, this.glow, 22);
       motes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -182,8 +197,12 @@ export class TravelersView {
 
   private remove(id: string, m: Model) {
     m.root.removeFromParent();
-    m.body.geometry.dispose();
-    m.head?.geometry.dispose();
+    m.releaseHD?.();
+    if (m.props) m.props.geometry.dispose();
+    else {
+      m.body.geometry.dispose();
+      m.head?.geometry.dispose();
+    }
     m.sparks?.dispose();
     this.actors.delete(id);
   }
@@ -228,6 +247,7 @@ export class TravelersView {
         m.head.position.y = NECK * m.body.scale.y;
         m.head.rotation.set(0.029 * Math.sin(t * 1.9), turn * look + 0.085 * Math.sin(0.87 * t), 0.024 * Math.cos(t));
         m.body.castShadow = m.head.castShadow = d2 < 25 ** 2;
+        if (m.props) m.props.castShadow = m.body.castShadow;
       }
       if (m.sparks) {
         const motes = m.sparks;

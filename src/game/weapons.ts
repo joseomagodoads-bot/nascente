@@ -420,9 +420,15 @@ function roundShield(s: Sculpt) {
   const depth = (r: number) => 0.039 * (1 - (r / radius) ** 2);
   const circle = (r: number, a: number, offset = 0): Vec3 =>
     [r * Math.cos(a), r * Math.sin(a) * 1.083, depth(r) + offset];
+  // Pátina estável no couro, inclusive nos vértices da quina e do brasão.
+  const rubbed = (color: number): Paint => (x,y,_z,out) => {
+    const grain = (Math.sin(x*401 + y*77) * Math.cos(y*207-x*46) + Math.sin(y*73-x*91))*.5;
+    const edge = Math.min(1, Math.hypot(x,y/1.083)/radius);
+    out.set(color).multiplyScalar(.83 + grain*.28 + .15*edge);
+  };
   for (const back of [false, true]) {
     s.grid(12, 56, (j, i) => circle(0.001 + j * (radius - 0.001) / 11, tau * i / 56, back ? -0.019 : 0),
-      true, back ? 0x49291c : 0x771e1b, back ? WOOD : face, 0, true);
+      true, back ? 0x49291c : rubbed(0x711d1b), back ? WOOD : face, 0, true);
   }
   const rolled: [number, number][] = [
     [0.215, -0.022], [0.218, -0.026], [0.236, -0.022], [0.241, -0.018],
@@ -440,7 +446,7 @@ function roundShield(s: Sculpt) {
       const x = w * (i / 5 - 1);
       const y = 0.031 * (row + j / 2 - 0.5);
       return [x, y, depth(Math.hypot(x, y / 1.083)) + 0.0015];
-    }, false, 0xd3bb8f, face, 0, true);
+    }, false, rubbed(0xd3bb8f), face, 0, true);
   }
   const turn: Vec3 = [Math.PI / 2, 0, 0];
   s.cyl([0, 0, 0.043], 0.061, 0.011, 0x514638, DARK, 0, turn);
@@ -483,14 +489,25 @@ function buildOff(kind: Offhand, cls: ClassDef): THREE.BufferGeometry {
           const v = -y / tall;
           const narrow = 1 - Math.max(0, v) ** 3 * 0.35;
           const u = x / (wide * narrow);
-          const cross = Math.abs(x) < 0.03 || Math.abs(y - tall * 0.2) < 0.03;
-          out.set(edge(u, v) > 0.87 || cross ? o.trim : 0x304263);
+          const faded = 0.88 + Math.sin(178*x+43*y)*Math.cos(201*y)*.07;
+          out.set(edge(u, v) > 0.87 ? 0xc19954 : 0xeee0bd).multiplyScalar(faded);
         },
         STEEL,
         0,
         true,
       );
-      s.ball([0, tall * 0.2, 0.052], [0.05, 0.05, 0.032], hue, GEM);
+      // O sol do paladino acompanha o abaulamento do escudo.
+      for (let j=0;j<16;j++) {
+        const a=j*Math.PI/8;
+        const ray=(r:number,t:number):Vec3=>{
+          const x=r*Math.sin(t), y=.026+1.36*r*Math.cos(t);
+          return [x,y,.061-.05*(x/wide)**2-.02*(y/tall)**2];
+        };
+        s.tube([ray(.044,a),ray(.081,a),ray(j % 2 ? .123 : .175,a)],
+          [.015,.012,.001],0xc69b4a,GOLD,0,{segs:6,steps:1});
+      }
+      s.ball([0,.026,.065],[.071,.087,.028],0xb68a4a,GOLD);
+      s.ball([0,.026,.081],[.056,.067,.024],0xd5b469,GOLD);
       for (const sign of [-1, 1]) {
         for (let i = -5; i <= 5; i++) {
           const v = i / 5.5;

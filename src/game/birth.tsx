@@ -21,7 +21,7 @@ const ORDERED = ROLES.flatMap((role) => CLASSES.filter((c) => c.role === role));
 export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => void; onBack: () => void; from?: Soul; note?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stage = useRef<Stage | null>(null);
-  const [soul, setSoul] = useState<Soul>(() => from ?? rollSoul());
+  const [soul, setSoul] = useState<Soul>(() => from ?? { ...rollSoul(), ...ROSTER[0], look: { ...ROSTER[0].look } });
   const [tab, setTab] = useState<Tab>(from ? "classe" : "elenco");
   const [portrait, setPortrait] = useState(false);
   function focusHead(on: boolean) {
@@ -29,6 +29,7 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
     stage.current?.face(on);
   }
   const [fail, setFail] = useState(false);
+  const [detail, setDetail] = useState<"loading"|"ready"|"base"|"failed">("loading");
   const race = raceById(soul.race);
   const cls = classById(soul.cls);
 
@@ -45,7 +46,7 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
       setFail(true);
     }
   }, []);
-  useEffect(() => stage.current?.set(soul), [soul]);
+  useEffect(() => stage.current?.set(soul, setDetail), [soul]);
 
   function put(next: Partial<Soul>) {
     setSoul((s) => ({ ...s, ...next }));
@@ -64,6 +65,9 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
           <div>
             <h1 className="font-display text-2xl leading-tight text-fg">{race.name}</h1>
             <p className="text-sm text-accent">{cls.name}</p>
+            {!fail && detail !== "base" && <p role="status" className="mt-1 text-xs font-medium text-accent">
+              {detail === "ready" ? "Modelo HD" : detail === "loading" ? "Carregando modelo HD…" : "Modelo leve · HD indisponível"}
+            </p>}
             {note && <p className="mt-1 max-w-56 text-xs leading-snug text-muted">{note}</p>}
           </div>
           <button type="button" onClick={onBack} className="pointer-events-auto h-11 px-2 text-sm text-muted">
@@ -105,7 +109,7 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
         <div key={tab} className="sheet-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
           {tab === "elenco" && (
             <>
-              <p className="mb-2 text-sm text-muted">Escolha um herói ou monte o seu nas outras abas.</p>
+              <p className="mb-2 text-sm text-muted">Escolha um dos 30 modelos HD ou personalize um herói nas outras abas.</p>
               <div className="flex flex-col">
                 {ROSTER.map((preset, index) => {
                   const selected = preset.cls === soul.cls && preset.race === soul.race &&

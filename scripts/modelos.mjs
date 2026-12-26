@@ -1,6 +1,6 @@
 /** Executar na raiz com node scripts/modelos.mjs. --check não grava GLBs. */
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { runnerImport } from "vite";
 import * as T from "three";
@@ -11,6 +11,9 @@ const game = async (id) => (await runnerImport("./src/game/" + id + ".ts", {
 })).module;
 const { ROSTER } = await game("roster");
 const { Hero } = await game("hero");
+const { buildBody, buildSkeleton } = await game("hero-body");
+const { resident } = await game("resident-model");
+const { decodeHD, actorNumber, presetNumber } = await game("hd-model");
 const { CLASSES, classById } = await game("classes");
 const { RACES, raceById } = await game("races");
 const { fitLook } = await game("looks");
@@ -23,6 +26,101 @@ const number = (i) => String(i + 1).padStart(2, "0");
 assert.deepEqual(ROSTER.map(r => r.cls), CLASSES.map(c => c.id));
 assert.deepEqual(new Set(ROSTER.map(r => r.race)), new Set(RACES.map(r => r.id)));
 assert.equal(PEOPLE.length, 11);
+
+// Usar o decodificador e o esqueleto do jogo, inclusive para o teste sem navegador.
+async function loadHD(id) {
+  const bytes = await readFile(resolve("src/game/hd", number(id - 1) + ".n3d"));
+  const parts = decodeHD(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  const jpg = parts.jpeg;
+  assert(jpg.length > 4 && jpg[0] === 255 && jpg[1] === 216 && jpg.at(-2) === 255 && jpg.at(-1) === 217);
+  for (const g of [parts.body, parts.head].filter(Boolean)) {
+    assert(g.index?.count && g.index.count % 3 === 0);
+    const { uv, normal, skinWeight, skinIndex } = g.attributes;
+    assert.equal(uv.itemSize, 2);
+    assert(uv.array.every(t => t >= 0 && t <= 1));
+    assert.equal(Boolean(skinWeight), id <= ROSTER.length);
+    // O glTF reserva a junta 0 para todos os canais sem influência.
+    if (skinWeight) {
+      for (let j = 0; j < skinWeight.array.length; j++) {
+        if (skinWeight.array[j] === 0) skinIndex.array[j] = 0;
+      }
+    }
+    // A compactação das normais em 8 bits requer normalização antes do glTF.
+    for (let j = 0; j < normal.count; j++) {
+      if (!normal.getX(j) && !normal.getY(j) && !normal.getZ(j)) normal.setXYZ(j, 0, 1, 0);
+    }
+    g.normalizeNormals();
+  }
+  const metal = [1, 3, 4, 5, 9, 11, 17, 21, 28, 36, 37, 39].includes(id);
+  const material = new T.MeshStandardMaterial({
+    name: "Valdória HD " + id, side: T.DoubleSide,
+    roughness: metal ? 0.46 : 0.76, metalness: metal ? 0.25 : 0.035,
+  });
+  return { ...parts, material };
+}
+
+function equipHero(h, hd) {
+  h.mesh.geometry = hd.body;
+  h.mesh.material = hd.material;
+  const extras = buildBody(h.soul, h.dims, buildSkeleton(h.dims).rest, true);
+  if (!extras.index?.count) return;
+  const regalia = new T.SkinnedMesh(extras, h.material);
+  regalia.name = "Regalia";
+  regalia.bind(h.mesh.skeleton, h.mesh.bindMatrix);
+  h.mesh.add(regalia);
+}
+
+function equipActor(root, actor, hd) {
+  const [body, head] = root.children;
+  assert(hd.head);
+  const props = resident(actor, true)[0].build(false);
+  if (props.index?.count) {
+    const extra = new T.Mesh(props, body.material);
+    extra.name = "Regalia";
+    body.add(extra);
+  }
+  body.geometry.dispose();
+  head.geometry.dispose();
+  body.geometry = hd.body;
+  // decodeHD já desconta a altura do pivô do pescoço.
+  head.geometry = hd.head;
+  body.material = head.material = hd.material;
+}
+
+// O JPEG da prancha já está codificado, com origem da UV no alto. Copiá-lo
+// para o BIN evita canvas, recodificação e dependências de imagem no Node.
+function embedTexture(arrayBuffer, { jpeg, material }) {
+  const glb = Buffer.from(arrayBuffer);
+  const jsonEnd = 20 + glb.readUInt32LE(12);
+  assert.equal(glb.toString("ascii", 16, 20), "JSON");
+  assert.equal(glb.toString("ascii", jsonEnd + 4, jsonEnd + 8), "BIN\0");
+  const doc = JSON.parse(glb.toString("utf8", 20, jsonEnd));
+  const bin = glb.subarray(jsonEnd + 8);
+  assert.equal(bin.length % 4, 0);
+  assert.equal(doc.buffers.length, 1);
+  const matches = doc.materials.filter(m => m.name === material.name);
+  assert.equal(matches.length, 1);
+  const bufferView = doc.bufferViews.push({ buffer: 0, byteOffset: bin.length, byteLength: jpeg.length }) - 1;
+  const source = (doc.images ??= []).push({ bufferView, mimeType: "image/jpeg" }) - 1;
+  const sampler = (doc.samplers ??= []).push({ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }) - 1;
+  const index = (doc.textures ??= []).push({ source, sampler }) - 1;
+  matches[0].pbrMetallicRoughness.baseColorTexture = { index };
+  doc.buffers[0].byteLength = bin.length + jpeg.length;
+  const json = Buffer.from(JSON.stringify(doc));
+  const padded = n => Math.ceil(n / 4) * 4;
+  const offset = 20 + padded(json.length);
+  const out = Buffer.alloc(offset + 8 + padded(doc.buffers[0].byteLength));
+  glb.copy(out, 0, 0, 20);
+  out.writeUInt32LE(out.length, 8);
+  out.writeUInt32LE(offset - 20, 12);
+  json.copy(out, 20);
+  out.fill(0x20, 20 + json.length, offset);
+  out.writeUInt32LE(out.length - offset - 8, offset);
+  out.write("BIN\0", offset + 4, "ascii");
+  bin.copy(out, offset + 8);
+  out.set(jpeg, offset + 8 + bin.length);
+  return out;
+}
 
 function verify(root) {
   root.updateMatrixWorld(true);
@@ -62,6 +160,9 @@ globalThis.FileReader ??= class {
 function portable(root) {
   const batches = new Map();
   root.traverse(o => {
+    if (o.isLine && o.material.isLineBasicMaterial) {
+      o.material = new T.MeshBasicMaterial({ color: o.material.color });
+    }
     if (!o.isMesh) return;
     if (batches.has(o.geometry)) {
       o.material = batches.get(o.geometry);
@@ -137,7 +238,7 @@ function sample(root, name, seconds, pose) {
   return new T.AnimationClip(name, seconds, tracks).optimize();
 }
 
-async function save(root, clips, title, i) {
+async function save(root, clips, title, i, hd) {
   portable(root);
   const scene = new T.Scene();
   scene.add(root);
@@ -145,18 +246,22 @@ async function save(root, clips, title, i) {
   if (body?.isSkinnedMesh) {
     // No glTF o esqueleto define o espaço da pele. A raiz dos ossos mantém a escala da raça.
     const frame = body.parent;
-    for (const child of [...body.children]) frame.add(child);
+    for (const child of [...body.children]) {
+      (child.isSkinnedMesh ? scene : frame).add(child);
+    }
     scene.add(body);
   }
   scene.updateMatrixWorld(true);
   const data = await new GLTFExporter().parseAsync(scene, { binary: true, animations: clips, trs: true });
   const file = number(i) + "_" + title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\W+/g, "_") + ".glb";
-  await writeFile(resolve(folder, file), new Uint8Array(data));
+  await writeFile(resolve(folder, file), embedTexture(data, hd));
 }
 
 if (!checking) await mkdir(folder, { recursive: true });
 let tested = 0;
 for (const [i, preset] of ROSTER.entries()) {
+  assert.equal(presetNumber(preset), i + 1);
+  const hd = await loadHD(i + 1);
   const cls = classById(preset.cls);
   const title = cls.name + "_" + raceById(preset.race).name;
   for (const race of checking && process.argv.includes("--all") ? RACES.map(r => r.id) : [preset.race]) {
@@ -164,6 +269,7 @@ for (const [i, preset] of ROSTER.entries()) {
     const root = h.group;
     root.name = "Heroi_" + preset.cls;
     h.mesh.name = "Corpo";
+    if (race === preset.race) equipHero(h, hd);
     const count = verify(root);
     const motion = (u, dt, speed = 0, extra = {}) => {
       h.pose({ t: u * 3, phase: u * 2 * Math.PI, speed, dt, grounded: true, vy: 0, roll: "none", rollU: 0, ...extra });
@@ -188,7 +294,7 @@ for (const [i, preset] of ROSTER.entries()) {
         root.updateMatrixWorld(true);
         h.tipR.attach(cord);
       }
-      await save(root, clips, title, i);
+      await save(root, clips, title, i, hd);
     }
     if (race === preset.race) console.log(number(i), title, count);
     tested++;
@@ -203,12 +309,16 @@ for (const [i, person] of PEOPLE.entries()) {
   pose(0);
   const root = scene.getObjectByName("traveler:" + actor.id);
   assert(root && root.children.length === 2);
+  const id = actorNumber(actor.id);
+  assert.equal(id, i + ROSTER.length + 1);
+  const hd = await loadHD(id);
+  equipActor(root, actor, hd);
   console.log(number(i + ROSTER.length), actor.name, verify(root));
   if (!checking) {
     root.name = "Morador_" + actor.id;
     root.children[0].name = "Corpo";
     root.children[1].name = "Cabeca";
-    await save(root, [sample(root, "Repouso", 2.62, pose)], actor.name, i + ROSTER.length);
+    await save(root, [sample(root, "Repouso", 2.62, pose)], actor.name, i + ROSTER.length, hd);
   }
 }
 people.dispose();

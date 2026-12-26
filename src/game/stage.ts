@@ -107,11 +107,14 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
-  set(soul: Soul) {
+  set(soul: Soul, detail?: (state: "loading"|"ready"|"base"|"failed") => void) {
     const same = this.soul && this.soul.race === soul.race && this.soul.cls === soul.cls && JSON.stringify(this.soul.look) === JSON.stringify(soul.look);
     this.soul = soul;
     if (same) return;
-    const next = new Hero(soul);
+    const next = new Hero(soul, { detail: (state, top) => {
+      if (top) this.modelTop = Math.max(this.modelTop, top + 0.05);
+      detail?.(state);
+    } });
     this.hero?.dispose();
     this.hero = next;
     this.rigidParts.length = 0;

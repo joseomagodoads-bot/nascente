@@ -136,7 +136,7 @@ const SHINE: Surf = [0.25, 0.1, 0.9, 0];
 const GLOW: Surf = [0.5, 0, 1.6, 0];
 const BONE: Surf = [0.7, 0, 0, PAT.leather];
 
-export function buildBody(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>): THREE.BufferGeometry {
+export function buildBody(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnly = false): THREE.BufferGeometry {
   const sc = new Sculpt();
   const cls = classById(s.cls);
   const race = raceById(s.race).body;
@@ -146,13 +146,15 @@ export function buildBody(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>): THRE
   const hair = race.hairs[look.hairColor % race.hairs.length];
   const skinS: Surf = [race.pat === PAT.metal ? 0.36 : race.pat === PAT.scales ? 0.45 : 0.62, race.pat === PAT.metal ? 0.45 : 0, 0, race.pat];
   const c: Ctx = { sc, cls, race, look, d, rest, wear, skin, skinS, hair };
-  torso(c);
-  arm(c, 1);
-  arm(c, -1);
-  leg(c, 1);
-  leg(c, -1);
-  head(c);
-  outfit(c);
+  if (!regaliaOnly) {
+    torso(c);
+    arm(c, 1);
+    arm(c, -1);
+    leg(c, 1);
+    leg(c, -1);
+    head(c);
+    outfit(c);
+  }
   if (race.tail !== "none") tail(c);
   if (race.wings !== "none") wings(c);
   extras(c);

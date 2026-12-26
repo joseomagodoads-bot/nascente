@@ -6,9 +6,19 @@ Para jogar sem instalação, abra `Nascente.html` no Chrome ou Edge com WebGL 2.
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
-## Elenco 3D
+## Elenco 3D em alta definição
 
-Em **Entrar no mundo → Elenco**, selecione um dos 30 heróis. O primeiro é a guerreira Acólito Sagrado. Arraste para girar, toque no ícone de rosto para aproximar e use **Classe → Golpes** para testar o movimento. As abas Raça, Classe e Aparência continuam livres. Escolher um herói muda raça, classe e visual, mantendo os dons sorteados da alma e seus graus. Os personagens já salvos recebem as novas malhas ao carregar.
+A tela de criação abre com a guerreira. **Modelo HD** confirma que a malha e a textura foram carregadas. Se houver uma partida, escolha **Novo mundo → Criar personagem → Elenco**. Cada uma das 30 opções tem um modelo próprio. Os 11 moradores recebem os modelos detalhados automaticamente. As armas, a armadura equipada e os acessórios de classe continuam articulados no jogo.
+
+A altura pode ser ajustada. Trocar raça, classe ou outros traços para uma combinação fora do elenco usa a modelagem personalizável. Selecionar novamente o herói em Elenco recupera o visual HD. A aparência de uma partida salva é preservada. Na web o jogo solicita somente os modelos em uso. A edição HTML inclui os 41 arquivos para uso offline.
+
+Os arquivos em `src/game/hd` guardam posição, normais, coordenadas UV, pesos de articulação, índices e uma textura JPEG de cada personagem. O decodificador fica em `src/game/hd-model.ts`. A edição GLB mantém as animações, a textura e os acessórios, mas a iluminação e os efeitos de jogo variam de acordo com o visualizador.
+
+Para gerar o HTML com as texturas originais, rode `npm run offline`. A cópia menor deste repositório foi gerada com `npm run offline -- --compact` e o pacote opcional `sharp`. Esse modo comprime as texturas JPEG mantendo a resolução, as malhas e as animações.
+
+### Controles e exportação
+
+Em **Entrar no mundo → Elenco**, selecione um dos 30 heróis. O primeiro é a guerreira Acólito Sagrado. Arraste para girar, toque no ícone de rosto para aproximar e use **Classe → Golpes** para testar o movimento. As abas Raça, Classe e Aparência continuam livres. Escolher um herói muda raça, classe e visual, mantendo os dons sorteados da alma e seus graus. Os personagens salvos com a aparência de um dos 30 heróis recebem a nova malha ao carregar.
 
 Na fogueira, procure Lia e Nilo. Outros nove moradores estão na feira, no castelo, na Bastilha e em Elísia.
 

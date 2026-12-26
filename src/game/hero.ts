@@ -1,3 +1,4 @@
+import { presetNumber, wearHD } from "./hd-model";
 import { shadeCharacter } from "./character-shade";
 import * as THREE from "three";
 import { classById, type Stance } from "@/game/classes";
@@ -184,6 +185,8 @@ export class Hero {
   private float: THREE.Mesh | null = null;
   private shield: THREE.Mesh | null = null;
   private readonly protection: ArmorView;
+  private releaseHD?: () => void;
+  private regalia?: THREE.BufferGeometry;
   private arrow: THREE.Mesh | null = null;
   private string: THREE.Line | null = null;
   private lash: Lash | null = null;
@@ -208,7 +211,7 @@ export class Hero {
   private prone = 0;
   private swam = false;
 
-  constructor(readonly soul: Soulful, o: { shadow?: boolean; ghost?: number } = {}) {
+  constructor(readonly soul: Soulful, o: { shadow?: boolean; ghost?: number; detail?: (state: "loading"|"ready"|"base"|"failed", top?: number) => void } = {}) {
     const cls = classById(soul.cls);
     this.dims = dimsOf(soul);
     this.height = heightOf(soul);
@@ -295,6 +298,23 @@ export class Hero {
       this.lash = new Lash(this.steel);
       this.group.add(this.lash.mesh);
     }
+    const preset = o.ghost === undefined ? presetNumber(soul) : 0;
+    o.detail?.(preset ? "loading" : "base");
+    this.releaseHD = wearHD(preset, this.material, (model, mat) => {
+      // A arma, os acessórios de classe e a armadura equipada continuam
+      // vinculados aos mesmos ossos, inclusive durante uma troca de ferramenta.
+      const full = new THREE.SkinnedMesh(model.body, mat);
+      full.name = "Elenco HD " + preset;
+      full.frustumCulled = false;
+      full.castShadow = this.mesh.castShadow;
+      full.receiveShadow = this.mesh.receiveShadow;
+      full.customDepthMaterial = BONE_SHADOW;
+      full.bind(this.mesh.skeleton, this.mesh.bindMatrix);
+      this.regalia = buildBody(soul, this.dims, rest, true);
+      this.mesh.geometry = this.regalia;
+      this.mesh.add(full);
+      o.detail?.("ready", model.body.boundingBox!.max.y * this.height);
+    }, () => o.detail?.("failed"));
     this.protection = new ArmorView(this.mesh, this.shield, this.dims, rest);
     this.pose({ t: 0, dt: 1, phase: 0, speed: 0, grounded: true, vy: 0, roll: "none", rollU: 0 });
   }
@@ -304,6 +324,8 @@ export class Hero {
   }
 
   dispose() {
+    this.releaseHD?.();
+    this.regalia?.dispose();
     this.protection.dispose();
     this.group.removeFromParent();
     this.material.dispose();
