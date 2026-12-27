@@ -1095,7 +1095,7 @@ export class Vfx {
         this.ring(x + fx, y, z + fz, 1.3, hue, 0.35);
         break;
       default:
-        if (a.k !== "dice" && a.k !== "zip") this.ring(x, y, z, 1.1, hue, 0.35);
+        if (a.k !== "dice" && a.k !== "zip" && a.k !== "rite") this.ring(x, y, z, 1.1, hue, 0.35);
     }
   }
 

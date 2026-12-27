@@ -478,6 +478,7 @@ const d3 = new THREE.Vector3();
 type V3 = { x: number; y: number; z: number };
 
 export class Spectacle {
+  readonly scene: THREE.Scene;
   /** Fração das peças desenhadas: aparelho fraco recebe menos, nunca nada. */
   density = 1;
   /** Preferência "reduzir movimento": sem quadro de impacto nem escurecer forte. */
@@ -501,6 +502,7 @@ export class Spectacle {
   private later: { t: number; run: () => void }[] = [];
 
   constructor(scene: THREE.Scene) {
+    this.scene = scene;
     const quad = new THREE.PlaneGeometry(2, 2);
     const base: Record<Family, THREE.BufferGeometry> = {
       spike: strip(7, "y"), swoosh: strip(56, "x"), bolt: strip(13, "y"), floor: new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), puff: quad, rock: stone(),
