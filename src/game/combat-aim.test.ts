@@ -95,6 +95,9 @@ function setup(
     endShot: noop,
     ring: noop,
     flash: noop,
+    hit: noop,
+    cue: noop,
+    show: { now: 0, blast: noop },
     bursts: { emit: noop },
   };
   const h = {
@@ -313,6 +316,9 @@ test("erguer a câmera até o limite da órbita aponta o tiro para o céu durant
     camLift: 0,
     camReal: 0,
     camDip: 0,
+    punch: 0,
+    awe: 0,
+    spectacle: { takeKick: () => 0, lens: { want: 0, hold: 0 } },
     lockBlend: 0,
     baseFov: 48,
     prefs: { fov: 0, follow: true },

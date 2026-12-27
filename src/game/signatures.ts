@@ -1,0 +1,332 @@
+import * as THREE from "three";
+import { RITES } from "@/game/rites/index";
+import { Stage, Wardrobe } from "@/game/rites/stage";
+import { CLASSES, type Act, type ClassId } from "@/game/classes";
+import type { GiantKind } from "@/game/giants";
+import type { Hero } from "@/game/hero";
+import { Floor, Puff, dusk, palette, type El, type Pal, type Spectacle } from "@/game/spectacle";
+
+/**
+ * A coreografia dos dons: o que cada classe tem de elemento e de cor, o desenho
+ * de cada tipo de golpe e a cena própria de cada ult. Só desenho: dano, alcance e
+ * tempo continuam em `classes.ts` e `combat.ts`.
+ */
+
+/** Elemento e cor de contraponto de cada classe. */
+export const STYLE: Record<ClassId, [El, number]> = {
+  guerreiro: ["aço", 0xff7a30], berserker: ["sangue", 0xffa030], paladino: ["luz", 0xff9a3a], cavaleiroMorte: ["sombra", 0x3a7aff], samurai: ["aço", 0xff2a5a], ninja: ["sombra", 0xff4ac0],
+  ladino: ["veneno", 0x2ae0a0], monge: ["vento", 0xffc04a], lanceiro: ["raio", 0x8af0ff], duelista: ["aço", 0xff4a6a], gladiador: ["terra", 0xff5a2a], arqueiro: ["vento", 0xffd04a], pistoleiro: ["fogo", 0xfff0a0],
+  engenheiro: ["fogo", 0x4ac8ff], domador: ["natureza", 0xffb04a], piromante: ["fogo", 0xffd040], criomante: ["gelo", 0x5a6aff], eletromante: ["raio", 0x9a6aff], arcanista: ["arcano", 0x4ac0ff],
+  necromante: ["sombra", 0x7aff6a], bruxo: ["sombra", 0xff3a7a], hemomante: ["sangue", 0xff7a9a], druida: ["natureza", 0xff9ac0], xama: ["terra", 0x4ae0d0], sacerdote: ["luz", 0xffb04a], bardo: ["arcano", 0xffd06a],
+  ceifador: ["sombra", 0x9a5aff], runico: ["arcano", 0xff8a4a], alquimista: ["veneno", 0xff8a3a], cronomante: ["arcano", 0xffd070],
+};
+
+type Origin = { dom: string; path: string; cls: ClassId; ult: boolean };
+/** De que dom veio cada golpe da ficha, inclusive os que nascem dentro de outro. */
+const ORIGIN = new WeakMap<Act, Origin>();
+for (const c of CLASSES) c.skills.forEach((dom, i) => {
+  const mark = (acts: Act[] | undefined, at: string) => acts?.forEach((a, k) => {
+    const path = `${at}${k}`;
+    ORIGIN.set(a, { dom: dom.id, path, cls: c.id, ult: i === 2 });
+    mark(a.then, `${path}>`);
+    a.pick?.forEach((p, j) => mark(p.acts, `${path}?${j}.`));
+  });
+  mark(dom.acts, "");
+  dom.next?.forEach((s, k) => mark(s.acts, `+${k}.`));
+});
+export const originOf = (a: Act) => ORIGIN.get(a);
+
+/** O elemento do golpe: o estado que ele causa manda quando a ficha troca a cor. */
+function element(a: Act, cls: ClassId | undefined): El {
+  if (a.el) return a.el;
+  if (a.hue || !cls) {
+    if (a.st === "burn") return "fogo";
+    if (a.st === "chill" || a.st === "freeze") return "gelo";
+    if (a.st === "poison") return "veneno";
+  }
+  return cls ? STYLE[cls][0] : "aço";
+}
+
+export type Scene = {
+  s: Spectacle; hero: Hero; pal: Pal; el: El;
+  x: number; y: number; z: number; cx: number; cy: number; cz: number;
+  /** Para onde o golpe vai, e a direita dele. */
+  fx: number; fz: number; rx: number; rz: number; yaw: number;
+  r: number; t: number;
+  /** 1 no jogo; na vitrine tudo encolhe para caber no palco. */
+  k: number;
+};
+
+const V = (x: number, y: number, z: number) => ({ x, y, z });
+const out = (u: number) => 1 - (1 - Math.min(1, u)) ** 3;
+const TAU = Math.PI * 2;
+
+/** Ponto à frente de quem conjura. */
+const ahead = (c: Scene, d: number, side = 0) => ({ x: c.x + (c.fx * d + c.rx * side) * c.k, z: c.z + (c.fz * d + c.rz * side) * c.k });
+
+/** Figura que se ergue atrás do alvo, virada para quem conjura. */
+function rise(c: Scene, kind: GiantKind, o: { d?: number; size?: number; h?: number; dur?: number; delay?: number; flap?: number; face?: boolean; ghost?: number }) {
+  const p = ahead(c, o.d ?? 6);
+  const size = (o.size ?? 3) * c.k;
+  c.s.giants.show(kind, c.pal, (u, t) => ({
+    x: p.x, y: c.y + (o.h ?? 3) * c.k * out(u * 2.4) + Math.sin(t * 2.4) * 0.12, z: p.z, size: size * (0.55 + 0.45 * out(u * 4)),
+    yaw: c.yaw + (o.face === false ? 0 : Math.PI), flap: o.flap ? Math.sin(t * 7.5) * o.flap : 0,
+  }), { dur: o.dur ?? 1.7, d: o.delay, ghost: o.ghost });
+}
+/** Riscos de lâmina que se cruzam numa área. */
+function lattice(c: Scene, n: number, r: number, gap: number, h = 1.2) {
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.4 + c.yaw, off = r * 0.35 * ((i % 3) - 1);
+    c.s.swoosh(c.cx + Math.sin(a) * off, c.cy + h, c.cz + Math.cos(a) * off, c.pal, { r: r * 1.6, w: r * 0.16, sweep: 1.7, yaw: a, tilt: (i % 2 ? 1 : -1) * (0.45 + (i % 4) * 0.22), dur: 0.32, d: i * gap, hue: i % 3 ? c.pal.main : c.pal.hot });
+  }
+}
+/** Trajeto que sobe em volta de quem conjura e se lança para a frente. */
+function coil(c: Scene, r: number, h: number, reach: number) {
+  return (u: number, o: THREE.Vector3) => {
+    const a = c.yaw + u * TAU * 1.6, w = Math.min(1, Math.max(0, (u - 0.62) / 0.38)), k = r * (0.7 + u * 0.5);
+    o.set(c.x + (Math.sin(a) * k * (1 - w) + c.fx * reach * w) * c.k, c.y + (0.3 + h * Math.sin(Math.min(1, u * 1.35) * 1.6) * (1 - w * 0.55)) * c.k, c.z + (Math.cos(a) * k * (1 - w) + c.fz * reach * w) * c.k);
+  };
+}
+
+type Cue = (c: Scene) => void;
+
+/** Dons comuns que pedem mais que o desenho do tipo de golpe. */
+const DOMS: Record<string, Record<string, Cue>> = {
+  arc2: { 0: (c) => { c.s.puff(Puff.Hole, c.cx, c.cy + 1.7 * c.k, c.cz, c.pal.main, { s1: c.r * 0.72, dur: c.t }); c.s.rocks(c.cx, c.cy, c.cz, c.pal, { n: 14, r: c.r * 0.8, size: 0.16, lift: 2.6, dur: c.t }); } },
+  pir2: { 0: (c) => c.s.blast(c.x, c.y, c.z, 1.6 * c.k, c.pal, { k: 0.6 }) },
+  mon2: { "+0.1": (c) => { c.s.giants.serpent(c.pal, coil(c, 1.6, 3.4, 3), { dur: 0.8, size: 0.34 * c.k, len: 0.6 }); } },
+  lan2: { 1: (c) => c.s.column(c.cx, c.cy, c.cz, 0.7 * c.k, 8 * c.k, c.pal, 0.6) },
+  dom2: { 0: (c) => { const p = ahead(c, 1); c.s.giants.show("fenix", c.pal, (u, t) => ({ x: p.x, y: c.y + 1.5 + u * 5 * c.k, z: p.z, yaw: c.yaw, size: 1.3 * c.k, flap: Math.sin(t * 14) * 0.7 }), { dur: 0.9, ghost: 0.4 }); } },
+  nec2: { 0: (c) => { for (let i = 0; i < 5; i++) { const a = i * 1.257, x = c.cx + Math.sin(a) * c.r * 0.55, z = c.cz + Math.cos(a) * c.r * 0.55; c.s.giants.show("mao", c.pal, (u) => ({ x, y: c.cy + (-0.9 + 1.7 * Math.sin(Math.min(1, u * 1.15) * Math.PI)) * c.k, z, size: 0.75 * c.k, pitch: -1.35, yaw: a }), { dur: 1.1, d: i * 0.06, ghost: 0.3 }); } } },
+  sac2: {}, bru1: { 0: (c) => rise({ ...c, x: c.cx, z: c.cz }, "caveira", { d: 0, size: 1.3, h: 2.2, dur: 1.1, ghost: 0.5 }) },
+  due2: {}, cei2: { 2: (c) => c.s.floor(Floor.Ink, c.x, c.y, c.z, 1.8 * c.k, c.pal, 1) },
+  cro1: { 0: (c) => { c.s.floor(Floor.Seal, c.cx, c.cy, c.cz, c.r, c.pal, 2); c.s.rocks(c.cx, c.cy, c.cz, c.pal, { n: 12, r: c.r * 0.8, size: 0.12, lift: 2, dur: Math.min(5, c.t) }); } },
+};
+
+/** Na vitrine a ult inteira passa em miniatura, sem ninguém para acertar. */
+const closet = new Wardrobe();
+function preview(s: Spectacle, cls: ClassId, pal: Pal, c: Scene) {
+  const rite = RITES[cls];
+  if (!rite) return;
+  const nil = () => {};
+  const at = ahead(c, 7);
+  const stage = new Stage(cls, rite, closet, s.scene, pal, { hero: c, fx: s, floor: () => c.y, area: () => 0, aim: () => null, drag: nil, shake: nil, freeze: nil, sound: nil, mend: nil }, { x: at.x, y: c.y, z: at.z });
+  stage.root.scale.setScalar(0.4);
+  let last = 0;
+  s.play(9, (t) => { stage.step(t - last); last = t; }, () => stage.end());
+}
+
+/** Desenho por tipo de golpe, igual para todas as classes; o elemento dá a diferença. */
+export function perform(s: Spectacle, a: Act, o: { x: number; y: number; z: number; cx: number; cy: number; cz: number; r: number; yaw: number; hue: number; hero: Hero; solo?: boolean; t?: number }) {
+  const from = ORIGIN.get(a);
+  const cls = from?.cls;
+  const hue = a.hue ?? o.hue;
+  const pal = palette(hue, cls && !a.hue ? STYLE[cls][1] : undefined);
+  const el = element(a, cls);
+  const fx = -Math.sin(o.yaw), fz = -Math.cos(o.yaw);
+  const c: Scene = { s, hero: o.hero, pal, el, x: o.x, y: o.y, z: o.z, cx: o.cx, cy: o.cy, cz: o.cz, fx, fz, rx: -fz, rz: fx, yaw: o.yaw, r: o.r, t: o.t ?? a.t ?? 1, k: o.solo ? 0.42 : 1 };
+  const big = from?.ult ?? false;
+  if (big && !o.solo) s.dim(0.62, 0.7, pal, V(c.cx, c.cy, c.cz));
+  // Na ult quem desenha é só o rito dela: nenhum efeito comum entra por cima.
+  if (a.k === "rite") {
+    if (o.solo && cls) preview(s, cls, pal, c);
+    return;
+  }
+  if (big && !from?.path.includes(">")) return;
+  const cue = from && DOMS[from.dom]?.[from.path];
+  if (cue) cue(c);
+  const { x, y, z, cx, cy, cz } = c;
+  const r = c.r;
+  switch (a.k) {
+    case "cut":
+      if (!from) break;
+      // Corte de dom: um segundo rastro, maior, corre na frente e racha o chão.
+      s.spikes(x + fx * r * 0.5, y + 1, z + fz * r * 0.5, pal, { n: 24, r: r * 1.1, w: 0.1, dur: 0.38, dir: V(fx, 0.15, fz), spread: 0.8 });
+      s.swoosh(x, y + 1.15, z, pal, { r: r * 1.45, w: r * 0.7, sweep: 2.9 * (Math.floor(s.now * 9) % 2 ? 1 : -1), yaw: o.yaw, tilt: (Math.floor(s.now * 9) % 2 ? 1 : -1) * 0.35, dur: 0.46, d: 0.03, grow: 0.6 });
+      s.blast(x + fx * r * 0.8, y, z + fz * r * 0.8, r * 0.6, pal, { k: 0.4 });
+      s.flourish(el, x + fx * r * 0.8, y, z + fz * r * 0.8, r * 0.5, pal, 0.03);
+      break;
+    case "nova":
+      s.blast(cx, cy, cz, r * 0.85, pal, { k: r > 3 ? 0.9 : 0.5 });
+      s.flourish(el, cx, cy, cz, r * 0.8, pal, 0.03);
+      break;
+    case "pillar":
+      s.column(cx, cy, cz, Math.min(1.4, r * 0.5), 9 * c.k + 1, pal, 0.8);
+      s.blast(cx, cy, cz, r * 0.9, pal, { k: 0.7 });
+      if (el !== "luz") s.flourish(el, cx, cy, cz, r * 0.8, pal, 0.05);
+      break;
+    case "spikes":
+      s.blast(cx, cy, cz, r * 0.9, pal, { k: 0.6 });
+      break;
+    case "bolt": {
+      const px = x + fx * 0.7, pz = z + fz * 0.7;
+      s.spikes(px, y + 1.15, pz, pal, { n: from ? 22 : 10, r: from ? 3.2 : 1.6, w: from ? 0.1 : 0.06, dur: from ? 0.34 : 0.22, dir: V(fx, 0.05, fz), spread: 0.5 });
+      if (from) {
+        s.floor(Floor.Seal, x + fx * 1.1 * c.k, y + 1.15, z + fz * 1.1 * c.k, 1.25, pal, 0.55, 0, -o.yaw, true);
+        s.puff(Puff.Flare, px, y + 1.15, pz, pal.bright, { s0: 1.4, s1: 2.6, dur: 0.22 });
+        s.floor(Floor.Shock, x, y, z, 2.2, pal, 0.45);
+      }
+      break;
+    }
+    case "dash": case "blink": case "zip":
+      s.spikes(x, y + 0.9, z, pal, { n: 16, r: 3.4 * c.k + 0.4, w: 0.055, dur: 0.38, dir: V(fx, 0, fz), spread: 0.22, area: 0.5 });
+      s.floor(Floor.Shock, x, y, z, 1.7, pal, 0.35);
+      s.smoke(x, y, z, 1, dusk(pal), 6, { dur: 0.8 });
+      if (a.k === "blink" || el === "sombra") s.flourish(el, x, y, z, 1.4, pal);
+      break;
+    case "leap":
+      s.blast(x, y, z, 1.5, pal, { k: 0.2 });
+      break;
+    case "rain":
+      s.floor(Floor.Seal, cx, cy, cz, r, pal, Math.min(4, (a.t ?? 2) + 0.4));
+      s.halo(cx, cy + 8 * c.k, cz, r, pal, 1);
+      break;
+    case "buff": case "form": case "haste":
+      s.column(x, y, z, 0.6, 5 * c.k + 1, pal, 0.7);
+      s.helix(x, y, z, 1.05, 2.6, pal, { dur: 0.8 });
+      s.floor(Floor.Shock, x, y, z, 2, pal, 0.5);
+      break;
+    case "heal": {
+      const g = palette(0x9af08a, 0xfff0a0);
+      s.helix(x, y, z, 1, 2.8, g, { dur: 1, turns: 1.6 });
+      s.flakes(x, y, z, 1.1, [g.bright, g.hot, g.alt], 20, { up: 1.8, size: 0.08 });
+      s.floor(Floor.Seal, x, y, z, 1.7, g, 0.9);
+      break;
+    }
+    case "shield": case "guard":
+      for (let i = 0; i < 3; i++) s.halo(x, y + 0.4 + i * 0.6, z, 1.25, pal, 0.5, i * 0.05, (i - 1) * 0.2);
+      s.arcs(x, y, z, 1.2, pal, 4, { dur: 0.3 });
+      break;
+    case "pull":
+      s.spikes(x, y + 0.7, z, pal, { n: 34, r: r * 0.8, w: 0.07, dur: 0.4, up: 0, mode: 1 });
+      s.arcs(x, y, z, r * 0.6, pal, 7, { dur: 0.3 });
+      s.wait(0.24, () => s.blast(x, y, z, Math.min(3, r * 0.4), pal, { k: 0.4 }));
+      break;
+    case "summon": {
+      const px = x + fx * 1.6, pz = z + fz * 1.6;
+      s.floor(Floor.Seal, px, y, pz, 1.9, pal, 1.2);
+      s.column(px, y, pz, 0.7, 5 * c.k + 1, pal, 0.8);
+      s.smoke(px, y, pz, 1.4, dusk(pal), 9);
+      break;
+    }
+    case "execute":
+      lattice(c, 3, Math.min(r, 4), 0.03);
+      break;
+    case "chain":
+      s.arcs(x, y + 0.6, z, 1.6, pal, 7, { dur: 0.2 });
+      s.hit(x + fx * 0.7, y + 1.2, z + fz * 0.7, pal, 0.8);
+      break;
+    case "freeze": case "rewind":
+      s.floor(Floor.Seal, x, y, z, Math.min(r, 5), pal, 1.4);
+      for (let i = 0; i < 3; i++) s.halo(x, y + 0.5 + i * 0.4, z, Math.min(r, 6) * (0.5 + i * 0.25), pal, 0.7, i * 0.08);
+      break;
+    case "vanish": case "lure":
+      s.smoke(x, y, z, 1.4, el === "sombra" ? pal.ink : 0x6a6470, 12, { up: 1.4, dur: 1.3 });
+      s.flourish(el === "sombra" ? "sombra" : "aço", x, y, z, 1.3, pal);
+      break;
+    case "wave":
+      s.blast(x + fx, y, z + fz, 1.6, pal, { k: 0.4 });
+      break;
+    case "vortex":
+      s.helix(cx, cy, cz, r * 0.5, 4 * c.k, pal, { dur: 1, turns: 2.2, n: 4 });
+      s.floor(Floor.Shock, cx, cy, cz, r, pal, 0.5);
+      break;
+    case "shove":
+      for (let i = 0; i < 3; i++) s.halo(x + fx * (1 + i * 1.3) * c.k, y + 1.1, z + fz * (1 + i * 1.3) * c.k, 0.8 + i * 0.5, pal, 0.35, i * 0.05, Math.PI / 2);
+      s.spikes(x, y + 1.1, z, pal, { n: 24, r, w: 0.11, dur: 0.4, dir: V(fx, 0.05, fz), spread: 0.5 });
+      break;
+    case "wall": case "cage":
+      s.blast(cx, cy, cz, 2.2 * c.k + 0.4, pal, { k: 0.5 });
+      break;
+    case "bubble": case "clash": case "mark": case "trap": case "charm": case "corpse":
+      s.floor(Floor.Seal, cx, cy, cz, Math.min(r, 4), pal, 1);
+      s.halo(cx, cy + 0.5, cz, Math.min(r, 4), pal, 0.5);
+      break;
+    case "tether": case "leech": case "ray": case "breath": case "grab":
+      s.arcs(x, y + 0.6, z, 1.5, pal, 5, { dur: 0.3 });
+      s.floor(Floor.Shock, x, y, z, 1.9, pal, 0.4);
+      break;
+    case "titan":
+      // No jogo quem ergue o corpo é `ultimates.ts`; na vitrine ele cabe no palco.
+      if (o.solo) {
+        const p = ahead(c, 4, -4.5), size = (a.size ?? 11) * 0.36;
+        const t = s.titans.call(a.titan ?? "esqueleto", pal, { x: p.x, y, z: p.z, yaw: o.yaw + Math.PI + 0.5, size, dur: 2.4 });
+        s.blast(p.x, y, p.z, 1.6, pal, { k: 0.8 });
+        s.wait(0.5, () => t.strike("esmaga", 1));
+        s.wait(1.06, () => s.blast(x + fx * 2.4, y, z + fz * 2.4, 1.8, pal, { k: 1.2 }));
+      } else s.floor(Floor.Seal, cx, cy, cz, r, pal, 1.4);
+      break;
+    case "domain":
+      s.floor(Floor.Seal, cx, cy, cz, Math.min(r * 0.6, 9) * c.k, pal, 1.6);
+      s.halo(cx, cy + 0.5, cz, r * c.k, pal, 0.9, 0, 0, 0.5 * c.k);
+      s.flourish(el, cx, cy, cz, 4 * c.k, pal);
+      break;
+    case "host":
+      s.floor(Floor.Seal, x, y, z, 5 * c.k, pal, 1.2);
+      if (o.solo) {
+        const crowd = s.legions.troop(a.troop ?? "esqueleto", pal, 9);
+        s.play(2.4, (t) => {
+          crowd.units.forEach((u, i) => {
+            const p = ahead(c, -4.5 + Math.floor(i / 3) * 1.5 + (a.way === "caca" ? 0 : t * 1.2), ((i % 3) - 1) * 2.9 + (i % 3 === 1 ? 1.5 : 0));
+            Object.assign(u, { x: p.x, y, z: p.z, size: 0.62, dx: fx, dy: 0, dz: fz, phase: t * 3 + i, run: a.way === "caca" ? 0 : 1, act: a.way === "caca" ? (t + i * 0.2) % 1 : 0.3, show: t > 1.9 ? 1 + (t - 1.9) * 2 : Math.min(1, Math.max(0, t * 3 - i * 0.1)) });
+          });
+        }, crowd.end);
+      }
+      break;
+    case "arsenal":
+      s.floor(Floor.Seal, cx, cy, cz, Math.min(r, 6) * c.k, pal, 1.4);
+      if (o.solo) {
+        const crowd = s.legions.arms(a.arm ?? "espada", pal, 14);
+        s.play(1.9, (t) => {
+          crowd.units.forEach((u, i) => {
+            const go = Math.min(1, Math.max(0, (t - 0.8 - i * 0.035) / 0.16)), w = i * 2.4;
+            const p = ahead(c, 5 + Math.sin(w) * 1.4, Math.cos(w) * 1.6), q = ahead(c, -1.2, (i % 7) - 3);
+            const sy = y + 1.7 + Math.floor(i / 7) * 0.6, dx = p.x - q.x, dy = y + 0.2 - sy, dz = p.z - q.z, l = Math.hypot(dx, dy, dz);
+            Object.assign(u, { x: q.x + dx * go, y: sy + dy * go, z: q.z + dz * go, size: (a.size ?? 2) * 0.36, dx: dx / l, dy: dy / l, dz: dz / l, show: t > 1.5 ? 1 + (t - 1.5) * 2.5 : Math.min(1, Math.max(0, t * 4 - i * 0.05)) });
+          });
+        }, crowd.end);
+      }
+      break;
+    case "orb":
+      s.floor(Floor.Seal, cx, cy, cz, r * c.k, pal, 1.5);
+      if (o.solo) {
+        const star = s.domains.orb(a.orb ?? "sol", pal, cx, y + 2.8, cz);
+        s.play(1.7, (t) => { star.size = 1.1 * out(t); if (a.orb !== "buraco") star.y = y + 2.8 - 2.6 * Math.max(0, (t - 1.3) / 0.4) ** 2; }, () => { star.end(); s.blast(cx, y, cz, 2.4, pal, { k: 1.8 }); });
+      }
+      break;
+    case "hydra":
+      s.blast(x, y, z, 2.4 * c.k, pal, { k: 0.8 });
+      if (o.solo) s.giants.serpent(pal, coil(c, 2.6, 4, 9), { dur: 1.6, size: 0.26, len: 0.55 });
+      break;
+    case "storm":
+      s.floor(Floor.Seal, cx, cy, cz, Math.min(r, 6) * c.k, pal, 1.6);
+      for (let i = 0; i < (o.solo ? 6 : 3); i++) { const w = i * 2.4, k = r * c.k * 0.7; s.wait(i * 0.12, () => s.flourish(el, cx + Math.sin(w) * k, cy, cz + Math.cos(w) * k, 1.6 * c.k + 0.3, pal)); }
+      break;
+    case "orbit": case "familiar":
+      s.floor(Floor.Seal, x, y, z, 2, pal, 1);
+      s.halo(x, y + 1, z, 1.7, pal, 0.6);
+      break;
+  }
+}
+
+/** A chegada do que caiu do céu, quando a ficha marca `t` de espera. */
+export function landed(s: Spectacle, a: Act, o: { cx: number; cy: number; cz: number; r: number; yaw: number; hue: number; hero: Hero }) {
+  const from = ORIGIN.get(a);
+  const pal = palette(a.hue ?? o.hue, from && !a.hue ? STYLE[from.cls][1] : undefined);
+  const el = element(a, from?.cls);
+  if (from?.ult) s.dim(0.66, 0.5, pal, V(o.cx, o.cy, o.cz));
+  s.blast(o.cx, o.cy, o.cz, o.r, pal, { k: 0.9 });
+  s.flourish(el, o.cx, o.cy, o.cz, o.r * 0.9, pal, 0.04);
+}
+
+/** Preparação: a energia que se junta antes do golpe sair. */
+export function windup(s: Spectacle, cls: ClassId, ult: boolean, dur: number, x: number, y: number, z: number) {
+  const { hue } = CLASSES.find((c) => c.id === cls)!;
+  const pal = palette(hue, STYLE[cls][1]);
+  if (ult) {
+    s.dim(0.66, dur + 0.25, pal, V(x, y, z));
+  } else {
+    s.dim(0.36, dur + 0.15, pal, V(x, y, z));
+    s.charge(x, y, z, 1.7, pal, Math.min(0.5, dur * 0.5));
+  }
+}

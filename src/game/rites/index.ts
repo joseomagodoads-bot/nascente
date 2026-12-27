@@ -1,0 +1,35 @@
+import type { ClassId } from "@/game/classes";
+import type { Rite } from "@/game/rites/stage";
+import { guerreiro } from "@/game/rites/guerreiro";
+import { berserker } from "@/game/rites/berserker";
+import { paladino } from "@/game/rites/paladino";
+import { cavaleiroMorte } from "@/game/rites/cavaleiroMorte";
+import { samurai } from "@/game/rites/samurai";
+import { ninja } from "@/game/rites/ninja";
+import { ladino } from "@/game/rites/ladino";
+import { monge } from "@/game/rites/monge";
+import { lanceiro } from "@/game/rites/lanceiro";
+import { duelista } from "@/game/rites/duelista";
+import { gladiador } from "@/game/rites/gladiador";
+import { arqueiro } from "@/game/rites/arqueiro";
+import { pistoleiro } from "@/game/rites/pistoleiro";
+import { engenheiro } from "@/game/rites/engenheiro";
+import { domador } from "@/game/rites/domador";
+import { piromante } from "@/game/rites/piromante";
+import { criomante } from "@/game/rites/criomante";
+import { eletromante } from "@/game/rites/eletromante";
+import { arcanista } from "@/game/rites/arcanista";
+import { necromante } from "@/game/rites/necromante";
+import { bruxo } from "@/game/rites/bruxo";
+import { hemomante } from "@/game/rites/hemomante";
+import { druida } from "@/game/rites/druida";
+import { xama } from "@/game/rites/xama";
+import { sacerdote } from "@/game/rites/sacerdote";
+import { bardo } from "@/game/rites/bardo";
+import { ceifador } from "@/game/rites/ceifador";
+import { runico } from "@/game/rites/runico";
+import { alquimista } from "@/game/rites/alquimista";
+import { cronomante } from "@/game/rites/cronomante";
+
+/** Uma ult por classe. Nenhuma peça, roteiro ou efeito daqui aparece em outra. */
+export const RITES: Record<ClassId, Rite> = { guerreiro, berserker, paladino, cavaleiroMorte, samurai, ninja, ladino, monge, lanceiro, duelista, gladiador, arqueiro, pistoleiro, engenheiro, domador, piromante, criomante, eletromante, arcanista, necromante, bruxo, hemomante, druida, xama, sacerdote, bardo, ceifador, runico, alquimista, cronomante };

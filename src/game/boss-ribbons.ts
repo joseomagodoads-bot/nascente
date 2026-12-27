@@ -59,7 +59,7 @@ export class BossRibbons {
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
-    this.mesh.renderOrder = 5;
+    this.mesh.renderOrder = 12;
     this.mesh.name = "Nascente · trilhas de chefes";
     scene.add(this.mesh);
   }

@@ -59,7 +59,9 @@ export type Fx =
   /** Enquanto dura, quem se mexe se machuca. */
   | { k: "gaze"; t: number; m: number }
   /** Muralhas que varrem a arena, cada uma com uma passagem. */
-  | { k: "rows"; n: number; gap: number; dt: number; m: number };
+  | { k: "rows"; n: number; gap: number; dt: number; m: number }
+  /** A ult do boss: o roteiro inteiro, com os avisos e as figuras, mora em `rites/boss/`. */
+  | { k: "rite" };
 
 export type Move = {
   name: string;

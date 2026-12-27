@@ -540,6 +540,7 @@ export class Bursts {
     this.full = new Float32Array(count).fill(1);
     this.base = new Float32Array(count);
     this.fall = new Float32Array(count);
+    this.sparks.points.renderOrder = 10.4;
     scene.add(this.sparks.points);
   }
 

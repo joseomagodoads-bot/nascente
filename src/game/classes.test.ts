@@ -33,7 +33,8 @@ test("toda animação citada existe", () => {
 });
 
 test("nenhum dom repete a mecânica de outro", () => {
-  assert.deepEqual(repeated(doms.map((d) => [d.id, shape(d)])), []);
+  // A ult é um roteiro inteiro por classe: quem confere se ela é única é `ultimates.test.ts`.
+  assert.deepEqual(repeated(doms.filter((d) => !flat(d.acts).some((a) => a.k === "rite")).map((d) => [d.id, shape(d)])), []);
 });
 
 test("nenhum dom de classe repete a animação de outro", () => {

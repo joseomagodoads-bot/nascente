@@ -4,6 +4,11 @@
  * o que acontece em cada fração da animação. `combat.ts` aplica, `vfx.ts` desenha.
  */
 
+import type { Motif, OrbKind } from "./domains";
+import type { ArmKind, TroopKind } from "./legions";
+import type { El } from "./spectacle";
+import type { TitanKind } from "./titans";
+
 export type ClassId =
   | "guerreiro" | "berserker" | "paladino" | "cavaleiroMorte" | "samurai" | "ninja" | "ladino" | "monge" | "lanceiro" | "duelista"
   | "gladiador" | "arqueiro" | "pistoleiro" | "engenheiro" | "domador" | "piromante" | "criomante" | "eletromante" | "arcanista" | "necromante"
@@ -19,6 +24,7 @@ export type Art = "clock" | "echo" | "petal" | "mark" | "eye" | "crack" | "sigil
 export type FormId = "fera" | "urso" | "lich";
 export type AllyId = "lobo" | "esqueleto" | "sombra" | "torreta" | "golem" | "totem" | "demonio";
 
+/** Colosso, tropa, arma, lugar e astro das ults; os corpos ficam em `titans.ts`, `legions.ts` e `domains.ts`. */
 export type ActKind =
   | "cut" | "nova" | "bolt" | "beam" | "dash" | "blink" | "leap" | "rain" | "zone" | "buff" | "heal" | "shield"
   | "pull" | "summon" | "execute" | "chain" | "rewind" | "freeze" | "vanish" | "pillar" | "spikes" | "command" | "reload"
@@ -82,7 +88,24 @@ export type ActKind =
   /** Moeda no ar. */
   | "toss"
   /** Flores que curam quem pisa. */
-  | "bloom";
+  | "bloom"
+  /** A ult da classe: modelo, roteiro e efeitos próprios em `rites/`. */
+  | "rite"
+  // Conjuntos que um dom pede a `ultimates.ts`.
+  /** Exército de `n`: caça sozinho, marcha em fileiras ou carrega em ondas. `m` é por batida de 0,3 s. */
+  | "host"
+  /** Colosso que dá `n` golpes de `m`, um a cada `v` segundos; o último dói quase o dobro. */
+  | "titan"
+  /** O lugar vira outro por `t` segundos; quem está dentro fica lento. */
+  | "domain"
+  /** `n` armas no ar que esperam `t` e disparam ao longo de `v` segundos. */
+  | "arsenal"
+  /** Sol que cresce e cai, ou buraco negro que engole. */
+  | "orb"
+  /** `n` serpentes que caçam por `t` segundos. */
+  | "hydra"
+  /** `n` descargas do elemento da classe, uma a uma. */
+  | "storm";
 
 export type Act = {
   /** Fração da animação em que acontece. */
@@ -148,8 +171,26 @@ export type Act = {
   cycle?: boolean;
   form?: FormId;
   to?: "anchor" | "foe";
+  titan?: TitanKind;
+  troop?: TroopKind;
+  way?: "caca" | "marcha" | "carga";
+  arm?: ArmKind;
+  /** De onde saem as armas: das costas do herói, em volta do alvo ou do céu. */
+  from?: "costas" | "alvo" | "ceu";
+  /** A arma fica no lugar e atira. */
+  stay?: boolean;
+  motif?: Motif;
+  orb?: OrbKind;
+  /** Altura do colosso em blocos, ou tamanho da arma, da tropa e da serpente. */
+  size?: number;
+  /** Quanto o colosso voa. */
+  fly?: number;
+  /** Elemento do impacto quando não é o da classe. */
+  el?: El;
   /** Animação do contragolpe. */
   clip?: string;
+  /** Golpe da ficha de onde esta cópia saiu; o desenho procura por ele. */
+  of?: Act;
 };
 
 export type Dom = {
@@ -257,7 +298,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "gue1", name: "Carga de Escudo", blurb: "Leva no escudo quem estiver na frente e larga todo mundo tonto no fim.", cost: 16, cd: 6, clip: "shieldCharge", dur: 0.66, acts: [{ at: 0.12, k: "dash", d: 6, m: 0.7, v: 15, carry: true }, { at: 0.72, k: "shove", r: 3, s: 0.1, m: 0.9, knock: 3, st: "stun", t: 1.1 }] },
       { id: "gue2", name: "Resposta de Ferro", blurb: "Espera atrás do escudo. O golpe que vier volta em dobro; se não vier, sai um corte simples.", cost: 18, cd: 7, clip: "shieldWait", dur: 1.15, acts: [{ at: 0.05, k: "guard", t: 1.05, clip: "shieldAnswer", then: [{ at: 0, k: "cut", r: 3.4, s: -1, m: 2.4, look: "spin", st: "stun", t: 1.3 }, { at: 0, k: "nova", r: 3.4, m: 0.4, art: "crack" }] }] },
-      { id: "gueU", name: "Estandarte de Guerra", blurb: "Finca a bandeira. Perto dela você bate mais e fecha feridas.", cost: 38, cd: 24, clip: "banner", dur: 1.25, acts: [{ at: 0.45, k: "nova", r: 5.5, m: 2.6, st: "stun", t: 1.4 }, { at: 0.47, k: "zone", r: 5.5, t: 9, m: 0.14, heal: 0.02 }, { at: 0.5, k: "buff", t: 9, dmg: 1.4, dr: 0.25, label: "Estandarte" }] },
+      { id: "gueU", name: "Muralha do Leão", blurb: "Um escudo do tamanho de um portão cai atrás deles. O leão ruge, e o portão tomba.", cost: 38, cd: 24, clip: "banner", dur: 1.5, acts: [{ at: 0.3, k: "rite" }, { at: 0.5, k: "buff", t: 9, dmg: 1.4, dr: 0.25, label: "Muralha" }] },
     ],
   },
   {
@@ -270,9 +311,9 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Sede de Sangue", text: "O dano cresce com a vida que falta, até 80% a mais.", max: 0 },
     basic: { clips: ["heavySweep", "heavyBack", "axeWheel", "heavyChop"], durs: [0.68, 0.64, 0.7, 0.82], mul: [1.35, 1.35, 1.45, 2.1], stam: [15, 15, 17, 21], range: 2.9, arc: -0.05 },
     skills: [
-      { id: "ber1", name: "Machado Arremessado", blurb: "Vai girando, atravessa e volta para a mão.", cost: 13, cd: 5, clip: "axeThrow", dur: 0.62, acts: [{ at: 0.45, k: "bolt", m: 1.5, v: 15, shape: "axe", pierce: true, t: 0.7, st: "bleed" }] },
+      { id: "ber1", name: "Machado Arremessado", blurb: "Vai girando, atravessa e volta para a mão.", cost: 13, cd: 5, clip: "axeThrow", dur: 0.62, acts: [{ at: 0.45, k: "bolt", n: 3, s: 0.34, m: 0.9, v: 15, shape: "axe", pierce: true, t: 0.7, st: "bleed" }] },
       { id: "ber2", name: "Redemoinho de Aço", blurb: "Gira com o machado aberto e continua andando para onde você quiser.", cost: 17, cd: 8, clip: "maelstrom", dur: 2.1, acts: [{ at: 0.06, k: "whirl", t: 1.85, r: 3.1, m: 0.42, st: "bleed" }] },
-      { id: "berU", name: "Carnificina", blurb: "O rugido espanta. Depois disso são garras, e parte do sangue volta.", cost: 30, cd: 25, clip: "beastForm", dur: 1.3, acts: [{ at: 0.34, k: "nova", r: 6, m: 1.6, st: "fear", t: 2.2, art: "echo" }, { at: 0.5, k: "form", form: "fera", t: 9 }, { at: 0.52, k: "buff", t: 9, dmg: 1.3, speed: 1.3, heal: 0.14, grow: 1.16, label: "Carnificina" }] },
+      { id: "berU", name: "Racha-Mundo", blurb: "Três machadadas. A terceira abre a terra, e a terra fecha com fome.", cost: 30, cd: 25, clip: "beastForm", dur: 1.3, acts: [{ at: 0.3, k: "rite", m: 0.85 }, { at: 0.5, k: "form", form: "fera", t: 10 }, { at: 0.52, k: "buff", t: 10, dmg: 1.35, speed: 1.3, heal: 0.14, grow: 1.16, label: "Fúria" }] },
     ],
   },
   {
@@ -286,8 +327,8 @@ export const CLASSES: ClassDef[] = [
     basic: { clips: ["hammerSide", "hammerBack", "towerSlam", "hammerDown"], durs: [0.6, 0.56, 0.6, 0.74], mul: [1.1, 1.15, 1.25, 1.7], stam: [12, 12, 12, 16], range: 2.45, arc: 0.1 },
     skills: [
       { id: "pal1", name: "Martelo da Luz", blurb: "Bate em um, pula para o próximo, até três cabeças.", cost: 20, cd: 5.5, clip: "holyThrow", dur: 0.6, acts: [{ at: 0.44, k: "bolt", m: 1.3, v: 15, shape: "hammer", home: true, jump: 2, st: "stun", t: 0.9 }] },
-      { id: "pal2", name: "Juramento", blurb: "Os três próximos golpes chamam uma coluna de luz que cura você.", cost: 24, cd: 10, clip: "oathRaise", dur: 0.9, acts: [{ at: 0.56, k: "charm", n: 3, t: 10, label: "Juramento", then: [{ at: 0, k: "pillar", r: 1.8, m: 0.75, heal: 0.35 }] }] },
-      { id: "palU", name: "Julgamento", blurb: "Um martelo do tamanho de uma casa. Dá tempo de olhar para cima.", cost: 48, cd: 25, clip: "skyHammer", dur: 1.5, acts: [{ at: 0.32, k: "meteor", d: 4, r: 4.8, m: 4.2, t: 0.6, v: 6, shape: "hammer", art: "sigil", st: "stun", stT: 2 }, { at: 0.74, k: "heal", heal: 0.3 }] },
+      { id: "pal2", name: "Juramento", blurb: "Os três próximos golpes chamam uma coluna de luz que cura você.", cost: 24, cd: 10, clip: "oathRaise", dur: 0.9, acts: [{ at: 0.56, k: "charm", n: 3, t: 10, label: "Juramento", then: [{ at: 0, k: "pillar", r: 1.8, m: 0.75, heal: 0.35 }] }, { at: 0.6, k: "storm", n: 7, t: 2.6, r: 6, m: 0.3, boom: 1.6, follow: true }] },
+      { id: "palU", name: "Sino da Alvorada", blurb: "O sino desce sobre o réu. O martelo bate três vezes, e amanhece lá dentro.", cost: 48, cd: 25, clip: "skyHammer", dur: 1.5, acts: [{ at: 0.28, k: "rite" }, { at: 0.5, k: "heal", heal: 0.35 }, { at: 0.74, k: "buff", t: 8, dr: 0.35, dmg: 1.2, wings: true, label: "Juízo" }] },
     ],
   },
   {
@@ -300,9 +341,9 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Praga", text: "Quem morre envenenado estoura e passa a praga para quem estiver perto.", max: 0 },
     basic: { clips: ["greatSweep", "greatRise", "greatStab", "greatFall"], durs: [0.66, 0.62, 0.62, 0.8], mul: [1.3, 1.3, 1.35, 1.9], stam: [16, 16, 16, 21], range: 2.85, arc: 0 },
     skills: [
-      { id: "cav1", name: "Garra do Túmulo", blurb: "Puxa todo mundo para o alcance da espada.", cost: 20, cd: 7, clip: "graspPull", dur: 0.7, acts: [{ at: 0.38, k: "pull", r: 8, s: 0.35, m: 0.5 }, { at: 0.72, k: "cut", r: 3.2, s: -0.1, m: 1, st: "chill" }] },
+      { id: "cav1", name: "Garra do Túmulo", blurb: "Puxa todo mundo para o alcance da espada.", cost: 20, cd: 7, clip: "graspPull", dur: 0.7, acts: [{ at: 0.38, k: "pull", r: 8, s: 0.35, m: 0.5 }, { at: 0.72, k: "cut", r: 3.2, s: -0.1, m: 1, st: "chill" }, { at: 0.6, k: "arsenal", arm: "foice", from: "alvo", d: 3, n: 8, r: 2.4, t: 0.4, v: 0.35, m: 0.13, size: 2, st: "chill" }] },
       { id: "cav2", name: "Correntes da Peste", blurb: "Acorrenta quatro. O que dói em um dói em todos, e a terra embaixo adoece.", cost: 24, cd: 9, clip: "graveChain", dur: 0.95, acts: [{ at: 0.42, k: "tether", r: 7.5, n: 4, t: 7, m: 0.45, st: "poison", hue: 0x9ad04a }, { at: 0.7, k: "zone", d: 2.4, r: 4, t: 4, m: 0.22, st: "poison", art: "crack", hue: 0x9ad04a }] },
-      { id: "cavU", name: "Exército dos Mortos", blurb: "O chão devolve três soldados.", cost: 48, cd: 28, clip: "raiseDead", dur: 1.4, acts: [{ at: 0.45, k: "nova", r: 5, m: 2.2, st: "poison" }, { at: 0.5, k: "summon", ally: "esqueleto", n: 3, t: 16 }] },
+      { id: "cavU", name: "Corcel Pálido", blurb: "Um cavalo morto do tamanho de uma torre. Ele passa duas vezes e volta pelo céu.", cost: 48, cd: 28, clip: "raiseDead", dur: 1.5, acts: [{ at: 0.32, k: "rite" }, { at: 0.8, k: "buff", t: 9, dr: 0.3, heal: 0.08, label: "Cavaleiro" }] },
     ],
   },
   {
@@ -318,7 +359,7 @@ export const CLASSES: ClassDef[] = [
       { id: "sam1", name: "Corte Atrasado", blurb: "Passa por eles e guarda a lâmina. O corte só abre quando a bainha estala.", cost: 16, cd: 5.5, clip: "lateCut", dur: 1.05, acts: [{ at: 0.18, k: "dash", d: 6.5, m: 0.35, v: 38, pierce: true }, { at: 0.2, k: "mark", r: 7, n: 8, s: -1, t: 0.62, m: 1.45, flat: true, look: "cross" }] },
       { id: "sam2", name: "Três Luas", blurb: "Três toques: minguante corta, crescente voa, cheia joga para o alto.", cost: 18, cd: 7, clip: "moonWave", dur: 0.5, acts: [{ at: 0.45, k: "cut", r: 3.3, s: -0.1, m: 0.7 }],
         next: [{ clip: "iaido", dur: 0.5, acts: [{ at: 0.44, k: "bolt", m: 0.8, v: 19, shape: "crescent", pierce: true, r: 1 }] }, { clip: "moonFull", dur: 0.7, acts: [{ at: 0.4, k: "nova", r: 3.4, m: 1.1, up: 2.4, art: "crack" }, { at: 0.42, k: "cut", r: 3.4, s: -1, m: 0, look: "slam" }] }] },
-      { id: "samU", name: "Mil Pétalas", blurb: "Some no meio das pétalas e corta doze vezes, de um em um.", cost: 40, cd: 23, clip: "petalStorm", dur: 1.7, acts: [{ at: 0.1, k: "nova", r: 5.4, m: 0.2, art: "petal" }, { at: 0.12, k: "flurry", r: 9, n: 12, m: 0.4, v: 0.075, back: true, then: [{ at: 0, k: "nova", r: 5.4, m: 1.2, st: "bleed", art: "petal" }] }] },
+      { id: "samU", name: "Lua Partida", blurb: "Um corte só. Primeiro o silêncio, depois a lua escorrega em duas.", cost: 40, cd: 23, clip: "petalStorm", dur: 1.9, acts: [{ at: 0.2, k: "rite" }] },
     ],
   },
   {
@@ -331,9 +372,9 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Selos de Mão", text: "Usar um dom diferente do anterior faz um selo. Com 3, o próximo dom solta uma explosão de sombra.", max: 3 },
     basic: { clips: ["twinA", "twinB", "twinC", "twinSpin"], durs: [0.32, 0.32, 0.36, 0.5], mul: [0.66, 0.66, 0.8, 1.3], stam: [6, 6, 7, 11], range: 2.2, arc: 0.1 },
     skills: [
-      { id: "nin1", name: "Estrela Errante", blurb: "Uma estrela só, que ricocheteia de um para o outro.", cost: 16, cd: 4.5, clip: "shurikenFan", dur: 0.5, acts: [{ at: 0.42, k: "bolt", m: 0.85, v: 23, shape: "star", jump: 5, home: true }] },
-      { id: "nin2", name: "Troca de Sombras", blurb: "Deixa um boneco para eles baterem. O boneco não aguenta a raiva e estoura.", cost: 20, cd: 7, clip: "decoyDrop", dur: 0.7, acts: [{ at: 0.3, k: "lure", t: 2.4, then: [{ at: 0, k: "nova", r: 3.6, m: 1.7, st: "slow", t: 2, art: "eye" }] }, { at: 0.34, k: "vanish", t: 0.7 }, { at: 0.36, k: "leap", d: -5, v: 7 }] },
-      { id: "ninU", name: "Dança das Sombras", blurb: "Faz os selos e se divide em três.", cost: 42, cd: 26, clip: "handSeals", dur: 1.3, acts: [{ at: 0.6, k: "vanish", t: 1.6 }, { at: 0.62, k: "nova", r: 4.5, m: 1.6, st: "slow", t: 2 }, { at: 0.64, k: "summon", ally: "sombra", n: 3, t: 12 }] },
+      { id: "nin1", name: "Estrela Errante", blurb: "Uma estrela só, que ricocheteia de um para o outro.", cost: 16, cd: 4.5, clip: "shurikenFan", dur: 0.5, acts: [{ at: 0.42, k: "bolt", n: 3, s: 0.3, m: 0.5, v: 23, shape: "star", jump: 5, home: true }] },
+      { id: "nin2", name: "Troca de Sombras", blurb: "Deixa um boneco para eles baterem. O boneco não aguenta a raiva e estoura.", cost: 20, cd: 7, clip: "decoyDrop", dur: 0.7, acts: [{ at: 0.3, k: "lure", t: 2.4, then: [{ at: 0, k: "nova", r: 3.6, m: 1.7, st: "slow", t: 2, art: "eye" }, { at: 0, k: "arsenal", arm: "adaga", from: "alvo", n: 14, r: 2.6, t: 0.35, v: 0.4, m: 0.09, size: 1.5, st: "bleed" }] }, { at: 0.34, k: "vanish", t: 0.7 }, { at: 0.36, k: "leap", d: -5, v: 7 }] },
+      { id: "ninU", name: "Shuriken do Eclipse", blurb: "A lâmina é maior que a casa. Ela risca uma estrela no chão, e a estrela cobra.", cost: 42, cd: 26, clip: "handSeals", dur: 1.3, acts: [{ at: 0.4, k: "rite" }, { at: 0.55, k: "vanish", t: 2 }] },
     ],
   },
   {
@@ -348,7 +389,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "lad1", name: "Facas na Linha", blurb: "Cinco facas vão no fio e voltam no puxão. Cortam nos dois caminhos.", cost: 15, cd: 5, clip: "knifeThread", dur: 0.75, acts: [{ at: 0.34, k: "bolt", n: 5, s: 0.17, m: 0.42, v: 19, shape: "sword", pierce: true, back: true, t: 0.42, st: "poison" }] },
       { id: "lad2", name: "Cortina de Fumaça", blurb: "Eles atacam a fumaça. Você já saiu dela.", cost: 20, cd: 11, clip: "smokeBomb", dur: 0.55, acts: [{ at: 0.4, k: "lure", t: 3.6, label: "fumaca" }, { at: 0.42, k: "vanish", t: 1 }, { at: 0.44, k: "zone", r: 3.6, t: 4, m: 0.12, st: "slow", hue: 0x8a8f94 }, { at: 0.46, k: "buff", t: 4, dmg: 1.35, speed: 1.3, label: "Oculto" }] },
-      { id: "ladU", name: "Golpe de Misericórdia", blurb: "Surge nas costas. Quem está mal, termina ali.", cost: 38, cd: 20, clip: "assassinate", dur: 1, acts: [{ at: 0.24, k: "blink", d: 9 }, { at: 0.52, k: "execute", r: 3.4, m: 4.2, look: "thrust" }] },
+      { id: "ladU", name: "Armadilha do Século", blurb: "Estava enterrada ali desde o começo. Você só trouxe a isca e a moeda.", cost: 38, cd: 20, clip: "assassinate", dur: 1.1, acts: [{ at: 0.2, k: "vanish", t: 2.4 }, { at: 0.26, k: "rite" }] },
     ],
   },
   {
@@ -361,10 +402,10 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Fluxo", text: "Cada acerto seguido deixa você 7% mais rápido, até 6 vezes. Parar esfria.", max: 6 },
     basic: { clips: ["jab", "cross", "hook", "roundhouse", "palmBlast"], durs: [0.28, 0.28, 0.34, 0.46, 0.52], mul: [0.6, 0.65, 0.8, 1.1, 1.5], stam: [5, 5, 6, 9, 11], range: 2.05, arc: 0.15, look: "thrust" },
     skills: [
-      { id: "mon1", name: "Palma do Vento", blurb: "Empurra longe. Quem bater na parede apanha da parede também.", cost: 14, cd: 4.5, clip: "windPalm", dur: 0.52, acts: [{ at: 0.44, k: "shove", r: 5.5, s: 0.55, m: 1.3, knock: 6 }] },
+      { id: "mon1", name: "Palma do Vento", blurb: "Empurra longe. Quem bater na parede apanha da parede também.", cost: 14, cd: 4.5, clip: "windPalm", dur: 0.52, acts: [{ at: 0.44, k: "shove", r: 5.5, s: 0.55, m: 1.3, knock: 6 }, { at: 0.2, k: "titan", titan: "buda", d: 4, n: 1, v: 0.8, m: 0.8, r: 3.4, size: 5.6 }] },
       { id: "mon2", name: "Chute do Dragão", blurb: "O primeiro toque joga para o alto. O segundo busca lá em cima.", cost: 19, cd: 7, clip: "risingKick", dur: 0.55, acts: [{ at: 0.34, k: "cut", r: 2.8, s: 0, m: 0.9, up: 3.4, look: "slam" }, { at: 0.36, k: "leap", d: 1, v: 8 }],
         next: [{ clip: "meteorKick", dur: 0.7, acts: [{ at: 0.15, k: "leap", d: 3, v: 6 }, { at: 0.6, k: "nova", r: 3.4, m: 1.5, st: "stun", t: 0.9, look: "slam" }] }] },
-      { id: "monU", name: "Palma do Céu", blurb: "O gesto é pequeno. A mão que desce, não.", cost: 42, cd: 22, clip: "heavenPalm", dur: 1.7, acts: [{ at: 0.3, k: "meteor", d: 4, r: 5, m: 4, t: 0.62, v: 5.5, shape: "palm", art: "petal", st: "stun", stT: 1.6 }, { at: 0.72, k: "wave", n: 6, s: 1.047, d: 7, r: 1, m: 0.6, v: 13 }] },
+      { id: "monU", name: "Mãos do Céu", blurb: "As nuvens abrem, e duas mãos de pedra batem palmas com o inimigo no meio.", cost: 42, cd: 22, clip: "heavenPalm", dur: 1.7, acts: [{ at: 0.3, k: "rite" }, { at: 0.5, k: "heal", heal: 0.15 }] },
     ],
   },
   {
@@ -377,10 +418,10 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Ponta da Lança", text: "Acertar com a ponta, longe do corpo, causa 50% mais dano. Cair do ar também conta.", max: 0 },
     basic: { clips: ["lanceThrust", "lanceSweep", "lanceUpper", "lanceDouble"], durs: [0.5, 0.56, 0.54, 0.66], mul: [1.05, 1.1, 1.1, 1.6], stam: [11, 12, 12, 17], range: 3.5, arc: 0.62, look: "thrust" },
     skills: [
-      { id: "lan1", name: "Lança Fincada", blurb: "Arremessa e deixa cravada. Outro toque leva você até ela.", cost: 16, cd: 6, clip: "spearPlant", dur: 0.6, acts: [{ at: 0.4, k: "bolt", m: 1.1, v: 26, shape: "spear", pierce: true, plant: true, st: "bleed", r: 0.6 }],
+      { id: "lan1", name: "Lança Fincada", blurb: "Arremessa e deixa cravada. Outro toque leva você até ela.", cost: 16, cd: 6, clip: "spearPlant", dur: 0.6, acts: [{ at: 0.4, k: "bolt", m: 1.1, v: 26, shape: "spear", pierce: true, plant: true, st: "bleed", r: 0.6 }, { at: 0.7, k: "arsenal", arm: "lanca", from: "ceu", d: 6, n: 10, r: 2.8, t: 0.35, v: 0.5, m: 0.12, size: 2, st: "bleed" }],
         next: [{ clip: "spearRecall", dur: 0.7, acts: [{ at: 0.1, k: "zip", to: "anchor", m: 0.6, v: 30 }, { at: 0.6, k: "nova", r: 3.2, m: 1.2, look: "slam" }] }] },
       { id: "lan2", name: "Salto do Dragão", blurb: "Cai de ponta e o chão racha em três caminhos.", cost: 19, cd: 7.5, clip: "dragonJump", dur: 1, acts: [{ at: 0.2, k: "leap", d: 6.5, v: 10.5 }, { at: 0.76, k: "nova", r: 2.6, m: 1.1, look: "slam" }, { at: 0.78, k: "wave", n: 3, s: 0.55, d: 8, r: 1.1, m: 0.95, v: 15, up: 1.4 }] },
-      { id: "lanU", name: "Queda do Dragão", blurb: "Ele sobe e some. O que desce é outra coisa.", cost: 40, cd: 24, clip: "dragonDive", dur: 1.7, acts: [{ at: 0.18, k: "leap", d: 5, v: 14 }, { at: 0.2, k: "vanish", t: 1.1 }, { at: 0.3, k: "meteor", d: 0, r: 5.6, m: 3.4, t: 0.72, v: 5, shape: "spear", st: "burn", art: "mark" }, { at: 0.76, k: "wave", n: 8, s: 0.785, d: 7, r: 1, m: 0.7, v: 12 }, { at: 0.8, k: "zone", r: 4.4, t: 4, m: 0.24, st: "burn" }] },
+      { id: "lanU", name: "Dragão Celeste", blurb: "A lança sobe sozinha. O que desce enrolado nela tem bigodes, escamas e fome.", cost: 40, cd: 24, clip: "dragonDive", dur: 1.7, acts: [{ at: 0.24, k: "rite", m: 0.8 }] },
     ],
   },
   {
@@ -396,7 +437,7 @@ export const CLASSES: ClassDef[] = [
       { id: "due1", name: "Três Tempos", blurb: "Alto, baixo, coração. Um toque para cada, e cada um avança.", cost: 15, cd: 6, clip: "lungeOne", dur: 0.4, acts: [{ at: 0.2, k: "dash", d: 2.6, m: 0, v: 18 }, { at: 0.42, k: "cut", r: 3.3, s: 0.4, m: 0.7, look: "thrust" }],
         next: [{ clip: "lungeTwo", dur: 0.42, acts: [{ at: 0.2, k: "dash", d: 2.6, m: 0, v: 18 }, { at: 0.42, k: "cut", r: 3.3, s: 0, m: 0.75, st: "slow" }] }, { clip: "lungeThree", dur: 0.56, acts: [{ at: 0.24, k: "dash", d: 5, m: 1.3, v: 32, pierce: true, st: "bleed" }] }] },
       { id: "due2", name: "Convite", blurb: "Abre a guarda de propósito. Quem aceitar leva a ponta nas costas.", cost: 17, cd: 7, clip: "parryDance", dur: 1, acts: [{ at: 0.04, k: "guard", t: 0.95, clip: "balestra", then: [{ at: 0, k: "blink", d: 6 }, { at: 0, k: "cut", r: 3.6, s: -0.2, m: 2.6, look: "thrust", st: "bleed" }] }] },
-      { id: "dueU", name: "Duelo de Honra", blurb: "Escolhe um. Por oito segundos tudo que ele sofrer é cobrado de novo no fim.", cost: 38, cd: 24, clip: "duelSalute", dur: 1.2, acts: [{ at: 0.42, k: "mark", r: 11, n: 1, s: 0.2, t: 8, m: 0.4, look: "thrust", then: [{ at: 0, k: "nova", r: 3.4, m: 2.4, st: "stun", t: 1.2, art: "petal" }] }, { at: 0.5, k: "buff", t: 8, dmg: 1.3, speed: 1.2, dr: 0.3, label: "Duelo" }] },
+      { id: "dueU", name: "Rosa de Aço", blurb: "Ela brota debaixo do par. Cada pétala é uma lâmina, e o botão se fecha.", cost: 38, cd: 24, clip: "duelSalute", dur: 1.3, acts: [{ at: 0.36, k: "rite", m: 0.8 }, { at: 0.5, k: "buff", t: 9, dmg: 1.35, speed: 1.25, dr: 0.3, label: "Rosa" }] },
     ],
   },
   {
@@ -411,7 +452,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "gla1", name: "Rede", blurb: "Prende quem ela cobrir.", cost: 12, cd: 7, clip: "netThrow", dur: 0.6, acts: [{ at: 0.46, k: "bolt", m: 0.9, v: 14, shape: "net", boom: 2.6, st: "stun", t: 2.2 }] },
       { id: "gla2", name: "Arremesso de Arena", blurb: "Ergue o mais próximo acima da cabeça e joga nos outros.", cost: 15, cd: 7, clip: "grabThrow", dur: 1.05, acts: [{ at: 0.26, k: "grab", r: 3.4, t: 0.42, d: 7, m: 1.2, then: [{ at: 0, k: "nova", r: 3.2, m: 1.2, st: "stun", t: 1, look: "slam" }] }] },
-      { id: "glaU", name: "Arena", blurb: "Lanças sobem em círculo. Ninguém sai, e você é a atração.", cost: 32, cd: 26, clip: "arenaCall", dur: 1.4, acts: [{ at: 0.38, k: "pull", r: 9, s: -1, m: 0.6 }, { at: 0.55, k: "cage", r: 6.2, t: 9, m: 0.5, hue: 0xd8a060 }, { at: 0.56, k: "buff", t: 9, dmg: 1.45, speed: 1.15, label: "Arena" }] },
+      { id: "glaU", name: "Rede e Tridente", blurb: "A rede cai do alto da arena. O tridente vem logo atrás, três vezes.", cost: 32, cd: 26, clip: "arenaCall", dur: 1.5, acts: [{ at: 0.36, k: "rite", m: 0.8 }, { at: 0.56, k: "buff", t: 9, dmg: 1.45, speed: 1.15, label: "Arena" }] },
     ],
   },
   {
@@ -424,9 +465,9 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Mira Firme", text: "Ficar parado por meio segundo carrega a flecha: 80% mais dano e ela atravessa.", max: 1 },
     basic: { clips: ["bowShot", "bowQuick", "bowKneel"], durs: [0.58, 0.46, 0.56], mul: [1.05, 0.95, 1.1], stam: [9, 9, 10], range: 13, arc: 0.8, shot: { shape: "arrow", speed: 24 } },
     skills: [
-      { id: "arq1", name: "Flecha Relógio", blurb: "Crava, chia por um segundo e leva os vizinhos.", cost: 16, cd: 5.5, clip: "stickShot", dur: 0.68, acts: [{ at: 0.5, k: "bolt", m: 0.5, v: 26, shape: "arrow", fuse: 1.1, hue: 0xffa050, then: [{ at: 0, k: "nova", r: 3.2, m: 1.6, st: "burn", up: 1.2, hue: 0xffa050 }] }] },
+      { id: "arq1", name: "Flecha Relógio", blurb: "Crava, chia por um segundo e leva os vizinhos.", cost: 16, cd: 5.5, clip: "stickShot", dur: 0.68, acts: [{ at: 0.5, k: "bolt", m: 0.5, v: 26, shape: "arrow", fuse: 1.1, hue: 0xffa050, then: [{ at: 0, k: "nova", r: 3.2, m: 1.6, st: "burn", up: 1.2, hue: 0xffa050 }] }, { at: 0.3, k: "arsenal", arm: "flecha", from: "costas", d: 6, n: 12, r: 2.6, t: 0.4, v: 0.4, m: 0.1, size: 1.8 }] },
       { id: "arq2", name: "Salto e Espinheiro", blurb: "Pula para trás e deixa uma armadilha onde estava.", cost: 18, cd: 7, clip: "bowBackflip", dur: 0.72, acts: [{ at: 0.06, k: "trap", d: 0, r: 1.5, t: 14, shape: "leaf", then: [{ at: 0, k: "spikes", r: 2.8, m: 1, st: "stun", t: 1.8 }] }, { at: 0.1, k: "leap", d: -4.6, v: 6.5 }, { at: 0.5, k: "bolt", n: 3, s: 0.15, m: 0.55, v: 23, shape: "arrow" }] },
-      { id: "arqU", name: "Chuva de Flechas", blurb: "Uma flecha para o céu. Voltam muitas.", cost: 42, cd: 23, clip: "arrowRain", dur: 1.2, acts: [{ at: 0.5, k: "rain", d: 6, r: 4.6, n: 22, m: 0.42, t: 2.4, shape: "arrow", st: "slow" }] },
+      { id: "arqU", name: "Arco do Horizonte", blurb: "Um arco do tamanho do céu se ergue ao lado da presa. É uma flecha só.", cost: 42, cd: 23, clip: "arrowRain", dur: 1.3, acts: [{ at: 0.3, k: "rite" }] },
     ],
   },
   {
@@ -441,7 +482,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "pis1", name: "Dança de Chumbo", blurb: "Gira atirando para todo lado, e o chumbo abre em espiral.", cost: 18, cd: 7, clip: "gunDance", dur: 1.35, acts: [{ at: 0.1, k: "spiral", n: 26, t: 1, m: 0.4, v: 24, shape: "bullet" }, { at: 0.94, k: "reload" }] },
       { id: "pis2", name: "Cara ou Coroa", blurb: "Joga a moeda e atira nela. Cara explode; coroa recarrega tudo.", cost: 16, cd: 6, clip: "coinFlip", dur: 0.85, acts: [{ at: 0.3, k: "toss" }, { at: 0.64, k: "dice", pick: [{ name: "Cara", acts: [{ at: 0, k: "bolt", m: 2.4, v: 34, shape: "coin", boom: 2.8, st: "stun", t: 0.8 }] }, { name: "Coroa", acts: [{ at: 0, k: "chain", n: 4, r: 10, m: 0.9 }, { at: 0, k: "reload" }, { at: 0, k: "haste", heal: 0.45 }] }] }] },
-      { id: "pisU", name: "Meio-Dia", blurb: "Marca cada um que ele olhar. Quando o relógio bate, caem juntos.", cost: 42, cd: 23, clip: "highNoon", dur: 1.9, acts: [{ at: 0.08, k: "zone", r: 9, t: 1.1, m: 0, st: "slow", art: "clock" }, { at: 0.12, k: "mark", r: 13, n: 8, s: -0.2, t: 0.95, m: 2.3, flat: true, look: "arc" }, { at: 0.66, k: "chain", n: 8, r: 13, m: 0.8 }, { at: 0.9, k: "reload" }] },
+      { id: "pisU", name: "Juízo de Seis Tiros", blurb: "O tambor gira do tamanho de uma roda-d'água. Seis balas, seis nomes.", cost: 42, cd: 23, clip: "highNoon", dur: 1.9, acts: [{ at: 0.24, k: "rite" }, { at: 0.9, k: "reload" }] },
     ],
   },
   {
@@ -454,9 +495,9 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Oficina", text: "Perto de uma máquina sua, você recebe 25% menos dano e recupera mana em dobro.", max: 0 },
     basic: { clips: ["wrenchSwing", "wrenchUpper", "wrenchSpin", "rivetShot"], durs: [0.5, 0.48, 0.54, 0.56], mul: [1, 1.05, 1.15, 1.5], stam: [10, 10, 11, 14], range: 2.4, arc: 0.1 },
     skills: [
-      { id: "eng1", name: "Torreta", blurb: "Bate duas vezes e ela já sai atirando.", cost: 26, cd: 9, clip: "buildTurret", dur: 0.9, acts: [{ at: 0.6, k: "summon", ally: "torreta", n: 1, t: 14 }] },
+      { id: "eng1", name: "Torreta", blurb: "Bate duas vezes e ela já sai atirando.", cost: 26, cd: 9, clip: "buildTurret", dur: 0.9, acts: [{ at: 0.6, k: "summon", ally: "torreta", n: 2, t: 14 }, { at: 0.7, k: "rain", d: 6, r: 3.4, n: 7, m: 0.24, t: 1.4, shape: "orb", boom: 1.7, st: "burn", hue: 0xff8a3a }] },
       { id: "eng2", name: "Minas de Pressão", blurb: "Espalha três no chão. Elas esperam melhor que você.", cost: 18, cd: 7, clip: "mineScatter", dur: 0.8, acts: [{ at: 0.4, k: "trap", n: 3, s: 0.75, d: 3, r: 1.5, t: 18, shape: "gear", then: [{ at: 0, k: "nova", r: 2.8, m: 1.15, st: "burn", up: 1.8, look: "slam" }] }] },
-      { id: "engU", name: "Golem de Guerra", blurb: "A obra-prima. Pesa duas toneladas e obedece.", cost: 50, cd: 30, clip: "golemCall", dur: 1.4, acts: [{ at: 0.5, k: "pillar", d: 2.5, r: 4, m: 2, st: "stun", t: 1.2 }, { at: 0.55, k: "summon", ally: "golem", n: 1, t: 20 }] },
+      { id: "engU", name: "Expresso de Ferro", blurb: "Os trilhos se montam sozinhos. O trem está no horário, e não freia.", cost: 50, cd: 30, clip: "golemCall", dur: 1.5, acts: [{ at: 0.36, k: "rite" }] },
     ],
   },
   {
@@ -469,9 +510,9 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Vínculo", text: "Um lobo anda sempre com você e volta 10 segundos depois de cair. Juntos no mesmo alvo, batem 25% mais.", max: 0 },
     basic: { clips: ["whipCrack", "whipBack", "whipLow", "whipSpin"], durs: [0.5, 0.48, 0.5, 0.62], mul: [0.95, 0.95, 1, 1.4], stam: [9, 9, 10, 13], range: 4, arc: 0.3 },
     skills: [
-      { id: "dom1", name: "Laço", blurb: "O chicote agarra e traz.", cost: 16, cd: 5.5, clip: "whipPull", dur: 0.62, acts: [{ at: 0.36, k: "beam", r: 7.5, m: 0.6 }, { at: 0.44, k: "pull", r: 8, s: 0.7, m: 0.7, st: "slow", t: 2 }] },
+      { id: "dom1", name: "Laço", blurb: "O chicote agarra e traz.", cost: 16, cd: 5.5, clip: "whipPull", dur: 0.62, acts: [{ at: 0.36, k: "beam", r: 7.5, m: 0.6 }, { at: 0.44, k: "pull", r: 8, s: 0.7, m: 0.7, st: "slow", t: 2 }, { at: 0.62, k: "nova", r: 3.2, m: 0.9, knock: 0.6, st: "bleed", t: 3 }] },
       { id: "dom2", name: "Falcão", blurb: "Por doze segundos ele escolhe os olhos certos.", cost: 22, cd: 13, clip: "falconCall", dur: 0.85, acts: [{ at: 0.56, k: "familiar", shape: "bird", t: 12, v: 0.95, r: 12, m: 0.62, st: "bleed" }, { at: 0.6, k: "command", heal: 0.4 }] },
-      { id: "domU", name: "Estouro da Manada", blurb: "O chão treme antes de você ver o motivo.", cost: 44, cd: 24, clip: "stampede", dur: 1.5, acts: [0.34, 0.44, 0.54, 0.64].map((at, i): Act => ({ at, k: "bolt", n: 3, s: 0.2 - i * 0.02, m: 0.5, v: 15, shape: "beast", pierce: true, knock: 2, r: 0.8 })) },
+      { id: "domU", name: "Rei dos Ventos", blurb: "Você estala o chicote e uma sombra cobre o vale. Ela tem garras.", cost: 44, cd: 24, clip: "stampede", dur: 1.5, acts: [{ at: 0.32, k: "rite", m: 0.75 }] },
     ],
   },
   {
@@ -485,8 +526,8 @@ export const CLASSES: ClassDef[] = [
     basic: { clips: ["staffFlick", "staffThrust", "staffTwirl"], durs: [0.5, 0.5, 0.56], mul: [0.95, 1.05, 1.15], stam: [0], mana: 3, range: 10, arc: 0.7, shot: { shape: "orb", speed: 16, st: "burn" } },
     skills: [
       { id: "pir1", name: "Bola de Fogo", blurb: "Estoura, e as brasas saem procurando o próximo.", cost: 28, cd: 4.8, clip: "fireball", dur: 0.66, acts: [{ at: 0.52, k: "bolt", m: 1.1, v: 15, shape: "orb", r: 0.7, boom: 2.6, st: "burn", then: [{ at: 0, k: "bolt", n: 4, s: 1.571, m: 0.3, v: 9, shape: "orb", home: true, st: "burn" }] }] },
-      { id: "pir2", name: "Sopro do Dragão", blurb: "Um segundo e meio de fogo pela boca. O sopro acompanha quem foge.", cost: 34, cd: 7.5, clip: "dragonBreath", dur: 1.7, acts: [{ at: 0.22, k: "breath", r: 5.6, s: 0.62, t: 1.2, m: 0.27, st: "burn" }] },
-      { id: "pirU", name: "Meteoro", blurb: "Olhe para cima. Não, corra.", cost: 75, cd: 25, clip: "skyPull", dur: 1.7, acts: [{ at: 0.3, k: "meteor", d: 6, r: 5.4, m: 4.4, t: 0.95, v: 7, st: "burn", art: "sigil", then: [{ at: 0, k: "zone", r: 4.8, t: 5, m: 0.3, st: "burn" }, { at: 0, k: "wave", n: 6, s: 1.047, d: 6, r: 1, m: 0.4, v: 11, st: "burn" }] }] },
+      { id: "pir2", name: "Sopro do Dragão", blurb: "Um segundo e meio de fogo pela boca. O sopro acompanha quem foge.", cost: 34, cd: 7.5, clip: "dragonBreath", dur: 1.7, acts: [{ at: 0.22, k: "breath", r: 5.6, s: 0.62, t: 1.2, m: 0.27, st: "burn" }, { at: 0.3, k: "hydra", n: 1, t: 2.4, m: 0.3, size: 0.44, st: "burn", stT: 2 }] },
+      { id: "pirU", name: "Garganta do Vulcão", blurb: "O chão incha, racha e vira montanha. Depois a montanha tosse.", cost: 75, cd: 25, clip: "skyPull", dur: 1.8, acts: [{ at: 0.3, k: "rite" }] },
     ],
   },
   {
@@ -501,7 +542,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "cri1", name: "Lança de Gelo", blurb: "Atravessa a fila e se parte em oito no fim.", cost: 28, cd: 4.8, clip: "iceLance", dur: 0.6, acts: [{ at: 0.48, k: "bolt", m: 1.2, v: 20, shape: "shard", r: 0.6, pierce: true, st: "chill", then: [{ at: 0, k: "bolt", n: 8, s: 0.785, m: 0.3, v: 13, shape: "shard", st: "chill" }] }] },
       { id: "cri2", name: "Muralha de Gelo", blurb: "Um muro no meio do caminho. Segura monstro e segura tiro.", cost: 34, cd: 9, clip: "iceWall", dur: 0.75, acts: [{ at: 0.44, k: "wall", d: 2.6, r: 3.4, t: 5, m: 0.9, st: "chill" }] },
-      { id: "criU", name: "Nevasca", blurb: "O inverno inteiro, em oito passos.", cost: 78, cd: 26, clip: "blizzard", dur: 1.5, acts: [{ at: 0.42, k: "zone", r: 6.4, t: 7, m: 0.42, st: "chill", follow: true }, { at: 0.46, k: "rain", d: 0, r: 5.6, n: 20, m: 0.24, t: 6, shape: "shard", follow: true, st: "chill" }] },
+      { id: "criU", name: "Floco Absoluto", blurb: "Um floco de neve perfeito, com o peso de um inverno. O que ele toca vira vidro.", cost: 78, cd: 26, clip: "blizzard", dur: 1.6, acts: [{ at: 0.3, k: "rite" }] },
     ],
   },
   {
@@ -514,9 +555,9 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Carga", text: "A cada 5 acertos cai um raio de graça no alvo.", max: 5 },
     basic: { clips: ["sparkPoint", "sparkBack", "sparkClap"], durs: [0.44, 0.44, 0.48], mul: [0.72, 0.78, 0.86], stam: [0], mana: 2.8, range: 9, arc: 0.6, shot: { shape: "spirit", speed: 0, n: 2 } },
     skills: [
-      { id: "ele1", name: "Corrente", blurb: "O raio escolhe o caminho.", cost: 28, cd: 4.5, clip: "chainCast", dur: 0.58, acts: [{ at: 0.45, k: "chain", n: 5, r: 10, m: 1.2, st: "stun", t: 0.35 }] },
+      { id: "ele1", name: "Corrente", blurb: "O raio escolhe o caminho.", cost: 28, cd: 4.5, clip: "chainCast", dur: 0.58, acts: [{ at: 0.45, k: "chain", n: 5, r: 10, m: 1.2, st: "stun", t: 0.35 }, { at: 0.6, k: "storm", d: 5, n: 7, t: 1.1, r: 4, m: 0.2, boom: 1.6 }] },
       { id: "ele2", name: "Passo do Trovão", blurb: "Você chega. O barulho chega depois.", cost: 32, cd: 6.5, clip: "thunderStep", dur: 0.6, acts: [{ at: 0.2, k: "nova", r: 2.6, m: 0.6, st: "stun", t: 0.5 }, { at: 0.24, k: "blink", d: 6.5 }, { at: 0.5, k: "nova", r: 3.4, m: 1.1, st: "stun", t: 0.8 }] },
-      { id: "eleU", name: "Tempestade Viva", blurb: "Uma nuvem fica com você e escolhe um por um.", cost: 74, cd: 25, clip: "stormCrown", dur: 1.5, acts: [{ at: 0.36, k: "nova", r: 5, m: 1, st: "stun", t: 0.7, art: "echo" }, { at: 0.56, k: "familiar", shape: "cloud", label: "nuvem", t: 10, v: 0.5, r: 11, m: 0.62, st: "stun", stT: 0.25 }] },
+      { id: "eleU", name: "Supercélula", blurb: "A tempestade gira até abrir um olho. O raio cai pelo meio dele e fica de pé.", cost: 74, cd: 25, clip: "stormCrown", dur: 1.6, acts: [{ at: 0.3, k: "rite" }, { at: 0.6, k: "buff", t: 9, speed: 1.3, dmg: 1.25, label: "Trovão" }] },
     ],
   },
   {
@@ -531,7 +572,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "arc1", name: "Mísseis Arcanos", blurb: "Cinco giram em volta de você. Depois todos sabem o endereço.", cost: 30, cd: 5.5, clip: "runeOrbit", dur: 0.66, acts: [{ at: 0.42, k: "orbit", n: 5, r: 1.7, t: 1.5, m: 0.42, v: 5, shape: "spirit", home: true }] },
       { id: "arc2", name: "Singularidade", blurb: "Um ponto escuro puxa a sala. Quando fecha, devolve.", cost: 38, cd: 9, clip: "singularity", dur: 0.8, acts: [{ at: 0.5, k: "vortex", d: 5, r: 4.6, v: 0, t: 2.6, m: 0.26, st: "slow", then: [{ at: 0, k: "nova", r: 4, m: 1, knock: 3, art: "eye" }] }] },
-      { id: "arcU", name: "Raio do Fim", blurb: "Abre na última página e varre a sala inteira.", cost: 85, cd: 26, clip: "arcaneBeam", dur: 2.1, acts: [{ at: 0.26, k: "ray", r: 13, t: 1.45, m: 0.5, s: 1 }] },
+      { id: "arcU", name: "O Livro se Fecha", blurb: "As páginas se abrem debaixo deles. A história acaba quando a capa bate.", cost: 85, cd: 26, clip: "arcaneBeam", dur: 2.1, acts: [{ at: 0.26, k: "rite" }] },
     ],
   },
   {
@@ -545,8 +586,8 @@ export const CLASSES: ClassDef[] = [
     basic: { clips: ["boneToss", "staffSweep", "boneRise"], durs: [0.52, 0.52, 0.52], mul: [0.95, 0.95, 1.05], stam: [0], mana: 3, range: 10, arc: 0.7, shot: { shape: "bone", speed: 16 } },
     skills: [
       { id: "nec1", name: "Explosão de Cadáver", blurb: "Quem já caiu ainda serve. Sem corpo por perto, vai uma lança de osso.", cost: 28, cd: 5, clip: "corpseBurst", dur: 0.65, acts: [{ at: 0.5, k: "corpse", r: 13, n: 3, then: [{ at: 0, k: "nova", r: 3.4, m: 1.5, st: "poison", look: "slam" }], pick: [{ name: "", acts: [{ at: 0, k: "bolt", m: 1.6, v: 20, shape: "bone", r: 0.7, pierce: true, st: "bleed" }] }] }] },
-      { id: "nec2", name: "Coro dos Mortos", blurb: "Mãos frias saem do chão e apertam.", cost: 34, cd: 8, clip: "graveHands", dur: 0.85, acts: [{ at: 0.5, k: "spikes", d: 4, r: 3.6, m: 1.1, st: "slow", t: 3, heal: 0.15 }, { at: 0.52, k: "summon", ally: "esqueleto", n: 1, t: 14 }] },
-      { id: "necU", name: "Forma de Lich", blurb: "Larga o corpo um pouco. Cada golpe solta três almas.", cost: 74, cd: 28, clip: "lichRise", dur: 1.7, acts: [{ at: 0.4, k: "form", form: "lich", t: 10 }, { at: 0.42, k: "buff", t: 10, dmg: 1.1, dr: 0.3, heal: 0.08, grow: 1.15, label: "Lich" }, { at: 0.6, k: "orbit", n: 4, r: 2, t: 10, m: 0.3, v: 3, shape: "skull" }] },
+      { id: "nec2", name: "Coro dos Mortos", blurb: "Mãos frias saem do chão e apertam.", cost: 34, cd: 8, clip: "graveHands", dur: 0.85, acts: [{ at: 0.5, k: "spikes", d: 4, r: 3.6, m: 1.1, st: "slow", t: 3, heal: 0.15 }, { at: 0.52, k: "host", troop: "esqueleto", way: "caca", n: 10, t: 9, m: 0.09 }] },
+      { id: "necU", name: "Portão da Necrópole", blurb: "O portão dos mortos se abre, a legião inteira sai, e a caveira vem buscar o troco.", cost: 74, cd: 28, clip: "lichRise", dur: 1.8, acts: [{ at: 0.3, k: "form", form: "lich", t: 11 }, { at: 0.32, k: "buff", t: 11, dmg: 1.15, dr: 0.3, heal: 0.08, grow: 1.15, label: "Rei dos mortos" }, { at: 0.36, k: "rite" }] },
     ],
   },
   {
@@ -560,8 +601,8 @@ export const CLASSES: ClassDef[] = [
     basic: { clips: ["hexPoint", "wandSwirl", "hexCross"], durs: [0.48, 0.48, 0.5], mul: [0.8, 0.8, 0.95], stam: [0], mana: 2.8, range: 10, arc: 0.7, shot: { shape: "skull", speed: 14, st: "curse" } },
     skills: [
       { id: "bru1", name: "Contágio", blurb: "Uma praga sussurrada. Se um morre com ela, ela procura outro corpo.", cost: 30, cd: 6, clip: "plagueWhisper", dur: 0.72, acts: [{ at: 0.48, k: "nova", d: 3, r: 3.6, m: 0.5, st: "curse", t: 7, art: "eye" }, { at: 0.5, k: "mark", d: 3, r: 3.8, n: 6, s: -1, t: 7, m: 0, fatal: true, then: [{ at: 0, k: "nova", r: 4.4, m: 0.9, st: "curse", t: 7, art: "eye" }] }] },
-      { id: "bru2", name: "Dreno de Alma", blurb: "Um fio do peito dele até o seu. Correr não solta.", cost: 32, cd: 7.5, clip: "soulThread", dur: 1.6, acts: [{ at: 0.12, k: "leech", r: 9, t: 1.3, m: 0.3, heal: 0.55 }] },
-      { id: "bruU", name: "Porta do Abismo", blurb: "Alguém do outro lado estava esperando.", cost: 70, cd: 30, clip: "abyssGate", dur: 1.6, acts: [{ at: 0.46, k: "zone", d: 4, r: 4.6, t: 5, m: 0.34, st: "curse" }, { at: 0.55, k: "summon", ally: "demonio", n: 1, t: 16 }, { at: 0.57, k: "rain", d: 4, r: 4, n: 6, m: 0.55, t: 2, shape: "orb", boom: 1.8 }] },
+      { id: "bru2", name: "Dreno de Alma", blurb: "Um fio do peito dele até o seu. Correr não solta.", cost: 32, cd: 7.5, clip: "soulThread", dur: 1.6, acts: [{ at: 0.12, k: "leech", r: 9, t: 1.3, m: 0.3, heal: 0.55 }, { at: 0.2, k: "hydra", n: 2, t: 2.6, m: 0.18, size: 0.4, label: "tentaculo", st: "curse", stT: 2 }] },
+      { id: "bruU", name: "Olho do Abismo", blurb: "Alguém do outro lado estava olhando. Agora ele pôs os braços para fora.", cost: 70, cd: 30, clip: "abyssGate", dur: 1.7, acts: [{ at: 0.36, k: "rite" }] },
     ],
   },
   {
@@ -574,9 +615,9 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Hemorragia", text: "Os dons custam vida, nunca a última gota. Golpes devolvem vida, e quanto menos você tem, mais devolvem.", max: 0 },
     basic: { clips: ["bloodSlash", "bloodFling", "bloodWhirl"], durs: [0.44, 0.46, 0.52], mul: [0.95, 1, 1.15], stam: [0], range: 6.5, arc: 0.5, shot: { shape: "blood", speed: 20, n: 1, st: "bleed" } },
     skills: [
-      { id: "hem1", name: "Gêiser", blurb: "O sangue deles sobe, e eles sobem junto.", cost: 9, cd: 5, clip: "geyser", dur: 0.7, acts: [{ at: 0.48, k: "pillar", d: 4, r: 2.8, m: 1.5, up: 3.2, st: "bleed", heal: 0.18 }] },
+      { id: "hem1", name: "Gêiser", blurb: "O sangue deles sobe, e eles sobem junto.", cost: 9, cd: 5, clip: "geyser", dur: 0.7, acts: [{ at: 0.48, k: "pillar", d: 4, r: 2.8, m: 1.5, up: 3.2, st: "bleed", heal: 0.18 }, { at: 0.52, k: "hydra", n: 1, t: 2.8, m: 0.26, size: 0.42, heal: 0.08, st: "bleed", stT: 2 }] },
       { id: "hem2", name: "Marionetes", blurb: "Puxa os fios e eles batem um no outro. Quanto mais gente, pior.", cost: 10, cd: 8, clip: "puppet", dur: 0.95, acts: [{ at: 0.35, k: "tether", r: 6.5, n: 5, t: 3, m: 0.25 }, { at: 0.7, k: "clash", d: 3, r: 7, m: 1.1, st: "bleed", heal: 0.18 }] },
-      { id: "hemU", name: "Maré Rubra", blurb: "Duas ondas empurram. A última puxa tudo de volta para você.", cost: 18, cd: 24, clip: "redTide", dur: 1.8, acts: [{ at: 0.3, k: "nova", r: 4.4, m: 1, heal: 0.2, st: "bleed", knock: 2.4 }, { at: 0.5, k: "nova", r: 6.4, m: 1.2, heal: 0.2, knock: 2.4 }, { at: 0.72, k: "pull", r: 10, s: -1, m: 1.8, heal: 0.3 }] },
+      { id: "hemU", name: "Coração Devorador", blurb: "Um coração do tamanho de uma casa. A cada batida, ele bebe por você.", cost: 18, cd: 24, clip: "redTide", dur: 1.8, acts: [{ at: 0.3, k: "rite" }] },
     ],
   },
   {
@@ -591,7 +632,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "dru1", name: "Raízes Corredoras", blurb: "Correm por baixo da terra e agarram quem encontrarem.", cost: 26, cd: 6.5, clip: "seedRoots", dur: 0.75, acts: [{ at: 0.5, k: "wave", n: 3, s: 0.32, d: 9, r: 1, m: 0.85, v: 12, st: "stun", t: 1.8, home: true }] },
       { id: "dru2", name: "Jardim", blurb: "Escudo de casca, e cinco flores no chão esperando seu pé.", cost: 32, cd: 10, clip: "bloomHeal", dur: 0.8, acts: [{ at: 0.45, k: "bloom", n: 5, r: 2.6 }, { at: 0.46, k: "nova", r: 3, m: 0.5, art: "petal", hue: 0xff9ac0 }, { at: 0.47, k: "shield", heal: 0.2, t: 6 }] },
-      { id: "druU", name: "Guardião da Mata", blurb: "Cresce, cria casca, e agora os golpes são patas.", cost: 64, cd: 28, clip: "guardianForm", dur: 1.5, acts: [{ at: 0.45, k: "spikes", r: 6, m: 1.8, st: "stun", t: 1.6 }, { at: 0.5, k: "form", form: "urso", t: 11 }, { at: 0.52, k: "buff", t: 11, dmg: 1.3, dr: 0.4, grow: 1.34, heal: 0.06, label: "Guardião" }] },
+      { id: "druU", name: "Árvore do Mundo", blurb: "A semente leva um segundo para virar a árvore mais velha que existe.", cost: 64, cd: 28, clip: "guardianForm", dur: 1.6, acts: [{ at: 0.3, k: "rite" }, { at: 0.46, k: "form", form: "urso", t: 12 }, { at: 0.48, k: "buff", t: 12, dmg: 1.3, dr: 0.4, grow: 1.34, heal: 0.06, label: "Guardião" }] },
     ],
   },
   {
@@ -604,9 +645,9 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Roda de Espíritos", text: "Cada totem de pé dá 14% de dano e acelera a mana.", max: 3 },
     basic: { clips: ["maceSwing", "maceBack", "maceSlam"], durs: [0.54, 0.52, 0.68], mul: [1.05, 1.05, 1.55], stam: [12, 12, 16], range: 2.6, arc: 0.1 },
     skills: [
-      { id: "xam1", name: "Totem de Brasa", blurb: "Finca no chão um que cospe fogo e esquenta a terra em volta.", cost: 24, cd: 6, clip: "plantTotem", dur: 0.7, acts: [{ at: 0.5, k: "summon", ally: "totem", n: 1, t: 13 }, { at: 0.55, k: "zone", d: 1.2, r: 2.4, t: 6, m: 0.15, st: "burn", art: "echo" }] },
-      { id: "xam2", name: "Totem das Marés", blurb: "Água que cura quem fica perto.", cost: 28, cd: 10, clip: "rainDance", dur: 0.95, acts: [{ at: 0.5, k: "zone", r: 4, t: 9, m: 0.1, heal: 0.035, st: "slow", label: "totem" }] },
-      { id: "xamU", name: "Fúria dos Ancestrais", blurb: "Bate no chão cinco vezes. Eles respondem em quatro direções.", cost: 56, cd: 26, clip: "earthDrum", dur: 2, acts: [{ at: 0.2, k: "wave", n: 4, s: 1.571, d: 6, r: 1.1, m: 0.55, v: 13, turn: 0.0, up: 0.7 }, { at: 0.34, k: "wave", n: 4, s: 1.571, d: 7, r: 1.1, m: 0.55, v: 13, turn: 0.785, up: 0.7 }, { at: 0.48, k: "wave", n: 4, s: 1.571, d: 8, r: 1.1, m: 0.55, v: 13, turn: 1.57, up: 0.7 }, { at: 0.62, k: "wave", n: 4, s: 1.571, d: 9, r: 1.1, m: 0.55, v: 13, turn: 2.355, up: 0.7 }, { at: 0.82, k: "wave", n: 4, s: 1.571, d: 10, r: 1.1, m: 1.4, v: 13, turn: 3.14, up: 2.6 }, { at: 0.82, k: "nova", r: 4.6, m: 1.4, st: "stun", t: 1.5, look: "slam" }] },
+      { id: "xam1", name: "Totem de Brasa", blurb: "Finca no chão um que cospe fogo e esquenta a terra em volta.", cost: 24, cd: 6, clip: "plantTotem", dur: 0.7, acts: [{ at: 0.5, k: "summon", ally: "totem", n: 1, t: 13 }, { at: 0.55, k: "zone", d: 1.2, r: 2.4, t: 6, m: 0.15, st: "burn", art: "echo" }, { at: 0.6, k: "storm", d: 1.2, n: 9, t: 4, r: 5, m: 0.22, boom: 1.6, el: "fogo", st: "burn", stT: 2, hue: 0xff8a3a }] },
+      { id: "xam2", name: "Totem das Marés", blurb: "Água que cura quem fica perto.", cost: 28, cd: 10, clip: "rainDance", dur: 0.95, acts: [{ at: 0.5, k: "zone", r: 4, t: 9, m: 0.1, heal: 0.035, st: "slow", label: "totem" }, { at: 0.55, k: "wave", n: 6, s: 1.047, d: 6, r: 1, m: 0.5, v: 10, up: 1, hue: 0x5ac8e8 }] },
+      { id: "xamU", name: "Totem dos Ancestrais", blurb: "Tartaruga, urso, lobo, corvo. Um cai em cima do outro, e os quatro acordam.", cost: 56, cd: 26, clip: "earthDrum", dur: 2, acts: [{ at: 0.34, k: "rite" }] },
     ],
   },
   {
@@ -619,9 +660,9 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Luz Guardada", text: "Cura que sobra vira escudo, até 35% da vida.", max: 0 },
     basic: { clips: ["scepterRaise", "scepterSweep", "scepterTwirl"], durs: [0.5, 0.5, 0.52], mul: [0.9, 0.95, 1.05], stam: [0], mana: 3, range: 10, arc: 0.7, shot: { shape: "orb", speed: 17 } },
     skills: [
-      { id: "sac1", name: "Luz que Fecha", blurb: "Cura você e empurra a escuridão.", cost: 32, cd: 7, clip: "prayer", dur: 0.85, acts: [{ at: 0.45, k: "heal", heal: 0.24 }, { at: 0.47, k: "nova", r: 3.6, m: 0.9, knock: 1.6 }] },
+      { id: "sac1", name: "Luz que Fecha", blurb: "Cura você e empurra a escuridão.", cost: 32, cd: 7, clip: "prayer", dur: 0.85, acts: [{ at: 0.45, k: "heal", heal: 0.24 }, { at: 0.47, k: "nova", r: 3.6, m: 0.9, knock: 1.6 }, { at: 0.55, k: "storm", n: 6, t: 1.6, r: 5, m: 0.24, boom: 1.6, follow: true, st: "slow", stT: 1 }] },
       { id: "sac2", name: "Castigo", blurb: "Três colunas caem, uma atrás da outra.", cost: 30, cd: 6, clip: "smite", dur: 0.8, acts: [{ at: 0.36, k: "pillar", d: 2.5, r: 1.9, m: 0.7 }, { at: 0.5, k: "pillar", d: 4.7, r: 1.9, m: 0.7 }, { at: 0.64, k: "pillar", d: 6.9, r: 1.9, m: 0.9, st: "stun", t: 0.8 }] },
-      { id: "sacU", name: "Asas da Aurora", blurb: "Por um instante, não é mais só gente.", cost: 72, cd: 28, clip: "ascension", dur: 2, acts: [{ at: 0.22, k: "vanish", t: 1.6, wings: true }, { at: 0.4, k: "heal", heal: 0.6 }, { at: 0.62, k: "pillar", r: 7, m: 3.2, st: "stun", t: 1.6 }, { at: 0.64, k: "buff", t: 8, dmg: 1.3, dr: 0.2, wings: true, label: "Aurora" }] },
+      { id: "sacU", name: "Vitral do Primeiro Dia", blurb: "Uma janela de catedral se abre no céu. A luz que passa por ela escolhe quem queima.", cost: 72, cd: 28, clip: "ascension", dur: 2, acts: [{ at: 0.22, k: "vanish", t: 1.6, wings: true }, { at: 0.3, k: "rite", m: 0.8 }, { at: 0.36, k: "heal", heal: 0.6 }, { at: 0.64, k: "buff", t: 9, dmg: 1.35, dr: 0.25, wings: true, label: "Graça" }] },
     ],
   },
   {
@@ -635,8 +676,8 @@ export const CLASSES: ClassDef[] = [
     basic: { clips: ["strum", "strumUp", "strumKick", "luteSpin"], durs: [0.46, 0.46, 0.48, 0.56], mul: [0.8, 0.85, 0.95, 1.2], stam: [0], mana: 2.5, range: 8.5, arc: 0.5, shot: { shape: "note", speed: 15, n: 1 } },
     skills: [
       { id: "bar1", name: "Redemoinho de Notas", blurb: "A música sai andando e leva quem estiver no caminho.", cost: 26, cd: 7, clip: "vortexReel", dur: 0.75, acts: [{ at: 0.46, k: "vortex", d: 1.6, r: 3, v: 4.6, t: 2.4, m: 0.2, then: [{ at: 0, k: "nova", r: 3, m: 0.6, up: 1.6, art: "echo" }] }] },
-      { id: "bar2", name: "Canção de Estrada", blurb: "Pé leve, ferida fechando.", cost: 30, cd: 11, clip: "songDance", dur: 1, acts: [{ at: 0.4, k: "heal", heal: 0.12 }, { at: 0.42, k: "buff", t: 7, speed: 1.3, dmg: 1.2, label: "Canção" }] },
-      { id: "barU", name: "Grande Final", blurb: "Cinco batidas. O monstro dança, querendo ou não.", cost: 58, cd: 24, clip: "grandFinale", dur: 2.1, acts: [...[0.18, 0.32, 0.46, 0.6, 0.8].map((at, i): Act => ({ at, k: "nova", r: 4.2 + i * 0.6, m: i === 4 ? 1.9 : 0.55, st: "stun", t: i === 4 ? 1.4 : 0.5, up: i === 4 ? 2.6 : 0.5, art: "echo", hue: [0xff9ad0, 0xffd06a, 0x7ae0d0, 0xb48aff, 0xffffff][i] }))] },
+      { id: "bar2", name: "Canção de Estrada", blurb: "Pé leve, ferida fechando.", cost: 30, cd: 11, clip: "songDance", dur: 1, acts: [{ at: 0.4, k: "heal", heal: 0.12 }, { at: 0.42, k: "buff", t: 7, speed: 1.3, dmg: 1.2, label: "Canção" }, { at: 0.46, k: "arsenal", arm: "nota", from: "costas", d: 4, n: 10, r: 5, t: 0.4, v: 4.4, m: 0.05, size: 1.3, boom: 1.1, stay: true }] },
+      { id: "barU", name: "Órgão do Fim", blurb: "Quarenta tubos de ouro saem do chão. O inimigo está em pé no teclado.", cost: 58, cd: 24, clip: "grandFinale", dur: 2.1, acts: [{ at: 0.24, k: "rite" }] },
     ],
   },
   {
@@ -649,10 +690,10 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Colheita", text: "Quem tem menos de 25% da vida sofre em dobro. Cada abate corta pela metade a recarga dos dons.", max: 0 },
     basic: { clips: ["scytheReap", "scytheBack", "scytheUpper", "scytheWheel"], durs: [0.62, 0.58, 0.6, 0.76], mul: [1.15, 1.15, 1.2, 1.7], stam: [14, 14, 14, 19], range: 3.1, arc: -0.15 },
     skills: [
-      { id: "cei1", name: "Ceifa", blurb: "O giro corta perto. O vento do giro corta longe.", cost: 18, cd: 6, clip: "reapSpin", dur: 0.85, acts: [{ at: 0.4, k: "cut", r: 3.7, s: -1, m: 1.4, look: "spin", heal: 0.12 }, { at: 0.56, k: "wave", n: 7, s: 0.898, d: 6.5, r: 1, m: 0.6, v: 15 }] },
+      { id: "cei1", name: "Ceifa", blurb: "O giro corta perto. O vento do giro corta longe.", cost: 18, cd: 6, clip: "reapSpin", dur: 0.85, acts: [{ at: 0.4, k: "cut", r: 3.7, s: -1, m: 1.4, look: "spin", heal: 0.12 }, { at: 0.56, k: "wave", n: 7, s: 0.898, d: 6.5, r: 1, m: 0.6, v: 15 }, { at: 0.3, k: "titan", titan: "ceifador", d: 3, n: 1, v: 1, m: 0.8, r: 3.6, size: 5.6, st: "curse", stT: 3 }] },
       { id: "cei2", name: "Passo Espectral", blurb: "Atravessa e deixa um rastro no ponto de partida. Outro toque leva de volta.", cost: 18, cd: 7, clip: "wraithStep", dur: 0.6, acts: [{ at: 0.12, k: "anchor" }, { at: 0.15, k: "vanish", t: 0.6 }, { at: 0.18, k: "dash", d: 7, m: 1, v: 26, st: "curse", pierce: true }],
         next: [{ clip: "ghostReturn", dur: 0.6, acts: [{ at: 0.08, k: "vanish", t: 0.5 }, { at: 0.1, k: "zip", to: "anchor", m: 1, v: 34 }, { at: 0.46, k: "cut", r: 3.4, s: -1, m: 0.9, look: "spin" }] }] },
-      { id: "ceiU", name: "Sentença", blurb: "Lê os nomes. Quem está fraco responde.", cost: 44, cd: 22, clip: "deathSentence", dur: 1.6, acts: [{ at: 0.2, k: "zone", r: 7, t: 1.2, m: 0, st: "slow" }, { at: 0.62, k: "execute", r: 7, m: 2.6, n: 9, look: "spin" }] },
+      { id: "ceiU", name: "Pêndulo da Morte", blurb: "A foice pende do céu e balança. Cada volta passa mais baixo.", cost: 44, cd: 22, clip: "deathSentence", dur: 1.7, acts: [{ at: 0.28, k: "rite" }] },
     ],
   },
   {
@@ -667,7 +708,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "run1", name: "Onda dos Três Elementos", blurb: "Fogo, gelo, raio, nessa ordem. Decore.", cost: 24, cd: 5, clip: "triWave", dur: 0.62, acts: [{ at: 0.46, k: "dice", cycle: true, pick: [{ name: "Fogo", acts: [{ at: 0, k: "bolt", m: 1.3, v: 18, shape: "crescent", r: 1, boom: 2.4, st: "burn", hue: 0xff8a4a }] }, { name: "Gelo", acts: [{ at: 0, k: "wave", n: 3, s: 0.35, d: 8, r: 1.1, m: 0.95, v: 15, st: "freeze", t: 1.2, hue: 0x9ae4ff }] }, { name: "Raio", acts: [{ at: 0, k: "chain", n: 5, r: 9, m: 1.1, st: "stun", t: 0.5, hue: 0xffe86a }] }] }] },
       { id: "run2", name: "Fenda", blurb: "Corta o espaço e passa por ele. A fenda fica aberta e corta de novo.", cost: 26, cd: 7, clip: "riftCut", dur: 0.62, acts: [{ at: 0.22, k: "blink", d: 6 }, { at: 0.48, k: "cut", r: 3.2, s: -0.4, m: 1.2, st: "chill", look: "cross" }, { at: 0.5, k: "meteor", d: 0, r: 2.8, m: 1, t: 1.1, v: 1.6, shape: "sword", art: "eye" }] },
-      { id: "runU", name: "Oito Espadas", blurb: "Ficam girando em volta de você. No fim, escolhem e vão.", cost: 56, cd: 25, clip: "swordOrbit", dur: 1.4, acts: [{ at: 0.2, k: "nova", r: 3.4, m: 0.8, art: "sigil" }, { at: 0.36, k: "orbit", n: 8, r: 2.5, t: 6, m: 0.26, v: 3.4, shape: "sword", home: true }] },
+      { id: "runU", name: "Lâmina Reforjada", blurb: "Sete cacos de uma espada de rei se acham no ar. Ela lembra como se corta.", cost: 56, cd: 25, clip: "swordOrbit", dur: 1.5, acts: [{ at: 0.28, k: "rite" }] },
     ],
   },
   {
@@ -682,7 +723,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "alq1", name: "Frasco Ácido", blurb: "Deixa uma poça que ninguém deveria pisar.", cost: 22, cd: 5, clip: "bigLob", dur: 0.6, acts: [{ at: 0.46, k: "bolt", m: 0.6, v: 13, shape: "flask", boom: 2.8, st: "poison", hue: 0x9ae04a, label: "acido" }] },
       { id: "alq2", name: "Frasco Volátil", blurb: "Quica até três vezes. Estoura em cada parada.", cost: 22, cd: 5, clip: "spinLob", dur: 0.62, acts: [{ at: 0.48, k: "bolt", m: 0.8, v: 15, shape: "flask", jump: 3, boom: 2.2, st: "burn", hue: 0xff8a3a, label: "fogo" }] },
-      { id: "alqU", name: "Grande Obra", blurb: "Bebe um, joga doze, e nenhum é igual ao outro.", cost: 56, cd: 25, clip: "magnumOpus", dur: 1.8, acts: [{ at: 0.28, k: "buff", t: 9, dmg: 1.35, speed: 1.15, heal: 0.08, label: "Ouro vivo" }, { at: 0.5, k: "rain", d: 4, r: 5, n: 4, m: 0.7, t: 1.6, shape: "flask", boom: 2.2, st: "poison", hue: 0x9ae04a }, { at: 0.52, k: "rain", d: 4, r: 4.4, n: 4, m: 0.7, t: 1.5, shape: "flask", boom: 2.2, st: "burn", hue: 0xff8a3a }, { at: 0.54, k: "rain", d: 4, r: 4.8, n: 4, m: 0.7, t: 1.7, shape: "flask", boom: 2.2, st: "chill", hue: 0x9ae4ff }] },
+      { id: "alqU", name: "Caldeirão de Midas", blurb: "Ferve, entorna e brilha. O que era inimigo agora é estátua, e estátua quebra.", cost: 56, cd: 25, clip: "magnumOpus", dur: 1.8, acts: [{ at: 0.28, k: "buff", t: 9, dmg: 1.35, speed: 1.15, heal: 0.08, label: "Ouro vivo" }, { at: 0.4, k: "rite" }] },
     ],
   },
   {
@@ -695,9 +736,9 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Eco", text: "O último golpe de cada dom acontece de novo um segundo depois, com metade da força.", max: 0 },
     basic: { clips: ["staffFlick", "clockSweep", "clockPoint"], durs: [0.5, 0.5, 0.5], mul: [0.9, 0.95, 1], stam: [0], mana: 3, range: 10, arc: 0.7, shot: { shape: "star", speed: 16, st: "slow" } },
     skills: [
-      { id: "cro1", name: "Bolha de Tempo", blurb: "Lá dentro o tiro para no ar e o passo leva um minuto.", cost: 30, cd: 8, clip: "bubbleCast", dur: 0.7, acts: [{ at: 0.5, k: "bubble", d: 4.5, r: 4.2, t: 5, m: 0.16 }] },
+      { id: "cro1", name: "Bolha de Tempo", blurb: "Lá dentro o tiro para no ar e o passo leva um minuto.", cost: 30, cd: 8, clip: "bubbleCast", dur: 0.7, acts: [{ at: 0.5, k: "bubble", d: 4.5, r: 4.2, t: 5, m: 0.16 }, { at: 0.55, k: "arsenal", arm: "ponteiro", from: "alvo", d: 4.5, n: 14, r: 3.2, t: 1.4, v: 0.25, m: 0.08, size: 2 }] },
       { id: "cro2", name: "Retroceder", blurb: "Volta três segundos. A ferida também, e o relógio adianta seus dons.", cost: 40, cd: 13, clip: "rewindPose", dur: 0.7, acts: [{ at: 0.45, k: "rewind" }, { at: 0.48, k: "haste", heal: 0.3 }, { at: 0.5, k: "nova", r: 3.2, m: 0.9, st: "slow", t: 2, art: "clock" }] },
-      { id: "croU", name: "Parar o Tempo", blurb: "Tique.", cost: 82, cd: 30, clip: "timeStop", dur: 1.5, acts: [{ at: 0.5, k: "freeze", r: 12, t: 4, m: 1.4 }] },
+      { id: "croU", name: "Ampulheta do Fim", blurb: "A areia desce, a ampulheta vira, e o tempo cai de volta em cima deles.", cost: 82, cd: 30, clip: "timeStop", dur: 1.5, acts: [{ at: 0.32, k: "rite" }, { at: 0.5, k: "freeze", r: 13, t: 3, m: 1 }] },
     ],
   },
 ];

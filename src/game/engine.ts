@@ -44,6 +44,8 @@ import { aimAt, assistScore } from "@/game/combat-aim";
 import { Hero, type HeroMotion } from "@/game/hero";
 import { AIR_DODGE, BACKSTEP, CANCEL_AT, dodgeMove, ROLL, STRIKE_AT, rollTravel } from "@/game/motion";
 import { raceById } from "@/game/races";
+import { Spectacle } from "@/game/spectacle";
+import { SpectacleScreen } from "@/game/spectacle-screen";
 import { Vfx } from "@/game/vfx";
 import { BREATH, Swimmer } from "@/game/swim";
 import { Pool, SURFACE } from "@/game/water";
@@ -319,6 +321,11 @@ export class NascenteEngine {
   private hero: Hero;
   readonly combat: Combat;
   private readonly vfx: Vfx;
+  private readonly spectacle: Spectacle;
+  private readonly screen: SpectacleScreen;
+  private punch = 0;
+  /** Quanto o olhar já subiu para mostrar uma ult. */
+  private awe = 0;
   private readonly ring: THREE.Mesh;
   private readonly reach: THREE.Mesh;
   private readonly ghost: THREE.Mesh;
@@ -521,7 +528,10 @@ export class NascenteEngine {
       this.air.day = save.clock.day || 0;
     }
     this.bursts = new Bursts(this.scene);
+    this.spectacle = new Spectacle(this.scene);
+    this.screen = new SpectacleScreen(this.scene, this.spectacle);
     this.horde = new Horde({
+      spectacle: this.spectacle,
       world: this.world,
       scene: this.scene,
       save,
@@ -569,7 +579,7 @@ export class NascenteEngine {
     }, this.flow);
     this.dress();
 
-    this.vfx = new Vfx(this.scene, false);
+    this.vfx = new Vfx(this.scene, false, this.spectacle);
     this.hero = new Hero(initialAppearance);
     this.scene.add(this.hero.group);
     this.player.visual = 1.08 * this.hero.height;
@@ -597,6 +607,7 @@ export class NascenteEngine {
       }),
     );
     this.trailMesh.frustumCulled = false;
+    this.trailMesh.renderOrder = 11;
     this.trailMesh.visible = false;
     this.scene.add(this.trailMesh);
 
@@ -1465,6 +1476,8 @@ export class NascenteEngine {
     this.horde.dispose();
     this.combat.dispose();
     this.vfx.dispose();
+    this.spectacle.dispose();
+    this.screen.dispose();
     this.rehearsal.dispose();
     this.hero.dispose();
     for (const ping of this.pings) ping.remove();
@@ -1590,6 +1603,8 @@ export class NascenteEngine {
     const ultra = this.prefs.quality === "ultra";
     this.terrain.setDetail(t.detail, t.rich, t.carved, ultra);
     this.horde.fx.boss.rich = t.rich;
+    this.spectacle.density = [1, 0.7, 0.45, 0.28][this.tier] ?? 1;
+    this.screen.bloom = this.tier < 2;
     this.renderer.shadowMap.enabled = this.air.sun.castShadow = t.shadow > 0;
     // Mesmo sem a passagem de sombra, o céu e a posição do sol precisam de escala finita.
     this.air.setShadow(ultra ? Math.min(4096, this.renderer.capabilities.maxTextureSize) : t.shadow || 512);
@@ -3431,6 +3446,8 @@ export class NascenteEngine {
     this.biomeDetails.update(x, y, z, TIERS[this.tier].rich);
     this.camSnap = false;
     this.bursts.update(dt);
+    this.spectacle.calm = this.prefs.steady;
+    this.spectacle.update(dt);
     this.vfx.update(dt);
     this.combat.poseAllies(dt, this.t);
 
@@ -3530,10 +3547,15 @@ export class NascenteEngine {
       this.vfx.rehearse(this.hero, x, y, z);
       this.horde.fx.rehearse(true);
       this.rehearsal.play(this.renderer, this.camera, x, y, z);
+      this.screen.rehearse(this.renderer, this.camera, this.hero.group);
       this.horde.fx.rehearse(false);
+      this.spectacle.clear();
     }
     this.pool.reflect(this.renderer, this.camera, this.tier, this.prefs.quality === "ultra");
-    this.renderer.render(this.scene, this.camera);
+    this.screen.render(this.renderer, this.camera, dt, () => {
+      const boss = this.horde.rival();
+      return boss ? [this.hero.group, boss.mesh] : [this.hero.group];
+    });
     this.placeFloaters(dt);
     this.placePings();
   }
@@ -3670,7 +3692,7 @@ export class NascenteEngine {
 
     // Alvo grande pede mais distância; a queda também se afasta um pouco.
     const tall = foe ? foe.crown * foe.scale : 0;
-    const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9) + (p.dead ? 1.2 : this.rival >= 0 ? 1.45 : 0);
+    const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9) + (p.dead ? 1.2 : this.rival >= 0 ? 1.45 : 0) + this.spectacle.lens.want * 3;
     this.camFar += (far - this.camFar) * ease(3);
     this.camSlope += (this.slopeAhead(x, y, z) - this.camSlope) * ease(2.2);
 
@@ -3726,13 +3748,18 @@ export class NascenteEngine {
       const high = foe ? Math.max(0, foe.alt - 2) : 0;
       this.look.lerp(this.lockAt, this.lockBlend * Math.min(0.3 + high * 0.04, (1.6 + high * 0.6) / Math.max(1, gap)));
     }
+    // Ult gigante: o olhar sobe para mostrar o colosso, sem perder o herói de vista.
+    this.awe += (this.spectacle.lens.want - this.awe) * ease(2.6);
+    this.look.y += this.awe * 2.9;
     if (this.shake > 0) {
       const s = this.prefs.steady ? 0 : this.shake * 0.5;
       this.camera.position.x += Math.sin(this.t * 71) * s * 0.4;
       this.camera.position.y += Math.sin(this.t * 93) * s * 0.4;
       this.shake = Math.max(0, this.shake - dt * 1.4);
     }
-    const fov = this.baseFov + this.prefs.fov + (this.sprinting && !this.prefs.steady ? 5 : 0);
+    // Quadro de impacto: a lente mergulha no golpe e volta.
+    this.punch = Math.max(this.punch * Math.exp(-dt * 7), this.spectacle.takeKick());
+    const fov = this.baseFov + this.prefs.fov + (this.sprinting && !this.prefs.steady ? 5 : 0) + this.awe * 9 - this.punch * 9;
     if (Math.abs(fov - this.camera.fov) > 0.02) {
       this.camera.fov += (fov - this.camera.fov) * ease(5);
       this.camera.updateProjectionMatrix();

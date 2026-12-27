@@ -1,10 +1,14 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { classById, domsOf, type Dom } from "@/game/classes";
+import { classById, domsOf, type Act, type Dom } from "@/game/classes";
 import type { Soul } from "@/game/content";
 import { prepareHD } from "./hd-model";
 import { loadPrefs } from "./prefs";
 import { Hero } from "@/game/hero";
+import { RITES } from "@/game/rites/index";
+import { Stage as Rite, Wardrobe } from "@/game/rites/stage";
+import { STYLE } from "@/game/signatures";
+import { palette } from "@/game/spectacle";
 import { Vfx } from "@/game/vfx";
 
 const point = new THREE.Vector3();
@@ -60,6 +64,9 @@ export class Stage {
   private yaw = 0.19;
   private grab: { id: number; x: number } | null = null;
   private t = 0;
+  /** A ult em miniatura, atrás do herói. */
+  private rite: Rite | null = null;
+  private readonly closet = new Wardrobe();
   private show: { dom: Dom; t: number; next: number } | null = null;
   private queue: Dom[] = [];
   private zoom = 0;
@@ -174,6 +181,7 @@ export class Stage {
     }
     this.cancel?.();
     this.vfx.clearPreview();
+    this.fold();
     this.hero?.dispose();
     this.hero = null;
     this.outlines = [];
@@ -206,9 +214,24 @@ export class Stage {
     this.face(this.near === 1);
   }
 
+  /** Abre a ult da classe numa escala que cabe no mostruário. */
+  private unfold() {
+    const { cls } = this.soul!, none = () => {}, at = { x: 0, y: 0, z: -2.4 };
+    this.rite?.end();
+    this.rite = new Rite(cls, RITES[cls], this.closet, this.scene, palette(classById(cls).hue, STYLE[cls][1]), {
+      hero: this.hero!.group.position, fx: this.vfx.show, floor: () => 0, area: () => 0, aim: () => null, drag: none, shake: none, freeze: none, sound: none, mend: none,
+    }, at);
+    this.rite.root.scale.setScalar(0.4);
+  }
+  private fold() {
+    this.rite?.end();
+    this.rite = null;
+  }
+
   /** De perto para rosto e cabelo; de longe para o resto. */
   face(on: boolean) {
     if (on && !this.near) this.vfx.clearPreview();
+    if (on) this.fold();
     this.near = on ? 1 : 0;
     // A arma na mão taparia o rosto.
     this.hero?.hold(on ? this.empty : null);
@@ -242,8 +265,10 @@ export class Stage {
   }
 
   private start(dom: Dom) {
+    this.fold();
     this.queue = (dom.next ?? []).map((n) => ({ ...dom, ...n, next: undefined }));
     this.show = { dom, t: 0, next: 0 };
+    if (dom.name && this.soul) this.vfx.windup(this.soul.cls, dom.id.endsWith("U"), dom.dur, 0, this.y, 0);
     this.face(false);
     this.yaw = Math.max(-0.7, Math.min(1, Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw))));
   }
@@ -261,8 +286,9 @@ export class Stage {
       while (s.next < s.dom.acts.length && s.dom.acts[s.next].at <= u) {
         const a = s.dom.acts[s.next++];
         // O alcance encolhe para caber no palco.
-        const fit = { ...a, r: a.r ? Math.min(2.6, a.r) : undefined, d: a.d ? Math.sign(a.d) * Math.min(1.9, Math.abs(a.d)) : undefined };
+        const fit: Act = { ...a, of: a, r: a.r ? Math.min(2.6, a.r) : undefined, d: a.d ? Math.sign(a.d) * Math.min(1.9, Math.abs(a.d)) : undefined };
         this.vfx.act(fit, { x: g.position.x, y: this.y, z: g.position.z, yaw: this.yaw + Math.PI, hue: classById(this.soul!.cls).hue, hero, solo: true });
+        if (a.k === "rite") this.unfold();
         if (a.k === "leap") this.hop = { v: (a.v ?? 7) * 0.62, y: 0 };
         if (a.k === "dash" || a.k === "blink") this.dash = { v: 9 * Math.sign(a.d ?? 1), left: 0.14 };
       }
@@ -289,6 +315,7 @@ export class Stage {
     hero.charge(classById(this.soul!.cls).hue, clip && s && s.dom.name ? Math.min(1, clip.u * 2.4) * 0.5 : 0);
     hero.pose({ t: this.t, dt, phase: 0, speed: 0, grounded: true, vy: 0, roll: "none", rollU: 0, clip });
     this.vfx.update(dt);
+    if (this.rite && !this.rite.step(dt)) this.fold();
 
     this.zoom += (this.near - this.zoom) * (1 - Math.exp(-dt * 7));
     this.frame(hero, dt);
@@ -329,8 +356,8 @@ export class Stage {
     const x = THREE.MathUtils.clamp(hero.group.position.x, (right - full) / fx, (full - left) / fx);
     const y = (top - bottom) * 0.5 / fy;
     const targetX = THREE.MathUtils.lerp(x, faceX, this.zoom);
-    const targetY = THREE.MathUtils.lerp(y, faceY, this.zoom);
-    const dist = THREE.MathUtils.lerp(full + (this.show ? 0.6 : 0), portrait, this.zoom);
+    const targetY = THREE.MathUtils.lerp(y + (this.rite ? 0.75 : 0), faceY, this.zoom);
+    const dist = THREE.MathUtils.lerp(full + (this.rite ? 3.4 : this.show ? 0.6 : 0), portrait, this.zoom);
     const cam = this.camera.position;
     const k = cam.z && !this.grab ? 1 - Math.exp(-dt * (this.show ? 6 : 12)) : 1;
     cam.lerp(p.set(targetX, c * targetY + s * dist, c * dist - s * targetY), k);
@@ -346,6 +373,8 @@ export class Stage {
     this.canvas.removeEventListener("pointermove", this.move);
     this.canvas.removeEventListener("pointerup", this.up);
     this.canvas.removeEventListener("pointercancel", this.up);
+    this.fold();
+    this.closet.dispose();
     this.vfx.dispose();
     this.hero?.dispose();
     this.rigidParts.length = 0;
