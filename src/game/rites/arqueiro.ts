@@ -42,9 +42,11 @@ export const arqueiro: Rite = {
   parts: { limb, grip, arrow, string, gale, splinter },
   *play(s) {
     s.fx.wide(1, 6.5);
-    const bow = s.group(), h = s.hero;
-    const high = 8, pitch = Math.atan2(high - 1.5, Math.max(3, h.z));
-    bow.position.set(h.x, high, h.z - 0.5); bow.rotation.x = -pitch;
+    // De perfil, ao lado do alvo: é assim que se vê um arco vergar.
+    const bow = s.group(), high = 6, far = -8;
+    const pitch = Math.atan2(high - 1.5, -far);
+    bow.rotation.order = "YXZ";
+    bow.position.set(far, high, -1); bow.rotation.set(-pitch, -Math.PI / 2, Math.PI / 2);
     const parts = [s.part("grip", bow)];
     const arms = [-1, 1].map((d) => { let on = s.group(bow); on.scale.x = d; on.position.x = d * 0.3; const joints = [on]; for (let i = 0; i < SEGS; i++) { const m = s.part("limb", on); m.scale.set(1, 1 - i * 0.12, 1 - i * 0.12); parts.push(m); const g = s.group(on); g.position.x = LEN; joints.push(g); on = g; } return { d, joints }; });
     const cords = [s.part("string", bow), s.part("string", bow)], bolt = s.part("arrow", bow);
@@ -60,19 +62,20 @@ export const arqueiro: Rite = {
       });
       bolt.position.set(0, 0, nock);
     };
-    yield* s.go(0.7, (u) => { bow.scale.setScalar(out(u) * 0.86); bend(0); for (const p of parts) look(p, { heat: 0.7 * (1 - u) }); });
+    yield* s.go(0.7, (u) => { bow.scale.setScalar(out(u) * 0.95); bend(0); for (const p of parts) look(p, { heat: 0.7 * (1 - u) }); });
     yield* s.go(1.15, (u) => { const k = smooth(u); bend(k, into(u)); look(bolt, { heat: k * 0.7 }); bow.position.y = high + Math.sin(u * 3) * 0.2; if (Math.random() < 0.3) s.quake(0.05 + u * 0.12); });
     // Solta. O tiro atravessa e some no horizonte.
     s.hold = true;
     const shot = s.part("arrow"), wind = s.part("gale", shot, { alpha: 0.4 });
     bolt.visible = false;
+    shot.rotation.order = "YXZ"; shot.rotation.set(-pitch, -Math.PI / 2, 0);
     const go = (x: number, y: number, z: number) => shot.position.set(x, y, z);
     s.also(s.go(0.5, (u) => { bend(-0.35 * Math.exp(-u * 5) * Math.cos(u * 30), 1 - u); }));
     s.quake(0.8, 0.05);
-    yield* s.go(0.16, (u) => { go(lerp(h.x, 0, u), lerp(high, 1 + Math.sin(pitch) * 6, u), lerp(h.z, Math.cos(pitch) * 6, u)); shot.rotation.x = -pitch; });
+    yield* s.go(0.16, (u) => { go(lerp(far, 0, u), lerp(high, 1.5, u), lerp(-1, 0, u)); });
     s.hit(4.6, 3.6, { st: "slow", stT: 3, knock: 2 }); s.quake(0.6, 0.09);
     s.spill("splinter", 30, { r: 1.2, v: 9, up: 7, size: 0.8 });
-    yield* s.go(0.5, (u) => { go(0, lerp(1, 30, into(u) * 0.7 + u * 0.3), lerp(2, -46, out(u))); shot.rotation.x = lerp(0.3, 0.95, u); });
+    yield* s.go(0.5, (u) => { go(lerp(0, 34, u), lerp(1.5, 34, into(u) * 0.5 + u * 0.5), 0); shot.rotation.x = lerp(0.4, 0.95, u); });
     yield* s.go(0.45, (u) => { for (const p of [...parts, ...cords]) look(p, { gone: u }); });
     // A volta: pelo alto, em cima da mesma ferida.
     shot.scale.setScalar(1.7);

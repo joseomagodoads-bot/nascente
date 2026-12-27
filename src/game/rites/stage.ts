@@ -408,11 +408,11 @@ export class Stage {
       return { x: x + Math.sin(a) * k * r, y: y + Math.random() * 0.4, z: z + Math.cos(a) * k * r, vx: Math.sin(a) * c, vy: up * rnd(0.45, 1.15), vz: Math.cos(a) * c, a: Math.random() * TAU, b: Math.random() * TAU, s: spin * rnd(-1, 1), k: size * rnd(0.55, 1.25) };
     });
     const fly = this.go(dur, (u, dt) => {
-        bits.forEach((b, i) => {
+      bits.forEach((b, i) => {
         b.vy -= g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.a += b.s * dt; b.b += b.s * 0.7 * dt;
-          if (b.y < b.k * 0.12 && b.vy < 0) { b.y = b.k * 0.12; b.vy *= -bounce; b.vx *= 0.6; b.vz *= 0.6; b.s *= 0.5; }
-          put(w, i, b.x, b.y, b.z, b.k * (1 - into((u - 0.7) / 0.3)), b.a, b.b, b.a * 0.4);
-        });
+        if (b.y < b.k * 0.12 && b.vy < 0) { b.y = b.k * 0.12; b.vy *= -bounce; b.vx *= 0.6; b.vz *= 0.6; b.s *= 0.5; }
+        put(w, i, b.x, b.y, b.z, b.k * (1 - into((u - 0.7) / 0.3)), b.a, b.b, b.a * 0.4);
+      });
     });
     this.also((function* () {
       yield* fly;

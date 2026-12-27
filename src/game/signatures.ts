@@ -73,14 +73,6 @@ function rise(c: Scene, kind: GiantKind, o: { d?: number; size?: number; h?: num
     yaw: c.yaw + (o.face === false ? 0 : Math.PI), flap: o.flap ? Math.sin(t * 7.5) * o.flap : 0,
   }), { dur: o.dur ?? 1.7, d: o.delay, ghost: o.ghost });
 }
-/** Explosão grande com tudo: miolo, elemento e o quadro de impacto. */
-function finale(c: Scene, r = c.r, k = 1.6) {
-  c.s.blast(c.cx, c.cy, c.cz, r, c.pal, { k });
-  c.s.flourish(c.el, c.cx, c.cy, c.cz, r, c.pal, 0.04);
-  c.s.halo(c.cx, c.cy + 0.8, c.cz, r * 1.6, c.pal, 0.6);
-  c.s.halo(c.cx, c.cy + 1.4, c.cz, r * 1.3, c.pal, 0.75, 0.08, 0.25);
-  c.s.impact(V(c.cx, c.cy, c.cz), c.pal);
-}
 /** Riscos de lâmina que se cruzam numa área. */
 function lattice(c: Scene, n: number, r: number, gap: number, h = 1.2) {
   for (let i = 0; i < n; i++) {

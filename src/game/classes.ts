@@ -313,7 +313,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "ber1", name: "Machado Arremessado", blurb: "Vai girando, atravessa e volta para a mão.", cost: 13, cd: 5, clip: "axeThrow", dur: 0.62, acts: [{ at: 0.45, k: "bolt", n: 3, s: 0.34, m: 0.9, v: 15, shape: "axe", pierce: true, t: 0.7, st: "bleed" }] },
       { id: "ber2", name: "Redemoinho de Aço", blurb: "Gira com o machado aberto e continua andando para onde você quiser.", cost: 17, cd: 8, clip: "maelstrom", dur: 2.1, acts: [{ at: 0.06, k: "whirl", t: 1.85, r: 3.1, m: 0.42, st: "bleed" }] },
-      { id: "berU", name: "Racha-Mundo", blurb: "Três machadadas. A terceira abre a terra, e a terra fecha com fome.", cost: 30, cd: 25, clip: "beastForm", dur: 1.3, acts: [{ at: 0.3, k: "rite" }, { at: 0.5, k: "form", form: "fera", t: 10 }, { at: 0.52, k: "buff", t: 10, dmg: 1.35, speed: 1.3, heal: 0.14, grow: 1.16, label: "Fúria" }] },
+      { id: "berU", name: "Racha-Mundo", blurb: "Três machadadas. A terceira abre a terra, e a terra fecha com fome.", cost: 30, cd: 25, clip: "beastForm", dur: 1.3, acts: [{ at: 0.3, k: "rite", m: 0.85 }, { at: 0.5, k: "form", form: "fera", t: 10 }, { at: 0.52, k: "buff", t: 10, dmg: 1.35, speed: 1.3, heal: 0.14, grow: 1.16, label: "Fúria" }] },
     ],
   },
   {
@@ -421,7 +421,7 @@ export const CLASSES: ClassDef[] = [
       { id: "lan1", name: "Lança Fincada", blurb: "Arremessa e deixa cravada. Outro toque leva você até ela.", cost: 16, cd: 6, clip: "spearPlant", dur: 0.6, acts: [{ at: 0.4, k: "bolt", m: 1.1, v: 26, shape: "spear", pierce: true, plant: true, st: "bleed", r: 0.6 }, { at: 0.7, k: "arsenal", arm: "lanca", from: "ceu", d: 6, n: 10, r: 2.8, t: 0.35, v: 0.5, m: 0.12, size: 2, st: "bleed" }],
         next: [{ clip: "spearRecall", dur: 0.7, acts: [{ at: 0.1, k: "zip", to: "anchor", m: 0.6, v: 30 }, { at: 0.6, k: "nova", r: 3.2, m: 1.2, look: "slam" }] }] },
       { id: "lan2", name: "Salto do Dragão", blurb: "Cai de ponta e o chão racha em três caminhos.", cost: 19, cd: 7.5, clip: "dragonJump", dur: 1, acts: [{ at: 0.2, k: "leap", d: 6.5, v: 10.5 }, { at: 0.76, k: "nova", r: 2.6, m: 1.1, look: "slam" }, { at: 0.78, k: "wave", n: 3, s: 0.55, d: 8, r: 1.1, m: 0.95, v: 15, up: 1.4 }] },
-      { id: "lanU", name: "Dragão Celeste", blurb: "A lança sobe sozinha. O que desce enrolado nela tem bigodes, escamas e fome.", cost: 40, cd: 24, clip: "dragonDive", dur: 1.7, acts: [{ at: 0.24, k: "rite" }] },
+      { id: "lanU", name: "Dragão Celeste", blurb: "A lança sobe sozinha. O que desce enrolado nela tem bigodes, escamas e fome.", cost: 40, cd: 24, clip: "dragonDive", dur: 1.7, acts: [{ at: 0.24, k: "rite", m: 0.8 }] },
     ],
   },
   {
@@ -437,7 +437,7 @@ export const CLASSES: ClassDef[] = [
       { id: "due1", name: "Três Tempos", blurb: "Alto, baixo, coração. Um toque para cada, e cada um avança.", cost: 15, cd: 6, clip: "lungeOne", dur: 0.4, acts: [{ at: 0.2, k: "dash", d: 2.6, m: 0, v: 18 }, { at: 0.42, k: "cut", r: 3.3, s: 0.4, m: 0.7, look: "thrust" }],
         next: [{ clip: "lungeTwo", dur: 0.42, acts: [{ at: 0.2, k: "dash", d: 2.6, m: 0, v: 18 }, { at: 0.42, k: "cut", r: 3.3, s: 0, m: 0.75, st: "slow" }] }, { clip: "lungeThree", dur: 0.56, acts: [{ at: 0.24, k: "dash", d: 5, m: 1.3, v: 32, pierce: true, st: "bleed" }] }] },
       { id: "due2", name: "Convite", blurb: "Abre a guarda de propósito. Quem aceitar leva a ponta nas costas.", cost: 17, cd: 7, clip: "parryDance", dur: 1, acts: [{ at: 0.04, k: "guard", t: 0.95, clip: "balestra", then: [{ at: 0, k: "blink", d: 6 }, { at: 0, k: "cut", r: 3.6, s: -0.2, m: 2.6, look: "thrust", st: "bleed" }] }] },
-      { id: "dueU", name: "Rosa de Aço", blurb: "Ela brota debaixo do par. Cada pétala é uma lâmina, e o botão se fecha.", cost: 38, cd: 24, clip: "duelSalute", dur: 1.3, acts: [{ at: 0.36, k: "rite" }, { at: 0.5, k: "buff", t: 9, dmg: 1.35, speed: 1.25, dr: 0.3, label: "Rosa" }] },
+      { id: "dueU", name: "Rosa de Aço", blurb: "Ela brota debaixo do par. Cada pétala é uma lâmina, e o botão se fecha.", cost: 38, cd: 24, clip: "duelSalute", dur: 1.3, acts: [{ at: 0.36, k: "rite", m: 0.8 }, { at: 0.5, k: "buff", t: 9, dmg: 1.35, speed: 1.25, dr: 0.3, label: "Rosa" }] },
     ],
   },
   {
@@ -452,7 +452,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "gla1", name: "Rede", blurb: "Prende quem ela cobrir.", cost: 12, cd: 7, clip: "netThrow", dur: 0.6, acts: [{ at: 0.46, k: "bolt", m: 0.9, v: 14, shape: "net", boom: 2.6, st: "stun", t: 2.2 }] },
       { id: "gla2", name: "Arremesso de Arena", blurb: "Ergue o mais próximo acima da cabeça e joga nos outros.", cost: 15, cd: 7, clip: "grabThrow", dur: 1.05, acts: [{ at: 0.26, k: "grab", r: 3.4, t: 0.42, d: 7, m: 1.2, then: [{ at: 0, k: "nova", r: 3.2, m: 1.2, st: "stun", t: 1, look: "slam" }] }] },
-      { id: "glaU", name: "Rede e Tridente", blurb: "A rede cai do alto da arena. O tridente vem logo atrás, três vezes.", cost: 32, cd: 26, clip: "arenaCall", dur: 1.5, acts: [{ at: 0.36, k: "rite" }, { at: 0.56, k: "buff", t: 9, dmg: 1.45, speed: 1.15, label: "Arena" }] },
+      { id: "glaU", name: "Rede e Tridente", blurb: "A rede cai do alto da arena. O tridente vem logo atrás, três vezes.", cost: 32, cd: 26, clip: "arenaCall", dur: 1.5, acts: [{ at: 0.36, k: "rite", m: 0.8 }, { at: 0.56, k: "buff", t: 9, dmg: 1.45, speed: 1.15, label: "Arena" }] },
     ],
   },
   {
@@ -467,7 +467,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "arq1", name: "Flecha Relógio", blurb: "Crava, chia por um segundo e leva os vizinhos.", cost: 16, cd: 5.5, clip: "stickShot", dur: 0.68, acts: [{ at: 0.5, k: "bolt", m: 0.5, v: 26, shape: "arrow", fuse: 1.1, hue: 0xffa050, then: [{ at: 0, k: "nova", r: 3.2, m: 1.6, st: "burn", up: 1.2, hue: 0xffa050 }] }, { at: 0.3, k: "arsenal", arm: "flecha", from: "costas", d: 6, n: 12, r: 2.6, t: 0.4, v: 0.4, m: 0.1, size: 1.8 }] },
       { id: "arq2", name: "Salto e Espinheiro", blurb: "Pula para trás e deixa uma armadilha onde estava.", cost: 18, cd: 7, clip: "bowBackflip", dur: 0.72, acts: [{ at: 0.06, k: "trap", d: 0, r: 1.5, t: 14, shape: "leaf", then: [{ at: 0, k: "spikes", r: 2.8, m: 1, st: "stun", t: 1.8 }] }, { at: 0.1, k: "leap", d: -4.6, v: 6.5 }, { at: 0.5, k: "bolt", n: 3, s: 0.15, m: 0.55, v: 23, shape: "arrow" }] },
-      { id: "arqU", name: "Arco do Horizonte", blurb: "Um arco do tamanho do céu se dobra atrás de você. É uma flecha só.", cost: 42, cd: 23, clip: "arrowRain", dur: 1.3, acts: [{ at: 0.3, k: "rite" }] },
+      { id: "arqU", name: "Arco do Horizonte", blurb: "Um arco do tamanho do céu se ergue ao lado da presa. É uma flecha só.", cost: 42, cd: 23, clip: "arrowRain", dur: 1.3, acts: [{ at: 0.3, k: "rite" }] },
     ],
   },
   {
@@ -512,7 +512,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "dom1", name: "Laço", blurb: "O chicote agarra e traz.", cost: 16, cd: 5.5, clip: "whipPull", dur: 0.62, acts: [{ at: 0.36, k: "beam", r: 7.5, m: 0.6 }, { at: 0.44, k: "pull", r: 8, s: 0.7, m: 0.7, st: "slow", t: 2 }, { at: 0.62, k: "nova", r: 3.2, m: 0.9, knock: 0.6, st: "bleed", t: 3 }] },
       { id: "dom2", name: "Falcão", blurb: "Por doze segundos ele escolhe os olhos certos.", cost: 22, cd: 13, clip: "falconCall", dur: 0.85, acts: [{ at: 0.56, k: "familiar", shape: "bird", t: 12, v: 0.95, r: 12, m: 0.62, st: "bleed" }, { at: 0.6, k: "command", heal: 0.4 }] },
-      { id: "domU", name: "Rei dos Ventos", blurb: "Você estala o chicote e uma sombra cobre o vale. Ela tem garras.", cost: 44, cd: 24, clip: "stampede", dur: 1.5, acts: [{ at: 0.32, k: "rite" }] },
+      { id: "domU", name: "Rei dos Ventos", blurb: "Você estala o chicote e uma sombra cobre o vale. Ela tem garras.", cost: 44, cd: 24, clip: "stampede", dur: 1.5, acts: [{ at: 0.32, k: "rite", m: 0.75 }] },
     ],
   },
   {
@@ -662,7 +662,7 @@ export const CLASSES: ClassDef[] = [
     skills: [
       { id: "sac1", name: "Luz que Fecha", blurb: "Cura você e empurra a escuridão.", cost: 32, cd: 7, clip: "prayer", dur: 0.85, acts: [{ at: 0.45, k: "heal", heal: 0.24 }, { at: 0.47, k: "nova", r: 3.6, m: 0.9, knock: 1.6 }, { at: 0.55, k: "storm", n: 6, t: 1.6, r: 5, m: 0.24, boom: 1.6, follow: true, st: "slow", stT: 1 }] },
       { id: "sac2", name: "Castigo", blurb: "Três colunas caem, uma atrás da outra.", cost: 30, cd: 6, clip: "smite", dur: 0.8, acts: [{ at: 0.36, k: "pillar", d: 2.5, r: 1.9, m: 0.7 }, { at: 0.5, k: "pillar", d: 4.7, r: 1.9, m: 0.7 }, { at: 0.64, k: "pillar", d: 6.9, r: 1.9, m: 0.9, st: "stun", t: 0.8 }] },
-      { id: "sacU", name: "Vitral do Primeiro Dia", blurb: "Uma janela de catedral se abre no céu. A luz que passa por ela escolhe quem queima.", cost: 72, cd: 28, clip: "ascension", dur: 2, acts: [{ at: 0.22, k: "vanish", t: 1.6, wings: true }, { at: 0.3, k: "rite" }, { at: 0.36, k: "heal", heal: 0.6 }, { at: 0.64, k: "buff", t: 9, dmg: 1.35, dr: 0.25, wings: true, label: "Graça" }] },
+      { id: "sacU", name: "Vitral do Primeiro Dia", blurb: "Uma janela de catedral se abre no céu. A luz que passa por ela escolhe quem queima.", cost: 72, cd: 28, clip: "ascension", dur: 2, acts: [{ at: 0.22, k: "vanish", t: 1.6, wings: true }, { at: 0.3, k: "rite", m: 0.8 }, { at: 0.36, k: "heal", heal: 0.6 }, { at: 0.64, k: "buff", t: 9, dmg: 1.35, dr: 0.25, wings: true, label: "Graça" }] },
     ],
   },
   {
