@@ -269,7 +269,7 @@ test("a pose inclina o braço e a arma sem deslocar o pé", () => {
   const pose = (pitch: number) => {
     const hero = new Hero({
       ...ROSTER[0],
-      look: { ...ROSTER[0].look, bulk: ROSTER[0].look.bulk + 1 },
+      look: { ...ROSTER[0].look, mark: 1 }, // edição livre, sem carregar textura no teste de mira
       dom: "x",
       ranks: ["C", "C", "C", "C"],
     } as ConstructorParameters<typeof Hero>[0]);

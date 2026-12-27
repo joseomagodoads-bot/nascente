@@ -163,9 +163,17 @@ function sculptParts(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnl
     head(c);
     outfit(c);
   }
-  if (race.tail !== "none") tail(c);
-  if (race.wings !== "none") wings(c);
-  extras(c);
+  // O elenco já traz as peças esculpidas com seus materiais, incluindo
+  // caudas articuladas, asas, estandartes, aljava e os adornos de cintura.
+  if (!regaliaOnly) {
+    if (race.tail !== "none") tail(c);
+    if (race.wings !== "none") wings(c);
+    extras(c);
+  } else {
+    if (race.tail === "bird") tail(c);
+    if (cls.id === "guerreiro") wings(c);
+    if (cls.outfit.extra === "sheath" || (cls.id === "bardo" && cls.outfit.extra === "scrolls")) extras(c);
+  }
   return sc.build(true);
 }
 

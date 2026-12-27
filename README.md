@@ -10,11 +10,11 @@ Craft a furnace with eight stone and one wood, place it on open ground and use *
 
 The last cave layer opens onto a golden reflection of the landscape. There is no floor under the openings. Falling through kills the hero.
 
-## V2.1 · Characters
+## All 30 classes in HD
 
-**V2.1** · Open **Testar modelos 3D** to rotate the 30 heroes, Lia and the Celestial without starting or changing a game. For custom saves, **Continuar em HD** uses a class preset for display only. Uncheck **Usar visual HD da classe** to see your custom appearance.
+Open **Testar modelos 3D** to rotate the 30 heroes, Lia and the Celestial without starting or changing a game. For custom saves, **Continuar em HD** uses a class preset for display only. Uncheck **Usar visual HD da classe** to see your custom appearance.
 
-The 30 cast presets and 11 residents are built directly from their articulated 3D meshes. The game waits for geometry and texture data before creating each character. Entering the world reuses the same resource with an independent skeleton. Open **Elenco** and look for **Modelo HD**. The offline HTML embeds all 42 models, including the Celestial. Class changes from a cast preset select the corresponding race and outfit. Other custom race/class/appearance combinations retain the procedural character system. Run `node scripts/modelos.mjs` to export the animated GLBs with textures and equipment.
+The 30 cast presets and 11 residents are built directly from their articulated 3D meshes. The game waits for geometry and texture data before creating each character. Entering the world reuses the same resource with an independent skeleton. Open **Elenco** and look for **Modelo HD**. The offline HTML embeds all 42 models, including the Celestial. Selecting a class equips the associated HD model and race unless you opt to keep your current custom appearance. Height, build, frame and color changes keep the HD mesh. A different race, haircut, beard, mark, helmet or cape switches to the basic model. Select **Restaurar modelo HD e raça da classe** in **Aparência** to restore it. Run `node scripts/modelos.mjs` to export the animated GLBs with textures and equipment.
 
 An open-world 3D action RPG that runs in the browser, on phones and computers. You are born with a random race, class, face and gifts, wake up next to a campfire, and walk into a world that never ends.
 
@@ -30,7 +30,7 @@ Open **Configurações → Som → Testar som**. Each press cycles through sword
 
 Three.js animates the cast meshes and generates the terrain, monsters and custom characters at runtime. Open **Entrar no mundo → Elenco** to try the 30 presets, then drag to rotate, toggle the face view or try **Classe → Golpes**. Saved heroes matching a preset and the 11 residents use the new geometry automatically.
 
-Run `npm run offline` to embed the original textures. The smaller download in this repository uses `npm run offline -- --compact` with optional `sharp` installed. It recompresses the JPEGs at the same resolution and retains the original mesh and animation data.
+Run `npm run offline` to embed the original textures. To reproduce the compact download on Node.js 24, run `npm install --no-save --package-lock=false sharp fzstd@0.1.1` and then `npm run offline -- --compact`. This re-encodes JPEGs at the same resolution and packs the meshes together with lossless Zstandard compression. Both versions include all animations and work offline.
 
 Run `node scripts/modelos.mjs` to export the 41 characters as GLB files in `Personagens/`. The export covers the heroes and residents. The Celestial is included in the game. The game adds surface patterns, physics and combat effects at runtime. Run `node scripts/test-elenco.mjs` to simulate delayed image decoding, cancellation, failure and retry, and verify that no procedural body is built for the cast. Use `node scripts/modelos.mjs --check --all` to validate every race and class pairing plus all 11 residents.
 

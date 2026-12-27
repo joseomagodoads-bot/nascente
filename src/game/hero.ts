@@ -224,7 +224,7 @@ export class Hero {
     this.steel = makeHeroMaterial();
     // O elenco nasce da própria malha articulada. O gerador de anatomia
     // só é chamado para uma combinação que o jogador personalizou.
-    const model = o.model ?? (preset ? acquireHD(preset, this.material, o.ghost) : undefined);
+    const model = o.model ?? (preset ? acquireHD(preset, this.material, o.ghost, soul) : undefined);
     this.releaseHD = model?.release;
     const got = take(soul, this.dims, rest, !!model);
     this.key = got.key;
@@ -243,6 +243,17 @@ export class Hero {
     this.mesh.castShadow = o.shadow !== false;
     this.mesh.customDepthMaterial = BONE_SHADOW;
     this.mesh.add(bones.hips);
+    // O centro dos olhos vem das pálpebras esculpidas de cada rosto.
+    if (model && preset) {
+      const { position, skinIndex } = model.body.attributes;
+      let y = 0, count = 0;
+      for (let j = 0; j < position.count; j++) {
+        if (skinIndex.getX(j) !== 4) continue;
+        y += position.getY(j);
+        count++;
+      }
+      if (count) bones.lids.position.y = y / count - rest.head[1];
+    }
     this.mesh.updateMatrixWorld(true);
     this.mesh.bind(new THREE.Skeleton(BONES.map((b) => bones[b])));
 
@@ -254,8 +265,9 @@ export class Hero {
     this.spin.add(this.frame);
     this.group.add(this.spin);
     this.group.scale.setScalar(this.height);
-    bones.wingL.scale.setScalar(1.4);
-    bones.wingR.scale.setScalar(1.4);
+    const wingScale = model && (preset === 18 || preset === 25) ? 1 : 1.4;
+    bones.wingL.scale.setScalar(wingScale);
+    bones.wingR.scale.setScalar(wingScale);
 
     const w = this.weapon;
     // A arma não estica com a raça: um gigante usa a mesma espada, um pouco maior.

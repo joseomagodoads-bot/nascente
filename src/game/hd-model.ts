@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { gunzipSync } from "three/addons/libs/fflate.module.js";
 
 import { ROSTER } from "./roster";
+import { classMesh as presetNumber, fitBody, pigments } from "./hd-fit";
 import type { Soulful } from "./hero-body";
 
 const models: Record<string, string> =
@@ -36,18 +37,7 @@ export function actorNumber(id: string) {
   return i < 0 ? 0 : i + 31;
 }
 
-export function presetNumber(s: Soulful) {
-  return (
-    ROSTER.findIndex(
-      (p) =>
-        p.cls === s.cls &&
-        p.race === s.race &&
-        (Object.keys(p.look) as (keyof Soulful["look"])[]).every(
-          (k) => k === "tall" || p.look[k] === s.look[k],
-        ),
-    ) + 1
-  );
-}
+export { presetNumber };
 
 // Uma aparência de exibição nunca é gravada sobre a alma do jogador.
 // Reutilizar a classe preserva as empunhaduras e as animações das habilidades.
@@ -65,10 +55,13 @@ export function decodeHD(buffer: ArrayBuffer) {
   const n = data.getUint32(4, true),
     count = data.getUint32(8, true),
     size = data.getUint32(12, true);
-  const v2 = data.getUint32(0) === 0x4e484432;
+  // NHR guarda as mesmas colunas já descompactadas pelo HTML portátil.
+  const magic = data.getUint32(0);
+  const raw = magic === 0x4e485231 || magic === 0x4e485232;
+  const v2 = magic === 0x4e484432 || magic === 0x4e485232;
   const stride = v2 ? 22 : 21;
   if (
-    (!v2 && data.getUint32(0) !== 0x4e484431) ||
+    (!raw && !v2 && magic !== 0x4e484431) ||
     !n ||
     n > 65535 ||
     !count ||
@@ -78,7 +71,8 @@ export function decodeHD(buffer: ArrayBuffer) {
     data.getUint16(size + 16) !== 0xffd8
   )
     throw Error("Modelo de Valdória inválido");
-  const bytes = gunzipSync(new Uint8Array(buffer, 16, size), {
+  const packed = new Uint8Array(buffer, 16, size);
+  const bytes = raw ? packed : gunzipSync(packed, {
     out: new Uint8Array(n * stride + count * 2),
   });
   if (bytes.length !== n * stride + count * 2) throw Error("Malha incompleta");
@@ -289,13 +283,15 @@ export type PreparedHD = {
   release?: () => void;
 };
 
-export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Color }; fade: { value: number } } }, spectral?: number): PreparedHD {
+export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Color }; fade: { value: number } } }, spectral?: number, soul?: Soulful): PreparedHD {
   const slot = pool.get(id);
   if (!slot) throw Error("O modelo do personagem ainda não está pronto.");
   pool.delete(id);
   pool.set(id, slot);
   slot.uses++;
-  const { body, head, map } = slot.data;
+  const { body: original, head, map } = slot.data;
+  const body = soul ? fitBody(original, id, soul) : original;
+  const colors = pigments(id, soul);
   const material = new THREE.MeshStandardMaterial({
     map,
     side: THREE.DoubleSide,
@@ -309,28 +305,72 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
   }
   material.onBeforeCompile = (sh) => {
     sh.uniforms.hdFlash = base.tint.flash;
+    sh.uniforms.hdSkin = { value: colors.skin };
+    sh.uniforms.hdHair = { value: colors.hair };
+    sh.uniforms.hdEyes = { value: colors.eyes };
+    sh.uniforms.hdDye = { value: colors.dye };
     sh.uniforms.hdFade = base.tint.fade;
     sh.vertexShader = sh.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec3 hdSurface; varying vec3 vFinish;",
+        "#include <common>\nattribute vec3 hdSurface; varying vec3 vFinish; varying vec3 vHDPos;",
       )
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinish = hdSurface;");
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinish = hdSurface; vHDPos = position;");
     sh.fragmentShader = sh.fragmentShader
       .replace(
         "#include <common>",
-        "#include <common>\nvarying vec3 vFinish; uniform vec3 hdFlash; uniform float hdFade;",
+        `#include <common>
+        varying vec3 vFinish;
+        varying vec3 vHDPos;
+        uniform vec3 hdFlash;
+        uniform float hdFade;
+        uniform vec4 hdSkin,hdEyes,hdHair,hdDye;
+        float hdHash(vec2 p) {
+          vec3 h = fract(p.xyx * vec3(.1031,.1030,.0973));
+          h += dot(h, h.yzx + 33.33);
+          return fract((h.x+h.y)*h.z);
+        }
+        float hdGrain(vec2 p) {
+          vec2 b=floor(p), f=fract(p);
+          f=f*f*(3.-2.*f);
+          return mix(mix(hdHash(b),hdHash(b+vec2(1.,0.)),f.x),
+            mix(hdHash(b+vec2(0.,1.)),hdHash(b+1.),f.x),f.y)-.5;
+        }`,
       )
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
         if(hdFade<0.999 && fract(dot(floor(gl_FragCoord.xy),vec2(.4375,.3125)))>hdFade) discard;
         float hdLuma = dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+        float hdSkinMask = smoothstep(.45,.92,vFinish.z);
+        bool hdEye = vFinish.x < .25;
+        bool hdFibre = vFinish.z > .095 && vFinish.z < .2;
+        vec4 hdPigment = hdSkinMask>.5 ? hdSkin : hdEye ? hdEyes : hdFibre ? hdHair : hdDye;
+        float tintStrength=hdPigment.a;
+        if(hdEye) tintStrength *= (1.-smoothstep(.29,.78,hdLuma));
+        if(vFinish.y>.5) tintStrength *= .22;
+        float targetLight = dot(hdPigment.rgb,vec3(.2126,.7152,.0722));
+        vec3 painted = hdPigment.rgb * hdLuma / (.17 + .54*targetLight);
+        diffuseColor.rgb=mix(diffuseColor.rgb,painted,tintStrength);
+        // O relevo acompanha a malha em repouso. O filtro reduz o ruído em distância.
+        vec2 plane=vec2(vHDPos.x+.35*vHDPos.z,vHDPos.y-.29*vHDPos.z);
+        float hdScale=max(length(dFdx(vHDPos)),length(dFdy(vHDPos)));
+        float hdDetail=1.-smoothstep(.00042,.0026,hdScale);
+        float hdMicro=0.;
+        if(hdDetail>0. && !hdEye) {
+          vec2 q=plane*550.;
+          if(hdFibre) q=vec2(plane.x*870.+1.35*sin(plane.y*63.),plane.y*92.);
+          else if(vFinish.y>.5) q=plane*vec2(80.,630.);
+          hdMicro=hdGrain(q);
+          if(vFinish.x>.78) hdMicro+=.18*sin(plane.x*1660.)*sin(plane.y*1730.);
+          hdMicro*=hdDetail;
+          diffuseColor.rgb *= 1. + hdMicro*(hdFibre?.26:.105);
+        }
       `,
       )
       .replace(
         "#include <roughnessmap_fragment>",
-        "float roughnessFactor=clamp(vFinish.x + .05*(.5-hdLuma),.17,.94);",
+        "float roughnessFactor=clamp(vFinish.x + .075*(.5-hdLuma) + .085*hdMicro,.17,.94);",
       )
       .replace("#include <metalnessmap_fragment>", "float metalnessFactor=vFinish.y;")
       .replace(
@@ -340,7 +380,8 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
         vec3 hdU=cross(hdY,normal),hdV=cross(normal,hdX);
         float hdD=dot(hdX,hdU);
         float hdGain=mix(.00060,.00011,vFinish.z)*(1.-smoothstep(.0018,.008,max(length(hdX),length(hdY))));
-        vec3 hdGrad=dFdx(hdLuma)*hdU+dFdy(hdLuma)*hdV;
+        float hdRelief=hdLuma+hdMicro*(hdFibre?.33:.18);
+        vec3 hdGrad=dFdx(hdRelief)*hdU+dFdy(hdRelief)*hdV;
         normal=normalize(normal-sign(hdD)*hdGain*hdGrad/max(abs(hdD),1e-8));
       `,
       )
@@ -349,7 +390,9 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
         `
         float hdEdge = pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
         outgoingLight += hdFlash + diffuseColor.rgb * (.145 + vFinish.y*.095);
-        outgoingLight += vFinish.z * hdEdge * vec3(.075,.025,.013);
+        outgoingLight += hdSkinMask * hdEdge * vec3(.065,.021,.013);
+        if(hdFibre) outgoingLight+=diffuseColor.rgb * hdEdge * .34;
+        if(hdEye) outgoingLight+=diffuseColor.rgb * (.24 + smoothstep(.38,.85,hdLuma)*.42);
         #include <opaque_fragment>
       `,
       );
@@ -363,6 +406,7 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
       if (!held) return;
       held = false;
       material.dispose();
+      if (body !== original) body.dispose();
       slot.uses--;
       trim();
     },

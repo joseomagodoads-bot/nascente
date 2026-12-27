@@ -144,6 +144,7 @@ export class Stage {
         this.modelTop = Math.max(this.modelTop, child.geometry.boundingBox!.max.y * next.height);
       }
     }
+    this.zoom = this.near;
     this.camera.position.z = 0;
     this.scene.add(next.group);
     this.show = null;
@@ -252,8 +253,8 @@ export class Stage {
       }
     }
     high = Math.min(high, 2.57 * tall);
-    const full = Math.max(2.38, 1.72 / aspect) * high + (this.show ? 0.9 : 0);
-    const portrait = Math.max(0.86, 0.83 / aspect) * d.headR * tall;
+    const full = Math.max(2.29, 1.69 / aspect) * high + (this.show ? 0.9 : 0);
+    const portrait = Math.max(0.81, 0.81 / aspect) * d.headR * tall;
     const dist = full + (portrait - full) * this.zoom;
     const look = high * 0.54 + (eye - 0.084 * tall - high * 0.54) * this.zoom;
     const cam = this.camera.position;

@@ -42,6 +42,8 @@ if (process.argv.includes("--compact")) {
   }
   if (!cursor) throw new Error("No embedded HD models found");
   js = parts.join("") + js.slice(cursor);
+  const { packCast } = await import("./pack-cast.mjs");
+  js = packCast(js);
 }
 const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">

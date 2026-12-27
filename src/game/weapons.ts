@@ -74,11 +74,55 @@ function hilt(s: Sculpt, len: number, down: number, color: number, metal: number
   }
 }
 
+/** Aros finos e hastes com entalhes em vez de perfis maciços nos focos mágicos. */
+function orbit(s: Sculpt, y: number, radius: number, tilt: number, wire: number, tint: number, tiltY = 0) {
+  const pts: Vec3[] = [];
+  for (let j=0; j<=40; j++) {
+    const a=j*Math.PI/20, u=radius*Math.cos(a), v=radius*Math.sin(a);
+    pts.push([u*Math.sin(tilt) + v*Math.cos(tilt)*Math.sin(tiltY), y+v*Math.cos(tiltY),
+      u*Math.cos(tilt)-v*Math.sin(tilt)*Math.sin(tiltY)]);
+  }
+  s.tube(pts,[wire],tint,GOLD,0,{steps:1,segs:6});
+}
+
+function globe(s: Sculpt, hue: number, at: number, r: number, veins: number) {
+  const paint: Paint=(x,y,z,out)=>{
+    const h=(y-at)/r;
+    const flecks = Math.sin(133*x+111*z+5*h)*Math.sin(19*h-87*z);
+    out.set(hue).multiplyScalar(.08+.19*(1-h*h)+.13*flecks+.4*Math.max(0,h)**8);
+  };
+  s.ball([0,at,0],r,paint,[.085,.21,.28,0]);
+  for(let k=0;k<veins;k++) {
+    const path: Vec3[]=[];
+    for(let j=0;j<=12;j++) {
+      const t=j/12;
+      const a=k*Math.PI*2/veins+.19*Math.sin(3*j+k)+t*1.25;
+      const v=(.04+.92*t)*Math.PI, w=Math.sin(v)*r*1.022;
+      path.push([w*Math.sin(a),at+r*Math.cos(v)*1.022,w*Math.cos(a)]);
+    }
+    s.tube(path,[.00055,.0018,.001,.00025],k%2 ? hue : 0xffeed6,GEM,0,{segs:4,steps:1});
+  }
+}
+
+function helix(s: Sculpt, from: number, to: number, radius: number, width: number, turns: number, color: number, surface: Surf, offset=0) {
+  const path: Vec3[]=[];
+  for (let i=0,n=Math.ceil(turns*15); i<=n; i++) {
+    const t=i/n, a=offset+2*Math.PI*t*turns;
+    path.push([Math.sin(a)*radius, from+(to-from)*t, Math.cos(a)*radius]);
+  }
+  s.tube(path,[width],color,surface,0,{steps:1,segs:6});
+}
+
 function shaft(s: Sculpt, y0: number, y1: number, r: number, color: number, surf: Surf, bands: number, bandColor: number) {
   const pts: Vec3[] = surf === WOOD ? [[0, y0, 0], [0.008, y0 * 0.4, -0.006], [-0.006, y1 * 0.45, 0.007], [0, y1, 0]] : [[0, y0, 0], [0, 0, 0], [0, y1, 0]];
   s.tube(pts, [r * 0.85, r, r, r * 1.05], color, surf, 0, { segs: 9, steps: 4 });
   for (let i = 0; i < bands; i++) s.cyl([0, y0 + ((y1 - y0) * (i + 0.5)) / bands, 0], r * 1.28, 0.022, bandColor, GOLD);
   s.cyl([0, 0, 0], r * 1.18, 0.16, C.grip, GRIP);
+  helix(s,-.078,.078,r*1.16,.0024,7,0x24191a,GRIP);
+  for (const y of [y0+.012, y1-.024]) {
+    s.cyl([0,y,0],r*1.31,.036,0x5d4530,DARK);
+    for(const d of [-.016,.016]) s.cyl([0,y+d,0],r*1.38,.006,bandColor || 0x9d7950,GOLD);
+  }
 }
 
 /** Folha de machado: meia-lua para um dos lados de z. */
@@ -166,6 +210,19 @@ export function buildWeapon(cls: ClassDef): WeaponModel {
         s.box([0, 0.66, z * 0.13], [0.145, 0.165, 0.045], C.gold, GOLD);
         s.ball([z * 0.062, 0.66, 0], [0.012, 0.036, 0.036], hue, GLOW);
       }
+      // Quinas protegidas por cantoneiras e cravos rebatidos.
+      for (const side of [-1,1]) {
+        for (const end of [-1,1]) {
+          s.box([.061*side,.66,.093*end],[.011,.15,.014],0x876236,GOLD);
+          for(const y of [.60,.66,.72]) s.ball([.068*side,y,.092*end],.006,0xe7c58f,GOLD,0,[0,0,0],true);
+        }
+        for (let i=0;i<8;i++) {
+          const a=i*Math.PI/4;
+          s.tube([[.063*side,.66,0],[.064*side,.66+.04*Math.sin(a),.04*Math.cos(a)],[.064*side,.66+.057*Math.sin(a),.057*Math.cos(a)]],
+            [.005,.006,.0008],0xb48240,GOLD,0,{steps:1,segs:5});
+        }
+        s.box([0,.66,.155*side],[.128,.147,.01],0x747a81,STEEL);
+      }
       s.cone([0, 0.73, 0], 0.03, 0.09, C.gold, GOLD);
       tip = 0.74;
       root = 0.4;
@@ -230,6 +287,12 @@ export function buildWeapon(cls: ClassDef): WeaponModel {
       s.tube([[0, 0.05, 0.01], [0, 0.005, 0.03], [0, -0.03, 0.085]], [0.02, 0.018, 0.022], C.wood, WOOD, 0, { flat: 0.8 });
       s.box([0, 0.035, -0.022], [0.012, 0.03, 0.03], C.iron, DARK, 0, [0.4, 0, 0]);
       s.ring([0, 0.04, 0.045], [0.022, 0.022, 0.02], C.gold, GOLD, 0, [0, Math.PI / 2, 0]);
+      for (const y of [.118,.132,.195,.269,.283]) s.cyl([0,y,0],.022,.004,0xae7641,GOLD);
+      for (const x of [-1,1]) {
+        s.tube([[x*.015,.02,.016],[x*.021,.112,.024],[x*.014,.213,.019]],[.0025],0xc78746,GOLD);
+        s.ball([x*.026,.069,.004],.011,0x674229,DARK);
+      }
+      s.tube([[.015,.03,-.005],[.022,.012,-.045],[.023,.034,-.051]],[.009,.006,.013],0x4e3c35,DARK);
       tip = 0.34;
       root = 0.1;
       break;
@@ -239,6 +302,17 @@ export function buildWeapon(cls: ClassDef): WeaponModel {
       for (const z of [-1, 1]) s.box([0, 0.71, z * 0.058], [0.048, 0.13, 0.044], C.steel, STEEL, 0, [z * 0.14, 0, 0]);
       s.cyl([0.03, 0.6, 0], 0.03, 0.02, hue, GEM, 0, [0, 0, Math.PI / 2]);
       s.tube([[0, 0.1, 0.02], [0, 0.32, 0.05], [0, 0.54, 0.03]], [0.008, 0.008, 0.008], 0xc87a42, STEEL);
+      for (const side of [-1, 1]) {
+        s.cyl([.031*side,.60,0],.034,.013,0x795237,GOLD,0,[0,0,Math.PI/2]);
+        s.cyl([.041*side,.60,0],.012,.009,0x342f2a,DARK,0,[0,0,Math.PI/2]);
+        for (let j=0;j<10;j++) {
+          const a=j*Math.PI/5;
+          s.box([.032*side,.60+.035*Math.sin(a),.035*Math.cos(a)],[.011,.009,.011],0x956e45,GOLD,0,[-a,0,0]);
+        }
+        for(let k=0;k<6;k++) s.box([0,.667+k*.017,side*(.029+.002*k)],[.042,.008,.014],C.iron,STEEL);
+      }
+      s.cyl([0,.503,0],.041,.06,0x524031,DARK);
+      for(let k=0;k<5;k++)s.cyl([0,.479+k*.012,0],.045,.006,0xb37c49,GOLD);
       tip = 0.76;
       root = 0.4;
       break;
@@ -274,24 +348,32 @@ export function buildWeapon(cls: ClassDef): WeaponModel {
       root = 0.5;
       break;
     case "staffBolt":
-      shaft(s, -0.72, 0.7, 0.018, 0x3a3f5a, STEEL, 3, C.gold);
-      for (const z of [-1, 1]) s.tube([[0, 0.68, 0], [0, 0.78, z * 0.11], [0, 0.9, z * 0.09], [0, 1.0, z * 0.12]], [0.016, 0.015, 0.012, 0.002], C.gold, GOLD);
-      s.ball([0, 0.86, 0], 0.044, hue, GLOW);
-      s.ring([0, 0.86, 0], 0.066, C.gold, GOLD);
-      tip = 0.9;
-      root = 0.5;
+      shaft(s,-.72,.715,.018,0x392738,STEEL,4,0xbd8742);
+      helix(s,.12,.68,.019,.0023,5,0xa77c49,GOLD);
+      for (const z of [-1,1]) {
+        s.tube([[0,.675,0],[0,.747,z*.092],[0,.787,z*.102],[0,.869,z*.08],[0,.94,z*.112],[0,1.01,z*.094]],
+          [.013,.018,.014,.009,.008,.0006],0xb88547,GOLD,0,{steps:4,segs:9});
+        for(let i=0;i<3;i++) s.ball([0,.755+i*.012,z*(.093+i*.003)], [.022,.004,.019], 0xd9af71,GOLD);
+        const arc:Vec3[]=[];
+        for(let j=0;j<14;j++) arc.push([.005*Math.sin(j*z),.982-.009*j,z*(.098-.0065*j+.011*Math.cos(j*2.1))]);
+        s.tube(arc,[.0013,.003,.001],0xcbb3ff,GLOW,0,{steps:1,segs:5});
+      }
+      globe(s,0x9b65ff,.858,.054,7);
+      tip=.9;
+      root=.5;
       break;
     case "staffBone":
-      shaft(s, -0.72, 0.68, 0.018, 0xb8ac8c, BONE, 4, 0x4a4438);
-      s.ball([0, 0.8, 0], [0.066, 0.076, 0.078], C.bone, BONE);
-      s.box([0, 0.725, 0.03], [0.07, 0.045, 0.07], 0xcabf9e, BONE);
-      for (const x of [-1, 1]) {
-        s.ball([x * 0.026, 0.8, 0.066], 0.017, 0x0c0c0c, CLOTH);
-        s.ball([x * 0.026, 0.8, 0.078], 0.0085, hue, GLOW, 0, [0, 0, 0], true);
-        s.tube([[x * 0.05, 0.84, 0], [x * 0.12, 0.9, -0.02], [x * 0.13, 1.0, 0.02]], [0.016, 0.013, 0.001], 0x6a5a48, BONE);
+      shaft(s,-.72,.685,.013,0x463327,WOOD,0,0);
+      for (const k of [0,1]) {
+        helix(s,-.69,.64,.016,.0095,1.9,k ? 0xb09876 : 0xd2c3a2,BONE,Math.PI*k);
+        const d=k*2-1;
+        s.tube([[0,.612,d*.016],[0,.738,-d*.05],[.009*d,.79,-d*.081],[0,.904,-d*.046]],
+          [.014,.017,.011,.001],0xbeb18c,BONE,0,{segs:8,steps:5});
       }
-      tip = 0.84;
-      root = 0.5;
+      s.crystal([0,.828,0],.041,.119,0x65e8ac,GEM);
+      s.crystal([0,.828,0],.041,.091,0x36926c,GEM,0,[Math.PI,0,0]);
+      tip=.84;
+      root=.5;
       break;
     case "staffRoot":
       shaft(s, -0.74, 0.66, 0.021, 0x6a4a2c, WOOD, 0, 0);
@@ -305,14 +387,21 @@ export function buildWeapon(cls: ClassDef): WeaponModel {
       root = 0.5;
       break;
     case "staffClock":
-      shaft(s, -0.72, 0.66, 0.0175, 0x3a4a5a, STEEL, 3, C.gold);
-      s.ring([0, 0.84, 0], [0.13, 0.13, 0.1], C.gold, GOLD, 0, [0, Math.PI / 2, 0]);
-      for (let i = 0; i < 12; i++) s.box([0, 0.84 + Math.cos(i * 0.5236) * 0.105, Math.sin(i * 0.5236) * 0.105], [0.012, 0.024, 0.008], i % 3 ? C.gold : 0xfff4d0, i % 3 ? GOLD : GLOW, 0, [i * 0.5236, 0, 0]);
-      s.box([0, 0.878, 0], [0.014, 0.08, 0.01], hue, GLOW);
-      s.box([0, 0.84, 0.026], [0.014, 0.01, 0.056], hue, GLOW);
-      s.ball([0, 0.84, 0], 0.018, C.gold, GOLD);
-      tip = 0.88;
-      root = 0.5;
+      shaft(s,-.72,.70,.0175,0x313141,STEEL,5,0xb07934);
+      helix(s,.13,.69,.018,.0022,6,0xc59151,GOLD);
+      orbit(s,.835,.139,.25,.005,0xd49c58);
+      orbit(s,.835,.109,.25,.003,0xc99051);
+      orbit(s,.835,.094,1.14,.0045,0xa56532,.81);
+      orbit(s,.835,.152,1.01,.0025,0xf0c272,1.2);
+      for(let i=0;i<24;i++){
+        const a=i*Math.PI/12;
+        s.ball([.033*Math.sin(a),.835+.136*Math.cos(a),.132*Math.sin(a)],
+          i%6 ? .0048 : .011,i%6 ? 0xa36226 : 0xffd78f,GOLD,0,[0,0,0],true);
+      }
+      globe(s,hue,.835,.031,4);
+      s.ball([.08,.868,.098],.017,0xb7794a,GOLD);
+      tip=.88;
+      root=.5;
       break;
     case "wand":
       s.tube([[0, -0.08, 0], [0, 0.1, 0.004], [0, 0.4, 0]], [0.016, 0.014, 0.007], 0x3a2a5a, WOOD, 0, { segs: 8 });
@@ -336,24 +425,41 @@ export function buildWeapon(cls: ClassDef): WeaponModel {
       root = 0.1;
       break;
     case "scepter":
-      shaft(s, -0.14, 0.5, 0.016, 0xe8dcc0, STEEL, 2, C.gold);
-      s.ball([0, 0.6, 0], 0.048, hue, GLOW);
-      for (let i = 0; i < 8; i++) s.crystal([0, 0.6 + Math.cos(i * 0.785) * 0.055, Math.sin(i * 0.785) * 0.055], 0.012, i % 2 ? 0.05 : 0.085, C.gold, GOLD, 0, [i * 0.785, 0, 0]);
-      s.ring([0, 0.6, 0], 0.06, C.gold, GOLD, 0, [0, Math.PI / 2, 0]);
-      tip = 0.66;
-      root = 0.3;
+      shaft(s,-.68,.531,.015,0x8e6038,STEEL,5,0xe2b46c);
+      orbit(s,.601,.075,.36,.008,0xce9347);
+      orbit(s,.601,.060,.36,.003,0xffdc96);
+      for (let i=0;i<16;i++) {
+        const a=i*Math.PI/8;
+        const ray=(r:number):Vec3=>[.352*Math.sin(a)*r,.601+Math.cos(a)*r,.936*Math.sin(a)*r];
+        s.tube([ray(.069),ray(.09),ray(i%2?.12:.169)],[.005,.008,.0005],0xe4ac52,GOLD,0,{segs:7,steps:2});
+      }
+      tip=.66;
+      root=.3;
       break;
     case "totem":
-      shaft(s, -0.12, 0.42, 0.024, C.wood, WOOD, 0, 0);
-      for (let i = 0; i < 3; i++) {
-        const y = 0.46 + i * 0.14;
-        s.box([0, y, 0], [0.13 - i * 0.012, 0.125, 0.125 - i * 0.01], [0x8a5a34, 0x4a7a7a, 0xa8482e][i], WOOD);
-        for (const x of [-1, 1]) s.ball([x * 0.03, y + 0.015, 0.06], [0.018, 0.013, 0.012], hue, GLOW, 0, [0, 0, 0], true);
-        s.box([0, y - 0.03, 0.062], [0.066, 0.016, 0.012], 0xf0e6d0, BONE);
+      shaft(s,-.435,.548,.019,0x654127,WOOD,3,0x957347);
+      // Ave esculpida com bico curvo e olhos de pedra, presa à vara.
+      s.loft([[.526,.016,.022],[.59,.061,.051],[.68,.068,.057,0,.025],
+        [.755,.047,.042,0,.046],[.781,.055,.059,0,.08],[.82,.035,.035,0,.076],[.831,.002,.003,0,.08]],
+        0x65422a,WOOD,0,{segs:17,steps:3});
+      s.tube([[0,.793,.101],[0,.789,.141],[0,.766,.16],[0,.738,.151]],[.022,.016,.009,.0005],0xb38951,BONE);
+      for(const side of [-1,1]) {
+        s.ball([side*.049,.79,.102],.014,0xe5bd6b,GOLD);
+        s.ball([side*.058,.791,.104],.008,0x253033,GLASS);
+        for (let j=0;j<6;j++) {
+          const z=j*.011;
+          s.tube([[side*.044,.706,.054-z],[side*.068,.641,.024-z*1.5],[side*.036,.529-j*.016,-.022-z*1.8]],
+            [.018,.013,.001],j%2?0x906236:0x693c21,WOOD,0,{flat:.46,segs:6,steps:4});
+        }
+        for(let j=0;j<3;j++) {
+          const x=side*(.049+.016*j), y=.276-.059*j;
+          s.tube([[0,.502,0],[x,.419,-.034],[x,y,-.022]],[.003],0x5a3924,GRIP);
+          s.ball([x,y,-.022],[.015,.028,.014],j%2?0x7dc3b2:0xd2b585,BONE);
+          s.tube([[x,y,-.021],[x*1.17,y-.072,-.033],[x*1.34,y-.139,-.066]],[.003,.021,.0005],0x9c805b,CLOTH,0,{flat:.23});
+        }
       }
-      for (const x of [-1, 1]) for (let i = 0; i < 3; i++) s.cone([x * 0.05, 0.74, 0], 0.015, 0.15, i % 2 ? 0xf0e6d0 : 0xb03a2a, CLOTH, 0, [(i - 1) * 0.5, 0, -x * 0.9], 0.3);
-      tip = 0.85;
-      root = 0.4;
+      tip=.84;
+      root=.4;
       break;
     case "lute":
       hold = "chest";
@@ -368,6 +474,11 @@ export function buildWeapon(cls: ClassDef): WeaponModel {
         for (const x of [-1, 1]) s.ball([x * 0.034, 0.57 + i * 0.03, 0.036], 0.009, C.gold, GOLD, 0, [0, 0, 0], true);
       }
       s.box([0, -0.13, 0.082], [0.07, 0.014, 0.012], 0x3a2418, WOOD);
+      for (let i=0;i<12;i++) {
+        const a=i*Math.PI/6;
+        s.tube([[0,-.03,.084],[.021*Math.cos(a+.32),-.03+.021*Math.sin(a+.32),.085],[.037*Math.cos(a),-.03+.037*Math.sin(a),.085]],[.0016],0xc89b5c,WOOD);
+        s.box([0,.15+.027*i,.076],[.038,.0025,.0025],C.iron,STEEL);
+      }
       tip = 0.5;
       root = 0;
       break;
@@ -398,7 +509,9 @@ export function buildWeapon(cls: ClassDef): WeaponModel {
       grip2 = -0.11;
       break;
     case "flask":
-      s.ball([0, 0.03, 0], [0.05, 0.052, 0.05], hue, GLASS);
+      s.loft([[-.027,.003,.003],[-.021,.031,.031],[.012,.055,.055],[.035,.052,.052],[.063,.03,.03],[.08,.017,.017]],
+        (_x,y,z,col)=>col.set(y>.057?0xc7d3b9:0xaec818).multiplyScalar(.55+.39*Math.sin(y*93+z*32)),GLASS,0,{segs:24});
+      for(let j=0;j<8;j++) s.ball([.046*Math.cos(j*2),.024+.009*Math.sin(j),.046*Math.sin(j*2)],.004,0xdaf16c,GEM,0,[0,0,0],true);
       s.cyl([0, 0.092, 0], 0.018, 0.05, 0xd8e8d0, GLASS);
       s.cyl([0, 0.123, 0], 0.017, 0.024, 0xa8804a, BONE);
       s.ring([0, 0.075, 0], 0.021, C.gold, GOLD, 0, [Math.PI / 2, 0, 0]);
@@ -541,18 +654,24 @@ function buildOff(kind: Offhand, cls: ClassDef): THREE.BufferGeometry {
       break;
     }
     case "orb":
-      s.ball([0, 0, 0], 0.058, hue, GLOW);
-      s.ring([0, 0, 0], [0.09, 0.09, 0.05], C.gold, GOLD, 0, [Math.PI / 2 + 0.4, 0, 0]);
-      s.ring([0, 0, 0], [0.105, 0.105, 0.04], C.gold, GOLD, 0, [0.4, 0.6, 0]);
+      globe(s, cls.id==="eletromante" ? 0x9565f0 : hue, 0, .066, 7);
+      if (cls.id === "cronomante") {
+        orbit(s,0,.081,.21,.0025,0xdfa65b,.66);
+        orbit(s,0,.090,1.18,.002,0xf1c785);
+      }
       break;
     case "skull":
-      s.ball([0, 0.01, 0], [0.066, 0.074, 0.076], C.bone, BONE);
-      s.box([0, -0.062, 0.026], [0.07, 0.042, 0.07], 0xcabf9e, BONE);
-      for (const x of [-1, 1]) {
-        s.ball([x * 0.026, 0.006, 0.064], 0.018, 0x0c0c0c, CLOTH);
-        s.ball([x * 0.026, 0.006, 0.076], 0.0095, hue, GLOW, 0, [0, 0, 0], true);
+      s.loft([[-.066,.033,.03,0,.025],[-.036,.042,.036,0,.021],[-.019,.055,.053,0,.013],
+        [.003,.061,.061],[.032,.069,.070,0,-.003],[.069,.049,.052,0,-.009],[.085,.003,.004,0,-.009]],
+        0xc6ad85,BONE,0,{segs:24,steps:4});
+      for (const x of [-1,1]) {
+        s.ball([.028*x,.008,.055],[.021,.019,.011],0x140f0b,CLOTH);
+        s.ball([.028*x,.008,.065],.005,hue,GEM,0,[0,0,0],true);
+        s.tube([[.008*x,.022,.063],[.033*x,.031,.054],[.053*x,.021,.033]],[.005,.009,.004],0xe2c7a3,BONE);
+        s.ball([.043*x,-.019,.039],[.014,.013,.019],0xd9bf98,BONE);
+        s.ball([.005*x,-.02,.064],[.005,.013,.005],0x211912,CLOTH,0,[0,0,.21*x]);
       }
-      for (let i = 0; i < 5; i++) s.cone([(i - 2) * 0.022, 0.05, -0.03], 0.02, 0.13, hue, GLOW, 0, [-0.7, 0, -(i - 2) * 0.12]);
+      for(let j=-3;j<=3;j++) s.ball([j*.009,-.052,.061-.0011*j*j],[.004,.009,.005],0xe0c8a0,BONE,0,[0,0,0],true);
       break;
     case "net":
       for (let i = 0; i < 7; i++) {

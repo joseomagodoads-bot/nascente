@@ -25,6 +25,7 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
   const [soul, setSoul] = useState<Soul>(() => from ?? { ...rollSoul(), ...ROSTER[0], look: { ...ROSTER[0].look } });
   const [tab, setTab] = useState<Tab>(from ? "classe" : "elenco");
   const [portrait, setPortrait] = useState(false);
+  const [keepCustom, setKeepCustom] = useState(false);
   function focusHead(on: boolean) {
     setPortrait(on);
     stage.current?.face(on);
@@ -55,8 +56,11 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
   }
   function chooseClass(id: Soul["cls"]) {
     const preset = ROSTER.find(p => p.cls === id);
-    if (presetNumber(soul) && preset) put({ ...preset, look: { ...preset.look } });
-    else put({ cls:id });
+    if (preset && (!keepCustom || presetNumber(soul))) {
+      put({ ...preset, look: { ...preset.look } });
+      setKeepCustom(false);
+    } else put({ cls: id });
+    focusHead(false);
   }
   function open(next: Tab) {
     setTab(next);
@@ -72,7 +76,7 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
           <div>
             <h1 className="font-display text-2xl leading-tight text-fg">{race.name}</h1>
             <p className="text-sm text-accent">{cls.name}</p>
-            {!fail && detail === "base" && <p className="mt-1 text-xs text-accent">Aparência personalizada</p>}
+            {!fail && detail === "base" && <p className="mt-1 text-xs text-accent">Edição livre · modelo básico</p>}
             {!fail && detail !== "base" && <p role="status" className="mt-1 text-xs font-medium text-accent">
               {detail === "ready" ? "Modelo HD" : detail === "loading" ? "Carregando modelo HD…" : "Falha ao carregar o personagem."}
             </p>}
@@ -128,10 +132,9 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
               <p className="mb-2 text-sm text-muted">Escolha um dos 30 modelos HD ou personalize um herói nas outras abas.</p>
               <div className="flex flex-col">
                 {ROSTER.map((preset, index) => {
-                  const selected = preset.cls === soul.cls && preset.race === soul.race &&
-                    (Object.keys(preset.look) as (keyof Look)[]).every(k => preset.look[k] === soul.look[k]);
+                  const selected = presetNumber(soul) === index + 1;
                   return <button type="button" key={preset.cls} aria-pressed={selected}
-                    onClick={() => { put({ ...preset, look: { ...preset.look } }); focusHead(false); }}
+                    onClick={() => { setKeepCustom(false); put({ ...preset, look: { ...preset.look } }); focusHead(false); }}
                     className={`flex min-h-14 items-center gap-3 border-b border-line px-2 text-left hover:bg-white/5 ${selected ? "bg-accent/10" : ""}`}>
                     <span className="font-mono text-xs text-accent">{String(index + 1).padStart(2, "0")}</span>
                     <span className="flex-1">
@@ -146,6 +149,7 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
           )}
           {tab === "raca" && (
             <>
+              <p className="mb-2 text-sm text-muted">Cada modelo HD tem uma raça de origem. Escolher outra raça ativa a edição livre com o modelo básico.</p>
               <Chips items={RACES} value={soul.race} onPick={(id) => put({ race: id, look: fitLook(soul.look, id) })} />
               <p className="mt-3 text-sm leading-snug text-muted">{race.blurb}</p>
               <p className="mt-2 text-sm leading-snug text-fg">
@@ -164,17 +168,32 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
           )}
           {tab === "classe" && (
             <>
-              {detail === "base" ? <button type="button" className="mb-3 rounded-full border border-accent px-4 py-2 text-sm text-accent" onClick={()=>{
-                const p=ROSTER.find(x=>x.cls===soul.cls)!;
-                put({ ...p, look:{...p.look} });
-                focusHead(false);
-              }}>Usar modelo da classe e sua raça original</button> :
+              {detail === "base" ? <>
+                <label className="flex min-h-11 items-center gap-2 text-sm text-fg">
+                  <input type="checkbox" checked={keepCustom} onChange={e => setKeepCustom(e.currentTarget.checked)} />
+                  Manter raça e edição livre ao trocar de classe
+                </label>
+                <button type="button" className="mb-3 rounded-full border border-accent px-4 py-2 text-sm text-accent" onClick={() => {
+                  const preset = ROSTER.find(p => p.cls === soul.cls)!;
+                  put({ ...preset, look: { ...preset.look } });
+                  setKeepCustom(false);
+                  focusHead(false);
+                }}>Usar modelo HD e raça da classe</button>
+              </> :
                 <p className="mb-2 text-sm text-muted">Cada classe do elenco usa sua própria raça e aparência. Você pode personalizar depois.</p>}
               <Chips items={ORDERED} value={soul.cls} onPick={chooseClass} />
               <Kit key={cls.id} soul={soul} onPlay={(i) => { focusHead(false); if (i < 0) stage.current?.combo(); else stage.current?.play(i); }} />
             </>
           )}
-          {tab === "visual" && <Looks soul={soul} onLook={(look) => put({ look })} onFace={focusHead} />}
+          {tab === "visual" && <>
+            <p className="mb-2 text-sm text-muted">Altura, porte, corpo e cores mantêm o modelo HD. Outros cortes de cabelo, barbas, marcas, capacetes ou capas usam o modelo básico.</p>
+            <button className="mb-2 min-h-11 w-full rounded-lg border border-accent px-3 text-sm text-accent" type="button" onClick={() => {
+              const preset = ROSTER.find(p => p.cls === soul.cls)!;
+              put({ ...preset, look: { ...preset.look } });
+              setKeepCustom(false);
+              focusHead(false);
+            }}>Restaurar modelo HD e raça da classe</button>
+            <Looks soul={soul} onLook={(look) => put({ look })} onFace={focusHead} /></>}
         </div>
         <div className="safe-b shrink-0 border-t border-line px-4 pt-3">
           <button type="button" disabled={blocked} onClick={() => onBorn(soul)} className="disabled:opacity-50 mb-3 h-14 w-full rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.99]">
@@ -327,11 +346,15 @@ function Looks({ soul, onLook, onFace }: { soul: Soul; onLook: (l: Look) => void
         type="button"
         onClick={() => {
           onFace(false);
-          onLook(rollLook(soul.race));
+          const rolled = rollLook(soul.race);
+          if (presetNumber(soul)) {
+            const { tall, bulk, frame, skin, eyes, hairColor, dye } = rolled;
+            onLook({ ...look, tall, bulk, frame, skin, eyes, hairColor, dye });
+          } else onLook(rolled);
         }}
         className="mb-1 flex h-11 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg active:scale-[0.99]"
       >
-        <Dices className="size-4 text-accent" /> Sortear só a aparência
+        <Dices className="size-4 text-accent" /> {presetNumber(soul) ? "Sortear aparência em HD" : "Sortear só a aparência"}
       </button>
       {colors
         .filter(([k]) => n[k] > 1 && (k !== "markColor" || look.mark > 0))

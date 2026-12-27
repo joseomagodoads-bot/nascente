@@ -152,7 +152,7 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
     </div>
     <div className="nv-tools">
       <button type="button" className="nv-models" onClick={onModels}>
-        <Box aria-hidden="true" size={17}/><span>Testar modelos 3D</span><small>V2.2</small>
+        <Box aria-hidden="true" size={17}/><span>Testar modelos 3D</span><small>30 HD</small>
       </button>
       <button type="button" className="nv-models nv-materials" aria-label="Atlas de materiais" onClick={()=>show("materials")}><BookOpen size={17}/><span>Blocos</span></button>
       <button type="button" className="nv-icon" aria-label={muted ? "Ativar som" : "Silenciar"} onClick={() => {

@@ -182,6 +182,26 @@ try {
       assert.equal(armor.skeleton, world.mesh.skeleton);
       assert.notEqual(armor.material, world.mesh.material);
     }
+    // A mesma classe deve conservar a aparência detalhada após mudar
+    // as proporções e os pigmentos sem contaminar o modelo original.
+    const baseline = g.attributes.position.array.slice();
+    const look = {...p.look, frame: 1 - p.look.frame, bulk: p.look.bulk === 4 ? 0 : 4,
+      tall: 4, skin: 0, eyes: 0, hairColor: 0, dye: 3};
+    assert.equal(await select({ ...p, look }), "ready");
+    const adjusted = stage.hero.mesh;
+    assert.equal(adjusted.name, "Elenco HD " + (i + 1));
+    assert.notEqual(adjusted.geometry, g);
+    assert.notDeepEqual(adjusted.geometry.attributes.position.array, baseline);
+    assert.deepEqual(g.attributes.position.array, baseline);
+    assert(adjusted.geometry.attributes.normal.array.every(Number.isFinite));
+    assert.deepEqual(adjusted.geometry.index.array, g.index.array);
+    assert.equal(adjusted.material.map, world.mesh.material.map);
+    assert.equal(decodeCount, count);
+    for (let j = 0; j < g.attributes.position.count; j+=53)
+      assert(Number.isFinite(adjusted.getVertexPosition(j, new Vector3()).length()));
+    assert.equal(await select(p), "ready");
+    assert.equal(stage.hero.mesh.geometry, g);
+    assert.deepEqual(g.attributes.position.array, baseline);
     world.dispose();
     stage.face(true);
     stage.face(false);
@@ -265,7 +285,7 @@ try {
   assert.equal(globalThis.oldBodies, 0);
   const first = ROSTER[0];
   assert.equal(
-    await select({ ...first, look: { ...first.look, bulk: first.look.bulk + 1 } }),
+    await select({ ...first, look: { ...first.look, mark: 1 } }),
     "base",
   );
   assert.equal(globalThis.oldBodies, 1);

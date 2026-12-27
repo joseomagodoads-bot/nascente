@@ -21,23 +21,23 @@ O catálogo tem 20 minérios e oito níveis de ferramentas. Os índices do inven
 
 Referências técnicas consultadas para trabalhar com regiões de terreno e o tempo da fornalha incluem [Godot Voxel](https://github.com/Zylann/godot_voxel) e [a fornalha do Luanti](https://github.com/luanti-org/minetest_game/blob/master/mods/default/furnace.lua). A implementação de Nascente usa TypeScript e Three.js.
 
-## Elenco 3D, versão 2.1
+## As 30 classes em HD
 
 Abra **Testar modelos 3D** no menu ou use `?modelos=1` para girar os 30 heróis, a Lia e a Celestial sem abrir uma partida. A Lia aparece no acampamento e a Celestial é uma inimiga do bioma Sagrado.
 
 Em partidas personalizadas, **Continuar em HD** usa a aparência do herói da classe durante a sessão. A raça exibida pode mudar. Os atributos, a raça e os itens salvos continuam iguais. Desmarque **Usar visual HD da classe** para jogar com a aparência personalizada.
 
-O palco só cria o personagem quando os dados do corpo e a textura estão prontos. O jogo reaproveita a geometria com um esqueleto independente. Se a leitura falhar, escolha **Tentar novamente**. Em **Elenco** e **Classe**, o sorteio usa as 30 opções. Trocar a classe de um herói do elenco também troca a raça e a roupa. Em **Raça** e **Aparência**, o sorteio continua livre.
+O palco só cria o personagem quando os dados do corpo e a textura estão prontos. O jogo reaproveita a geometria com um esqueleto independente. Se a leitura falhar, escolha **Tentar novamente**. Em **Elenco** e **Classe**, o sorteio usa as 30 opções. Trocar de classe traz a raça e o equipamento do herói correspondente. Marque **Manter raça e edição livre ao trocar de classe** se quiser preservar a personalização atual. Em **Aparência**, o sorteio de um modelo HD fica restrito aos ajustes compatíveis.
 
 O comando `node scripts/test-elenco.mjs` atrasa a leitura das imagens, simula falha e troca rápida e verifica quantas vezes o gerador de anatomia foi chamado. O teste cobre os 30 heróis, os 11 moradores e a Celestial. Também confere a arma, o voo e as articulações da Celestial. O teste usa as classes reais do jogo sem criar um contexto gráfico.
 
 A tela de criação abre com a guerreira. **Modelo HD** confirma que a malha e a textura foram carregadas. Se houver uma partida, escolha **Novo mundo → Criar personagem → Elenco**. Cada uma das 30 opções tem um modelo próprio. Os 11 moradores recebem os modelos detalhados automaticamente. As armas, a armadura equipada e os acessórios de classe continuam articulados no jogo.
 
-A altura pode ser ajustada. Trocar raça, classe ou outros traços para uma combinação fora do elenco usa a modelagem personalizável. Selecionar novamente o herói em Elenco recupera o visual HD. A aparência de uma partida salva é preservada. A edição HTML inclui os 42 arquivos para uso offline.
+Em **Aparência**, é possível ajustar altura, porte, corpo e cores sem perder o modelo HD. Outra raça, corte de cabelo, barba, marca, capacete ou capa ativa o modelo básico. Para voltar, use **Restaurar modelo HD e raça da classe**. A aparência de uma partida salva é preservada. A edição HTML inclui os 42 arquivos para uso offline.
 
 Os arquivos em `src/game/hd` guardam posição, normais, coordenadas UV, pesos de articulação, materiais por vértice ou por articulação, índices e uma textura JPEG de cada personagem. O decodificador fica em `src/game/hd-model.ts`. A edição GLB mantém as animações, a textura e os acessórios, mas a iluminação e os efeitos de jogo variam de acordo com o visualizador.
 
-Para gerar o HTML com as texturas originais, rode `npm run offline`. A cópia menor deste repositório foi gerada com `npm run offline -- --compact` e o pacote opcional `sharp`. Esse modo comprime as texturas JPEG mantendo a resolução, as malhas e as animações.
+Para gerar o HTML com as texturas originais, rode `npm run offline`. Para reproduzir a versão compacta do repositório com Node.js 24, instale os pacotes opcionais com `npm install --no-save --package-lock=false sharp fzstd@0.1.1` e execute `npm run offline -- --compact`. A compactação conjunta das malhas mantém os vértices e as animações. As texturas JPEG são recodificadas na mesma resolução. As duas versões funcionam offline.
 
 ### Controles e exportação
 
