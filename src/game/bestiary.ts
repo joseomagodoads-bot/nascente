@@ -486,6 +486,7 @@ export const BOSSES: Record<BiomeId, BossDef> = {
     look: { a: "cervo", c: 0x5c4630, b: 0x6e9440, g: 0xa8ff90 }, el: "terra",
     hp: 900, dmg: 26, speed: 4.2, range: 3.6, aggro: 12, xp: 420, scale: 2.5, hits: ["chifrada"],
     skills: [
+      mv("Coroa de Raízes", "crava", 0.75, 3.25, 1.15, [0, 48], 13, [[0, { k: "formation", m: 0.9 }], [1.75, { k: "wave", r: 18, m: 0.65 }]], { then: [[1.12, "pancada"]], phase: 2, weight: 3 }),
       mv("Galhada", "chifrada", 0.6, 1, 0.9, [0, 4.6], 2.5, [[0, cone(4.6, 2, 0.9, true)], [0.7, cone(4.8, 2, 1.1, true)]], { then: [[0.25, "varrida"]], weight: 3 }),
       mv("Pisar a Terra", "pancada", 0.9, 0.7, 1, [0, 5], 6, [[0, disc(3.6, 1.2, "corpo")], [0.1, { k: "wave", r: 9, m: 0.8 }]], { weight: 2 }),
       mv("Carga do Rei", "investida", 0.9, 0.85, 1.3, [4, 16], 6, [[0, { k: "dash", d: 13, t: 0.8, m: 1.4, w: 2 }]], { weight: 3, phase: 1 }),
@@ -502,6 +503,7 @@ export const BOSSES: Record<BiomeId, BossDef> = {
     look: { a: "hidra", c: 0x3e5a3c, b: 0xb8b070, g: 0xc8ff50 }, el: "veneno",
     hp: 1350, dmg: 32, speed: 2.6, range: 4.6, aggro: 12, xp: 640, scale: 2.4, hits: ["bote"],
     skills: [
+      mv("Três Gargantas", "boteA", 0.75, 3.25, 1.15, [0, 48], 13, [[0, { k: "formation", m: 0.9 }], [1.75, { k: "wave", r: 18, m: 0.65 }]], { then: [[1.12, "boteC"]], phase: 2, weight: 3 }),
       mv("Três Bocas", "boteA", 0.6, 1.4, 1, [0, 5.6], 3, [[0, disc(1.6, 0.8, "frente", 3.6)], [0.55, disc(1.6, 0.8, "frente", 3.6)], [1.15, disc(2.1, 1.2, "frente", 3.8)]], { then: [[0.2, "boteB"], [0.75, "boteC"]], weight: 4 }),
       mv("Cauda de Lama", "cauda", 0.8, 0.4, 0.9, [0, 5], 5, [[0, disc(4.6, 1.1, "corpo")]], { weight: 2 }),
       mv("Hálito do Brejo", "sopro", 1, 1.8, 1.1, [0, 8], 9, [[0, { k: "breath", r: 8, arc: 0.8, dur: 1.8, m: 0.4, sweep: 1.8 }]], { weight: 2 }),
@@ -518,6 +520,7 @@ export const BOSSES: Record<BiomeId, BossDef> = {
     look: { a: "aranha", c: 0x8a5a2c, b: 0xe0b040, g: 0x60f0ff, sting: true, claws: true, mask: true }, el: "terra",
     hp: 1850, dmg: 38, speed: 3.8, range: 4.2, aggro: 12, xp: 880, scale: 3.1, hits: ["garra"],
     skills: [
+      mv("Espiral da Coroa", "conjura", 0.75, 3.25, 1.15, [0, 48], 13, [[0, { k: "formation", m: 0.9 }], [1.75, { k: "wave", r: 18, m: 0.65 }]], { then: [[1.12, "ferrao"]], phase: 2, weight: 3 }),
       mv("Pinças da Rainha", "corteD", 0.55, 1.5, 0.9, [0, 5], 2.5, [[0, cone(5, 1.9, 0.75, true)], [0.5, cone(5, 1.9, 0.75, true)], [1.2, disc(1.9, 1.3, "frente", 3.6)]], { then: [[0.15, "corteE"], [0.65, "ferrao"]], weight: 4 }),
       mv("Ferrão", "ferrao", 0.7, 0.3, 0.8, [2, 7], 4, [[0, { k: "line", len: 7.5, w: 1.5, m: 1.4 }]], { weight: 3 }),
       mv("Sob a Areia", "mergulha", 0.6, 3.6, 1.4, [3, 16], 11, [[0, { k: "burrow", t: 1.5, r: 3.2, m: 1.1 }], [1.9, { k: "burrow", t: 1.5, r: 3.6, m: 1.4 }]], { weight: 2 }),
@@ -534,12 +537,13 @@ export const BOSSES: Record<BiomeId, BossDef> = {
     look: { a: "gente", c: 0x6c8296, b: 0x2c3e50, g: 0x80e4ff, plate: true, arm: "montante", cape: 0x284058, horns: 2, beard: true, boss: true }, el: "gelo",
     hp: 2500, dmg: 46, speed: 3.6, range: 4.4, aggro: 12, xp: 1250, scale: 2.7, hits: ["corteD"],
     skills: [
+      mv("Cruz do Degelo", "cutelo", 0.75, 3.25, 1.15, [0, 48], 13, [[0, { k: "formation", m: 0.9 }], [1.75, { k: "wave", r: 18, m: 0.65 }]], { then: [[1.12, "crava"]], phase: 2, weight: 3 }),
       mv("Decreto", "corteD", 0.65, 2, 1.1, [0, 5.2], 2.5, [[0, cone(5.2, 2.2, 0.8, true)], [0.65, cone(5.2, 2.2, 0.8, true)], [1.6, { k: "line", len: 7, w: 2, m: 1.4 }]], { then: [[0.2, "corteE"], [0.85, "cutelo"]], weight: 4 }),
       mv("Salto do Rei", "salto", 0.7, 0.95, 1.1, [4, 13], 6, [[0, { k: "leap", t: 0.85, r: 3.2, m: 1.3, max: 13, h: 5 }], [0.86, { k: "wave", r: 8, m: 0.7 }]], { weight: 3 }),
       mv("Estocada Longa", "estocada", 0.6, 0.45, 0.9, [3, 10], 5, [[0, { k: "dash", d: 7, t: 0.35, m: 1.2, w: 1.7 }]], { weight: 2 }),
       mv("Espinhaço Branco", "crava", 0.8, 1, 0.9, [2, 14], 7, [[0, { k: "erupt", len: 14, n: 10, r: 1.3, m: 1, fan: 3 }]], { weight: 2 }),
       mv("Meia-Volta", "giro", 0.6, 1.5, 1.1, [0, 5], 8, [[0, disc(4.8, 0.7, "corpo")], [0.6, disc(4.8, 0.7, "corpo")], [1.3, disc(5.2, 1, "corpo")]]),
-      mv("Nevasca", "urro", 1.1, 2, 0.9, [0, 16], 15, [[0, { k: "rain", n: 14, area: 7, r: 1.6, m: 1, gap: 0.13 }], [0.5, { k: "bolts", n: 4, fan: 0.7, spd: 6, m: 0.7, homing: 1.8, size: 1.6 }]], { phase: 2, weight: 2 }),
+      mv("Nevasca", "urro", 1.1, 2, 0.9, [0, 16], 15, [[0, { k: "rain", n: 14, area: 7, r: 1.6, m: 1, gap: 0.13 }], [0.5, { k: "bolts", n: 4, fan: 0.7, spd: 6, m: 0.7, size: 1.6 }]], { phase: 2, weight: 2 }),
       mv("Fim do Reino", "cutelo", 0.7, 2.8, 1.5, [0, 9], 13, [[0, { k: "line", len: 10, w: 2.2, m: 1 }], [0.8, { k: "line", len: 10, w: 2.2, m: 1 }], [1.5, disc(4.5, 1, "corpo")], [2.4, { k: "wave", r: 11, m: 1.1 }]], { then: [[0.25, "cutelo"], [0.95, "giro"], [1.75, "pancada"]], phase: 2, weight: 3 }),
     ],
   },
@@ -550,10 +554,11 @@ export const BOSSES: Record<BiomeId, BossDef> = {
     look: { a: "gente", c: 0x241a26, b: 0x7a1c30, g: 0xff4a60, skin: 0x5a2a3a, horns: 3, wings: 2, tailH: true, arm: "montante", cape: 0x2a0c18, plate: true, boss: true }, el: "sombra",
     hp: 3300, dmg: 56, speed: 4.4, range: 4.2, aggro: 12, xp: 1900, scale: 2.5, hits: ["corteD"],
     skills: [
+      mv("Marca do Usurpador", "conjura", 0.75, 3.25, 1.15, [0, 48], 13, [[0, { k: "formation", m: 0.9 }], [1.75, { k: "wave", r: 18, m: 0.65 }]], { then: [[1.12, "giro"]], phase: 2, weight: 3 }),
       mv("Etiqueta da Corte", "corteD", 0.5, 2.3, 1, [0, 5], 2.2, [[0, cone(4.8, 2.1, 0.65, true)], [0.45, cone(4.8, 2.1, 0.65, true)], [0.95, { k: "dash", d: 5, t: 0.25, m: 0.8, w: 1.6 }], [1.9, disc(3.4, 1.2, "frente", 2)]], { then: [[0.12, "corteE"], [0.55, "estocada"], [1.25, "cutelo"]], weight: 4 }),
       mv("Passo na Sombra", "some", 0.35, 1.5, 0.9, [3, 16], 6, [[0, { k: "blink" }], [0.6, cone(4.8, 2.4, 0.9, true)], [1.2, { k: "wave", r: 7, m: 0.7 }]], { then: [[0.05, "corteD"], [0.75, "pancada"]], weight: 3 }),
       mv("Corte à Distância", "varrida", 0.6, 1, 0.8, [4, 16], 6, [[0, { k: "bolts", n: 5, fan: 0.2, spd: 13, m: 0.7 }], [0.6, { k: "bolts", n: 6, fan: 0.2, spd: 13, m: 0.7 }]], { then: [[0.2, "corteE"]], weight: 2 }),
-      mv("Olhos no Escuro", "conjura", 0.8, 0.4, 0.6, [3, 16], 11, [[0, { k: "bolts", n: 5, fan: 0.8, spd: 5.5, m: 0.7, homing: 2, size: 1.7 }]], { weight: 2 }),
+      mv("Olhos no Escuro", "conjura", 0.8, 0.4, 0.6, [3, 16], 11, [[0, { k: "bolts", n: 5, fan: 0.8, spd: 5.5, m: 0.7, size: 1.7 }]], { weight: 2 }),
       mv("Voo do Príncipe", "rasante", 0.6, 1.8, 1.2, [3, 16], 9, [[0, { k: "soar", h: 7, t: 1.3 }], [1, { k: "leap", t: 0.6, r: 3.8, m: 1.4, max: 16, h: 1 }]], { weight: 2 }),
       mv("Apagar", "feixe", 1.1, 2, 1.2, [2, 16], 13, [[0, { k: "beam", len: 16, w: 1.6, dur: 2, m: 0.7, sweep: -2.6 }]], { phase: 2, weight: 2 }),
       mv("Baile de Cinza", "some", 0.3, 3.7, 1.7, [0, 16], 15, [[0, { k: "blink" }], [0.55, cone(4.8, 2.4, 0.7, true)], [1, { k: "blink" }], [1.55, cone(4.8, 2.4, 0.7, true)], [2, { k: "blink" }], [2.7, disc(4.4, 1.2, "corpo")], [2.9, { k: "radial", n: 18, spd: 7, m: 0.7 }]], { then: [[0.05, "corteD"], [0.7, "some"], [1.05, "corteE"], [1.7, "some"], [2.05, "pancada"]], phase: 2, weight: 3 }),
@@ -567,6 +572,7 @@ export const BOSSES: Record<BiomeId, BossDef> = {
     look: { a: "gente", c: 0xf2ead6, b: 0xd8a430, g: 0xfff2b8, skin: 0xf4e4cc, robe: true, halo: true, wings: 6, arm: "lanca", mask: true, boss: true }, el: "luz",
     hp: 3000, dmg: 54, speed: 4.2, range: 4.6, aggro: 12, xp: 1900, scale: 2.4, fly: 1.1, hits: ["estocada"],
     skills: [
+      mv("Rosácea de Elísia", "asas", 0.75, 3.25, 1.15, [0, 48], 13, [[0, { k: "formation", m: 0.9 }], [1.75, { k: "wave", r: 18, m: 0.65 }]], { then: [[1.12, "estocada"]], phase: 2, weight: 3 }),
       mv("Ladainha", "estocada", 0.55, 1.9, 1.1, [0, 6], 2.5, [[0, { k: "line", len: 6.5, w: 1.6, m: 0.75 }], [0.5, { k: "line", len: 6.5, w: 1.6, m: 0.75 }], [1.3, disc(4.6, 1.1, "corpo")]], { then: [[0.15, "estocada"], [0.65, "giro"]], weight: 4 }),
       mv("Descida da Primeira", "rasante", 0.6, 1.9, 1.4, [2, 16], 7, [[0, { k: "soar", h: 8, t: 1.4 }], [1.1, { k: "leap", t: 0.55, r: 3.6, m: 1.4, max: 16, h: 1 }], [1.7, { k: "wave", r: 9, m: 0.7 }]], { weight: 3 }),
       mv("Lanças do Alto", "asas", 0.7, 2.4, 0.8, [3, 16], 8, [[0, { k: "soar", h: 5.5, t: 2.2 }], [0.3, { k: "bolts", n: 5, fan: 0.16, spd: 14, m: 0.6 }], [0.9, { k: "bolts", n: 5, fan: 0.16, spd: 14, m: 0.6 }], [1.5, { k: "bolts", n: 7, fan: 0.16, spd: 14, m: 0.6 }]], { weight: 3 }),
@@ -574,7 +580,7 @@ export const BOSSES: Record<BiomeId, BossDef> = {
       mv("Rodada das Asas", "giro", 0.6, 1.2, 1, [0, 5], 7, [[0, disc(4.6, 0.9, "corpo")], [0.7, { k: "radial", n: 14, spd: 8, m: 0.6 }]], { weight: 2 }),
       mv("Julgamento", "feixe", 1.2, 2.6, 1.3, [0, 16], 14, [[0, { k: "soar", h: 4, t: 2.6 }], [0.1, { k: "beam", len: 17, w: 1.7, dur: 2.4, m: 0.7, sweep: 2.8 }]], { phase: 2, weight: 3 }),
       mv("Dia do Primeiro Voo", "asas", 1, 4.4, 2, [0, 16], 20, [[0, { k: "soar", h: 9, t: 3.6 }], [0.4, { k: "rain", n: 18, area: 8, r: 1.7, m: 1, gap: 0.13 }], [1.4, { k: "radial", n: 20, spd: 7, m: 0.6 }], [2.4, { k: "radial", n: 20, spd: 7, m: 0.6 }], [3.4, { k: "leap", t: 0.6, r: 4.6, m: 1.6, max: 16, h: 1 }], [4.05, { k: "wave", r: 11, m: 0.9 }]], { then: [[2.9, "rasante"]], phase: 2, weight: 3 }),
-      mv("Estrelas que Seguem", "conjura", 0.8, 0.4, 0.6, [3, 16], 12, [[0, { k: "bolts", n: 6, fan: 0.9, spd: 6, m: 0.6, homing: 1.9, size: 1.5 }]], { phase: 2 }),
+      mv("Constelação Partida", "conjura", 0.8, 0.4, 0.6, [3, 16], 12, [[0, { k: "bolts", n: 6, fan: 0.9, spd: 6, m: 0.6, size: 1.5 }]], { phase: 2 }),
     ],
   },
   vulcao: {
@@ -584,6 +590,7 @@ export const BOSSES: Record<BiomeId, BossDef> = {
     look: { a: "dragao", c: 0x3c1a16, b: 0xc05a28, g: 0xffa020, boss: true }, el: "fogo",
     hp: 4400, dmg: 66, speed: 3.8, range: 5, aggro: 13, xp: 3000, scale: 2.9, hits: ["bote"],
     skills: [
+      mv("Fendas Gêmeas", "urro", 0.75, 3.25, 1.15, [0, 48], 13, [[0, { k: "formation", m: 0.9 }], [1.75, { k: "wave", r: 18, m: 0.65 }]], { then: [[1.12, "pancada"]], phase: 2, weight: 3 }),
       mv("Mandíbula e Garra", "bote", 0.6, 1.7, 1, [0, 6], 2.5, [[0, disc(2.1, 0.8, "frente", 3.8)], [0.55, cone(5.4, 1.9, 0.8, true)], [1.3, cone(5.4, 1.9, 1, true)]], { then: [[0.15, "garra"], [0.75, "pancada"]], weight: 4 }),
       mv("Cauda da Montanha", "cauda", 0.8, 0.4, 1, [0, 6], 5, [[0, disc(5.4, 1.1, "corpo")]], { weight: 2 }),
       mv("Sopro da Fenda", "sopro", 1.1, 2.2, 1.2, [0, 10], 9, [[0, { k: "breath", r: 9.5, arc: 0.75, dur: 2.2, m: 0.45, sweep: 2 }]], { weight: 3 }),
@@ -606,6 +613,7 @@ export const SECRET_BOSSES: Record<NonNullable<BossDef["secret"]>["lair"], BossD
     look: { a: "dragao", c: 0x1c1a34, b: 0xc89a3c, g: 0xbfe4ff, boss: true, star: true }, el: "raio",
     hp: 10500, dmg: 78, speed: 4.4, range: 5.4, aggro: 14, xp: 6000, scale: 3.3, hits: ["bote"],
     skills: [
+      mv("Órbita da Estrela Morta", "asas", 0.75, 3.25, 1.15, [0, 48], 13, [[0, { k: "formation", m: 0.9 }], [1.75, { k: "wave", r: 18, m: 0.65 }]], { then: [[1.12, "eclipse"]], phase: 2, weight: 3 }),
       mv("Garra de Constelação", "garra", 0.55, 1.9, 1, [0, 6.4], 2.4, [[0, cone(6, 2, 0.75, true)], [0.6, cone(6, 2, 0.75, true)], [1.4, disc(4.2, 1.1, "frente", 2.4)]], { then: [[0.2, "bote"], [0.8, "pancada"]], weight: 4 }),
       mv("Volta do Eclipse", "orbita", 0.8, 5.2, 1.6, [0, 20], 13, [[0, { k: "orbit", r: 9.5, h: 6, t: 4.4, laps: 1.5 }], [0.7, { k: "bolts", n: 3, fan: 0.22, spd: 13, m: 0.7, size: 1.6 }], [1.4, { k: "bolts", n: 3, fan: 0.22, spd: 13, m: 0.7, size: 1.6 }], [2.1, { k: "bolts", n: 5, fan: 0.2, spd: 13, m: 0.7, size: 1.6 }], [2.8, { k: "bolts", n: 5, fan: 0.2, spd: 13, m: 0.7, size: 1.6 }], [3.5, { k: "bolts", n: 7, fan: 0.18, spd: 13, m: 0.7, size: 1.6 }], [4.5, { k: "leap", t: 0.6, r: 5, m: 1.5, max: 20, h: 1 }], [5.1, { k: "wave", r: 13, m: 0.8 }]], { then: [[4.1, "rasante"]], weight: 3 }),
       mv("Poço sem Fundo", "puxa", 0.9, 2.9, 1.2, [3, 20], 12, [[0, { k: "pull", t: 2.3, f: 5.2 }], [2.4, disc(6, 1.4, "corpo")]], { then: [[1.9, "pancada"]], weight: 3 }),
@@ -624,6 +632,7 @@ export const SECRET_BOSSES: Record<NonNullable<BossDef["secret"]>["lair"], BossD
     look: { a: "abismo", c: 0x2a1018, b: 0x8a2430, g: 0xff3a2a, boss: true, horns: 3 }, el: "sangue", leech: 1.4,
     hp: 8400, dmg: 74, speed: 4.6, range: 4.8, aggro: 14, xp: 5200, scale: 2.7, fly: 0.5, hits: ["garra"],
     skills: [
+      mv("Dentes do Abismo", "racha", 0.75, 3.25, 1.15, [0, 48], 13, [[0, { k: "formation", m: 0.9 }], [1.75, { k: "wave", r: 18, m: 0.65 }]], { then: [[1.12, "abraco"]], phase: 2, weight: 3 }),
       mv("Quatro Garras", "corteD", 0.5, 2.1, 1, [0, 5.6], 2.2, [[0, cone(5.4, 2.1, 0.55, true)], [0.4, cone(5.4, 2.1, 0.55, true)], [0.8, cone(5.4, 2.1, 0.55, true)], [1.7, disc(4, 1.2, "frente", 2)]], { then: [[0.1, "corteE"], [0.5, "corteD"], [1, "cutelo"]], weight: 4 }),
       mv("Corrente de Língua", "puxa", 0.7, 1.9, 1.1, [4, 20], 9, [[0, { k: "line", len: 14, w: 1.8, m: 0.6 }], [0.1, { k: "pull", t: 1, f: 11, hook: true }], [1.5, disc(4.6, 1.3, "corpo")]], { then: [[1, "abraco"]], weight: 3 }),
       mv("Relógio de Sangue", "cruz", 1, 4.6, 1.5, [0, 20], 14, [[0, { k: "cross", arms: 4, len: 14, w: 1.4, dur: 4.4, m: 0.55, turn: 0.62 }]], { weight: 3 }),
@@ -641,12 +650,13 @@ export const SECRET_BOSSES: Record<NonNullable<BossDef["secret"]>["lair"], BossD
     look: { a: "tita", c: 0x8ab6cc, b: 0x355a78, g: 0xd8f8ff, boss: true }, el: "gelo",
     hp: 8000, dmg: 70, speed: 3, range: 6, aggro: 14, xp: 4600, scale: 3.1, fly: 0.4, hits: ["pancada"],
     skills: [
+      mv("Catedral de Granizo", "muralha", 0.75, 3.25, 1.15, [0, 48], 13, [[0, { k: "formation", m: 0.9 }], [1.75, { k: "wave", r: 18, m: 0.65 }]], { then: [[1.12, "pancada"]], phase: 2, weight: 3 }),
       mv("Mãos da Geleira", "boteA", 0.6, 2.4, 1.1, [0, 8], 2.5, [[0, disc(2.8, 0.9, "alvo")], [0.8, disc(2.8, 0.9, "alvo")], [1.9, disc(4.2, 1.2, "alvo")], [2, { k: "wave", r: 11, m: 0.7 }]], { then: [[0.2, "boteB"], [1, "pancada"]], weight: 4 }),
       mv("Palmas", "abraco", 0.9, 0.6, 1.1, [2, 12], 7, [[0, disc(3.4, 1.4, "alvo")], [0.1, { k: "radial", n: 16, spd: 8, m: 0.6 }]], { weight: 2 }),
       mv("Muralhas", "muralha", 0.9, 5.2, 1.3, [0, 20], 14, [[0, { k: "rows", n: 7, gap: 4.4, dt: 0.62, m: 1 }]], { weight: 3 }),
       mv("Espinha da Serra", "crava", 0.8, 1.2, 1, [2, 16], 8, [[0, { k: "erupt", len: 15, n: 10, r: 1.4, m: 1, fan: 7 }]], { weight: 2 }),
       mv("Não se Mexa", "encara", 1.1, 3, 1.2, [0, 20], 17, [[0, { k: "gaze", t: 2.8, m: 0.5 }]], { phase: 2, weight: 4 }),
-      mv("Granizo Cego", "conjura", 0.9, 2.6, 0.9, [0, 20], 13, [[0, { k: "rain", n: 18, area: 8, r: 1.7, m: 0.95, gap: 0.12 }], [0.6, { k: "bolts", n: 6, fan: 0.6, spd: 6, m: 0.6, homing: 1.8, size: 1.6 }]], { phase: 2, weight: 2 }),
+      mv("Granizo Cego", "conjura", 0.9, 2.6, 0.9, [0, 20], 13, [[0, { k: "rain", n: 18, area: 8, r: 1.7, m: 0.95, gap: 0.12 }], [0.6, { k: "bolts", n: 6, fan: 0.6, spd: 6, m: 0.6, size: 1.6 }]], { phase: 2, weight: 2 }),
       mv("Zero Absoluto", "encara", 1.2, 8, 2.6, [0, 20], 24, [[0, { k: "gaze", t: 2.2, m: 0.55 }], [2.6, { k: "rows", n: 6, gap: 4, dt: 0.52, m: 1 }], [5.4, { k: "doom", t: 2.4, n: 2, r: 2.6, m: 2 }]], { then: [[2.2, "muralha"], [5.2, "eclipse"]], phase: 3, weight: 6 }),
     ],
   },

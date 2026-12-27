@@ -2,9 +2,11 @@ import { strikeTime } from "../boss-model";
 import * as THREE from "three";
 import type { Mob, Stage as Arena } from "../horde";
 import type { BiomeId } from "../content";
-import { cellKey } from "../world";
-import { rankIndex } from "../bestiary";
-import { findPath } from "../monster-mind";
+import type { HordeFx } from "../horde-fx";
+import { cellKey } from "../world.ts";
+import { rankIndex } from "../bestiary.ts";
+import { findPath, lineOfSight } from "../monster-mind.ts";
+import { salvo, travelLimit, type Pulse } from "./salvos.ts";
 import {
   hunts,
   stage,
@@ -16,6 +18,7 @@ import {
   inLine,
   wolf,
   type Plan,
+  type HuntBoss,
   type Position,
   type Point,
 } from "./rules.ts";
@@ -31,6 +34,7 @@ type Action = Plan & {
   yaw: number;
   hit: Set<number>;
   path: Position[];
+  pulses: (Position & Pulse)[];
   block: Position | null;
   limit: number;
 };
@@ -54,23 +58,28 @@ type Material = "tronco" | "argila" | "pilar" | "escoria" | "rachada";
 export class Encounters {
   private warnings: Warnings;
   private history: Position[] = [];
+  private sampleIn = 0;
   private hazards: Hazard[] = [];
   private cover = new Map<number, Material>();
   private pillars = new Map<string, THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>>();
   private on: Arena;
   private mobs: Mob[];
-  active: { region: BiomeId; mode: Mode; enemy: Mob; center: Point } | null = null;
-  constructor(on: Arena, mobs: Mob[]) {
+  active: { region: BiomeId; mode: Mode; enemy: Mob; center: Position; radius: number } | null =
+    null;
+  private fx?: HordeFx;
+  constructor(on: Arena, mobs: Mob[], fx?: HordeFx) {
+    this.fx = fx;
     this.on = on;
     this.mobs = mobs;
     this.warnings = new Warnings(on.scene);
   }
-  private floor(q: Point) {
-    return { x: q.x, z: q.z, y: this.on.world.floorY(q.x, q.z, this.on.hero.y + 1.05) };
+  private floor(q: Point, reference = this.on.hero.y) {
+    return { x: q.x, z: q.z, y: this.on.world.floorY(q.x, q.z, reference + 1.05) };
   }
   private canReach(a: Position, b: Position) {
     return (
-      Math.abs(a.y - b.y) < 1.6 && this.on.world.sees(a.x, a.y + 0.9, a.z, b.x, b.y + 0.9, b.z)
+      Math.abs(a.y - b.y) < 1.6 &&
+      lineOfSight(this.on.world, { x: a.x, y: a.y + 0.9, z: a.z }, { x: b.x, y: b.y + 0.9, z: b.z })
     );
   }
   private walk(m: Mob, dest: Point, speed: number) {
@@ -197,7 +206,7 @@ export class Encounters {
   }
   clear() {
     this.active = null;
-    this.history.length = this.hazards.length = 0;
+    this.history.length = this.hazards.length = this.sampleIn = 0;
     this.warnings.clear();
     for (const mesh of this.pillars.values()) this.removePillar(mesh.position);
     for (const m of this.mobs)
@@ -213,8 +222,15 @@ export class Encounters {
   tick(dt: number) {
     if (!this.active) return;
     const p = this.on.hero;
-    this.history.push({ x: p.x, y: p.y, z: p.z });
-    if (this.history.length > 180) this.history.shift();
+    // Três segundos de passos, independentemente da frequência de simulação.
+    if (this.active.enemy.kind === "colecionador") {
+      this.sampleIn -= dt;
+      if (this.sampleIn <= 0) {
+        this.sampleIn += 1 / 30;
+        this.history.push(this.floor(p));
+        if (this.history.length > 90) this.history.shift();
+      }
+    }
     this.tickHazards(dt);
   }
   update(m: Hunter, dt: number) {
@@ -237,6 +253,7 @@ export class Encounters {
       if (m.phase === 1 && m.hp / m.max < hunts[encounter.region].phase) {
         m.phase = 2;
         m.phase2 = true;
+        m.turn = 3;
         m.cd = 0.95;
         this.signal(m, "bell");
         m.secondBell = 0.36;
@@ -244,15 +261,15 @@ export class Encounters {
       }
       m.yaw = facing(m, p);
       const spec = plan(m.kind, m.rank, m.turn, m.phase);
-      const reach = spec.move === "wave" ? 5.8 : MONSTERS[m.kind].range;
-      const contact =
-        spec.move === "cut" ||
-        spec.move === "thrust" ||
-        spec.move === "swamp" ||
-        spec.move === "pool" ||
-        spec.move === "ridge" ||
-        spec.move === "blink";
-      if (distance(m, p) > reach || (contact && !this.canReach(m, p))) {
+      const reach =
+        spec.move === "swamp" || spec.move === "pool"
+          ? MONSTERS[m.kind].range
+          : spec.move === "charge"
+            ? spec.range - 1
+            : spec.range;
+      // A investida pode bater no tronco. Os demais golpes precisam de visão
+      // para armar. A posição do herói não é consultada para corrigir a mira.
+      if (distance(m, p) > reach || (spec.move !== "charge" && !this.canReach(m, p))) {
         this.approach(m, p, dt * m.def.speed * (m.slow ? 0.45 : 1));
       } else if (m.cd <= 0) {
         m.path = [];
@@ -325,6 +342,7 @@ export class Encounters {
       target: this.floor(p),
       hit: new Set(),
       path: spec.move === "shadow" ? this.history.slice().reverse() : [],
+      pulses: [],
       block: null,
       limit: spec.range,
     };
@@ -336,10 +354,28 @@ export class Encounters {
     }
     if (m.kind === "cabra") this.signal(m, "hoof");
     if (a.move === "spear") {
+      // A argila oferece cobertura lateral sem anular a própria lança.
       const wall = offset(m, a.yaw, Math.max(2, distance(p, m) * 0.53));
-      this.pillar(wall, "argila");
+      this.pillar(offset(wall, a.yaw + Math.PI / 2, m.turn % 4 === 1 ? 1.7 : -1.7), "argila");
     }
+    const arena = this.active!;
     if (a.move === "jump") a.limit = Math.min(a.range, distance(m, p) + 0.3);
+    if (a.move === "jump" || a.move === "charge" || a.move === "thrust") {
+      a.limit = travelLimit(m, a.yaw, a.limit, arena.center, arena.radius - 1.2);
+    }
+    if (a.move === "ridge" || a.move === "blink") {
+      a.limit = Math.max(0, Math.min(a.range, distance(m, a.target)) - 0.82);
+      a.target = this.floor(offset(a.origin, a.yaw, a.limit), a.origin.y);
+    }
+    if (a.move === "salvo") {
+      const trail = m.kind === "colecionador" ? this.history.slice().reverse() : [];
+      for (const pulse of salvo(m.kind as HuntBoss, a.target, a.yaw, trail)) {
+        if (distance(pulse, arena.center) > arena.radius) continue;
+        const q = this.floor(pulse, a.origin.y);
+        if (this.canReach(a.origin, q)) a.pulses.push({ ...pulse, y: q.y });
+      }
+      this.on.audio.cast(false);
+    }
   }
 
   private hazard(
@@ -377,7 +413,9 @@ export class Encounters {
       const p = this.on.hero;
       if (
         !h.hit &&
+        h.source.alive &&
         distance(h, p) < h.radius &&
+        this.canReach(h, p) &&
         Math.abs(h.y - p.y) < (h.type === "burst" ? 1.4 : 0.41)
       ) {
         h.hit = true;
@@ -389,26 +427,21 @@ export class Encounters {
 
   private advanceAction(m: Hunter, a: Action, dt: number) {
     const p = this.on.hero,
-      prev = stage(a, a.t);
+      previousTime = a.t,
+      prev = stage(a, previousTime);
     a.t += dt;
     const now = stage(a, a.t);
     if (now === "fim") {
       m.action = null;
-      m.cd = 0.32;
+      m.cd = m.phase2 ? 0.16 : 0.32;
       return;
-    }
-    if (now === "preparar") {
-      a.target = this.floor(p);
-      a.yaw = m.yaw = facing(m, p);
-      if (a.move === "jump") a.limit = Math.min(a.range, distance(m, p) + 0.3);
     }
     if (prev !== now && now === "travar" && m.kind === "cabra") this.signal(m, "hoof");
     if (prev !== now && now === "eco" && a.move === "jump") {
       this.signal(m, "howl");
-      a.target = this.floor(p);
       a.origin = { x: m.x, y: m.y, z: m.z };
-      a.yaw = facing(m, p);
-      a.limit = Math.min(4.15, distance(m, p) + 0.75);
+      const arena = this.active!;
+      a.limit = travelLimit(m, a.yaw, 4.15, arena.center, arena.radius - 1.2);
       a.block = null;
     }
     if (now === "recuperar" || now === "eco") return;
@@ -416,14 +449,16 @@ export class Encounters {
     const repeat = now === "repetir",
       first = prev !== now;
     const elapsed = Math.max(0, a.t - a.wind - (repeat ? a.echo : 0));
-    const progress = Math.min(1, (elapsed + dt) / a.active);
+    const progress = Math.min(1, elapsed / a.active);
+    const motion = Math.min(1, (elapsed + dt) / a.active);
     const source = m;
     const dmg = m.def.dmg;
     if (first) {
       a.hit.clear();
       m.model.strike = 1;
       const sound = this.on.audio;
-      if (a.move === "fire") sound.breath(a.active);
+      if (a.move === "salvo") sound.boom(1.2);
+      else if (a.move === "fire") sound.breath(a.active);
       else if (a.move === "pool" || a.move === "swamp") sound.splash(0.75);
       else if (a.move === "charge") sound.signal("hoof");
       else if (a.move === "wave" || a.move === "ridge") sound.boom(1.15);
@@ -434,8 +469,13 @@ export class Encounters {
       if (a.move === "blink" || (repeat && a.move === "cut")) this.signal(m, "bell");
 
       if (a.move === "jump" && repeat) m.yaw = a.yaw;
-      if (a.move === "pool" || a.move === "swamp") {
-        if (this.canReach(m, a.target)) Object.assign(m, a.target);
+      if (a.move === "pool" || a.move === "swamp" || a.move === "ridge" || a.move === "blink") {
+        if (!this.canReach(a.origin, a.target)) {
+          m.action = null;
+          m.cd = a.recover;
+          return;
+        }
+        Object.assign(m, a.target);
         if (m.name === "Slime de Magma") this.hazard(a.target, m, "magma", 0.56, 2);
         if (
           a.move === "swamp" &&
@@ -447,20 +487,40 @@ export class Encounters {
         )
           a.recover = 1.75;
       }
-      if (a.move === "ridge" || a.move === "blink") {
-        const stop = offset(m, a.yaw, Math.max(0, Math.min(a.range, distance(m, a.target)) - 0.82));
-        if (this.canReach(m, this.floor(stop))) Object.assign(m, this.floor(stop));
-      }
     }
     if (a.move === "shot") return;
+    if (a.move === "salvo") {
+      const color = MONSTERS[m.kind].accent;
+      for (const pulse of a.pulses) {
+        const impact = a.wind + pulse.at;
+        if (a.t + 1e-8 < impact || previousTime + 1e-8 >= impact) continue;
+        if (!this.canReach(a.origin, pulse)) continue;
+        const { x, y, z, radius } = pulse;
+        this.fx?.pillar(x, y, z, radius * 1.85, 4.2, color, 0.36);
+        if (m.kind === "galhardo" || m.kind === "viuvaLago" || m.kind === "oleiro")
+          this.fx?.erupt(x, y, z, radius, color, 2.1);
+        this.fx?.bursts.emit(x, y + 0.08, z, {
+          color,
+          n: 9,
+          size: 0.15,
+          speed: 2.3,
+          spread: radius * 0.55,
+          up: 4,
+          life: 0.55,
+          fall: 8,
+        });
+      }
+    }
     if (["jump", "charge", "thrust"].includes(a.move) && !(repeat && m.kind === "viuvaLago")) {
-      const dest = offset(a.origin, a.yaw, a.limit * progress);
+      const dest = offset(a.origin, a.yaw, a.limit * motion);
       if (
         !a.block &&
         distance(dest, m) > 0.001 &&
-        !this.walk(m, dest, (a.limit * dt) / a.active + 0.02)
+        (!this.canReach(m, { ...dest, y: m.y }) ||
+          !this.walk(m, dest, (a.limit * dt) / a.active + 0.02))
       ) {
         a.block = { ...dest, y: m.y };
+        a.limit = distance(a.origin, m);
         const x = Math.floor(dest.x),
           z = Math.floor(dest.z);
         const tree =
@@ -478,12 +538,12 @@ export class Encounters {
           return;
         }
       }
-      if (a.move === "jump" && rankIndex(m.rank) >= 7 && progress >= 1 && !a.hit.has(-1)) {
+      if (a.move === "jump" && rankIndex(m.rank) >= 7 && motion >= 1 && !a.hit.has(-1)) {
         a.hit.add(-1);
         this.hazard(m, m, "ice", 1.25, 1.64);
       }
     }
-    if ((a.move === "fire" || a.move === "spear") && !a.block) {
+    if ((a.move === "fire" || a.move === "spear" || a.move === "frost") && !a.block) {
       for (let d = 0.18; d < a.range; d += 0.14) {
         const q = offset(a.origin, a.yaw, d),
           x = Math.floor(q.x),
@@ -498,10 +558,11 @@ export class Encounters {
         a.block = { ...q, y: m.y };
         a.limit = d;
         if (material === "escoria" && a.move === "fire") this.removePillar(q);
-        else if (material === "argila") this.removePillar(q, true);
+        else if (material === "argila" && a.move !== "frost") this.removePillar(q, true);
         else if (a.move === "fire" && (m.phase === 2 || m.kind === "caramujo")) {
           this.signal(m, "crack");
-          this.hazard(a.block, m, "burst", 1.95, 0.29, 0.91);
+          const surface = offset(a.origin, a.yaw, Math.max(0, d - 0.18));
+          this.hazard({ ...surface, y: m.y }, m, "burst", 1.95, 0.29, 0.91);
         }
         break;
       }
@@ -512,6 +573,22 @@ export class Encounters {
       let contact = false,
         from = a.origin;
       switch (a.move) {
+        case "salvo": {
+          // Uma janela por marca e, no máximo, um dano por alvo no ritual.
+          const pulse = a.pulses.find(
+            (q) =>
+              elapsed >= q.at &&
+              elapsed < q.at + 0.16 &&
+              distance(q, victim) <= q.radius &&
+              this.canReach(a.origin, q) &&
+              this.canReach(q, victim),
+          );
+          if (pulse) {
+            from = pulse;
+            contact = true;
+          }
+          break;
+        }
         case "cut":
         case "bite":
         case "strike":
@@ -522,7 +599,9 @@ export class Encounters {
           break;
         case "wave":
           contact =
-            Math.abs(distance(from, victim) - progress * a.range) < 0.58 && victim.y < from.y + 0.4;
+            distance(from, victim) <= a.range &&
+            Math.abs(distance(from, victim) - progress * a.range) < 0.58 &&
+            victim.y < from.y + 0.4;
           break;
         case "jump":
         case "charge":
@@ -533,7 +612,10 @@ export class Encounters {
               Math.abs(distance(from, victim) - (1 - progress) * a.limit) < 0.89;
           else {
             from = m;
-            contact = distance(m, victim) < 1.05;
+            contact =
+              !a.block &&
+              inLine(a.origin, a.yaw, victim, a.limit, a.width) &&
+              distance(m, victim) < 1.05;
           }
           break;
         case "swamp":
@@ -594,7 +676,10 @@ export class Encounters {
     if (r.signal) {
       r.signal.visible =
         !(m.kind === "vigia" && preparing) &&
-        !(m.kind === "colecionador" && (!a || a.t < a.wind + 1.14 || a.t > a.wind + 1.62));
+        !(
+          m.kind === "colecionador" &&
+          (!a || (a.move === "shadow" && (a.t < a.wind + 1.14 || a.t > a.wind + 1.62)))
+        );
       r.signal.scale.setScalar(m.signal > 0 ? 1.75 : preparing ? 1.32 : 1);
     }
     if (r.shell) r.shell.rotation.x = preparing || active ? -0.56 : 0;
@@ -630,37 +715,60 @@ export class Encounters {
     if (active && a.move === "jump")
       r.root.position.y =
         0.53 * Math.sin(((a.t - a.wind - (state === "repetir" ? a.echo : 0)) * Math.PI) / a.active);
-    if (a.move === "cut" || a.move === "bite" || a.move === "sweep" || a.move === "strike") {
+    if (a.move === "salvo") {
+      for (const pulse of a.pulses) {
+        const timeLeft = a.wind + pulse.at - a.t;
+        if (timeLeft < -0.16) continue;
+        if (timeLeft > a.wind) {
+          w.draw(pulse, MONSTERS[m.kind].accent, pulse.radius, "ring", 0, 1, 0.42);
+          continue;
+        }
+        const u = Math.min(1, 1 - timeLeft / a.wind);
+        const tint =
+          timeLeft <= 0 ? 0xff4b2a : timeLeft < 0.33 ? 0xffb44e : MONSTERS[m.kind].accent;
+        w.draw(pulse, tint, pulse.radius, "ring", 0, 1, 0.93);
+        w.draw(pulse, tint, pulse.radius * Math.max(0.04, u), "disk", 0, 1, 0.26 + 0.33 * u);
+      }
+    } else if (a.move === "cut" || a.move === "bite" || a.move === "sweep" || a.move === "strike") {
       w.draw(q, color, a.range, "arc", a.yaw, a.width, active ? 0.73 : 0.38);
       if (state === "eco")
         for (let i = -1; i <= 1; i++) w.draw(q, color, a.range, "line", a.yaw + i * 0.65, 0.038);
     } else if (a.move === "wave") {
-      w.draw(q, color, active ? Math.max(0.24, ((a.t - a.wind) / a.active) * a.range) : a.range);
+      if (active) {
+        const front = ((a.t - a.wind) / a.active) * a.range;
+        w.draw(q, color, Math.min(a.range, front + 0.58));
+        if (front > 0.58) w.draw(q, color, front - 0.58);
+      } else w.draw(q, color, a.range);
     } else if (a.move === "pool" || a.move === "swamp") {
       w.draw(a.target, color, a.range, "disk", 0, 1, 0.33);
-      if (m.phase === 2) {
-        const fake = this.floor(offset(a.target, a.yaw + 1.57, 2.81));
-        w.draw(fake, color, a.range, "disk", 0, 1, 0.33);
-      }
       for (let i = 0; i < 3; i++) {
         const pos = offset(a.target, i * 2.094, (1 - (a.t % 0.65) / 0.65) * a.range);
         w.draw({ ...pos, y: a.target.y + 0.11 }, 0x9cf9ed, 0.12, "orb");
       }
     } else if (a.move === "shadow") {
-      for (let i = 0; i < a.path.length; i += 12) w.draw(a.path[i], 0xd7b3ff, 0.119, "disk");
-      const trace = a.path[Math.max(0, Math.floor((a.t - a.wind) * 60))];
-      if (trace && active) w.draw({ ...trace, y: trace.y + 0.47 }, 0xc881ff, 0.52, "orb");
+      let last: Position | undefined;
+      for (const foot of a.path) {
+        if (last && distance(foot, last) < 0.84) continue;
+        w.draw(foot, 0xd7b3ff, 0.88, "disk", 0, 1, 0.18);
+        last = foot;
+      }
+      const progress = Math.max(0, (a.t - a.wind) / a.active);
+      const trace = a.path[Math.min(a.path.length - 1, Math.floor(progress * a.path.length))] ?? m;
+      if (active) {
+        w.draw({ ...trace, y: trace.y + 0.47 }, 0xc881ff, 0.52, "orb");
+        w.draw(trace, 0xc881ff, 0.88);
+      }
       if (m.phase === 2 && a.t > a.wind + 0.58 && a.t < a.wind + 1.62)
         w.draw(m, 0xffae59, 3.5, "arc", a.yaw, 110, 0.41);
     } else {
-      w.draw(q, color, a.limit, "line", a.yaw, a.width, active ? 0.63 : 0.31);
       if (a.move === "blink" || a.move === "ridge") {
         if (preparing) r.root.visible = false;
-        for (let i = 0.3; i < Math.min(a.range, distance(q, a.target)); i += 0.47) {
+        w.draw(a.target, color, 1.94, "arc", a.yaw, 100, active ? 0.73 : 0.38);
+        for (let i = 0.3; i < a.limit; i += 0.47) {
           const pos = this.floor(offset(q, a.yaw, i));
           w.draw(pos, color, 0.13, a.move === "ridge" ? "orb" : "disk");
         }
-      }
+      } else w.draw(q, color, a.limit, "line", a.yaw, a.width, active ? 0.63 : 0.31);
       if (a.move === "fire" && active)
         for (let i = 0.5; i < a.limit; i += 0.51)
           w.draw({ ...offset(q, a.yaw, i), y: q.y + 0.68 }, 0xff7936, 0.39, "orb", 0, 1, 0.77);

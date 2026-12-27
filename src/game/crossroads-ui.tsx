@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { ArrowRight, Landmark, Mail, MessagesSquare, Orbit, X } from "lucide-react";
-import { CONTACTS, GATES, conversation } from "@/game/crossroads";
+import { ArrowRight, KeyRound, Landmark, Mail, MessagesSquare, Orbit, X } from "lucide-react";
+import { VISITS, GATES, VAULTS, conversation } from "@/game/crossroads";
 import type { NascenteEngine } from "@/game/engine";
 import type { Done } from "@/game/works";
 
@@ -9,16 +9,17 @@ const ink = (n: number) => "#" + n.toString(16).padStart(6, "0");
 export function VisitPrompt({ id, desk, station, onOpen }: {
   id: string; desk: boolean; station: boolean; onOpen: () => void;
 }) {
-  const who = CONTACTS.find((c) => c.id === id);
+  const who = VISITS.find((c) => c.id === id);
   if (!who) return null;
   const portal = who.kind === "gate";
-  const Icon = portal ? Orbit : MessagesSquare;
+  const vault = who.kind === "vault";
+  const Icon = portal ? Orbit : vault ? KeyRound : MessagesSquare;
   return (
     <button type="button" onClick={onOpen}
       className={"absolute left-1/2 z-20 flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-lg border border-[#ac9269] bg-bg/95 px-3 py-2 text-sm font-semibold whitespace-nowrap text-fg shadow-lg " +
         (station ? "bottom-[19rem] sm:bottom-56" : "bottom-60 sm:bottom-40")}>
-      <Icon className="size-5" style={{ color: portal ? ink(who.color) : "#ffd28f" }} />
-      {portal ? "Abrir portal" : "Falar com " + who.name}
+      <Icon className="size-5" style={{ color: portal || vault ? ink(who.color) : "#ffd28f" }} />
+      {portal ? "Abrir portal" : vault ? "Examinar relicário" : "Falar com " + who.name}
       {desk && <kbd className="rounded border border-line bg-[#332a20] px-2 py-0.5 font-sans text-xs">V</kbd>}
     </button>
   );
@@ -29,7 +30,10 @@ export function VisitPanel({ engine, onClose }: { engine: NascenteEngine; onClos
   const who = engine.nearby();
   const trails = useMemo(() => engine.excursions(), [engine]);
   if (!who) return <button type="button" className="absolute inset-0 z-50 bg-bg/90" onClick={onClose}>Fora de alcance · Voltar</button>;
-  const dialog = who.kind === "gate" ? null : conversation(who, engine.save);
+  const dialog = who.kind === "gate" || who.kind === "vault" ? null : conversation(who, engine.save);
+  const opened = engine.save.vaults ?? [];
+  const title = who.kind === "gate" ? "Portal de viagem" : who.kind === "vault"
+    ? `Selos da coroa · ${opened.length} de ${VAULTS.length}` : who.role;
   const message = engine.save.dispatch === "levando";
   const go = (id: string) => {
     const answer = engine.interact(who.id, id);
@@ -43,13 +47,30 @@ export function VisitPanel({ engine, onClose }: { engine: NascenteEngine; onClos
       <section className="flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-lg border border-line bg-bg text-fg shadow-2xl">
         <div className="flex items-center justify-between gap-2 border-b border-line p-4">
           <div>
-            <p className="mb-1 text-xs font-semibold tracking-widest text-[#e5bd81] uppercase">{who.kind === "gate" ? "Portal de viagem" : who.role}</p>
+            <p className="mb-1 text-xs font-semibold tracking-widest text-[#e5bd81] uppercase">{title}</p>
             <h2 className="font-display text-2xl">{who.name}</h2>
           </div>
           <button type="button" aria-label="Voltar ao jogo" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-lg border border-line"><X className="size-5" /></button>
         </div>
         <div className="sheet-scroll min-h-0 space-y-3 overflow-y-auto p-4">
-          {dialog ? (
+          {who.kind === "vault" ? (
+            opened.includes(who.id) ? (
+              <p className="leading-relaxed">{opened.length === VAULTS.length
+                ? "Os três selos estão reunidos. Os lampiões solares já foram entregues."
+                : "O relicário está vazio. Elsa, Ivo e Sira conhecem as passagens que levam aos três selos."}</p>
+            ) : (
+              <>
+                <p className="leading-relaxed">{who.question}</p>
+                {who.choices.map((choice) => (
+                  <button key={choice} type="button" onClick={() => respond(engine.interact(who.id, choice))}
+                    className="flex min-h-12 w-full items-center gap-3 rounded-lg border border-line px-3 py-2 text-left hover:bg-[#2c251b]">
+                    <KeyRound className="size-4 shrink-0" style={{ color: ink(who.color) }} />
+                    {choice}
+                  </button>
+                ))}
+              </>
+            )
+          ) : dialog ? (
             <>
               <p className="leading-relaxed">{dialog.line}</p>
               {dialog.price && <div className="rounded-lg border border-line p-3 text-sm"><p>{dialog.price}</p><p className="mt-1 text-muted">{dialog.detail}</p></div>}

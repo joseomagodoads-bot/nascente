@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import type { AudioBus } from "./audio";
+import { BossFx } from "./boss-fx";
 import { CROWD_SHADOW } from "@/game/sculpt";
 import { Bursts } from "@/game/atmosphere";
 
@@ -9,6 +11,7 @@ export const enum Mark {
   Line,
   Ring,
   Pool,
+  Safe,
 }
 
 const MARKS = 110;
@@ -28,6 +31,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  */
 export class HordeFx {
   readonly bursts: Bursts;
+  readonly boss: BossFx;
   private readonly marks: THREE.InstancedMesh;
   private readonly shape: THREE.InstancedBufferAttribute;
   private readonly tint: THREE.InstancedBufferAttribute;
@@ -51,7 +55,8 @@ export class HordeFx {
   private readonly s = new THREE.Vector3();
   private readonly c = new THREE.Color();
 
-  constructor(private readonly scene: THREE.Scene) {
+  constructor(private readonly scene: THREE.Scene, audio?: AudioBus) {
+    this.boss = new BossFx(scene, audio);
     this.bursts = new Bursts(scene, 340);
 
     const plane = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
@@ -68,8 +73,10 @@ export class HordeFx {
         varying vec2 vP; varying vec4 vShape; varying vec4 vTint;
         void main() {
           vP = vec2(position.x, -position.z); vShape = aShape; vTint = aTint;
-          vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-          mv.xyz *= 1.0 - 0.45 / max(1.0, length(mv.xyz));
+          // Grow the quad, not the radius, when the wave would clip its edges.
+          float extent = (aShape.x == 3.) ? max(1., 0.94 + aShape.z) : 1.;
+          vP *= extent;
+          vec4 mv = modelViewMatrix * instanceMatrix * vec4(position * extent, 1.0);
           gl_Position = projectionMatrix * mv;
         }`,
       // vShape: forma, progresso 0-1, meio-ângulo, proporção
@@ -79,30 +86,52 @@ export class HordeFx {
         void main() {
           float kind = vShape.x, u = vShape.y;
           float r = length(vP), a = 0.0;
-          if (kind < 0.5) {
-            if (r > 1.0) discard;
-            a = 0.16 + smoothstep(0.86, 0.97, r) * 0.75 + (r < u ? 0.26 : 0.0) + smoothstep(0.06, 0.0, abs(r - u)) * 0.4;
-          } else if (kind < 1.5) {
-            float ang = abs(atan(vP.x, vP.y));
-            if (r > 1.0 || ang > vShape.z) discard;
-            float edge = max(smoothstep(0.9, 0.98, r), smoothstep(0.07, 0.0, (vShape.z - ang) * r));
-            a = 0.14 + edge * 0.6 + (r < u ? 0.26 : 0.0);
-          } else if (kind < 2.5) {
-            vec2 q = vP * 0.5 + 0.5;
-            float side = min(q.x, 1.0 - q.x) * vShape.w;
-            a = 0.14 + smoothstep(0.12, 0.02, side) * 0.6 + (q.y < u ? 0.26 : 0.0);
-            a *= smoothstep(1.0, 0.9, q.y);
+          float rim = 0.0;
+          vec3 tint = vTint.rgb;
+          if (kind < 2.5) {
+            float progress = r;
+            if (kind < 1.5) {
+              if (r > 1.0) discard;
+              float ang = r < 0.0001 ? 0.0 : atan(vP.x, vP.y);
+              rim = smoothstep(0.92, 0.985, r);
+              if (kind > 0.5) {
+                if (abs(ang) > vShape.z) discard;
+                rim = max(rim, 1.0 - smoothstep(0.01, 0.06, (vShape.z - abs(ang)) * r));
+              }
+              // The inner dashes rotate; the boundary itself never moves.
+              float dashes = step(0.15, cos(ang * 32.0 + uTime * 2.0));
+              a = dashes * (1.0 - smoothstep(0.009, 0.026, abs(r - 0.865))) * 0.42;
+            } else {
+              vec2 q = vP * 0.5 + 0.5;
+              float side = min(q.x, 1.0 - q.x) * vShape.w;
+              float cap = min(q.y, 1.0 - q.y);
+              rim = 1.0 - smoothstep(0.015, 0.12, min(side, cap * 6.));
+              float chevron = abs(fract(q.y * 5.0 + abs(vP.x) * 0.45 - uTime * 1.5) - 0.5);
+              a = (1.0 - smoothstep(0.02, 0.09, chevron)) * (1.0 - smoothstep(0.25, 0.65, abs(vP.x))) * 0.48;
+              progress = q.y;
+            }
+            float front = 1.0 - smoothstep(0.01, 0.05, abs(progress - u));
+            a += 0.18 + step(progress, u) * 0.21 + front * 0.34 + rim * 0.71;
+            // A thin dark keyline keeps frost and light readable on snow.
+            tint *= 1. - 0.80 * smoothstep(0.85, 1.0, rim);
           } else if (kind < 3.5) {
             float d = abs(r - u * 0.94);
-            a = smoothstep(vShape.z, 0.0, d) * 1.2 + smoothstep(vShape.z * 2.6, 0.0, u * 0.94 - r) * step(r, u) * 0.3;
-            if (a < 0.02) discard;
+            if (d > vShape.z) discard;
+            a = 0.38 + 0.53 * (1.0 - smoothstep(0.0, vShape.z, d));
           } else {
-            float w = r + sin(atan(vP.x, vP.y) * 5.0 + vShape.z) * 0.06 + sin(atan(vP.x, vP.y) * 3.0 - vShape.z * 2.0) * 0.05;
-            if (w > 0.95) discard;
-            float bub = sin(vP.x * 14.0 + uTime * 2.2 + vShape.z) * sin(vP.y * 13.0 - uTime * 1.8);
-            a = 0.62 + smoothstep(0.78, 0.95, w) * 0.35 + smoothstep(0.72, 0.95, bub) * 0.4;
+            if (r > 1.0) discard;
+            rim = smoothstep(0.90, 0.98, r);
+            if (kind < 4.5) {
+              float bub = sin(vP.x * 14.0 + uTime * 2.2 + vShape.z) * sin(vP.y * 13.0 - uTime * 1.8);
+              a = 0.54 + rim * 0.42 + smoothstep(0.72, 0.95, bub) * 0.4;
+            } else {
+              // A sanctuary has a solid turquoise rim and a second gold ring.
+              float inner = 1. - smoothstep(0.015, 0.045, abs(r - 0.77));
+              tint = mix(vec3(0.015, 0.36 + 0.6 * rim, 0.30 + 0.5 * rim), tint, inner);
+              a = 0.67 + 0.3 * (inner + rim);
+            }
           }
-          gl_FragColor = vec4(vTint.rgb * (0.75 + a * 0.6), min(0.92, a) * vTint.a);
+          gl_FragColor = vec4(tint * (0.75 + a * 0.6), min(0.96, a) * vTint.a);
           #include <colorspace_fragment>
         }`,
     });
@@ -144,12 +173,18 @@ export class HordeFx {
           float x = vUv.x * 6.2832;
           float w = sin(x * 9.0 + uTime * 0.7 + sin(vUv.y * 9.0 - uTime * 1.6)) * 0.5 + 0.5;
           float v = sin(x * 23.0 - uTime * 0.9 + vUv.y * 7.0) * 0.5 + 0.5;
-          float a = pow(1.0 - vUv.y, 1.8) * (0.3 + 0.4 * w * v + 0.2 * w);
-          gl_FragColor = vec4(uColor * (0.8 + w * 0.5), a * uA);
+          float h = vUv.y - 1.5 / 9.0;
+          float ray = pow(max(0., cos(x * 36.)), 22.) * (1. - smoothstep(0., 0.53, h));
+          float seal = 1. - smoothstep(0.004, 0.013, abs(h - 0.024));
+          vec2 cell = vec2(fract(vUv.x * 36.) - 0.5, (h - 0.16) * 4.8);
+          float gem = 1. - smoothstep(0.0, 0.045, abs(dot(abs(cell), vec2(1.)) - 0.19));
+          float a = pow(1.0 - vUv.y, 1.8) * (0.20 + 0.4 * w * v + 0.2 * w);
+          float glow = 0.52 * ray + 0.73 * seal + 0.74 * gem;
+          gl_FragColor = vec4(uColor * (0.8 + w * 0.5) + glow * 0.36, min(0.92, a + glow) * uA);
           #include <colorspace_fragment>
         }`,
     });
-    this.wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 56, 1, true).translate(0, 0.5, 0), this.wallMat);
+    this.wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 108, 1, true).translate(0, 0.5, 0), this.wallMat);
     this.wall.visible = false;
     this.wall.renderOrder = 4;
     scene.add(this.wall);
@@ -167,6 +202,7 @@ export class HordeFx {
 
   /** Liga e desliga uma peça invisível de cada tipo, para o ensaio da abertura. */
   rehearse(on: boolean) {
+    this.boss.rehearse(on);
     for (const it of [this.marks, this.spikes, this.pillars, this.shots, this.halos]) {
       if (on) it.setMatrixAt(0, ZERO);
       it.count = on ? 1 : 0;
@@ -180,6 +216,7 @@ export class HordeFx {
    * encobrir o próximo adversário, mesmo ao voltar ao mesmo covil. */
   reset() {
     this.begin();
+    this.boss.reset();
     this.spikeList.fill(null);
     this.pillarList.fill(null);
     this.spikes.count = this.pillars.count = this.shots.count = this.halos.count = this.marks.count = 0;
@@ -188,6 +225,7 @@ export class HordeFx {
   }
 
   begin() {
+    this.boss.begin();
     this.markN = 0;
     this.shotN = 0;
   }
@@ -251,13 +289,14 @@ export class HordeFx {
     const u = this.wallMat.uniforms;
     u.uA.value = on;
     this.wall.visible = on > 0.01;
-    if (!this.wall.visible) return;
+    if (!this.wall.visible || arguments.length === 1) return;
     this.wall.position.set(x, y - 1.5, z);
     this.wall.scale.set(r, 9, r);
     (u.uColor.value as THREE.Color).set(color);
   }
 
   end(dt: number, t: number) {
+    this.boss.end(dt, t);
     this.markMat.uniforms.uTime.value = t;
     this.wallMat.uniforms.uTime.value = t;
     this.marks.count = this.markN;
@@ -313,6 +352,7 @@ export class HordeFx {
   }
 
   dispose() {
+    this.boss.dispose();
     this.bursts.dispose();
     for (const it of [this.marks, this.spikes, this.pillars, this.shots, this.halos, this.wall]) {
       it.removeFromParent();

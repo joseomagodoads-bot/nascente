@@ -187,6 +187,17 @@ try {
         resource.addEventListener("dispose", () => disposed.add(resource));
     }
     poseTest(rest, strike, meshes, other);
+    // A emissão sai da mandíbula animada e acompanha o chefe ao atravessar a arena.
+    const start = rest.mouthWorld(rest.group.position.clone());
+    if (["bossPantano", "bossVulcao", "secretoDragao", "fornalha"].includes(kind)) {
+      assert(start && Number.isFinite(start.length()), "Mandíbula ausente em " + file);
+      rest.group.position.x += 2;
+      const moved = rest.mouthWorld(start.clone());
+      assert(Math.abs(moved.x - start.x - 2) < 1e-5, "Emissão fora do corpo em " + file);
+      rest.group.position.x -= 2;
+    } else {
+      assert.equal(start, undefined, "Mandíbula inesperada em " + file);
+    }
     const dust = rest.group.getObjectByName("Fagulhas");
     rest.effectsVisible(0);
     rest.animate(1 / 30, 0.47);

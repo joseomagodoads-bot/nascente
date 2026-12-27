@@ -1,7 +1,7 @@
 import { M } from "@/game/blocks";
-import { countOf, give, itemDef, STACK, type ItemId } from "@/game/gear";
+import { countOf, give, itemDef, itemLimit, STACK, type ItemId } from "@/game/gear";
 import type { Save } from "@/game/save";
-import { SITES } from "@/game/structures";
+import { RELIQUARIES, SITES } from "@/game/structures";
 import type { TravelActor } from "@/game/travelers-view";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, type World } from "@/game/world";
 import type { Done } from "@/game/works";
@@ -53,22 +53,86 @@ export const PEOPLE: Person[] = [
   person("dario", town, -2, 14, -0.5, "guard", 0x456fba, "Dário", "Capitão da guarda",
     "A patrulha de Lia vigia a estrada da fogueira. Ela costuma mandar notícias pelo arco."),
   person("elsa", town, 3, -10, -0.25, "scribe", 0x885e98, "Elsa", "Escriba da corte",
-    "A oeste, a estrada de pedra termina na Bastilha. A leste, o mármore de Elísia reflete o sol até o anoitecer."),
+    "O livro da coroa fala de três selos. Ivo, na Bastilha, e Sira, em Elísia, conhecem dois deles. Para achar o do castelo, olhe atrás da estante à esquerda de quem encara o trono."),
   person("joca", town, 4, 19, -1.5, "guard", 0x426397, "Joca", "Vigia do castelo",
     "O salão do trono fica atrás da porta de mármore. O capitão recebe as cartas perto do arco azul."),
   person("ivo", dark, -3, 57, 1.2, "ranger", 0x854749, "Ivo", "Batedor da Bastilha",
-    "Evite o fosso. A ponte entre as tochas é o caminho seguro até o portão. Guarde fôlego para voltar.", { price: ["b:obsidiana", 2], goods: ["pocao", 1] }),
+    "Atravesse a ponte entre as tochas. No fundo do salão, à direita do trono de ossos, uma runa vermelha marca o caminho dos mortos.", { price: ["b:obsidiana", 2], goods: ["pocao", 1] }),
   person("sira", light, -23, 55, -1.2, "keeper", 0xd1a24f, "Sira", "Guardiã de Elísia",
-    "Suba os degraus de ouro para ver a cúpula de perto. O círculo diante do templo pertence ao guardião.", { price: ["b:marmore", 3], goods: ["tonico", 2] }),
+    "Suba ao primeiro terraço. A oeste da escadaria sul há dois vitrais azuis. Entre eles, os degraus de ouro descem para debaixo da fonte.", { price: ["b:marmore", 3], goods: ["tonico", 2] }),
 ];
 export const CONTACTS: Contact[] = [...GATES, ...PEOPLE];
 
+type Seal = keyof typeof RELIQUARIES;
+type Vault = Base & {
+  id: Seal;
+  kind: "vault";
+  name: string;
+  color: number;
+  question: string;
+  choices: string[];
+  answer: string;
+  hint: string;
+  loot: [ItemId, number][];
+};
+function vault(id: Seal, details: Omit<Vault, keyof Base | "kind" | "id">): Vault {
+  const site = SITES.find((s) => s.id === id)!;
+  const p = RELIQUARIES[id];
+  return { id, kind: "vault", ...details, x: site.x + p.x + 0.5, y: site.y + p.y, z: site.z + p.z + 0.5 };
+}
+export const VAULTS = [
+  vault("cidade", {
+    name: "Arquivo da Coroa", color: 0xe9b553,
+    question: "O rei se foi. De que cor são os dois estandartes que ainda guardam seu trono?",
+    choices: ["Vermelhos", "Azuis", "Brancos"], answer: "Azuis",
+    hint: "Olhe para o alto, atrás do trono. O tapete tem outra cor.",
+    loot: [["b:estante", 6], ["reparo", 2]],
+  }),
+  vault("bastilha", {
+    name: "Ossário do Príncipe", color: 0xf7898e,
+    question: "O príncipe mandou abrir rios de lava no piso do salão do trono. Quantos correm ao lado do tapete?",
+    choices: ["Dois", "Quatro", "Seis"], answer: "Dois",
+    hint: "Siga o tapete vermelho e conte os canais, de um lado e do outro.",
+    loot: [["b:vitral_rubro", 6], ["pocao", 2]],
+  }),
+  vault("santuario", {
+    name: "Cripta do Espelho", color: 0xa0d8ff,
+    question: "O que repousa sobre o teto desta sala, entre as árvores douradas do segundo terraço?",
+    choices: ["Uma torre", "Um altar", "Um espelho d’água"], answer: "Um espelho d’água",
+    hint: "Acima dos vitrais azuis, a superfície reflete o céu.",
+    loot: [["b:vitral_celeste", 6], ["tonico", 2]],
+  }),
+];
+// As câmaras só recebem um aviso de perto. Não aparecem como habitantes no minimapa.
+export const VISITS = [...CONTACTS, ...VAULTS];
+
+function unlock(c: Vault, save: Save, answer?: string): Done {
+  const opened = save.vaults ?? [];
+  if (opened.includes(c.id)) return { ok: false, text: "Este relicário já foi aberto." };
+  if (answer !== c.answer) return { ok: false, text: c.hint };
+  const loot = c.loot.slice();
+  const complete = opened.length + 1 === VAULTS.length;
+  if (complete) loot.push(["b:lampiao_solar", 4]);
+  // O selo e todos os itens são uma só recompensa, inclusive a conclusão da coleção.
+  for (const [id, n] of loot) {
+    if (countOf(save, id) + n > itemLimit(id)) {
+      return { ok: false, text: "Abra espaço para " + n + " × " + itemDef(id).name + ". O selo continua intacto." };
+    }
+  }
+  for (const [id, n] of loot) give(save, id, n);
+  save.vaults = [...opened, c.id];
+  const items = loot.map(([id, n]) => n + " × " + itemDef(id).name).join(" · ");
+  return { ok: true, text: (complete ? "Três selos reunidos! " : "Selo recuperado! ") + items };
+}
+
 // A busca só consulta colisões ao alcance da conversa. Um ponto distante nunca gera terreno.
-export function contactAt(world: World, p: Base): Contact | undefined {
-  let best: Contact | undefined, distance = Infinity;
-  for (const c of CONTACTS) {
+export function contactAt(world: World, p: Base): Contact | Vault | undefined {
+  let best: Contact | Vault | undefined, distance = Infinity;
+  for (const c of VISITS) {
     const d = Math.hypot(c.x - p.x, c.z - p.z);
-    if (Math.abs(c.y - p.y) > 1.6 || d > (c.kind === "gate" ? 3.75 : 3.4) || d >= distance) continue;
+    const reach = c.kind === "gate" ? 3.75 : c.kind === "vault" ? 2.6 : 3.4;
+    if (Math.abs(c.y - p.y) > 1.6 || d > reach || d >= distance) continue;
+    if (c.kind === "vault" && world.cell(Math.floor(c.x), c.y, Math.floor(c.z)) !== RELIQUARIES[c.id].stone) continue;
     if (world.sees(p.x, p.y + 1.25, p.z, c.x, c.y + 1.25, c.z)) {
       best = c;
       distance = d;
@@ -91,13 +155,16 @@ export function landing(world: World, gate: Gate) {
 }
 
 export function conversation(c: Person, s: Save) {
+  if (c.id === "elsa" && s.vaults?.length === VAULTS.length) {
+    return { line: "Os três selos voltaram ao livro da coroa. Acenda os lampiões solares onde erguer sua casa. A luz manterá as criaturas longe." };
+  }
   if (c.id === "lia") {
     if (s.dispatch === "entregue") return { line: "Dário já enviou reforços. Guarde um pouco de pão para a próxima trilha." };
     if (s.dispatch === "levando") return { line: "Você está com a carta. Escolha Castelo de Valdória no arco e procure Dário ao lado do portal azul." };
     return { line: c.line, action: "Levar a carta a Dário" };
   }
   if (c.id === "dario") {
-    if (s.dispatch === "entregue") return { line: "A mensagem chegou a tempo. A estrada está sob a proteção da guarda." };
+    if (s.dispatch === "entregue") return { line: "A estrada está sob a proteção da guarda. Elsa procura alguém de confiança. Fale com ela no salão do trono." };
     if (s.dispatch === "levando") return { line: "Reconheço o selo de Lia. Vou enviar uma patrulha antes do anoitecer. Leve comida e um tônico para o caminho.", action: "Entregar por 2 pães e 1 tônico" };
   }
   if (!c.offer) return { line: c.line };
@@ -105,7 +172,8 @@ export function conversation(c: Person, s: Save) {
   return { line: c.line, action: "Trocar por " + amount + " × " + itemDef(goods).name,
     price: n + " × " + itemDef(id).name + " · Na mochila, " + countOf(s, id), detail: itemDef(goods).text };
 }
-export function transact(c: Contact, save: Save): Done {
+export function transact(c: Contact | Vault, save: Save, answer?: string): Done {
+  if (c.kind === "vault") return unlock(c, save, answer);
   if (c.id === "lia" && !save.dispatch) {
     save.dispatch = "levando";
     return { ok: true, text: "Carta recebida. Encontre Dário no castelo." };

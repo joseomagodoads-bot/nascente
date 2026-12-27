@@ -48,6 +48,9 @@ const CLIMES = [
   [B.deserto, B.deserto, B.floresta, B.vulcao, B.pantano],
 ];
 
+// A camada de terreno e o combate usam os mesmos limites, inclusive no worker.
+const OPEN_RADIUS = 22;
+const SECRET_RADIUS = 24;
 const VOLCANO = { x: 300, z: 100, r: 104 };
 
 /** O gerador e os jatos de enxofre usam a mesma saída, inclusive em coordenadas negativas. */
@@ -279,19 +282,19 @@ export class World {
     return this.wetCells;
   }
   readonly lairs: Lair[] = [
-    { biome: "floresta", x: 640, z: 640, r: 11 },
-    { biome: "pantano", x: 196, z: 812, r: 11 },
-    { biome: "deserto", x: 868, z: 836, r: 11 },
-    { biome: "gelo", x: 752, z: 160, r: 11 },
-    { biome: "trevas", x: KEEP.x + DEMON_YARD.dx, z: KEEP.z + DEMON_YARD.dz, r: 11 },
-    { biome: "sagrado", x: SHRINE.x + HOLY_YARD.dx, z: SHRINE.z + HOLY_YARD.dz, r: 11 },
-    { biome: "vulcao", x: 318, z: 214, r: 11 },
+    { biome: "floresta", x: 640, z: 640, r: OPEN_RADIUS },
+    { biome: "pantano", x: 196, z: 812, r: OPEN_RADIUS },
+    { biome: "deserto", x: 868, z: 836, r: OPEN_RADIUS },
+    { biome: "gelo", x: 752, z: 160, r: OPEN_RADIUS },
+    { biome: "trevas", x: KEEP.x + DEMON_YARD.dx, z: KEEP.z + DEMON_YARD.dz, r: DEMON_YARD.r },
+    { biome: "sagrado", x: SHRINE.x + HOLY_YARD.dx, z: SHRINE.z + HOLY_YARD.dz, r: HOLY_YARD.r },
+    { biome: "vulcao", x: 318, z: 214, r: OPEN_RADIUS },
   ];
   /** Covis escondidos: cratera do vulcão, abismo das Trevas e cratera da serra. */
   readonly secretLairs: SecretLair[] = [
-    { kind: "dragao", x: VOLCANO.x, z: VOLCANO.z, r: 14 },
-    { kind: "demonio", x: 100, z: 470, r: 14 },
-    { kind: "gelo", x: 812, z: 112, r: 14 },
+    { kind: "dragao", x: VOLCANO.x, z: VOLCANO.z, r: SECRET_RADIUS },
+    { kind: "demonio", x: 100, z: 470, r: SECRET_RADIUS },
+    { kind: "gelo", x: 812, z: 112, r: SECRET_RADIUS },
   ];
   /** Células invisíveis que barram o passo, mas não a câmera. */
   readonly blockers = new Set<number>();
@@ -469,18 +472,29 @@ export class World {
     for (const m of this.minisNear(x, z)) flat(m.x, m.z, m.r + 1, m.r + 9, m.y);
     this.pRoad = wild ? 99 : this.roadAt(x, z);
     if (this.pRoad < 16) h = this.roadY + 0.5 + (h - this.roadY - 0.5) * step01(3, 16, this.pRoad);
-    if (!wild) for (let i = 0; i < this.lairs.length; i++) if (i !== 4 && i !== 5) flat(this.lairs[i].x, this.lairs[i].z, 14, 28, this.lairY[i]);
+    if (!wild) {
+      const peak = this.secretLairs[0];
+      flat(peak.x, peak.z, peak.r + 2, peak.r + 12, BASE + 56);
+    }
     if (!wild) for (let i = 1; i < 3; i++) {
       // Cratera com borda alta: por fora só se vê um morro.
       const l = this.secretLairs[i];
       const d = Math.hypot(x + 0.5 - l.x, z + 0.5 - l.z);
       if (d >= 56) continue;
       const rim = BASE + 41;
-      h += (rim - h) * (1 - step01(33, 56, d));
-      if (d < 33) h = WATER + 4.5 + (rim - WATER - 4.5) * clamp((d - 16) / 17, 0, 1);
+      h += (rim - h) * (1 - step01(37, 56, d));
+      const floor = l.r + 2;
+      if (d < 37) h = WATER + 4.5 + (rim - WATER - 4.5) * clamp((d - floor) / (37 - floor), 0, 1);
     }
     for (const l of this.linksNear(0, x, z)) flat(l.x + 0.5, l.z + 0.5, 11, 24, l.top);
     if (!wild) {
+      // As bordas das crateras e as estradas não podem inclinar um campo de batalha.
+      for (let i = 0; i < this.lairs.length; i++) {
+        const l = this.lairs[i];
+        if (l.biome === "trevas") continue;
+        const y = l.biome === "sagrado" ? SHRINE.y + 1 : this.lairY[i];
+        flat(l.x, l.z, l.r + 2, l.r + 12, y);
+      }
       flat(SPAWN_X, SPAWN_Z, 13, 34, SPAWN_Y);
       for (const site of SITES) flat(site.x, site.z, site.flat, site.flat + 34, site.y + 1);
       const city = Math.hypot(x - CITY.x, z - CITY.z);
@@ -587,6 +601,37 @@ export class World {
     if (h > BASE + 47 && b !== B.vulcao && !steep) out[0] = M.SNOW;
     const edge = 2.3 + smooth(x * 0.4, z * 0.4, s + 34) * 1.2;
     if (this.pRoad < edge && h > WATER) out[0] = M.PATH;
+    if (beyond(x, z) <= 0) this.arenaFloor(x + 0.5, z + 0.5, out);
+  }
+
+  /** Lajes no mesmo nível do solo. Oito portas na orla, quatro cortes na pista
+   * interna. A lava da cratera fica fora do combate e deixa dois acessos. */
+  private arenaFloor(x: number, z: number, out: [number, number, number]) {
+    const paint = (l: Lair | SecretLair, stone: number) => {
+      const a = Math.abs(x - l.x), b = Math.abs(z - l.z);
+      const d = Math.hypot(a, b);
+      const axis = Math.min(a, b);
+      if (d > l.r + 1) {
+        if ("kind" in l && l.kind === "dragao" && d < l.r + 3.5 && axis > 2) out[0] = M.LAVA;
+        return;
+      }
+      if (out[0] === M.LAVA || out[0] === M.MAGMA) out[0] = M.BASALT;
+      if ((d > l.r - 1 && axis > 2 && Math.abs(a - b) > 2) ||
+          (Math.abs(d - l.r * 0.58) < 0.52 && axis > 1) ||
+          (d > l.r - 5 && axis < 1) || Math.abs(a + b - 3) < 0.5) out[0] = stone;
+    };
+    for (const l of this.lairs) {
+      if (Math.abs(x - l.x) > l.r + 1 || Math.abs(z - l.z) > l.r + 1) continue;
+      if (l.biome === "sagrado" || l.biome === "trevas") return;
+      paint(l, l.biome === "floresta" ? M.MOSSBRICK : l.biome === "pantano" ? M.SLATEBRICK
+        : l.biome === "gelo" ? M.HAIL : l.biome === "deserto" ? M.SANDBRICK : M.OBSIDIAN);
+      return;
+    }
+    for (const l of this.secretLairs) {
+      if (Math.abs(x - l.x) > l.r + 4 || Math.abs(z - l.z) > l.r + 4) continue;
+      paint(l, l.kind === "gelo" ? M.HAIL : l.kind === "demonio" ? M.DBRICK : M.OBSIDIAN);
+      return;
+    }
   }
 
   private farm(x: number, z: number): boolean {
@@ -747,6 +792,13 @@ export class World {
       .filter((m) => m.landmark && d2(m) <= radius * radius && Math.max(Math.abs(m.x), Math.abs(m.z)) + m.r + 4 < LIMIT)
       .sort((a, b) => d2(a) - d2(b))
       .map(({ name, x, z, r }) => ({ name, x, z, r }));
+  }
+
+  inArena(x: number, z: number) {
+    if (beyond(x, z) > 0) return false;
+    for (const l of this.lairs) if ((x - l.x) ** 2 + (z - l.z) ** 2 < (l.r + 1) ** 2) return true;
+    for (const l of this.secretLairs) if ((x - l.x) ** 2 + (z - l.z) ** 2 < (l.r + 1) ** 2) return true;
+    return false;
   }
 
   /** A grande construção neste ponto, se houver. */
@@ -1666,7 +1718,8 @@ export class World {
     for (const m of this.minisIn(x0, z0, x0 + CHUNK - 1, z0 + CHUNK - 1)) stamp(m.plan(), m.x, m.y - 1, m.z);
     if (beyond(x0, z0) < 0) for (const s of SITES) {
       // A clareira contém todo o molde. Não alocar três cidades ao abrir a fogueira.
-      if (s.x + s.flat < x0 || s.x - s.flat >= x0 + CHUNK || s.z + s.flat < z0 || s.z - s.flat >= z0 + CHUNK) continue;
+      const south = s === SHRINE ? HOLY_YARD.dz + HOLY_YARD.r + 2 : s.flat;
+      if (s.x + s.flat < x0 || s.x - s.flat >= x0 + CHUNK || s.z + south < z0 || s.z - s.flat >= z0 + CHUNK) continue;
       stamp(this.sitePlan(s), s.x, s.y, s.z);
     }
 
@@ -1926,7 +1979,8 @@ export class World {
   /** Quebra e devolve o índice em BLOCKS do que caiu. */
   breakCell(x: number, y: number, z: number): number | null {
     if (!this.inBounds(x, y, z)) return null;
-    if (this.guarded(x, z, y)) return null;
+    const guard = this.guard(x, z, y);
+    if (guard && !(guard === "Covil" && this.placed.has(cellKey(x, y, z)))) return null;
     const m = this.cell(x, y, z);
     if (!m) return null;
     const k = cellKey(x, y, z);

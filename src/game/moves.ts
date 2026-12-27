@@ -26,6 +26,7 @@ export type Spot = "corpo" | "alvo" | "frente";
  * O motor (`horde.ts`) sabe executar cada `k`; os golpes são só combinações.
  */
 export type Fx =
+  | { k: "formation"; m: number }
   | { k: "cone"; r: number; arc: number; m: number; tell?: boolean }
   | { k: "disc"; r: number; m: number; at: Spot; ahead?: number; hold?: number }
   | { k: "line"; len: number; w: number; m: number }

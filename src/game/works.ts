@@ -721,7 +721,11 @@ export class Works {
     const p = this.host.player;
     const { world } = this.host;
     const own = world.placed.has(cellKey(x, y, z));
-    const v = judge(act, x, y, z, { id: this.gear.me, x: p.x, y: p.y, z: p.z }, this.land(y));
+    const land = this.land(y);
+    // O alargamento do covil pode ter alcançado blocos de uma partida antiga.
+    // O dono ainda pode recolhê-los. O piso gerado continua protegido.
+    if (own && act === "dig" && land.guard(x, z) === "Covil") land.guard = () => null;
+    const v = judge(act, x, y, z, { id: this.gear.me, x: p.x, y: p.y, z: p.z }, land);
     if (!v.ok) return v;
     if (act === "dig") {
       if (this.stations().some((s) => s.x === x && s.z === z && s.y === y + 1)) return { ok: false, why: "Recolha a peça de cima antes." };

@@ -189,9 +189,23 @@ const STYLES: HouseStyle[] = [
 
 export const CITY_WALL = 94;
 
+/** Pés de cada relicário, em blocos locais. A interação usa a mesma posição que a planta. */
+export const RELIQUARIES = {
+  cidade: { x: -4, y: -6, z: -21, stone: M.GOLD },
+  bastilha: { x: 0, y: 1, z: -38, stone: M.ROSE },
+  santuario: { x: -25, y: 1, z: 25, stone: M.STAINED },
+};
+
+function reliquary(b: Blueprint, id: keyof typeof RELIQUARIES, rim: number, foot: number) {
+  const { x, y, z, stone } = RELIQUARIES[id];
+  b.ring(x, z, 1.5, 2, y - 1, y - 1, rim);
+  b.box(x - 1, y, z, x + 1, y, z, foot);
+  b.set(x, y, z, stone);
+}
+
 /** Valdória: muralha com fosso, quatro portões, bairros, feira e castelo no centro. */
 function buildCity(): Blueprint {
-  const b = new Blueprint(108, -1, 74);
+  const b = new Blueprint(108, -7, 74);
   const rnd = rng(4021);
   const W = CITY_WALL;
   const R = 108;
@@ -298,7 +312,41 @@ function buildCity(): Blueprint {
     }
   }
   castle(b);
+  archive(b);
   return b;
+}
+
+/** Uma estante fora do alinhamento esconde a descida para o arquivo. */
+function archive(b: Blueprint) {
+  b.box(-12, 1, -6, -9, 4, -6, M.SHELF);
+  b.box(-12, 1, -14, -12, 4, -8, M.SHELF);
+  b.box(-8, 1, -14, -8, 4, -9, M.SHELF);
+  b.box(-11, 1, -14, -9, 4, -14, M.SHELF);
+  b.set(-9, 3, -6, M.LAMP);
+  b.set(-8, 0, -7, M.GOLD);
+  b.box(-11, 0, -8, -9, 0, -8, M.CLOTHBLUE);
+  b.box(-14, -7, -25, 1, -7, -16, M.OAKPANEL);
+  b.box(-14, -1, -25, 1, -1, -16, M.DARKPLANK);
+  b.shell(-14, -6, -25, 1, -2, -16, M.SHELF);
+  b.box(-13, -6, -24, 0, -2, -17, CARVE);
+  for (const x of [-13, -8, 0]) {
+    b.box(x, -1, -24, x, -1, -17, M.BEAM);
+    for (const z of [-24, -17]) {
+      b.box(x, -6, z, x, -2, z, M.BEAM);
+      b.set(x, -4, z, M.LAMP);
+    }
+  }
+  for (let i = 1; i <= 7; i++) {
+    const z = -8 - i;
+    b.box(-11, -i, z, -9, -i, z, M.OAKPANEL);
+    b.set(-10, -i, z, M.CLOTHBLUE);
+    b.box(-11, 1 - i, z, -9, i < 6 ? 0 : -1, z, CARVE);
+    for (const x of [-12, -8]) b.box(x, -i, z, x, -1, z, M.STONEBRICK);
+  }
+  b.box(-11, -6, -16, -9, -2, -16, CARVE);
+  b.set(-12, -3, -15, M.LAMP);
+  for (const x of [-6, -2]) b.box(x, -5, -25, x, -3, -25, M.STAINED);
+  reliquary(b, "cidade", M.CLOTHBLUE, M.CARVED);
 }
 
 /** Ferraria aberta perto da feira. O miolo fica livre para bancada e bigorna. */
@@ -367,9 +415,9 @@ function castle(b: Blueprint) {
 }
 
 /** Praça do príncipe demônio, dentro da muralha: raio livre para a luta. */
-export const DEMON_YARD = { dx: 0, dz: 27 };
+export const DEMON_YARD = { dx: 0, dz: 25, r: 16 };
 /** Praça aberta em frente ao santuário. */
-export const HOLY_YARD = { dx: 0, dz: 70 };
+export const HOLY_YARD = { dx: 0, dz: 75, r: 18 };
 
 /** Bastilha do Abismo: fosso de lava, muralha de espinhos e cidadela com chifres. */
 function buildDemon(): Blueprint {
@@ -480,13 +528,51 @@ function buildDemon(): Blueprint {
     b.ring(x, z, 0, 1, 1, 3, M.OBSIDIAN);
     b.set(x, 4, z, M.LAVA);
   }
-  b.ring(DEMON_YARD.dx, DEMON_YARD.dz, 10.4, 11.4, 0, 0, M.RUNE);
+  ossuary(b);
+  const { dx, dz, r } = DEMON_YARD;
+  // Dentes de obsidiana gravados no piso. Toda a área de esquiva fica livre.
+  b.ring(dx, dz, 0, r + 1, 0, 0, M.DBRICK);
+  b.ring(dx, dz, r - 1.5, r + 1, 0, 0, M.OBSIDIAN);
+  b.ring(dx, dz, r - 0.5, r, 0, 0, M.RUNE);
+  b.ring(dx, dz, 5, 6, 0, 0, M.ONYXBRICK);
+  for (let i = 0; i < 12; i++) {
+    const a = Math.PI * i / 6;
+    for (let d = 9; d <= r; d++) {
+      const x = dx + Math.sin(a) * d, z = dz + Math.cos(a) * d;
+      for (const s of [-1, 1]) {
+        const w = s * (d - 9) / 3;
+        b.set(x + Math.cos(a) * w, 0, z - Math.sin(a) * w, M.OBSIDIAN);
+      }
+      if (d === 10 || d === 13) b.set(x, 0, z, M.RUNE);
+    }
+  }
   return b;
+}
+
+/** O muro falso atrás do trono dá numa galeria de costelas. */
+function ossuary(b: Blueprint) {
+  b.box(-8, 1, -43, 9, 9, -33, M.DBRICK);
+  b.box(-7, 1, -42, 8, 7, -34, CARVE);
+  b.crown(-8, -43, 9, -33, 10, M.OBSIDIAN);
+  b.box(5, 1, -34, 7, 4, -31, CARVE);
+  b.box(5, 0, -34, 7, 0, -30, M.OBSIDIAN);
+  b.box(6, 0, -36, 6, 0, -30, M.BONE);
+  b.set(6, 5, -31, M.RUNE);
+  for (const z of [-41, -38, -35]) {
+    for (const s of [-1, 1]) {
+      b.box(s * 4, 1, z, s * 4, 4, z, M.BONE);
+      b.set(s * 4, 2, z, M.RUNE);
+      for (let i = 1; i <= 3; i++) b.set(s * (4 - i), 4 + i, z, M.BONE);
+    }
+    b.set(0, 7, z, M.RUNE);
+  }
+  b.box(-1, 2, -43, 1, 5, -43, M.ROSE);
+  reliquary(b, "bastilha", M.RUNE, M.OBSIDIAN);
 }
 
 /** Santuário de Elísia: três terraços, templo de cúpula dourada e ilhas no ar. */
 function buildHoly(): Blueprint {
-  const b = new Blueprint(84, -3, 72);
+  const b = new Blueprint(HOLY_YARD.dz + HOLY_YARD.r + 2, -3, 72);
   const tiers = [[52, 3], [41, 6], [28, 9]];
   tiers.forEach(([r, y], i) => {
     b.ring(0, 0, 0, r, i ? tiers[i - 1][1] + 1 : 0, y, M.MBRICK);
@@ -568,13 +654,52 @@ function buildHoly(): Blueprint {
     b.box(cx + 3, y + 1, cz - 2, cx + 3, y + 5, cz - 2, M.MARBLE);
     b.set(cx + 3, y + 6, cz - 2, M.HOLYLAMP);
   }
-  // Praça da frente e caminho até ela.
+  mirrorCrypt(b);
+  // Rosa dos ventos embutida no mármore. Os lampiões ficam fora do círculo.
+  const { dx, dz, r } = HOLY_YARD;
   b.box(-4, 0, 55, 4, 0, 60, M.MBRICK);
-  b.ring(HOLY_YARD.dx, HOLY_YARD.dz, 0, 13, 0, 0, M.MBRICK);
-  b.ring(HOLY_YARD.dx, HOLY_YARD.dz, 12, 13, 0, 0, M.GOLD);
-  b.ring(HOLY_YARD.dx, HOLY_YARD.dz, 5, 6, 0, 0, M.GOLD);
-  for (const x of [-13, 13]) b.lampPost(x, HOLY_YARD.dz, M.MARBLE, M.HOLYLAMP);
+  b.ring(dx, dz, 0, r + 1, 0, 0, M.MBRICK);
+  b.ring(dx, dz, r - 1, r, 0, 0, M.GOLD);
+  b.ring(dx, dz, 6, 7, 0, 0, M.GOLD);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    const length = i % 2 ? 10 : 15;
+    for (let d = 1; d <= length; d++) {
+      const x = dx + Math.sin(a) * d, z = dz + Math.cos(a) * d;
+      for (const s of [-1, 1]) {
+        const w = s * Math.min(d, length - d) * 0.36;
+        b.set(x + w * Math.cos(a), 0, z - w * Math.sin(a), M.GOLD);
+      }
+      if (d === length) b.set(x, 0, z, M.HOLYLAMP);
+    }
+    if (i % 4) b.lampPost(dx + Math.round(20 * Math.sin(a)), dz + Math.round(20 * Math.cos(a)), M.MARBLE, M.HOLYLAMP);
+  }
   return b;
+}
+
+/** Sob o espelho sudoeste. O fundo da fonte é o teto da cripta. */
+function mirrorCrypt(b: Blueprint) {
+  b.box(-28, 1, 22, -22, 5, 28, CARVE);
+  b.ring(-25, 25, 2, 3, 5, 5, M.GLASS);
+  for (const x of [-28, -22]) for (const z of [22, 28]) {
+    b.box(x, 1, z, x, 5, z, M.GOLD);
+    b.set(x, 3, z, M.HOLYLAMP);
+  }
+  for (const x of [-27, -23]) {
+    b.box(x, 1, 21, x, 5, 21, M.STAINED);
+    b.set(x, 4, 36, M.GOLD);
+    b.set(x, 5, 36, M.STAINED);
+  }
+  for (let i = 1; i <= 3; i++) {
+    const z = 37 - i;
+    b.box(-26, 3 - i, z, -24, 3 - i, z, M.MARBLE);
+    b.box(-26, 4 - i, z, -24, 3, z, CARVE);
+    b.set(-25, 3 - i, z, M.GOLD);
+  }
+  b.box(-26, 1, 29, -24, 3, 33, CARVE);
+  b.box(-25, 0, 29, -25, 0, 33, M.GOLD);
+  for (const x of [-27, -23]) b.set(x, 2, 31, M.HOLYLAMP);
+  reliquary(b, "santuario", M.GOLD, M.MARBLE);
 }
 
 export type Site = {

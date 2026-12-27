@@ -145,6 +145,11 @@ export function bossEffects(
     if (style !== "ember") local.applyMatrix4(mat.invert());
     return { style, bone, mat, local, size, center: new V(), pivot };
   });
+  // A hidra sopra pela cabeça central. No vulcão, o jato parte da boca
+  // superior. Os demais usam a mandíbula única, quando houver.
+  const mouth =
+    nodes.find(n => n.bone.name === "skull0_jaw" || n.bone.name === "crater_jaw") ??
+    nodes.find(n => n.bone.name.endsWith("_jaw"));
   const glow = parts.filter((p) =>
     /^(light|luz|brasa|heart|lueur|chama|raio|core|iris|espírito)$/i.test(p.material.name),
   );
@@ -492,6 +497,9 @@ export function bossEffects(
   }
   return {
     animate,
+    mouthWorld(out: THREE.Vector3) {
+      return mouth?.bone.localToWorld(out.copy(mouth.local));
+    },
     visibility(alpha: number) {
       fade.value = alpha;
     },

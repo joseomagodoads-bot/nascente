@@ -152,7 +152,19 @@ export const hunts = {
 } as const;
 export const regions = Object.keys(hunts) as BiomeId[];
 export const wolf = (kind: MonsterKind) => kind === "lobo" || kind === "loboDemon";
+export type HuntBoss = (typeof hunts)[BiomeId]["kind"];
+const rituals: Record<HuntBoss, string> = {
+  galhardo: "Raízes em leque · entre pelos vãos",
+  avo: "Brejo fechado · saia pelo vão",
+  oleiro: "Fileiras de barro · cruze a brecha",
+  viuvaLago: "Gelo cruzado · saia do X",
+  colecionador: "Pegadas ocas · abandone o rastro",
+  sacristao: "Cruz do altar · fuja na diagonal",
+  fornalha: "Chuva de brasas · siga a espiral",
+};
+
 export type Move =
+  | "salvo"
   | "cut"
   | "thrust"
   | "wave"
@@ -187,7 +199,7 @@ export function plan(
   rank: Rank,
   turn: number,
   phase: number,
-  magma = false,
+  _magma = false,
 ): Plan {
   const d = MONSTERS[kind];
   const attack = (
@@ -201,11 +213,31 @@ export function plan(
     width = 0.7,
     echo = 0,
   ) => ({ move, label, wind, lock, active, recover, range, width, echo });
+  // Depois dos dois sinos, a primeira ação é o ritual exclusivo do chefe.
+  const ritual = rituals[kind as HuntBoss];
+  if (phase === 2 && turn % 4 === 3 && ritual)
+    return attack("salvo", ritual, 1.06, 0.34, 1.36, 0.98, 15);
+  if (turn % 2 === 1) {
+    switch (kind) {
+      case "galhardo":
+        return attack("wave", "Casco trovejante · pule a onda", 0.9, 0.36, 1.04, 0.9, 10);
+      case "avo":
+        return attack("bite", "Mandíbula · contorne a cabeça", 0.78, 0.24, 0.21, 0.92, 3.4, 164);
+      case "oleiro":
+        return attack("ridge", "Crista de barro · flanqueie", 0.91, 0.25, 0.23, 0.97, 9);
+      case "viuvaLago":
+        return attack("frost", "Fenda do lago · saia da linha", 0.83, 0.28, 0.25, 0.97, 12, 1.12);
+      case "colecionador":
+        return attack("blink", "Passo vazio · saia do arco", 0.92, 0.24, 0.19, 0.95, 9);
+      case "fornalha":
+        return attack("sweep", "Cauda de basalto · pule", 0.93, 0.26, 0.23, 1.07, 5.7, 240);
+    }
+  }
   switch (kind) {
     case "sacristao":
-      if (turn % 3 === 1)
+      if (turn % (phase === 2 ? 4 : 3) === 1)
         return attack("thrust", "Estocada do altar · saia de lado", 1.1, 0.73, 0.27, 1.25, 5);
-      if (turn % 3 === 2)
+      if (turn % (phase === 2 ? 4 : 3) === 2)
         return attack("wave", "Piso rachado · pule a onda", 0.95, 0, 0.78, 1.4, 7);
       return attack(
         "cut",
@@ -229,7 +261,7 @@ export function plan(
         kind === "besouro" ? 0.47 : 0.67,
         0.66,
         0.63,
-        kind === "besouro" ? 9 : 11,
+        kind === "besouro" ? 9 : 14,
         0.86,
       );
     case "ra":
@@ -237,7 +269,7 @@ export function plan(
     case "avo":
       return attack(
         "swamp",
-        phase === 2 ? "Mordida · veja a corrente" : "Mordida · atraia à margem",
+        phase === 2 ? "Mordida · saia das bolhas" : "Mordida · atraia à margem",
         1.13,
         0.29,
         0.16,
@@ -312,6 +344,6 @@ export function inLine(origin: Point, yaw: number, target: Point, reach: number,
     z = target.z - origin.z;
   const forward = -x * Math.sin(yaw) - z * Math.cos(yaw);
   return (
-    forward >= -0.1 && forward <= reach && Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw)) <= width
+    forward >= 0 && forward <= reach && Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw)) <= width
   );
 }

@@ -1,5 +1,13 @@
 # Nascente — Paths of Valdória
 
+## V2.3 · Three seals and ten lairs
+
+Ask Elsa in the castle, Ivo at the bastion and Sira at the sanctuary for clues. Follow the architecture to each hidden room. Press **V** or tap **Examinar relicário**. Each seal grants supplies once per world. All three grant four solar lanterns.
+
+Use **Caçadas** at the campfire to fight a regional boss. Move sideways after the charge locks, jump over shockwaves and watch the starting edge of a sweeping beam. Azhgorath must land the chain to pull you. Ysmir leaves a delayed ice strike where you made noise. All ten world bosses and the seven regional hunt bosses have distinct second-phase patterns.
+
+The five open arenas have a radius of 22 blocks. The bastion and sanctuary have radii of 16 and 18 blocks. Secret lairs reach 24. Fog marks the edge and the **Sair** button leaves a hunt. Existing saves keep their world version. Terrain around the arenas changes and previously placed blocks in the expanded lair protection zone can be reclaimed.
+
 ## Combat gallery
 
 Open **Testar modelos 3D** to inspect the same models and animations used in the world. Drag to rotate.

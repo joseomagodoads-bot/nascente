@@ -32,7 +32,7 @@ import { SITES } from "@/game/structures";
 import { MIN_Y, CAVE_NAME, caveLayer, MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, LIMIT, World, cellKey } from "@/game/world";
 import { CLASSES, MONSTER_KINDS, RANK_COLOR, STAGES, defOf, lootOf, mobXp, stageIndex } from "@/game/bestiary";
 import { Horde, type Mob } from "@/game/horde";
-import { capacity, distance, facing, hunts, offset, refuge, stage, type Source } from "./hunts/rules";
+import { capacity, facing, hunts, offset, refuge, stage, type Source } from "./hunts/rules";
 import type { Mode } from "./hunts/encounters";
 import type { BiomeId } from "./content";
 import { Works, type Done, type Target } from "@/game/works";
@@ -1458,6 +1458,7 @@ export class NascenteEngine {
     const t = TIERS[this.tier];
     const ultra = this.prefs.quality === "ultra";
     this.terrain.setDetail(t.detail, t.rich, t.carved, ultra);
+    this.horde.fx.boss.rich = t.rich;
     this.air.setShadow(ultra ? Math.min(4096, this.renderer.capabilities.maxTextureSize) : t.shadow);
   }
 
@@ -1651,7 +1652,7 @@ export class NascenteEngine {
     }
     this.updateBolts(dt);
     const hunt = this.horde.hunts.active;
-    if (hunt && !p.dead && (this.pendingReturn || distance(hunt.center, p) > 12)) this.leaveHunt();
+    if (hunt && !p.dead && this.pendingReturn) this.leaveHunt();
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
       this.spawnT = 1.1;
@@ -3498,7 +3499,7 @@ export class NascenteEngine {
 
     // Alvo grande pede mais distância; a queda também se afasta um pouco.
     const tall = foe ? foe.crown * foe.scale : 0;
-    const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9) + (p.dead ? 1.2 : this.horde.hunts.active ? 1.45 : 0);
+    const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9) + (p.dead ? 1.2 : this.rival >= 0 ? 1.45 : 0);
     this.camFar += (far - this.camFar) * ease(3);
     this.camSlope += (this.slopeAhead(x, y, z) - this.camSlope) * ease(2.2);
 
@@ -3677,7 +3678,7 @@ export class NascenteEngine {
       const dx = m.x - p.x;
       const dz = m.z - p.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > range) continue;
+      if (dist > range && m.id !== this.rival) continue;
       const right = -wrapAngle(Math.atan2(-dx, -dz) - this.camYaw);
       if (side !== 0 && right * side < 0.03) continue;
       if (Math.abs(right) > (side === 0 ? 1.25 : 2.2)) continue;
@@ -4031,7 +4032,7 @@ export class NascenteEngine {
     }
     const lair = this.world.lairs.find(l=>l.biome===region)!;
     // Reuse the flat biome arena, never the obsolete 112-block map coordinates.
-    const center = {x:lair.x+0.5,z:lair.z+0.5};
+    const center = { x: lair.x, z: lair.z };
     const clear = (q:{x:number;z:number}) => {
       const y = this.world.standY(q.x,q.z);
       return y!==null && !this.world.isWater(Math.floor(q.x),y,Math.floor(q.z)) ? {...q,y} : null;
@@ -4039,7 +4040,7 @@ export class NascenteEngine {
     const origin = clear(center);
     // Entrada oblíqua para o pilar de cobertura não tapar o chefe na câmera.
     const directions = [0.42,-0.42,0,1,-1,2,-2,3,-3,4];
-    const entry = origin && directions.map(i=>clear(offset(center,Math.PI+i*Math.PI/4,4.5)))
+    const entry = origin && directions.map(i=>clear(offset(center,Math.PI+i*Math.PI/4,mode === "boss" ? 8 : 4.5)))
       .find(q=>q && Math.abs(q.y-origin.y)<=1 && this.world.sees(q.x,q.y+1,q.z,origin.x,origin.y+1,origin.z));
     if (!origin || !entry) {this.say("A entrada da arena está obstruída.");return;}
     this.resetConstruction();
@@ -4105,7 +4106,7 @@ export class NascenteEngine {
   interact(id: string, destination?: string): Done {
     const source = this.nearby();
     if (!source || source.id !== id) return { ok: false, text: "Aproxime-se novamente." };
-    if (source.kind !== "gate") return this.act(() => transact(source, this.save), source.offer ? "trade" : "talk");
+    if (source.kind !== "gate") return this.act(() => transact(source, this.save, destination), source.kind === "vault" ? "loot" : source.offer ? "trade" : "talk");
     const target = GATES.find((g) => g.id === destination && g !== source)
       ?? routes(this.world, source).find((r) => r.id === destination);
     if (!target) return { ok: false, text: "Escolha outro destino." };
@@ -4162,10 +4163,11 @@ export class NascenteEngine {
     const biome = BIOMES.find((b) => b.id === biomeId) ?? BIOMES[0];
     const target = p.dead ? null : this.focusMob();
     const duel = this.horde.hunts.active;
-    const enemy = duel?.enemy ?? target;
+    const enemy = this.horde.rival() ?? target;
     const hunter = enemy && this.horde.hunts.custom(enemy) ? enemy : null;
     const action = hunter?.action;
-    const warning = enemy?.daze ? "Vulnerável · ataque agora" : action ?
+    const recovery = enemy?.boss && enemy.act && enemy.act.t >= enemy.act.wind + enemy.act.mv.act;
+    const warning = recovery ? "Guarda baixa · ataque" : enemy?.daze ? "Vulnerável · ataque agora" : action ?
       (stage(action,action.t)==="recuperar" ? "Guarda baixa · ataque" : stage(action,action.t)==="eco" ? "Eco · saia da marca" : action.label) :
       enemy?.guard && enemy.guard>=2 ? "Guarda · use golpe pesado" : enemy?.act?.mv.name ?? "";
     const skills = this.combat.doms.map((def, i) => ({

@@ -233,3 +233,25 @@ test("plantar em terra arada troca a espiga decorativa pelo cultivo sem criar um
   w.setCrop(key, false);
   assert.equal(count(), before);
 });
+
+test("os dez covis têm piso livre, seco e plano até a borda da névoa", () => {
+  for (const seed of [77, 8945]) {
+    const world = new World(seed, seed === 77);
+    for (const l of [...world.lairs, ...world.secretLairs]) {
+      const name = "biome" in l ? l.biome : l.kind;
+      const y = world.standY(l.x, l.z);
+      assert.ok(y && y >= WATER, name);
+      assert.equal(l.r, "kind" in l ? 24 : name === "trevas" ? 16 : name === "sagrado" ? 18 : 22);
+      for (let dz = -l.r; dz < l.r; dz++) for (let dx: number = -l.r; dx < l.r; dx++) {
+        if (Math.hypot(dx + 0.5, dz + 0.5) > l.r) continue;
+        const x: number = l.x + dx, z: number = l.z + dz;
+        const where = name + " " + x + "," + z;
+        assert.equal(world.standY(x, z), y, where);
+        assert.notEqual(world.cell(x, y - 1, z), M.LAVA, where);
+        assert.equal(world.isWater(x, y, z), false, where);
+        assert.equal(world.solid(x, y + 2, z), false, where);
+      }
+      world.forget(l.x, l.z, 2);
+    }
+  }
+});

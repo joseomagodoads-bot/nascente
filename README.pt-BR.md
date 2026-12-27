@@ -6,6 +6,16 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Três selos e dez covis, versão 2.3
+
+**Onde começar.** Fale com Elsa no salão do Castelo de Valdória. Ivo conhece o segredo da Bastilha e Sira, o de Elísia. As três passagens são acessíveis a pé. Observe a arquitetura e use **V** ou **Examinar relicário**. Uma resposta errada dá uma pista. Se a pilha estiver cheia, libere espaço e tente de novo. Cada selo rende materiais uma vez por mundo. Os três juntos dão quatro lampiões solares.
+
+**Como lutar.** O centro dos pés define se uma marca atingiu o herói. Espere a investida ser anunciada e saia para o lado. Os projéteis dos chefes seguem a direção de lançamento. O aviso dos feixes indica onde começa a varredura. No Eclipse, procure o círculo dourado. Ao ouvir Ysmir, pare ou saia da marca de gelo. A corrente de Azhgorath só puxa depois de causar dano. Uma esquiva rompe o vínculo.
+
+**Espaço para recuar.** O raio é de 22 blocos nas cinco clareiras, 16 na Bastilha, 18 em Elísia e 24 nos covis secretos. A névoa marca o limite. Em uma caçada, use **Sair** para voltar à fogueira. O início da segunda fase traz dez novos padrões no mundo e sete nas caçadas. Para testar na fogueira, selecione **Caçadas** e escolha um chefe regional.
+
+A edição mantém a versão dos saves e atualiza o relevo perto dos covis. Blocos já colocados nas novas faixas protegidas dos covis podem ser recolhidos. Mantenha o HTML no mesmo caminho e use o mesmo perfil de navegador para acessar os mundos anteriores.
+
 ## Galeria de combate
 
 Use **Testar modelos 3D** para inspecionar as peças de cada modelo. Arraste para girar a câmera. A galeria usa os mesmos modelos e animações da partida.

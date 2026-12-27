@@ -439,7 +439,8 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
     if (h <= low || h >= high || pad[p + h * PP] || !pad[p + (h - 1) * PP]) continue;
     // A lavoura do jogador tem estágio e geometria próprios. O trigo decorativo só nasce na fazenda natural.
     const groundKey = cellKey(x0 + x, h - 1, z0 + z);
-    if (world.placed.has(groundKey) || world.crops.has(groundKey)) continue;
+    // Cristais e tufos decorativos não podem cobrir as marcas de combate.
+    if (world.placed.has(groundKey) || world.crops.has(groundKey) || world.inArena(x0 + x + 0.5, z0 + z + 0.5)) continue;
     const shade = h >= sky[p] ? 1 : 0.6;
     decorate(world, x0 + x, h, z0 + z, pad[p + (h - 1) * PP], c.bio[x + z * CHUNK], shade, (k) => tint(x0 + x + 0.5, z0 + z + 0.5, k));
   }

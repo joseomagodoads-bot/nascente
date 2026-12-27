@@ -226,6 +226,7 @@ function instance(resource: Resource) {
   return {
     group,
     effectsVisible: effects.visibility,
+    mouthWorld: effects.mouthWorld,
     height: spec.height,
     width: (size.x + 2 * Math.abs(center.x)) * scale,
     depth: (size.z + 2 * Math.abs(center.z)) * scale,

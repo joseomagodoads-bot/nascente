@@ -207,6 +207,9 @@ export type PoseState = {
   flying: boolean;
   /** Notou o alvo: postura de luta. */
   alert: boolean;
+  boss?: boolean;
+  /** Tempo até o impacto desta parte do combo. */
+  until?: number;
   anim: Anim | null;
   /** Quanto armou e quanto bateu, 0 a 1. */
   wind: number;
@@ -280,11 +283,78 @@ function apply(rig: MonsterRig, pose: Pose, k: number, squash: { v: number }) {
   }
 }
 
+/** O peito conduz o golpe. As pontas das asas, do manto e da cauda
+ * continuam o movimento depois do contato. Não desloca a origem da colisão. */
+function followThrough(rig: MonsterRig, s: PoseState) {
+  const { tags, look } = rig;
+  const body = tags.get("body")![0];
+  const { hit, wind, since, anim } = s;
+  const side = anim === "corteE" ? -1 : 1;
+  const force = hit * Math.exp(-since * 6);
+  const recoil = force * Math.sin(since * 22);
+  const attack = anim === "corteD" || anim === "corteE" || anim === "varrida" || anim === "garra";
+  if (attack) {
+    body.tz += side * (wind * 0.09 - force * 0.15);
+    push(tags.get("chest"), 0.12, 0.34 * side, 0, recoil);
+    push(tags.get("head"), -0.05, -0.23 * side, 0, recoil);
+    push(tags.get("weapon"), 0.32, 0, 0.19 * side, recoil);
+    push(tags.get("foreR"), -0.22, 0, 0.15, wind);
+  } else if (anim === "pancada" || anim === "cutelo" || anim === "crava") {
+    body.my += 0.055 * wind - 0.08 * recoil;
+    push(tags.get("weapon"), -0.35, 0, 0, recoil);
+    push(tags.get("chest"), 0.15, 0, 0, recoil);
+    push(tags.get("neck"), -0.31, 0, 0, recoil);
+    for (const key of ["floatL", "floatR"]) {
+      const hand = tags.get(key)?.[0];
+      if (hand) hand.my -= 0.36 * recoil;
+    }
+  } else if (anim === "investida") {
+    // O galope normal cessa ao entrar na pose. Aqui os cascos continuam
+    // alternando sob o peito enquanto a investida percorre o chão.
+    const stride = s.phase * 0.82;
+    const run = hit * Math.min(1, s.speed / 4);
+    for (const [i, leg] of ["FL", "FR", "BL", "BR"].entries()) {
+      const u = stride + (i > 1 ? Math.PI : 0) + (i % 2) * 0.72;
+      push(tags.get("leg" + leg), -0.61 * Math.sin(u), 0, 0, run);
+      push(tags.get("shin" + leg), 0.78 * Math.max(0, Math.cos(u)), 0, 0, run);
+    }
+    body.my += 0.11 * Math.max(0, Math.sin(stride)) * run;
+    push(tags.get("neck"), -0.11 * Math.cos(stride), 0, 0, run);
+  } else if (look.a === "hidra") {
+    for (const [i, neck] of ["neckA", "neckB", "neckC"].entries()) {
+      const wave = Math.sin(since * 13 - i * 1.1);
+      push(tags.get(neck), 0.24 * wave, 0.09 * Math.cos(i * 3 + since * 9), 0, force);
+    }
+  }
+
+  for (const [name, sign] of [["L", 1], ["R", -1]] as const) {
+    tags.get("wing" + name)?.forEach((j, i) => {
+      j.tz += sign * (0.16 * wind - 0.4 * Math.sin(since * 16 - i * 0.66) * force);
+    });
+    tags.get("tip" + name)?.forEach((j, i) => {
+      j.tz -= sign * 0.52 * Math.sin(since * 16 - i * 0.66 - 0.84) * force;
+    });
+  }
+  tags.get("cape")?.forEach((j, i) => {
+    j.ty -= side * 0.18 * Math.sin(since * 18 - i * 0.75) * force;
+  });
+  tags.get("tail")?.forEach((j, i) => {
+    j.ty -= side * 0.14 * Math.sin(since * 16 - i * 0.86) * force;
+  });
+}
+
 const sq = { v: 0 };
 
 /** Posa o monstro. O motor já pôs `group` no lugar e virado para o lado certo. */
 export function poseMonster(rig: MonsterRig, s: PoseState) {
   const { look, tags } = rig;
+  // Antecipar a aceleração do braço pelo atraso das juntas. Assim o golpe
+  // chega à marca no instante do dano, inclusive entre os cortes de um combo.
+  if (s.boss && s.anim && s.until !== undefined && s.until < 0.12 && s.since < 0.09) {
+    const u = Math.min(1, 1 - s.until / 0.12);
+    const swing = u * u * (3 - 2 * u);
+    s = { ...s, wind: s.wind * (1 - swing), hit: Math.max(s.hit, swing) };
+  }
   const { t, id } = s;
   for (const j of rig.joints) j.tx = j.ty = j.tz = j.mx = j.my = j.mz = 0;
   sq.v = 0;
@@ -501,6 +571,7 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
     const [wind, hit] = POSES[s.anim];
     apply(rig, wind, s.wind, sq);
     apply(rig, hit, s.hit, sq);
+    if (s.boss) followThrough(rig, s);
     // Treme no fim de armar: é o último aviso.
     if (s.wind > 0.7) {
       const q = (s.wind - 0.7) * 0.1;

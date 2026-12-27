@@ -226,3 +226,211 @@ test("um covil sem modelo não acorda um inimigo invisível", async (t) => {
   assert.equal(h.mobs.length, 0);
   assert.equal(h.bossHud(), null);
 });
+
+const { BOSSES, SECRET_BOSSES, BOSS_BY_KIND } = await import("./bestiary.ts");
+const { Zs } = await import("./zone-shape.ts");
+const { bossShelters, formation } = await import("./battlefield.ts");
+
+function duel(boss = BOSSES.floresta) {
+  const a = arena();
+  const { h, add, stage, hero, damage } = a;
+  const mob = add();
+  mob.boss = mob.def = boss;
+  mob.kind = boss.kind;
+  mob.scale = boss.scale;
+  mob.crown = 1.8;
+  mob.name = boss.name;
+  mob.hp = mob.max = boss.hp;
+  mob.rank = boss.rank;
+  mob.skillCd = boss.skills.map(() => 0);
+  const center = { x: mob.x, z: mob.z, r: 22, boss };
+  h["fight"] = { boss: mob, lair: center, y: 1 };
+  stage.hurtHero = (...hit) => {
+    if (hero.rollT > 0) return;
+    hero.hp -= hit[0];
+    damage.push(hit);
+  };
+  const play = (frames: number) => {
+    for (let i = 0; i < frames; i++) {
+      const dt = 1 / 60;
+      if (mob.act) h["runAct"](mob, dt);
+      h["stepBody"](mob, dt);
+      if (mob.pullT > 0) h["drain"](mob, dt);
+      if (mob.gazeT > 0) h["watch"](mob, dt);
+      h["stepZones"](dt);
+      h["stepShots"](dt);
+    }
+  };
+  return { ...a, mob, center, play };
+}
+
+test("o aviso da investida coincide com a trajetória e permite sair para o lado", () => {
+  for (const moved of [false, true]) {
+    const { h, hero, mob, play, hits } = duel();
+    h["start"](mob, mob.def.skills.find(s => s.name === "Carga do Rei")!, false);
+    play(34);
+    const line = h["zones"][0];
+    assert.equal(line.yaw, 0);
+    assert.equal(line.w, 4);
+    if (moved) hero.x += 2.05;
+    play(80);
+    assert.equal(mob.x, 0.5);
+    assert.ok(Math.abs(mob.z + 12.5) < 0.001);
+    assert.equal(hits(), moved ? 0 : 1);
+    h.dispose();
+  }
+});
+
+test("bolas de sombra não corrigem a mira no lançamento nem perseguem uma esquiva", () => {
+  for (const moved of [false, true]) {
+    const { h, hero, mob, play, hits } = duel(BOSSES.trevas);
+    h["start"](mob, mob.def.skills.find(s => s.name === "Olhos no Escuro")!, false);
+    play(30);
+    if (moved) hero.x += 2.8;
+    play(20);
+    const shot = h["shots"][2];
+    assert.ok(shot.alive);
+    assert.ok(Math.abs(shot.vx) < 0.001);
+    assert.equal(shot.homing, 0);
+    play(100);
+    assert.equal(hits(), moved ? 0 : 1);
+    h.dispose();
+  }
+});
+
+test("a linha da corrente exige contato e rolar rompe o puxão", () => {
+  for (const outcome of ["hit", "dodge", "miss", "wall"]) {
+    const { h, stage, hero, mob, play } = duel(SECRET_BOSSES.demonio);
+    h["start"](mob, mob.def.skills.find(s => s.name === "Corrente de Língua")!, false);
+    play(25);
+    if (outcome === "miss") hero.x += 1.1;
+    if (outcome === "dodge") hero.rollT = 0.3;
+    if (outcome === "wall") stage.world.solid = (_x,y,z) => y <= 0 || z === -3;
+    play(30);
+    assert.equal(mob.pullT > 0, outcome === "hit", outcome);
+    if (outcome === "hit") {
+      hero.rollT = 0.1;
+      play(1);
+      assert.equal(mob.pullT, 0);
+    }
+    h.dispose();
+  }
+});
+
+test("o feixe começa no lado anunciado e percorre o arco mesmo se o alvo voltar", () => {
+  const { h, mob, hero, play } = duel(BOSSES.deserto);
+  h["start"](mob, mob.def.skills.find(s => s.name === "Olho do Faraó")!, false);
+  play(55);
+  const start = h["zones"][0].yaw;
+  assert.ok(Math.abs(start + 1.2) < 0.01);
+  hero.x += 4;
+  play(18);
+  const beam = h["zones"].find(z => z.tick)!;
+  assert.ok(Math.abs(beam.yaw - start) < 0.05);
+  hero.x -= 8;
+  play(66);
+  assert.ok(Math.abs(beam.yaw) < 0.05);
+  h.dispose();
+});
+
+test("o olhar de Ysmir avisa antes do dano e não acompanha quem saiu da marca", () => {
+  const { h, mob, stage, play, hero, hits } = duel(SECRET_BOSSES.gelo);
+  h["fire"](mob, { k: "gaze", t: 2, m: 0.5 }, null, false);
+  play(35);
+  assert.equal(h["zones"].length, 0);
+  stage.noise = () => 1;
+  play(2);
+  assert.equal(hits(), 0);
+  assert.equal(h["zones"][0].x, hero.x);
+  hero.x += 3;
+  stage.noise = () => 0;
+  play(65);
+  assert.equal(hits(), 0);
+  h.dispose();
+});
+
+test("a borda visível do golpe não ganha colisão extra nas costas e nas laterais", () => {
+  const { h, mob } = duel();
+  const cone = h["zone"](mob, {shape: Zs.Cone, r: 4, arc: Math.PI / 2, delay: 0, dmg: 1});
+  assert.equal(h["inside"](cone, mob.x, 1, mob.z + 0.55, 0.35), false);
+  assert.equal(h["inside"](cone, mob.x, 1, mob.z - 4.02, 0.35), false);
+  assert.equal(h["inside"](cone, mob.x, 1, mob.z - 3.98, 0.35), true);
+  const line = h["zone"](mob, {shape: Zs.Line, r: 12, w: 2, delay: 0, dmg: 1});
+  assert.equal(h["inside"](line, mob.x + 1.02, 1, mob.z - 5, 0.35), false);
+  h.dispose();
+});
+
+test("o eclipse sempre oferece distância de fuga real até o primeiro abrigo", () => {
+  const center = { x: 10, z: 30, r: 24 };
+  for (let a = 0; a < Math.PI * 2; a += 0.1) for (const d of [0, 8, 17, 23.4]) {
+    const hero = { x: center.x + d * Math.sin(a), z: center.z + d * Math.cos(a) };
+    const boss = { x: hero.x - Math.sin(a) * 3, z: hero.z - Math.cos(a) * 3, scale: 3.8 };
+    const spots = bossShelters(center, boss, hero, 2.8, 3, 2.4, () => 0.33);
+    assert.equal(spots.length, 3);
+    assert.ok(Math.hypot(spots[0].x - hero.x, spots[0].z - hero.z) <= 7.41);
+    for (const q of spots) assert.ok(Math.hypot(q.x - center.x, q.z - center.z) + q.r < center.r);
+  }
+});
+
+test("dez sequências distintas de segunda fase deixam rotas de fuga a pé", () => {
+  const shapes = new Set<string>();
+  for (const boss of Object.values(BOSS_BY_KIND)) {
+    const radius = boss.secret ? 24 : boss.biome === "trevas" ? 16 : boss.biome === "sagrado" ? 18 : 22;
+    const center = { x: 0, z: 0, r: radius };
+    const mv = boss.skills.find(s => s.fx.some(([, f]) => f.k === "formation"));
+    assert.equal(mv?.phase, 2, boss.name);
+    for (const d of [0, radius - 0.6]) {
+      const target = { x: 0, z: -d };
+      const points = formation(boss.kind, center, target, 0, true);
+      assert.ok(points.length > 0, boss.name);
+      if (d === 0) shapes.add(JSON.stringify(points));
+      assert.ok(points.every(q => q.delay > 0.9 && Math.hypot(q.x, q.z) < radius));
+      // 250 ms de reação, 4,8 blocos por segundo e nenhuma invulnerabilidade.
+      const escapes = Array.from({ length: 64 }, (_, i) => {
+        const yaw = i * Math.PI / 32;
+        return points.every(q => {
+          const walked = Math.min(8, (q.delay - 0.25) * 4.8);
+          const x = Math.sin(yaw) * walked;
+          const z = target.z + Math.cos(yaw) * walked;
+          return Math.hypot(x, z) < radius && Math.hypot(x - q.x, z - q.z) > q.r + 0.2;
+        });
+      });
+      assert.ok(escapes.some(Boolean), boss.name + " · " + d);
+    }
+  }
+  assert.equal(shapes.size, 10);
+});
+
+test("a segunda forma de cada chefe abre com a sequência própria e entra em recarga", () => {
+  for (const boss of Object.values(BOSS_BY_KIND)) {
+    const { h, mob, play } = duel(boss);
+    h["shiftForm"](mob);
+    play(160);
+    assert.equal(mob.act, null);
+    const next = h["choose"](mob, 7, 10, 5, false)!;
+    assert.equal(next.mv.fx[0][1].k, "formation", boss.name);
+    assert.ok(mob.skillCd[mob.def.skills.indexOf(next.mv)] > 0);
+    h["start"](mob, next.mv, false);
+    play(50);
+    const marks = h["zones"].filter(z => z.shape === Zs.Disc);
+    assert.ok(marks.length > 2 && marks.every(z => z.delay > 0.5), boss.name);
+    h["cancel"](mob);
+    play(1);
+    assert.ok(marks.every(z => !h["zones"].includes(z)));
+    h.dispose();
+  }
+});
+
+test("a névoa da caçada deixa recuar mais de 12 blocos sem encerrar a sessão", () => {
+  const { h, hero, add } = arena();
+  const enemy = add();
+  h.hunts.active = { mode: "rival", region: "floresta", radius: 22, enemy, center: { x: 0, y: 1, z: 0 } };
+  hero.z = 18;
+  h.step(1/60);
+  assert.equal(hero.z, 18);
+  hero.z = 24;
+  h.step(1/60);
+  assert.ok(Math.abs(Math.hypot(hero.x, hero.z) - 21.4) < 0.001);
+  assert.equal(h.rival(), enemy);
+  h.dispose();
+});

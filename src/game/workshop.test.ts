@@ -147,3 +147,18 @@ test("a mesa de encantar usa as estantes da sala atual", (t) => {
   assert.ok(works.enchant("presteza", "picareta").ok);
   assert.equal(save.gear.charms.picareta.presteza, 2);
 });
+
+test("permite recolher obra antiga na borda ampliada sem liberar o piso do covil", (t) => {
+  const { works, world, player } = field();
+  t.after(() => works.dispose());
+  const lair = world.lairs[0];
+  const x = lair.x + 19, z = lair.z, y = world.standY(x, z)!;
+  Object.assign(player, { x: x + 1.5, y, z: z + 0.5 });
+  assert.equal(world.guard(x, z, y), "Covil");
+  world.loadEdits([{ k: cellKey(x, y, z), t: blockIndex("terra") }], []);
+  assert.ok(works.may("dig", x, y, z).ok);
+  assert.equal(world.breakCell(x, y, z), blockIndex("terra"));
+  assert.equal(world.breakCell(x, y - 1, z), null);
+  assert.equal(works.may("dig", x, y - 1, z).ok, false);
+  assert.equal(works.may("place", x, y + 1, z).ok, false);
+});

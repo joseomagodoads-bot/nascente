@@ -5,6 +5,7 @@ import { CLASSES } from "@/game/classes";
 import type { Portal } from "@/game/portals";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION, rekey } from "@/game/world";
 import { readHomestead, type Crop, type Burn } from "@/game/homestead";
+import { RELIQUARIES } from "@/game/structures";
 import { BLOCKS, blockIndex, mendSoul, type BlockId, type Soul } from "@/game/content";
 
 export const SAVE_KEY = "nascente-save-v1";
@@ -26,6 +27,7 @@ export type Save = {
   /** Seleção de estruturas por mundo. Ausência mantém o terreno dos saves anteriores. */
   landmarks?: boolean;
   dispatch?: import("@/game/crossroads").Dispatch;
+  vaults?: (keyof typeof RELIQUARIES)[];
   /** Versão do mapa em que as posições e as obras foram gravadas. */
   map?: number;
   soul: Soul;
@@ -108,6 +110,11 @@ export function unpackSave(raw: string | null, edits: string | null): Save | nul
       }
     }
     const data = parsed as Save;
+    if (data.vaults !== undefined) {
+      data.vaults = Array.isArray(data.vaults)
+        ? [...new Set(data.vaults.filter((id) => typeof id === "string" && Object.hasOwn(RELIQUARIES, id)))]
+        : [];
+    }
     const rewrite = !parsed.apart || data.map !== WORLD_VERSION;
     if (!joinEdits(data, edits)) return null;
     const soul = mendSoul(data.soul);
