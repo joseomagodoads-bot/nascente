@@ -150,6 +150,8 @@ export type Act = {
   to?: "anchor" | "foe";
   /** Animação do contragolpe. */
   clip?: string;
+  /** Golpe da ficha de onde esta cópia saiu; o desenho procura por ele. */
+  of?: Act;
 };
 
 export type Dom = {

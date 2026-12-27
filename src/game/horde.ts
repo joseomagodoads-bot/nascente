@@ -13,6 +13,7 @@ import {
 } from "@/game/bestiary";
 import type { MobFx } from "@/game/combat";
 import { HordeFx, Mark } from "@/game/horde-fx";
+import type { Spectacle } from "./spectacle";
 import { bake, clearKit, makeMonster, type MonsterRig } from "@/game/monster-kit";
 import { findPath, flankGoal, lineOfSight, openGround, perceive, retreat, temperOf, type Temper } from "@/game/monster-mind";
 import { poseMonster, type Anim } from "@/game/monster-pose";
@@ -239,6 +240,8 @@ export type Stage = {
   scene: THREE.Scene;
   save: Save;
   audio: AudioBus;
+  /** Camada de espetáculo, a mesma dos dons do herói. */
+  spectacle?: Spectacle;
   hero: {
     x: number; y: number; z: number; yaw: number; hp: number; maxHp: number; dead: boolean; level: number;
     grounded: boolean; rollT: number; striking: boolean; poseT: number; stamina: number;
@@ -327,7 +330,7 @@ export class Horde {
   private readonly dir = new THREE.Vector3();
 
   constructor(private readonly on: Stage) {
-    this.fx = new HordeFx(on.scene, on.audio);
+    this.fx = new HordeFx(on.scene, on.audio, on.spectacle);
     this.hunts = new Encounters(on, this.mobs, this.fx);
   }
 
@@ -734,6 +737,7 @@ export class Horde {
       this.on.audio.roar(1.2);
       m.act = null;
       this.start(m, SHOUT, true);
+    this.fx.show?.wake(m);
     }
   }
 
@@ -835,10 +839,11 @@ export class Horde {
     m.wait = 1e9;
     for (const s of this.shots) s.alive = false;
     for (const o of this.mobs) if (o.minion && o.alive) this.on.killMob(o, false);
+    this.fx.show?.fell(m);
     this.show({ title: "Lenda abatida", sub: m.boss.says[2], kind: "vitoria" }, 5);
     this.on.audio.triumph();
     this.on.shake(0.6);
-    this.fx.pillar(m.x, m.y, m.z, m.scale * 1.6, 14, hex, 1.8);
+    if (!this.fx.show) this.fx.pillar(m.x, m.y, m.z, m.scale * 1.6, 14, hex, 1.8);
     for (const k of Object.keys(this.ail) as Ail[]) this.ail[k] = 0;
   }
 
@@ -2040,6 +2045,7 @@ export class Horde {
         if (f.hook && !m.act?.hooked) return;
         if (!this.clearPull(m, on.hero)) return;
         m.pullT = f.t;
+        if (m.boss) this.fx.show?.pull(m, f.t);
         m.pullF = f.f;
         on.audio.breath(f.t);
         return;
@@ -2091,7 +2097,8 @@ export class Horde {
         const safe = bossShelters(l, m, on.hero, f.r, f.n, f.t);
         if (!safe.length) return;
         for (const spot of safe) this.fx.pillar(spot.x, m.y, spot.z, f.r * 1.7, 7, 0x5c5236, f.t + 0.4);
-        this.zone(m, { shape: Zs.Doom, delay: f.t, dmg: p * f.m, r: l.r, x: l.x, z: l.z, dur: 0.09, safe });
+        const doom = this.zone(m, { shape: Zs.Doom, delay: f.t, dmg: p * f.m, r: l.r, x: l.x, z: l.z, dur: 0.09, safe });
+        this.fx.show?.doom(m, doom);
         this.show({ title: m.act?.mv.name ?? "", sub: "Corra para a luz.", kind: "forma" }, f.t);
         on.audio.warn();
         return;
@@ -2305,6 +2312,7 @@ export class Horde {
     const hex = ELEMENTS[z.el].color;
     const big = m.boss ? 1.6 : 1;
     if (m.boss) this.fx.boss.impact(m, z);
+    this.fx.show?.land(m, z);
     if (z.ahead === -1) {
       m.sink = 0;
       this.on.shake(m.boss ? 0.45 : 0.2);
@@ -2318,7 +2326,7 @@ export class Horde {
         const q = z.z + Math.cos(a) * d;
         if (z.safe!.some((s) => Math.hypot(x - s.x, q - s.z) < s.r + 0.9)) continue;
         if (z.el === "gelo") this.fx.erupt(x, y, q, 1.4, hex, 2.4);
-        else this.fx.pillar(x, y, q, 2.4, 13, hex, 0.55);
+        else if (!this.fx.show) this.fx.pillar(x, y, q, 2.4, 13, hex, 0.55);
         this.fx.bursts.emit(x, y + 0.3, q, { n: 4, color: hex, size: 0.45, speed: 3, up: 4, life: 0.8, spread: 0.8 });
       }
       this.on.audio.boom(0.5);
@@ -2331,7 +2339,7 @@ export class Horde {
       }
     } else if (z.shape === Zs.Disc && !z.puddle && z.show > 0) {
       if (z.el === "gelo" || z.el === "terra" || z.el === "sombra" || z.el === "veneno") this.fx.erupt(z.x, z.y, z.z, z.r, z.el === "terra" ? 0x8a6a48 : hex, 0.9 + z.r * 0.35);
-      if (z.el === "luz" || z.el === "raio" || z.el === "fogo" || z.el === "sangue") this.fx.pillar(z.x, z.y, z.z, z.r * 1.3, z.el === "luz" || z.el === "raio" ? 11 : 3.4, hex, 0.42);
+      if (!this.fx.show && (z.el === "luz" || z.el === "raio" || z.el === "fogo" || z.el === "sangue")) this.fx.pillar(z.x, z.y, z.z, z.r * 1.3, z.el === "luz" || z.el === "raio" ? 11 : 3.4, hex, 0.42);
       this.fx.bursts.emit(z.x, z.y + 0.15, z.z, { n: Math.round(8 + z.r * 4), color: hex, size: 0.26 * big, speed: 2 + z.r, up: 2.4, life: 0.55, spread: z.r * 0.5 });
       if (z.loud) {
         this.on.audio.boom(m.boss ? 0.9 : 1.3);
@@ -2360,6 +2368,7 @@ export class Horde {
     const m = z.owner;
     const hex = ELEMENTS[z.el].color;
     const y = m.y + m.alt + m.crown * m.scale * (m.boss ? 0.5 : 0.6);
+    if (Math.floor(z.live / 0.09) !== Math.floor((z.live - dt) / 0.09)) this.fx.show?.spray(m, z, y);
     if (z.shape === Zs.Line) {
       if (Math.floor(z.live / 0.045) !== Math.floor((z.live - dt) / 0.045)) {
         const drop = Math.max(-0.9, (z.y + 0.7 - y) / z.r);
@@ -2603,10 +2612,11 @@ export class Horde {
     m.scale = m.def.scale * (last ? 1.14 : 1.07);
     m.skillCd = m.skillCd.map((v, i) => (m.def.skills[i].phase === stage ? 0 : Math.max(v, 2)));
     this.start(m, FORM, true);
+    this.fx.show?.form(m, last);
     this.show(last ? { title: m.boss!.secret!.form, sub: m.boss!.secret!.say, kind: "forma" } : { title: m.boss!.form, sub: m.boss!.says[1], kind: "forma" }, 3.6);
     this.on.audio.roar(0.42);
     const hex = ELEMENTS[m.def.el].color;
-    this.fx.pillar(m.x, m.y, m.z, m.scale * 1.8, 16, hex, 1.6);
+    if (!this.fx.show) this.fx.pillar(m.x, m.y, m.z, m.scale * 1.8, 16, hex, 1.6);
     this.fx.bursts.emit(m.x, m.y + 1, m.z, { n: 80, color: hex, size: 0.45, speed: 6, up: 4, life: 1.4, spread: m.scale * 0.5 });
   }
 
@@ -2636,7 +2646,11 @@ export class Horde {
     this.fx.begin();
     const duel = this.hunts.active;
     if (duel && this.hunts.custom(duel.enemy)) this.fx.boss.hunt(duel.enemy, duel.region, this.t);
-    if (this.fight) this.fx.boss.world(this.fight.boss, this.t);
+    if (duel && this.hunts.custom(duel.enemy)) this.fx.show?.hunt(duel.enemy, duel.region, this.t);
+    if (this.fight) {
+      this.fx.boss.world(this.fight.boss, this.t);
+      this.fx.show?.frame(this.fight.boss);
+    }
     for (const z of this.zones) this.drawZone(z);
     for (const m of this.mobs) {
       if (!m.alive) continue;

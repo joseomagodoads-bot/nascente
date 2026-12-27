@@ -193,7 +193,7 @@ export function bossEffects(
     const mesh = points ? new THREE.Points(geo, material) : new THREE.Mesh(geo, material);
     mesh.name = points ? "Fagulhas" : "Rastros";
     mesh.frustumCulled = false;
-    mesh.renderOrder = 3;
+    mesh.renderOrder = 11;
     body.add(mesh);
     geo.setDrawRange(0, 0);
     let cursor = 0;

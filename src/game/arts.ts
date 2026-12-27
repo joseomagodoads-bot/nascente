@@ -13,7 +13,7 @@ import { haloAt, type Live } from "@/game/vfx";
  */
 
 export type Src = { power: number; dom: boolean; ult: boolean; hue: number; fx: number; fz: number; pitch?: number; ax: number; ay?: number; az: number; target?: number; aimed: boolean; echo?: boolean; charged?: boolean };
-export type Hit = { basic?: boolean; first?: boolean; ranged?: boolean; st?: Act["st"]; t?: number; knock?: number; heal?: number; k?: string; label?: string; up?: number; stT?: number };
+export type Hit = { basic?: boolean; first?: boolean; ranged?: boolean; st?: Act["st"]; t?: number; knock?: number; heal?: number; k?: string; label?: string; up?: number; stT?: number; hue?: number };
 type Spot = { x: number; z: number };
 
 /** O que `Combat` empresta. */
@@ -301,6 +301,7 @@ export class Arts {
       case "meteor":
         this.c.after(t, () => {
           for (const m of this.c.inside(cx, cz, a.r ?? 3, -1, fx, fz)) this.c.strike(m, src, a.m ?? 2, { ...a, t: a.stT, k: "pillar" }, m.x - cx, m.z - cz);
+          vfx.land(a, cx, cy, cz, a.r ?? 3, Math.atan2(-fx, -fz), src.hue, h.hero());
           vfx.ring(cx, cy, cz, (a.r ?? 3) * 1.1, hue, 0.55);
           vfx.crack(cx, cy, cz, (a.r ?? 3) * 0.95, hue);
           vfx.flash(cx, cy, cz, hue, 1.6);

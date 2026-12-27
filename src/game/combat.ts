@@ -12,6 +12,7 @@ import type { Mob } from "@/game/horde";
 import type { Arm } from "@/game/gear";
 import type { Hero } from "@/game/hero";
 import { raceById, type RaceDef } from "@/game/races";
+import { palette } from "@/game/spectacle";
 import type { Shot, Vfx } from "@/game/vfx";
 
 /** O que o combate lê e escreve no herói. */
@@ -103,6 +104,8 @@ export class Combat {
   /** Fração já tocada do dom em curso, para o motor não cortar no meio. */
   run: Run | null = null;
   private buffs: Buff[] = [];
+  /** Quando cada alvo recebeu a última estrela de acerto. */
+  private readonly starred = new WeakMap<Mob, number>();
   private bolts: Bolt[] = [];
   private zones: Zone[] = [];
   private later: Later[] = [];
@@ -419,6 +422,7 @@ export class Combat {
     this.run = { acts: dom.acts, next: 0, src };
     // O fio e a lança ficam mais tempo no chão que o embalo de um corte.
     if (dom.next) this.stages = { i, stage: 0, t: dom.dur + (dom.acts.some((a) => a.k === "anchor" || a.plant) ? 4 : 1.6), src };
+    vfx.windup(id, ult, dom.dur, p.x, p.y, p.z);
     if (this.cls.school === "magic" || ult) vfx.sigil(p.x, p.y, p.z, ult ? 2.3 : 1.25, this.cls.hue, dom.dur * (ult ? 0.95 : 0.8), SEALS[id]);
     if (ult) {
       vfx.flash(p.x, p.y, p.z, this.cls.hue, 1.3);
@@ -480,6 +484,7 @@ export class Combat {
     const cy = this.h.floor(cx, cz, p.y);
     const hue = a.hue ?? src.hue;
     if (a.k !== "zone" && a.k !== "beam") vfx.act(a, { x: ox, y: oy, z: oz, pitch: src.pitch, getPitch: a.k === "breath" ? () => src.pitch ?? 0 : undefined, yaw: Math.atan2(-fx, -fz), hue: src.hue, hero: this.h.hero(), ax: area ? cx : undefined, az: area ? cz : undefined, floor: (x, z) => this.h.floor(x, z, p.y), flip: this.flip });
+    else vfx.cue(a, { x: ox, y: oy, z: oz, cx, cy, cz, yaw: Math.atan2(-fx, -fz), hue: src.hue, hero: this.h.hero() });
     if (src.ult && m > 1) this.h.shake(0.34);
     switch (a.k) {
       case "cut": {
@@ -590,6 +595,7 @@ export class Combat {
                 vfx.flash(bx, by, bz, hue, 0.8);
                 this.h.shake(0.08);
               }
+              vfx.show.blast(bx, by, bz, r, palette(hue), { k: a.boom ? 0.4 : 0, web: !!a.boom, rock: !!a.boom, smoke: !!a.boom });
               vfx.bursts.emit(bx, by + 0.15, bz, { n: a.boom ? 12 : 4, color: hue, size: 0.18, speed: r * 1.8, up: 1.8, life: 0.4, spread: 0.2 });
               for (const o of this.inside(bx, bz, r, -1, 0, 1)) this.strike(o, src, m, { ...a, k: "nova" }, o.x - bx, o.z - bz);
             });
@@ -764,6 +770,12 @@ export class Combat {
     const dealt = this.h.hurtMob(m, src.power * k, kx, kz, o.basic, src.charged);
     if (dealt <= 0) return 0;
     this.arts.felt(m, dealt);
+    // Golpe que bate várias vezes por segundo não precisa de uma estrela por batida.
+    const now = this.h.vfx.show.now;
+    if (now - (this.starred.get(m) ?? -1) > 0.07) {
+      this.starred.set(m, now);
+      this.h.vfx.hit(m.x, m.y + m.alt + m.crown * m.scale * 0.55, m.z, o.hue ?? this.cls.hue, (crit ? 1.8 : o.basic ? 0.8 : 1.7) * Math.min(1.6, 0.8 + m.scale * 0.2), kx, kz);
+    }
     if (o.up && m.alive) this.arts.toss(m, o.up, src);
     if (o.basic && o.first) this.arts.struck(m);
     if (crit) this.h.floatAt(m.x, m.y + m.alt + m.crown * m.scale + 0.35, m.z, "crítico", "#ffd06a");
@@ -1058,6 +1070,7 @@ export class Combat {
     vfx.ring(b.x, y, b.z, r, hue, 0.4);
     vfx.flash(b.x, y, b.z, hue, r > 2 ? 1 : 0.5);
     vfx.bursts.emit(b.x, y + 0.3, b.z, { n: r > 2 ? 18 : 8, color: hue, size: 0.26, speed: r * 2, up: 2.2, life: 0.5, spread: 0.3 });
+    vfx.show.blast(b.x, y, b.z, r, palette(hue), { k: r > 2 ? 0.7 : 0.2, web: r > 2 });
     if (r > 2) this.h.shake(0.12);
     let n = 0;
     for (const m of this.h.mobs) {

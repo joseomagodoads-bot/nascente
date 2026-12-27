@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import type { AudioBus } from "./audio";
 import { BossFx } from "./boss-fx";
+import { BossShow } from "./boss-show";
+import type { Spectacle } from "./spectacle";
 import { CROWD_SHADOW } from "@/game/sculpt";
 import { Bursts } from "@/game/atmosphere";
 
@@ -32,6 +34,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 export class HordeFx {
   readonly bursts: Bursts;
   readonly boss: BossFx;
+  readonly show: BossShow | null;
   private readonly marks: THREE.InstancedMesh;
   private readonly shape: THREE.InstancedBufferAttribute;
   private readonly tint: THREE.InstancedBufferAttribute;
@@ -55,7 +58,8 @@ export class HordeFx {
   private readonly s = new THREE.Vector3();
   private readonly c = new THREE.Color();
 
-  constructor(private readonly scene: THREE.Scene, audio?: AudioBus) {
+  constructor(private readonly scene: THREE.Scene, audio?: AudioBus, spectacle?: Spectacle) {
+    this.show = spectacle ? new BossShow(spectacle) : null;
     this.boss = new BossFx(scene, audio);
     this.bursts = new Bursts(scene, 340);
 
@@ -135,7 +139,7 @@ export class HordeFx {
           #include <colorspace_fragment>
         }`,
     });
-    this.marks = this.mesh(plane, this.markMat, MARKS, 3);
+    this.marks = this.mesh(plane, this.markMat, MARKS, 10);
 
     const cone = new THREE.ConeGeometry(0.5, 1, 5).translate(0, 0.5, 0);
     this.spikes = this.mesh(cone, new THREE.MeshLambertMaterial({ flatShading: true }), SPIKES, 0);
@@ -148,12 +152,12 @@ export class HordeFx {
     const fade = new Float32Array(tube.attributes.position.count * 3);
     for (let i = 0; i < fade.length; i++) fade[i] = Math.pow(1 - tube.attributes.position.getY(Math.floor(i / 3)), 2.6) * 1.8;
     tube.setAttribute("color", new THREE.BufferAttribute(fade, 3));
-    this.pillars = this.mesh(tube, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), PILLARS, 5);
+    this.pillars = this.mesh(tube, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), PILLARS, 11);
     for (let i = 0; i < PILLARS; i++) this.pillars.setColorAt(i, this.c.set(0));
 
     const orb = new THREE.IcosahedronGeometry(0.5, 1);
     this.shots = this.mesh(orb, new THREE.MeshBasicMaterial(), SHOTS, 0);
-    this.halos = this.mesh(orb, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false }), SHOTS, 5);
+    this.halos = this.mesh(orb, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false }), SHOTS, 11);
     for (let i = 0; i < SHOTS; i++) {
       this.shots.setColorAt(i, this.c.set(0xffffff));
       this.halos.setColorAt(i, this.c.set(0xffffff));
@@ -186,7 +190,7 @@ export class HordeFx {
     });
     this.wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 108, 1, true).translate(0, 0.5, 0), this.wallMat);
     this.wall.visible = false;
-    this.wall.renderOrder = 4;
+    this.wall.renderOrder = 10;
     scene.add(this.wall);
   }
 

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { classById, domsOf, type Dom } from "@/game/classes";
+import { classById, domsOf, type Act, type Dom } from "@/game/classes";
 import type { Soul } from "@/game/content";
 import { prepareHD } from "./hd-model";
 import { loadPrefs } from "./prefs";
@@ -244,6 +244,7 @@ export class Stage {
   private start(dom: Dom) {
     this.queue = (dom.next ?? []).map((n) => ({ ...dom, ...n, next: undefined }));
     this.show = { dom, t: 0, next: 0 };
+    if (dom.name && this.soul) this.vfx.windup(this.soul.cls, dom.id.endsWith("U"), dom.dur, 0, this.y, 0);
     this.face(false);
     this.yaw = Math.max(-0.7, Math.min(1, Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw))));
   }
@@ -261,7 +262,7 @@ export class Stage {
       while (s.next < s.dom.acts.length && s.dom.acts[s.next].at <= u) {
         const a = s.dom.acts[s.next++];
         // O alcance encolhe para caber no palco.
-        const fit = { ...a, r: a.r ? Math.min(2.6, a.r) : undefined, d: a.d ? Math.sign(a.d) * Math.min(1.9, Math.abs(a.d)) : undefined };
+        const fit: Act = { ...a, of: a, r: a.r ? Math.min(2.6, a.r) : undefined, d: a.d ? Math.sign(a.d) * Math.min(1.9, Math.abs(a.d)) : undefined };
         this.vfx.act(fit, { x: g.position.x, y: this.y, z: g.position.z, yaw: this.yaw + Math.PI, hue: classById(this.soul!.cls).hue, hero, solo: true });
         if (a.k === "leap") this.hop = { v: (a.v ?? 7) * 0.62, y: 0 };
         if (a.k === "dash" || a.k === "blink") this.dash = { v: 9 * Math.sign(a.d ?? 1), left: 0.14 };
