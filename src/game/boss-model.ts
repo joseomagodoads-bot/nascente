@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { gunzipSync } from "three/addons/libs/fflate.module.js";
+import { bossEffects } from "./boss-effects";
 import { BOSS_BY_KIND } from "./bestiary";
 import { MONSTERS } from "./hunts/rules";
 
@@ -210,6 +211,7 @@ function instance(resource: Resource) {
     skeletons.add(node.skeleton);
     base.push(node.material.emissive.clone());
   });
+  const effects = bossEffects(body, spec.kind, spec.veil, meshes);
   const mixer = new THREE.AnimationMixer(body);
   const idle = mixer.clipAction(resource.idle).play();
   const strike = mixer.clipAction(resource.attack).setLoop(THREE.LoopOnce, 1).play();
@@ -223,6 +225,7 @@ function instance(resource: Resource) {
   const black = new THREE.Color(0);
   return {
     group,
+    effectsVisible: effects.visibility,
     height: spec.height,
     width: (size.x + 2 * Math.abs(center.x)) * scale,
     depth: (size.z + 2 * Math.abs(center.z)) * scale,
@@ -242,6 +245,7 @@ function instance(resource: Resource) {
         leg.rest.copy(leg.bone.quaternion);
         leg.bone.rotateX(step * leg.side * 0.36 * (1 - strike.weight));
       }
+      effects.animate(dt, progress);
       body.position.y = -box.min.y * scale + Math.abs(step) * spec.height * 0.018;
     },
     light(tint: THREE.Color = black, intensity = 1) {
@@ -258,6 +262,7 @@ function instance(resource: Resource) {
       if (disposed) return;
       disposed = true;
       group.removeFromParent();
+      effects.dispose();
       mixer.stopAllAction();
       mixer.uncacheRoot(body);
       for (const mesh of meshes) mesh.material.dispose();

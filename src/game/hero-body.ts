@@ -173,6 +173,23 @@ function sculptParts(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnl
     if (cls.id === "guerreiro") wings(c);
     if (cls.outfit.extra === "sheath" || (cls.id === "bardo" && cls.outfit.extra === "scrolls")) extras(c);
   }
+  if (cls.id === "monge") {
+    for(const side of ["wristR", "wristL"] as const) {
+      const [x,y,z]=rest[side];
+      for(let i=0;i<5;i++) sc.ring([x,y+.006*i,z],[.034+i*.001,.034+i*.001,.116],
+        i%2 ? 0xa88463 : 0xc6b598,CLOTH,ID[side],[Math.PI/2+.12*Math.sin(i),.06,0]);
+    }
+  }
+  if (regaliaOnly && (cls.id==="engenheiro" || cls.id==="cronomante")) {
+    const [x,y,z]=rest.head, clock=cls.id==="cronomante";
+    const h=y-.064;
+    sc.loft([[h-.024,.083,.077,x,z],[h-.008,.074,.069,x,z],[h+.014,.07,.065,x,z]],
+      clock?0x242132:0x512d1b,LEATHER,ID.spine,{segs:28});
+    for(const d of [-1,1]) sc.ring([x,h+.012*d,z],[.074-d*.003,.069-d*.003,.028],
+      0xba8446,METAL,ID.spine,[Math.PI/2,0,0]);
+    sc.ball([x,h,z+.069],[.015,.017,.005],0xbf8d4a,METAL,ID.spine);
+    sc.ball([x,h,z+.074],[.009,.011,.005],clock?0x45709b:0x4a3025,METAL,ID.spine);
+  }
   return sc.build(true);
 }
 

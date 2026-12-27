@@ -6,6 +6,16 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Galeria de combate
+
+Use **Testar modelos 3D** para inspecionar as peças de cada modelo. Arraste para girar a câmera. A galeria usa os mesmos modelos e animações da partida.
+
+- **Heróis** mostra as 30 poses com armas e acessórios de cada classe. Selecione **Golpes** para testar a transição para o combate.
+- **Chefes** abre com `?modelos=1&aba=chefes`. Use **Ocultar efeitos** para ver as peças em movimento. Selecione **Mostrar efeitos** para conferir os rastros de espada, as descargas do ferrão e o fogo nas mandíbulas.
+- **Criaturas** abre com `?modelos=1&aba=criaturas`. Escolha uma das 68 espécies e use **Atacar** mais de uma vez para alternar os golpes disponíveis.
+
+As malhas dos chefes separam o corpo dos componentes articulados de cada espécie, como penas, caudas, tecido, armas e placas. O comando `node scripts/test-chefes.mjs` verifica as malhas, os pesos das articulações, os efeitos e o descarte de cada instância. O teste usa 33 amostras por animação. Confira a iluminação e as texturas na galeria com WebGL 2.
+
 ## Os 17 chefes
 
 Abra **Testar modelos 3D → Chefes**. Escolha pelo nome, arraste para girar, use **Ampliar** ou **Atacar**. A galeria não modifica seu mundo. Em uma partida, há sete chefes de bioma, três secretos e sete de caçada. Para entrar em uma caçada, vá à fogueira e escolha **M → Caçadas → Chefe**.

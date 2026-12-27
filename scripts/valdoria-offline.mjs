@@ -8,7 +8,7 @@ const path = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const result = await build({
   configFile: path("desktop/vite.config.mjs"),
   base: "./",
-  build: { write: false, assetsInlineLimit: 2500000 },
+  build: { write: false, assetsInlineLimit: 3350000 },
 });
 const files = (Array.isArray(result) ? result : [result]).flatMap((r) => r.output);
 const scripts = files.filter((f) => f.type === "chunk");
@@ -35,8 +35,8 @@ js = js.replace(
 if (bosses.length !== 18) throw Error("Expected all 18 boss models in the build");
 let prelude = "";
 if (split) await mkdir(path("offline"), { recursive: true });
-for (let start = 0; start < bosses.length; start += 9) {
-  const payload = JSON.stringify(bosses.slice(start, start + 9));
+for (let start = 0; start < bosses.length; start += 6) {
+  const payload = JSON.stringify(bosses.slice(start, start + 6));
   const source =
     "globalThis.nascenteBosses ??= [];\nglobalThis.nascenteBosses.splice(" +
     start +
@@ -44,7 +44,7 @@ for (let start = 0; start < bosses.length; start += 9) {
     payload +
     ");\n";
   if (split) {
-    const file = "offline/chefes-" + (start / 9 + 1) + ".js";
+    const file = "offline/chefes-" + (start / 6 + 1) + ".js";
     await writeFile(path(file), source);
     prelude += '<script src="' + file + '"></script>';
   } else {

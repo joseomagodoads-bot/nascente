@@ -1,4 +1,6 @@
+import { HeroFocus } from "./hero-focus";
 import { presetNumber, acquireHD, type PreparedHD } from "./hd-model";
+import { DISPLAY, present, type DisplayPose } from "./hero-reference";
 import { shadeCharacter } from "./character-shade";
 import * as THREE from "three";
 import { classById, type Stance } from "@/game/classes";
@@ -202,6 +204,10 @@ export class Hero {
   private string: THREE.Line | null = null;
   private lash: Lash | null = null;
   private stance: StanceDef;
+  private display?: DisplayPose;
+  private displayAmount = 0;
+  private focus?: HeroFocus;
+  private chestProp?: THREE.Mesh;
   private tool: THREE.Object3D | null = null;
   private two: boolean;
   private key: string;
@@ -240,6 +246,8 @@ export class Hero {
     this.key = got.key;
     this.weapon = got.weapon;
     this.two = got.weapon.grip2 !== null;
+    // A guarda das armas longas já define o eixo e a distância entre as duas mãos.
+    if (model && preset && !this.two) this.display = DISPLAY[soul.cls];
     if (o.ghost !== undefined) {
       for (const m of [this.material, this.steel]) {
         m.color.set(0x15131c);
@@ -295,7 +303,7 @@ export class Hero {
       return m;
     };
     if (w.hold === "chest") {
-      const m = part(w.main, bones.spine);
+      const m = this.chestProp = part(w.main, bones.spine);
       m.position.set(-0.03, 0.05, 0.16 + (this.dims.bulk - 1) * 0.06);
       m.rotation.set(-0.12, 0.05, -1.05);
       m.scale.setScalar(1.05);
@@ -327,6 +335,7 @@ export class Hero {
       this.lash = new Lash(this.steel);
       this.group.add(this.lash.mesh);
     }
+    if (model && preset && o.ghost === undefined) this.focus = new HeroFocus(cls.id, this.steel, this.armR, this.float ?? this.chestProp);
     if (model && got.body.index?.count) {
       const extra = new THREE.SkinnedMesh(got.body, this.material);
       extra.name = "Insígnias";
@@ -344,6 +353,7 @@ export class Hero {
   }
 
   dispose() {
+    this.focus?.dispose();
     this.releaseHD?.();
     this.protection.dispose();
     this.group.removeFromParent();
@@ -361,6 +371,7 @@ export class Hero {
     this.tool?.removeFromParent();
     this.tool = tool;
     for (const g of [this.armR, this.armL]) for (const o of g.children) if (o instanceof THREE.Mesh || o instanceof THREE.Line) o.visible = !tool;
+    if (this.chestProp) this.chestProp.visible = !tool;
     if (this.arrow) this.arrow.visible = !tool;
     if (this.shield) this.shield.visible = !tool;
     if (this.net) this.net.visible = !tool;
@@ -381,7 +392,7 @@ export class Hero {
     this.steel.emissive.set(color ?? 0).multiplyScalar(glow);
   }
   charge(color: number, k: number) {
-    this.steel.tint.flash.value.set(color).multiplyScalar(k);
+    this.steel.tint.flash.value.set(color).multiplyScalar(k*.55);
   }
 
   /** Ponto de onde sai a magia ou o tiro, no mundo. */
@@ -396,6 +407,10 @@ export class Hero {
     const walk = clamp(m.speed / 1.4);
     const breathe = Math.sin(m.t * 1.9);
     applyKey(out, ZERO, st.idle);
+    if (this.display && this.displayAmount > .001) {
+      applyKey(this.flinch, out, this.display.pose);
+      for (let i = 0; i < CHANNELS; i++) out[i] += (this.flinch[i] - out[i]) * this.displayAmount;
+    }
     out[CH.sx] += breathe * 0.014;
     out[CH.rx] += breathe * 0.022;
     out[CH.lx] += Math.sin(m.t * 1.9 - 0.4) * 0.024;
@@ -503,6 +518,10 @@ export class Hero {
     const d = this.dims;
     const aim = this.aim;
     const run = Math.min(1.25, m.speed / 5.6);
+    const presenting = this.display && !this.tool && !m.swim && m.grounded && !m.dead && m.roll === "none" ?
+      (1 - smooth(m.speed,.02,1.9)) * (1 - clamp(m.alert ?? 0)) : 0;
+    const blend = m.clip ? (1 - smooth(m.clip.u,0,.08) + smooth(m.clip.u,.89,1)) : 1;
+    this.displayAmount += (presenting * blend - this.displayAmount) * (this.fresh ? 1 : 1-Math.exp(-m.dt*(m.clip ? 48 : 14)));
     this.stancePose(m, this.base);
     let rate = 18;
     let spinX = 0;
@@ -610,7 +629,7 @@ export class Hero {
     b.elbowL.rotation.x = -c[CH.le];
     b.fingersR.rotation.z = -1.55 * (1 - c[CH.or]) * -1;
     b.fingersL.rotation.z = -1.55 * (1 - c[CH.ol]) * (this.float ? 0.45 : 1);
-    this.armL.rotation.x = c[CH.lx] + c[CH.le] + Math.PI - c[CH.c] - c[CH.sx];
+    this.armL.rotation.set(c[CH.lx] + c[CH.le] + Math.PI - c[CH.c] - c[CH.sx], 0, 0);
 
     // O quadril desce o que as pernas encurtam: o pé (ou o joelho) de apoio fica no chão.
     const reach = (g: number, kn: number) => {
@@ -632,7 +651,8 @@ export class Hero {
     else this.frame.position.y = -this.pivotY;
 
     // Duas mãos na arma.
-    const wantIk = this.two && !this.tool && !bare && c[CH.free] < 0.5 && !m.dead && m.roll === "none" ? 1 : 0;
+    const wantIk = (this.two || this.chestProp) && !this.tool && !bare && c[CH.free] < 0.5 && !m.dead && m.roll === "none"
+      ? (this.chestProp ? this.displayAmount : 1) : 0;
     this.ik += (wantIk - this.ik) * (this.fresh ? 1 : 1 - Math.exp(-m.dt * 16));
     // A guarda inclina a arma no plano do peito. No golpe prevalece a
     // trajetória da animação, inclusive para a ponta que desenha o rastro.
@@ -643,10 +663,15 @@ export class Hero {
       (this.stance.cant ?? 0) * guard,
       "XZY",
     );
+    if (this.display && this.displayAmount > .001) {
+      present(this.armR, b.shoulderR, b.elbowR, b.wristR, this.display.right, this.displayAmount);
+      present(this.armL, b.shoulderL, b.elbowL, b.wristL, this.display.left, this.displayAmount);
+    }
     if (this.ik > 0.02) this.reachGrip(this.ik);
 
     this.dress(m, run);
     this.offhand(m);
+    this.focus?.step(m.t, Math.sin(u*Math.PI), !this.tool && !bare && !m.dead);
     this.material.tint.time.value = this.steel.tint.time.value = m.t;
     this.fresh = false;
     if (this.lash) this.lash.step(this, m.dt, !!m.clip);
@@ -657,11 +682,17 @@ export class Hero {
     const b = this.bones;
     const d = this.dims;
     m1.identity();
-    for (const o of [b.shoulderR, b.elbowR, b.wristR, this.armR]) {
-      o.updateMatrix();
-      m1.multiply(o.matrix);
+    if (this.chestProp) {
+      this.chestProp.updateMatrix();
+      v1.set(0,.305,.063).applyMatrix4(this.chestProp.matrix);
+    } else {
+      for (const o of [b.shoulderR, b.elbowR, b.wristR, this.armR]) {
+        o.updateMatrix();
+        m1.multiply(o.matrix);
+      }
+      v1.set(0, this.weapon.grip2!, 0).applyMatrix4(m1);
     }
-    v1.set(0, this.weapon.grip2!, 0).applyMatrix4(m1).sub(b.shoulderL.position);
+    v1.sub(b.shoulderL.position);
     const up = d.upper;
     // O centro da palma fica à frente do punho. Mesma distância usada
     // pelo encaixe da arma, incluindo esse desvio no cálculo do cotovelo.
@@ -748,12 +779,16 @@ export class Hero {
     }
     if (m.t > this.blinkAt + 0.13) this.blinkAt = m.t + 1.6 + Math.random() * 3.6;
     const shut = m.dead ? m.dead.u > 0.5 : m.t > this.blinkAt;
-    b.lids.scale.y = shut ? 0.12 : 1;
+    const blink = m.dead ? Number(shut) : smooth(m.t,this.blinkAt,this.blinkAt+.045)*(1-smooth(m.t,this.blinkAt+.055,this.blinkAt+.13));
+    b.lids.scale.y = 1 - blink*.88;
   }
 
   private offhand(m: HeroMotion) {
     const b = this.bones;
     const c = this.cur;
+    for (const prop of [this.chestProp,this.shield,this.net,this.float,this.lash?.mesh]) {
+      if (prop) prop.visible = !this.tool && !this.swam;
+    }
     if (this.shield || this.net) {
       m1.identity();
       for (const o of [b.shoulderL, b.elbowL, b.wristL]) {
@@ -765,11 +800,11 @@ export class Hero {
     if (this.net) {
       // Os pesos pendem da mão mesmo com o tridente erguido.
       this.net.position.copy(v1);
-      this.net.rotation.set(-c[CH.sx] - 0.14, 0, 0.22);
+      this.net.rotation.set(-c[CH.sx] - .14 + Math.sin(m.phase)*Math.min(m.speed*.08,.35), .23*Math.sin(1.4*m.t), .22);
     }
     if (this.shield) {
       const front = smooth(c[CH.lx] + c[CH.le] * 0.35, 0.35, 1.25);
-      const yaw = 0.76 * (1 - front) + 0.16;
+      const yaw = (0.76 - .51*this.displayAmount) * (1 - front) + 0.16;
       this.shield.rotation.set(-0.1 - c[CH.sx] * 0.42, yaw, 0);
       this.shield.position.copy(v1).add(v2.set(0, 0, 0.069).applyQuaternion(this.shield.quaternion));
     }
@@ -780,11 +815,13 @@ export class Hero {
         m1.multiply(o.matrix);
       }
       v1.set(0, -0.08, 0).applyMatrix4(m1);
-      v1.y += 0.13 + Math.sin(m.t * 2.1) * 0.018;
+      const closed = this.soul.cls === "bruxo" || this.soul.cls === "sacerdote";
+      const tome = closed || this.soul.cls === "arcanista";
+      v1.y += closed ? .076 : (tome ? .069 : .112) + Math.sin(m.t * 2.1) * .014;
+      if (closed) v1.z += .021;
       if (m.clip) v1.z += 0.05;
-      this.float.position.lerp(v1, this.fresh ? 1 : 1 - Math.exp(-m.dt * 12));
-      const tome = this.soul.cls === "arcanista" || this.soul.cls === "bruxo" || this.soul.cls === "sacerdote";
-      e1.set(tome ? 0.5 - c[CH.sx] : Math.sin(m.t) * 0.2, tome ? 0.2 : m.t * (this.soul.cls === "necromante" ? 0 : 1.1), 0);
+      this.float.position.lerp(v1, this.fresh || closed ? 1 : 1 - Math.exp(-m.dt * 12));
+      e1.set(closed ? -.15 : tome ? -.36 - c[CH.sx] : Math.sin(m.t) * 0.2, tome ? 0.2 : m.t * (this.soul.cls === "necromante" ? 0 : 1.1), 0);
       this.float.rotation.copy(e1);
     }
     if (this.string && this.arrow) {
@@ -792,7 +829,7 @@ export class Hero {
       const u = m.clip?.u ?? 0;
       const pulling = id.startsWith("bow") && u < 0.42;
       this.draw = pulling ? smooth(u, 0.08, 0.3) : 0;
-      this.arrow.visible = !this.tool && (pulling || !m.clip);
+      this.arrow.visible = !this.tool && !this.swam && (pulling || (!m.clip && this.displayAmount < .5));
       const at = this.string.geometry.getAttribute("position") as THREE.BufferAttribute;
       if (this.draw > 0.05) {
         this.group.updateWorldMatrix(true, true);
@@ -812,7 +849,8 @@ export class Hero {
   }
 }
 
-const LASH = 18;
+const LASH = 42;
+const lashQ = new THREE.Quaternion();
 
 /** Chicote: uma corda solta que obedece à mão e estica no estalo. */
 class Lash {
@@ -820,6 +858,7 @@ class Lash {
   private p = Array.from({ length: LASH }, () => new THREE.Vector3());
   private old = Array.from({ length: LASH }, () => new THREE.Vector3());
   private started = false;
+  private coiled = 1;
 
   constructor(mat: THREE.Material) {
     const g = new THREE.BufferGeometry();
@@ -842,7 +881,7 @@ class Lash {
 
   step(hero: Hero, dt: number, striking: boolean) {
     hero.group.updateWorldMatrix(true, true);
-    const seg = 0.115;
+    const seg = 1.95/(LASH-1);
     const p = this.p;
     hero.tipR.getWorldPosition(p[0]);
     hero.rootR.getWorldPosition(v2);
@@ -872,6 +911,18 @@ class Lash {
       if (p[i].y < floor) p[i].y = floor;
     }
     for (let i = 1; i < LASH - 1; i++) p[i].lerp(v1.addVectors(p[i - 1], p[i + 1]).multiplyScalar(0.5), 0.5);
+    // Dois laços na mão, desfeitos progressivamente no estalo.
+    this.coiled += ((striking ? 0 : 1)-this.coiled)*(1-Math.exp(-dt*(striking?48:13)));
+    if (this.coiled>.001) {
+      hero.group.getWorldQuaternion(lashQ);
+      for(let i=1;i<LASH;i++) {
+        const a=5.9*Math.PI*i/(LASH-1);
+        v1.set(.079*Math.sin(a),(.132-.002*a)*(Math.cos(a)-1),.0035*a).applyQuaternion(lashQ).add(p[0]);
+        v1.y=Math.max(floor,v1.y);
+        p[i].lerp(v1,this.coiled);
+        this.old[i].lerp(v1,this.coiled);
+      }
+    }
     const pos = this.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
     const nor = this.mesh.geometry.getAttribute("normal") as THREE.BufferAttribute;
     m1.copy(this.mesh.matrixWorld).invert();
@@ -879,11 +930,12 @@ class Lash {
     for (let i = 0; i < LASH; i++) {
       v1.copy(p[i]).applyMatrix4(m1);
       v2.copy(p[Math.min(LASH - 1, i + 1)]).sub(p[Math.max(0, i - 1)]).normalize();
-      v3.set(0, 1, 0).cross(v2).normalize();
+      v2.transformDirection(m1);
+      v3.set(0, Math.abs(v2.z)>.93 ? 1 : 0, Math.abs(v2.z)>.93 ? 0 : 1).cross(v2).normalize();
       v4.crossVectors(v2, v3);
-      const r = (0.017 - (i / LASH) * 0.012) * s;
+      const r = (0.008 - (i / LASH) * 0.005) * s;
       for (let q = 0; q < 4; q++) {
-        const a = v3.clone().multiplyScalar([1, 0, -1, 0][q]).addScaledVector(v4, [0, 1, 0, -1][q]);
+        const a = v2.copy(q%2 ? v4 : v3).multiplyScalar(q<2 ? 1 : -1);
         pos.setXYZ(i * 4 + q, v1.x + a.x * r, v1.y + a.y * r, v1.z + a.z * r);
         nor.setXYZ(i * 4 + q, a.x, a.y, a.z);
       }

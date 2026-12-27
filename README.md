@@ -1,5 +1,15 @@
 # Nascente — Paths of Valdória
 
+## Combat gallery
+
+Open **Testar modelos 3D** to inspect the same models and animations used in the world. Drag to rotate.
+
+- **Heróis** shows all 30 class poses, grips and accessories. Choose **Golpes** to try a combo.
+- **Chefes** opens at `?modelos=1&aba=chefes`. Use **Ocultar efeitos** to inspect the moving parts and **Mostrar efeitos** to check blade trails, electrical arcs and fire at the jaws.
+- **Criaturas** opens at `?modelos=1&aba=criaturas`. Pick one of 68 species and press **Atacar** repeatedly to cycle through its attacks.
+
+Boss bodies have separate geometry for moving components such as feathers, tails, cloth, blades and armor. Run `node scripts/test-chefes.mjs` to validate mesh layers, skin weights, effects and resource disposal. The test samples each animation at 33 positions. Use the WebGL 2 gallery for visual checks of textures and lighting.
+
 ## The 17 bosses
 
 Choose **Testar modelos 3D → Chefes** to rotate, zoom in and preview attacks without changing a save. The same articulated bodies appear in the seven biome lairs, three secret lairs and seven camp hunts. Seraphel wears a mask in phase one and a veil in phase two.

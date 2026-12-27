@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Scan, ScanFace, Swords, X, ZoomIn } from "lucide-react";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { createMobPreview, mobList } from "./mob-gallery";
 import { Stage } from "./stage";
 import { acquireHD, prepareHD } from "./hd-model";
 import { portrait } from "./portrait-rig";
@@ -10,9 +12,11 @@ import { raceById } from "./races";
 import { bossList, loadBoss, type BossActor } from "./boss-model";
 
 type Status = "loading" | "ready" | "failed" | "webgl";
+type Creature = BossActor | ReturnType<typeof createMobPreview>;
 type Inspector = {
-  select(id: number, boss?: (typeof bossList)[number]): void;
+  select(id: number, boss?: (typeof bossList)[number], mob?: (typeof mobList)[number]): void;
   focus(close: boolean): void;
+  effects?(on: boolean): void;
   action(): void;
   dispose(): void;
 };
@@ -36,7 +40,7 @@ function heroInspector(canvas: HTMLCanvasElement, status: (value: Status) => voi
 // A caixa de repouso não inclui a espada estendida ou a órbita de Ysmir.
 // Amostre a malha articulada só na entrada e recalcule a distância apenas
 // quando o jogador girar o modelo ou redimensionar a janela.
-function bossFraming(actor: BossActor, camera: THREE.PerspectiveCamera) {
+function bossFraming(actor: Creature, camera: THREE.PerspectiveCamera) {
   const points: number[] = [];
   const point = new THREE.Vector3();
   for (const progress of [null, null, null, null, 0.25, 0.47]) {
@@ -77,12 +81,44 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.91;
   const scene = new THREE.Scene();
+  let lighting: THREE.WebGLRenderTarget | undefined;
+  if (
+    renderer.extensions.has("EXT_color_buffer_float") ||
+    renderer.extensions.has("EXT_color_buffer_half_float")
+  ) {
+    const room = new RoomEnvironment();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    lighting = pmrem.fromScene(room, 0, 0.1, 100, { size: 64 });
+    scene.environment = lighting.texture;
+    scene.environmentIntensity = 0.32;
+    room.dispose();
+    pmrem.dispose();
+  }
   const camera = new THREE.PerspectiveCamera(30, 1, 0.03, 200);
-  const key = new THREE.DirectionalLight(0xffe3c4, 1.85);
+  const key = new THREE.DirectionalLight(0xffe3c4, 1.97);
+  // Sombra projetada pela geometria real, inclusive os espaços entre as asas.
+  const shadows = window.matchMedia("(pointer:fine)").matches;
+  if (shadows) {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    Object.assign(key.shadow.camera, {
+      left: -3.3,
+      right: 3.3,
+      top: 3.55,
+      bottom: -3.05,
+      near: 0.1,
+      far: 14,
+    });
+    key.shadow.camera.updateProjectionMatrix();
+    key.shadow.normalBias = 0.006;
+    key.shadow.bias = -0.00037;
+  }
   key.position.set(-3, 5, 4);
   const rim = new THREE.DirectionalLight(0xb1d3ff, 2.25);
   rim.position.set(2, 3, -3);
-  scene.add(key, rim, new THREE.HemisphereLight(0xdceaff, 0x8b6f57, 1.62));
+  scene.add(key, rim, new THREE.HemisphereLight(0xdceaff, 0x8b6f57, lighting ? 0.73 : 1.62));
   const resize = () => {
     const w = Math.max(canvas.clientWidth, 1),
       h = Math.max(canvas.clientHeight, 1);
@@ -95,7 +131,8 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
   resize();
 
   let actor: ReturnType<typeof portrait> | undefined;
-  let creature: BossActor | undefined;
+  let creature: Creature | undefined;
+  let effectsOn = true;
   let framing: ReturnType<typeof bossFraming> | undefined;
   let request = 0;
   let attack: number | null = null;
@@ -188,13 +225,23 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
     renderer.render(scene, camera);
   });
   return {
-    select(id, boss) {
+    select(id, boss, mob) {
       remove();
       winged = id === 42;
       yaw = 0.15;
       zoom = turn = seconds = 0;
       close = false;
       renderer.clear();
+      if (mob) {
+        const model = createMobPreview(mob.kind);
+        creature = model;
+        framing = bossFraming(model, camera);
+        yaw = model.depth > model.width ? 0.59 : 0.29;
+        scene.add(model.group);
+        drawBoss(0);
+        status("ready");
+        return;
+      }
       if (boss) {
         const ticket = request;
         loadBoss(boss.kind, boss.veil)
@@ -204,8 +251,17 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
               return;
             }
             creature = model;
+            model.effectsVisible(effectsOn ? 1 : 0);
             framing = bossFraming(model, camera);
-            yaw = model.depth > model.width ? 0.45 : 0.1;
+            // De frente dá para ver os dois pares de asas de Vharoth e as duas bocas de Ignarok.
+            const frontal = [
+              "bossVulcao",
+              "secretoDragao",
+              "fornalha",
+              "bossSagrado",
+              "avo",
+            ].includes(boss.kind);
+            yaw = frontal ? 0.065 : model.depth > model.width ? 0.307 : 0.1;
             scene.add(model.group);
             drawBoss(0);
             status("ready");
@@ -232,6 +288,10 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
         () => status("failed"),
       );
     },
+    effects(on) {
+      effectsOn = on;
+      if (creature && "effectsVisible" in creature) creature.effectsVisible(on ? 1 : 0);
+    },
     focus: (on) => {
       close = on;
     },
@@ -247,6 +307,8 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", up);
       remove();
+      key.shadow.dispose();
+      lighting?.dispose();
       renderer.dispose();
     },
   };
@@ -254,7 +316,12 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
 
 export function CastViewer({ onBack }: { onBack: () => void }) {
   const [hero, setHero] = useState(1);
-  const [guest, setGuest] = useState<0 | 31 | 42 | "boss">(0);
+  const section = new URLSearchParams(window.location.search).get("aba");
+  const [guest, setGuest] = useState<0 | 31 | 42 | "boss" | "mob">(
+    section === "chefes" ? "boss" : section === "criaturas" ? "mob" : 0,
+  );
+  const [vfx, setVfx] = useState(true);
+  const [mobIndex, setMobIndex] = useState(0);
   const [bossIndex, setBossIndex] = useState(0);
   const [status, setStatus] = useState<Status>("loading");
   const [close, setClose] = useState(false);
@@ -264,7 +331,10 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
   const studio = guest !== 0;
   const visiting = guest === 31 || guest === 42;
   const boss = guest === "boss" ? bossList[bossIndex] : undefined;
-  const selected = guest === "boss" ? bossIndex : guest || hero;
+  const mob = guest === "mob" ? mobList[mobIndex] : undefined;
+  const list = mob ? mobList : bossList;
+  const select = mob ? setMobIndex : setBossIndex;
+  const selected = guest === "boss" ? bossIndex : guest === "mob" ? mobIndex : guest || hero;
   useEffect(() => {
     const element = canvas.current!;
     const lost = () => setStatus("webgl");
@@ -290,11 +360,14 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
     setClose(false);
     setStatus("loading");
     try {
-      inspector.current.select(selected, boss);
+      inspector.current.select(selected, boss, mob);
     } catch {
       setStatus("failed");
     }
-  }, [selected, boss, attempt]);
+  }, [selected, boss, mob, attempt, studio]);
+  useEffect(() => {
+    inspector.current?.effects?.(vfx);
+  }, [vfx, studio, attempt]);
 
   useEffect(() => {
     const back = (e: KeyboardEvent) => {
@@ -306,22 +379,28 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
 
   const ready = status === "ready";
   const title =
-    boss?.name ?? (guest === 31 ? "Lia" : guest === 42 ? "Celestial" : heroes[hero - 1]);
-  const subtitle =
-    boss?.category ??
-    (guest === 31
-      ? "Aldeã do acampamento"
-      : guest === 42
-        ? "Inimiga do bioma Sagrado"
-        : raceById(ROSTER[hero - 1].race).name);
+    mob?.name ??
+    boss?.name ??
+    (guest === 31 ? "Lia" : guest === 42 ? "Celestial" : heroes[hero - 1]);
+  const subtitle = mob
+    ? "Criatura do bestiário"
+    : (boss?.category ??
+      (guest === 31
+        ? "Aldeã do acampamento"
+        : guest === 42
+          ? "Inimiga do bioma Sagrado"
+          : raceById(ROSTER[hero - 1].race).name));
   const tab =
-    "h-11 min-w-11 rounded-full px-1.5 min-[375px]:px-3 text-sm font-medium aria-pressed:bg-[#f6c475] aria-pressed:text-[#20180d]";
+    "h-11 min-w-9 rounded-full px-1 min-[390px]:px-2 sm:px-3 text-xs min-[390px]:text-sm font-medium aria-pressed:bg-[#f6c475] aria-pressed:text-[#20180d]";
   const button =
     "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-line px-4 text-sm font-medium text-fg disabled:opacity-50";
   return (
     <main className="nv-birth game-lock absolute inset-0 flex flex-col bg-bg">
       <header className="safe-t relative flex shrink-0 items-center justify-center border-b border-line px-2 pb-2">
-        <nav aria-label="Modelos 3D" className="mr-10 flex items-center gap-1 sm:mr-0">
+        <nav
+          aria-label="Modelos 3D"
+          className="mr-10 flex flex-wrap items-center justify-center gap-0 sm:mr-0 sm:gap-1"
+        >
           <button type="button" className={tab} aria-pressed={!studio} onClick={() => setGuest(0)}>
             Heróis
           </button>
@@ -332,6 +411,14 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
             onClick={() => setGuest("boss")}
           >
             Chefes
+          </button>
+          <button
+            type="button"
+            className={tab}
+            aria-pressed={guest === "mob"}
+            onClick={() => setGuest("mob")}
+          >
+            Criaturas
           </button>
           <button
             type="button"
@@ -366,6 +453,16 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
           aria-label={title + " em 3D"}
           className="absolute inset-0 h-full w-full cursor-grab touch-none active:cursor-grabbing"
         />
+        {ready && boss && (
+          <button
+            className="absolute right-3 top-3 min-h-11 rounded-full border border-line bg-bg/90 px-4 text-sm text-fg aria-pressed:text-accent"
+            aria-pressed={vfx}
+            type="button"
+            onClick={() => setVfx((v) => !v)}
+          >
+            {vfx ? "Ocultar efeitos" : "Mostrar efeitos"}
+          </button>
+        )}
         {!ready && (
           <div
             role="status"
@@ -410,23 +507,23 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
       </div>
       <footer className="safe-b flex shrink-0 flex-col items-center justify-center gap-2 border-t border-line px-3 pt-2 landscape:flex-row landscape:gap-6">
         <div className="min-w-0 max-w-full text-center">
-          {boss ? (
+          {boss || mob ? (
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                aria-label="Chefe anterior"
+                aria-label={mob ? "Criatura anterior" : "Chefe anterior"}
                 className="nv-icon shrink-0"
-                onClick={() => setBossIndex((bossIndex + bossList.length - 1) % bossList.length)}
+                onClick={() => select((selected + list.length - 1) % list.length)}
               >
                 <ChevronLeft />
               </button>
               <select
-                value={bossIndex}
-                onChange={(e) => setBossIndex(Number(e.target.value))}
-                aria-label="Escolher chefe"
+                value={selected}
+                onChange={(e) => select(Number(e.target.value))}
+                aria-label={mob ? "Escolher criatura" : "Escolher chefe"}
                 className="h-11 min-w-0 rounded-md border border-line bg-bg px-2 font-display text-base text-accent sm:text-lg"
               >
-                {bossList.map(({ name }, i) => (
+                {list.map(({ name }, i) => (
                   <option key={i} value={i}>
                     {String(i + 1).padStart(2, "0")} · {name}
                   </option>
@@ -434,9 +531,9 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
               </select>
               <button
                 type="button"
-                aria-label="Próximo chefe"
+                aria-label={mob ? "Próxima criatura" : "Próximo chefe"}
                 className="nv-icon shrink-0"
-                onClick={() => setBossIndex((bossIndex + 1) % bossList.length)}
+                onClick={() => select((selected + 1) % list.length)}
               >
                 <ChevronRight />
               </button>
@@ -469,8 +566,14 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
               setClose(!close);
             }}
           >
-            {close ? <Scan size={17} /> : boss ? <ZoomIn size={17} /> : <ScanFace size={17} />}{" "}
-            {close ? "Corpo inteiro" : boss ? "Ampliar" : "Ver rosto"}
+            {close ? (
+              <Scan size={17} />
+            ) : boss || mob ? (
+              <ZoomIn size={17} />
+            ) : (
+              <ScanFace size={17} />
+            )}{" "}
+            {close ? "Corpo inteiro" : boss || mob ? "Ampliar" : "Ver rosto"}
           </button>
           <button
             type="button"
@@ -485,7 +588,7 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
             }}
           >
             {!visiting && <Swords size={17} />}{" "}
-            {visiting ? "Girar 360°" : boss ? "Atacar" : "Golpes"}
+            {visiting ? "Girar 360°" : boss || mob ? "Atacar" : "Golpes"}
           </button>
         </div>
         <p className="text-xs text-muted landscape:hidden">Arraste para girar o modelo</p>

@@ -291,6 +291,7 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
   const g = rig.group;
   const calm = 1 - Math.min(1, s.wind + s.hit);
   const live = 1 - s.dead;
+  rig.pulse?.((s.wind * .48 + s.hit * .2) * live);
   const n = t + id * 1.7;
   const breathe = Math.sin(n * 1.8);
   const walk = Math.min(1, s.speed / 1.6) * live;
@@ -326,7 +327,7 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
   tag("halo")?.forEach((j) => (j.tz += look.boss ? n * 0.25 : 0));
 
   if (tag("orb")) {
-    const spin = n * (0.9 + run + s.wind * 5);
+    const spin = n * .9 + Math.sin(s.phase) * .11 + s.wind * 1.2 + s.hit * 1.4;
     tag("orb")!.forEach((j, i) => {
       const a = spin + (i / 6) * TAU;
       const r = 0.48 + s.wind * -0.2 + s.hit * 0.5;
@@ -522,6 +523,8 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
     push(tag("body"), s.alert && live ? -0.12 : 0, 0, 0, calm);
   }
   if (look.a === "veio" && live) {
+    const jaw = tag("jaw")![0];
+    jaw.tx = -Math.min(1, Math.abs(jaw.tx));
     // Calmo é só pedra; caçando, abre a boca e balança a cada passo.
     push(tag("jaw"), s.alert ? -0.35 - Math.abs(Math.sin(n * 5)) * 0.25 : 0, 0, 0, calm);
   }
