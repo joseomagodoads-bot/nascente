@@ -347,6 +347,7 @@ export class NascenteEngine {
   private block = 0;
   private firstPerson = true;
   private holdSteady = false;
+  private brakeAtEdge = false;
   private aimPlace: Cell | null = null;
   private aimBreak: Cell | null = null;
   private nextId = 1;
@@ -1899,9 +1900,15 @@ export class NascenteEngine {
         mx += p.lungeX * go;
         mz += p.lungeZ * go;
       }
-      if (p.grounded && this.steadyStep()) {
+      // Se soltar a direção e o passo seguro juntos, freie ainda sobre o apoio.
+      // Novo movimento, salto ou empurrão continua livre para atravessar a borda.
+      this.brakeAtEdge = p.grounded && this.build && (this.steadyStep() ||
+        (this.brakeAtEdge && !inp.len && (mx !== 0 || mz !== 0)));
+      if (this.brakeAtEdge) {
         const y = Math.floor(p.y - .05);
         const safe = carefulStep(p.x, p.z, mx, mz, (x, z) => this.world.solid(Math.floor(x), y, Math.floor(z)));
+        if (safe.dx !== mx) this.velX = 0;
+        if (safe.dz !== mz) this.velZ = 0;
         mx = safe.dx;
         mz = safe.dz;
       }

@@ -422,3 +422,34 @@ test("o salto alto não gasta um segundo bloco na lateral quando a mira se afast
   assert.equal(player.y, y + 4);
   for (let h = y; h < y + 4; h++) assert.equal(world.placed.get(cellKey(x, h, z)), dirt);
 });
+
+test("soltar a direção e o passo seguro juntos não deixa a inércia derrubar o herói", () => {
+  for (const input of ["teclado", "toque"]) {
+    const { engine, player, world, tick, tap } = shaft();
+    for (let h = y; h < y + 8; h++) world.breakCell(x, h, z - 1);
+    for (let i = 0; i < 3; i++) {
+      tap("up");
+      tick(60);
+    }
+    assert.equal(player.y, y + 3);
+    if (input === "teclado") {
+      engine.down.add("ShiftLeft");
+      engine.down.add("KeyW");
+    } else {
+      engine.pressSteady(true);
+      engine.stick.y = 1;
+    }
+    tick(75);
+    const edge = player.z;
+    assert.ok(edge >= z && edge < z + 0.1, input + " em " + edge);
+    engine.down.clear();
+    engine.pressSteady(false);
+    engine.stick.y = 0;
+    tick(36);
+    assert.equal(player.y, y + 3, input);
+    assert.ok(player.z >= z && player.z <= edge, input);
+    engine.down.add("KeyW");
+    tick(15);
+    assert.ok(player.z < z, "voltar a andar sem Shift permite sair da borda");
+  }
+});
