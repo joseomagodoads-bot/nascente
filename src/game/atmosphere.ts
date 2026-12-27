@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import type { BiomeId } from "@/game/content";
 import { advanceSky, moonIndex, moonlight, skyDaylight } from "@/game/sky-clock";
+import { CLOUD_FIELD, CLOUD_SKY } from "@/game/clouds";
+import { RIDGES } from "@/game/sky-ridges";
 import { WATER } from "@/game/world";
 
 export type Air = {
@@ -25,8 +27,8 @@ export type Air = {
 /** Ar de cada bioma ao meio-dia. A hora do dia escurece e esquenta estas cores. */
 export const AIR: Record<BiomeId, Air> = {
   floresta: {
-    fog: 0xb4cfe2, zenith: 0x2f74c4, near: 36, far: 400, sun: 0xfff0d2, sunPower: 4.6,
-    hemiSky: 0xa9cdf2, hemiGround: 0x6a6444, hemiPower: 1.75, cover: 0.42, mote: 0xf4efb0, drift: [0.25, 0.05, 0.12], moteSize: 0.05, moteAlpha: 0.6,
+    fog: 0xb6cde7, zenith: 0x2c589d, near: 16, far: 400, sun: 0xfff1d8, sunPower: 5.15,
+    hemiSky: 0xa2c5fa, hemiGround: 0x827657, hemiPower: 1.58, cover: 0.46, mote: 0xf4efb0, drift: [0.25, 0.05, 0.12], moteSize: 0.05, moteAlpha: 0.6,
   },
   pantano: {
     fog: 0x8fa294, zenith: 0x587a86, near: 6, far: 150, sun: 0xe6e2b4, sunPower: 2.7,
@@ -37,7 +39,7 @@ export const AIR: Record<BiomeId, Air> = {
     hemiSky: 0xd8dce0, hemiGround: 0xa07a4a, hemiPower: 1.6, cover: 0.14, mote: 0xf2dcae, drift: [2.6, 0.1, 0.7], moteSize: 0.045, moteAlpha: 0.55,
   },
   gelo: {
-    fog: 0xcfe0ee, zenith: 0x4d8ac4, near: 18, far: 270, sun: 0xf6f6ff, sunPower: 3.7,
+    fog: 0xc2d8ef, zenith: 0x355e9e, near: 14, far: 330, sun: 0xfff6ea, sunPower: 4.1,
     hemiSky: 0xbcd6f4, hemiGround: 0x8296ac, hemiPower: 1.6, cover: 0.5, mote: 0xffffff, drift: [0.9, -1.5, 0.4], moteSize: 0.075, moteAlpha: 0.9,
   },
   trevas: {
@@ -62,6 +64,8 @@ export type SkyUniforms = {
   uHigh: { value: THREE.Color };
   uDay: { value: number };
   uCover: { value: number };
+  uRidge: { value: THREE.Vector2 };
+  uFineSky: { value: number };
   uLamp: { value: number };
   uNoise: { value: THREE.Texture | null };
   /** Céu acima da água, que não muda quando a câmera mergulha. */
@@ -122,6 +126,8 @@ export class Atmosphere {
     uHigh: { value: new THREE.Color() },
     uDay: { value: 1 },
     uCover: { value: 0.4 },
+    uRidge: { value: new THREE.Vector2() },
+    uFineSky: { value: 1 },
     uLamp: { value: 1 },
     uNoise: { value: null },
     uAirLow: { value: new THREE.Color() },
@@ -162,7 +168,9 @@ export class Atmosphere {
   private caveFar = 70;
   private openNear = 36;
   private openFar = 400;
-  private mapSize = 2048;
+  private mapSize = 0;
+  private ridgeCover = 0;
+  private snow = 0;
 
   constructor(private readonly scene: THREE.Scene, moteCount: number) {
     const mat = new THREE.ShaderMaterial({
@@ -174,13 +182,14 @@ export class Atmosphere {
         void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }`,
       fragmentShader: `varying vec3 vDir;
         uniform vec3 uLow; uniform vec3 uHigh; uniform vec3 uSunGlow; uniform vec3 uSunDir; uniform float uDay; uniform float uCover; uniform float uTime; uniform float uDeep; uniform float uMoon; uniform vec4 uTwilight; uniform vec2 uFirmament; uniform sampler2D uNoise;
-        float puff(vec2 p) {
-          return texture2D(uNoise, p).r * 0.66 + texture2D(uNoise, p * 2.7 + uTime * 0.0006).g * 0.24 + texture2D(uNoise, p * 7.3).g * 0.1;
-        }
+        uniform vec2 uRidge; uniform float uFineSky;
+        ${CLOUD_FIELD}
+        ${CLOUD_SKY}
+        ${RIDGES}
         void main() {
           vec3 d = normalize(vDir);
           float s = max(0.0, dot(d, uSunDir));
-          vec3 c = mix(uLow, uHigh, smoothstep(-0.02, 0.6, d.y));
+          vec3 c = mix(uLow, uHigh, 1.0 - exp(-4.55 * max(0.0, d.y)));
           float veil = uFirmament.x;
           float opening = uFirmament.y;
           if (uDeep > 0.9 || opening < 0.002) { gl_FragColor = vec4(c, 1.0);
@@ -232,20 +241,10 @@ export class Atmosphere {
             }
           }
           if (d.y > 0.004) {
-            vec2 p = d.xz / (d.y + 0.11) * 0.105 + uTime * vec2(0.0016, 0.0007);
-            float lo = 0.655 - uCover * 0.32;
-            float n = puff(p);
-            float body = smoothstep(lo, lo + 0.16, n);
-            // Amostra na direção do sol: o lado virado para ele fica claro.
-            float ahead = puff(p + uSunDir.xz * 0.014);
-            float ahead2 = puff(p + uSunDir.xz * 0.034);
-            float shade = clamp(1.0 - (smoothstep(lo, lo + 0.3, ahead) * 0.55 + smoothstep(lo, lo + 0.3, ahead2) * 0.4), 0.0, 1.0);
-            vec3 dark = mix(uHigh, uLow, 0.72) * 0.74;
-            vec3 lit = uLow * 0.62 + uSunGlow * 0.5 + glow * arc * 0.72;
-            vec3 cloud = mix(dark, lit, shade);
-            cloud += uSunGlow * pow(s, 10.0) * (1.0 - body) * 1.3;
-            c = mix(c, cloud, body * smoothstep(0.004, 0.17, d.y) * 0.94 * opening * (1.0 - veil * 0.79));
+            float opacity = smoothstep(0.02, 0.145, d.y) * opening * (1.0 - veil * 0.79);
+            c = mix(c, paintClouds(c, d, s, glow * arc), opacity);
           }
+          c = ridges(c, d);
           gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
@@ -262,7 +261,7 @@ export class Atmosphere {
     cam.right = cam.top = SHADOW_SPAN;
     cam.near = 1;
     cam.far = 190;
-    this.sun.shadow.normalBias = 0.07;
+    this.sun.shadow.normalBias = 0.052;
     this.sun.shadow.bias = -0.0004;
     this.setShadow(2048);
     scene.add(this.hemi, this.sun, this.sun.target);
@@ -279,7 +278,10 @@ export class Atmosphere {
   }
 
   setShadow(size: number) {
-    if (size === this.mapSize && this.sun.shadow.map) return;
+    if (size === this.mapSize) return;
+    this.sky.uFineSky.value = size >= 1536 ? 1 : 0;
+    this.sun.shadow.radius = size >= 1536 ? 2.05 : 1.25;
+    this.sun.shadow.needsUpdate = true;
     this.mapSize = size;
     this.sun.shadow.mapSize.set(size, size);
     this.sun.shadow.map?.dispose();
@@ -323,7 +325,10 @@ export class Atmosphere {
     const isDay = lift > -0.03;
     const s = isDay ? 1 : -1;
     sky.uMoon.value = isDay ? -1 : phase;
-    const dir = sky.uSunDir.value.set(Math.cos(stepA) * s * 0.92, Math.max(0.09, Math.sin(stepA) * s), 0.42 * Math.max(0.3, Math.abs(lift))).normalize();
+    // Arco oblíquo: sombras longas de manhã e no fim da tarde. O relógio da
+    // simulação permanece independente da elevação visual do sol.
+    const elevation = Math.sin(stepA) * s;
+    const dir = sky.uSunDir.value.set(Math.cos(stepA) * s, Math.max(0.09, elevation * 0.78), 0.52 * Math.max(0.3, Math.abs(elevation))).normalize();
     const day = skyDaylight(this.hour, veil);
     const dusk = Math.exp(-((lift / 0.24) ** 2)) * (isDay ? 1 : 0.4) * (1 - veil);
     const glow = THREE.MathUtils.smoothstep(Math.abs(lift + 0.03), 0, 0.1);
@@ -383,6 +388,10 @@ export class Atmosphere {
     if (this.deep < 0.01 && !sunk) this.deep = 0;
     sky.uDeep.value = this.deep;
     sky.uFirmament.value.y = (1 - dark) * (1 - this.deep);
+    const ridge = id === "gelo" || id === "floresta" ? 1 : id === "sagrado" ? 0.72 : id === "deserto" ? 0.38 : 0;
+    this.ridgeCover += (ridge - this.ridgeCover) * k;
+    this.snow += ((id === "gelo" ? 1 : id === "deserto" ? 0 : 0.55) - this.snow) * k;
+    sky.uRidge.value.set(this.ridgeCover * sky.uFirmament.value.y, this.snow);
     const twilight = Math.exp(-((lift / 0.215) ** 2)) * sky.uFirmament.value.y * (1 - veil);
     sky.uTwilight.value.set(Math.cos(a), twilight, Math.cos(a), Math.sin(a));
     if (this.deep > 0) {

@@ -1,13 +1,15 @@
 import { DEFS, M, SPRITE, TEX, type Rgb } from "@/game/blocks";
 import { clamp, fbm, hash01, smooth, step01 } from "@/game/noise";
 import { CARVE, SITES, type Blueprint } from "@/game/structures";
-import { CAVE_TOP, CHUNK, MAX_Y, MIN_Y, SPAWN_X, SPAWN_Z, WATER, WATER_GAP, cellAt, cellKey, chunkId, type Chunk, type World } from "@/game/world";
+import { CAVE_TOP, CHUNK, MAX_Y, MIN_Y, SPAWN_X, SPAWN_Z, WATER, WATER_GAP, cellAt, cellKey, chunkId, type Chunk, type Tree, type World } from "@/game/world";
 
 /** Malha pronta para virar BufferGeometry. As posições contam a partir de `at`, para não perder precisão longe do zero. */
 export type Mesh = {
   at: [number, number];
   /** Esfera que envolve tudo: x, y, z, raio. */
   ball: [number, number, number, number];
+  /** Mínimo e máximo locais para o descarte pela câmera. */
+  box: [number, number, number, number, number, number];
   pos: Float32Array;
   /** xyz normal; w altura da folha em 1/32 de bloco. */
   nrm: Int8Array;
@@ -16,6 +18,8 @@ export type Mesh = {
   /** Blocos: rgb luz das lâmpadas, a camada. Folhagem: u, v, balanço, camada. */
   ext: Uint8Array;
   idx: Uint16Array | Uint32Array;
+  /** Altura do chão e das copas a cada quatro blocos, só no horizonte. */
+  skyline?: Uint8Array;
 };
 
 /** Junta quadriláteros num buffer que cresce e é reaproveitado entre malhas. */
@@ -56,11 +60,26 @@ class Quads {
     this.ext[q + 1] = e1;
     this.ext[q + 2] = e2;
     this.ext[q + 3] = e3;
-    this.v++;
+    return this.v++;
+  }
+
+  /** Copas distantes usam os mesmos vértices em mais de uma face. */
+  triangle(a: number, b: number, c: number) {
+    if (this.i + 3 > this.idx.length) this.growIndex();
+    this.idx[this.i++] = a;
+    this.idx[this.i++] = b;
+    this.idx[this.i++] = c;
+  }
+
+  private growIndex() {
+    const next = new Uint32Array(this.idx.length * 2);
+    next.set(this.idx);
+    this.idx = next;
   }
 
   /** Fecha os quatro últimos vértices num quadrilátero. */
   close(flip = false) {
+    if (this.i + 6 > this.idx.length) this.growIndex();
     const b = this.v - 4;
     const o = this.i;
     this.idx[o] = flip ? b + 1 : b;
@@ -82,7 +101,6 @@ class Quads {
     this.nrm = big(this.nrm, Int8Array);
     this.col = big(this.col, Uint8Array);
     this.ext = big(this.ext, Uint8Array);
-    this.idx = big(this.idx, Uint32Array);
   }
 
   take(): Mesh | null {
@@ -95,15 +113,16 @@ class Quads {
       if (v < lo[k]) lo[k] = v;
       if (v > hi[k]) hi[k] = v;
     }
-    const idx = this.idx.slice(0, this.i);
+    const idx = this.idx.subarray(0, this.i);
     return {
       at: [this.ox, this.oz],
       ball: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2],
+      box: [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]],
       pos: this.pos.slice(0, this.v * 3),
       nrm: this.nrm.slice(0, this.v * 4),
       col: this.col.slice(0, this.v * 4),
       ext: this.ext.slice(0, this.v * 4),
-      idx: this.v < 65536 ? new Uint16Array(idx) : idx,
+      idx: this.v < 65536 ? new Uint16Array(idx) : idx.slice(),
     };
   }
 }
@@ -343,10 +362,12 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
         const wy = y + offset;
         const dim = 0.93 + hash01(wx, wz + wy * 57, 7) * 0.1;
         let open = 0;
+        let exposed = 0;
         for (let f = 0; f < 6; f++) {
           const near = pad[k + step[f]];
           if (near && !(CLEAR[near] && near !== m)) continue;
           open++;
+          exposed |= 1 << f;
           const { n, u, v } = FACES[f];
           const face = f === 2 ? def.top : f === 3 ? def.bottom : def.side;
           // Minério fundo aparece na ardósia, e não na pedra clara.
@@ -397,7 +418,7 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
           }
           q.close(ao[0] + ao[2] < ao[1] + ao[3]);
         }
-        if (leafy && open) bushy(wx, wy, wz, m, open, (a, b, i) => (def.tint === "biome" ? tint(a, b, i) : (def.tint as Rgb)[i]));
+        if (leafy && open) bushy(wx, wy, wz, m, open, exposed, (a, b, i) => (def.tint === "biome" ? tint(a, b, i) : (def.tint as Rgb)[i]));
       }
     }
   }
@@ -415,35 +436,68 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
 }
 
 /** Folhas que saem para fora do cubo e quebram a silhueta da copa. */
-function bushy(x: number, y: number, z: number, m: number, open: number, tint: (x: number, z: number, k: number) => number) {
+function bushy(x: number, y: number, z: number, m: number, open: number, exposed: number, tint: (x: number, z: number, k: number) => number) {
   const roll = hash01(x + y * 31, z, 61);
   const needle = m === M.NEEDLE || m === M.SNOWNEEDLE;
-  if (roll > (open > 1 ? 0.92 : 0.6)) return;
-  const size = (needle ? 0.95 : 1.12) + hash01(x, z + y * 17, 62) * 0.3;
+  // Conserva a franja do contorno. No miolo um plano basta, e sob
+  // uma copa fechada o próprio bloco já desenha a face escura.
+  const leader = needle && (exposed & 0b110011) === 0b110011 && !(exposed & 8);
+  if (exposed === 8 || (!leader && roll > (open > 1 ? 0.95 : 0.64) * (0.62 + 0.38 * lushness))) return;
+  const sx = (exposed & 1) - ((exposed >> 1) & 1);
+  const sz = ((exposed >> 4) & 1) - ((exposed >> 5) & 1);
+  const tip = leader && (exposed & 4) !== 0;
+  const size = (needle ? 1.06 : 1.12) + hash01(x, z + y * 17, 62) * 0.3;
   const a = roll * 9.7;
-  const lift = m === M.SNOWNEEDLE && roll > 0.4 ? 2.2 : 1;
+  const lift = m === M.SNOWNEEDLE && (exposed & 4) !== 0 ? 1.35 + roll * 0.46 : 1;
   const r = tint(x, z, 0) * lift;
   const g = tint(x, z, 1) * lift;
   const b = tint(x, z, 2) * lift;
-  const cx = x + 0.5;
+  const cx = x + 0.5 + sx * 0.22;
   const cy = y + 0.5;
-  const cz = z + 0.5;
-  const light = 0.78 + hash01(x, z + y * 3, 63) * 0.22;
-  for (let k = 0; k < 2; k++) {
+  const cz = z + 0.5 + sz * 0.22;
+  const light = (exposed & 4 ? 0.8 : 0.59) + hash01(x, z + y * 3, 63) * 0.2;
+  if (leader) {
+    // Contorna a haste exposta com ramos descendentes. A ponta continua
+    // legível à distância e a folha que pode ser colhida permanece inteira.
+    const spread = tip ? 1.24 : 1.46;
+    const high = y + (tip ? 2.26 : 1.28);
+    const low = y - (tip ? 0.94 : 1.29);
+    for (let k = 0; k < 4; k++) {
+      const ax = Math.cos(a + k * Math.PI / 2);
+      const az = Math.sin(a + k * Math.PI / 2);
+      const bx = cx + ax * spread;
+      const bz = cz + az * spread;
+      const tx = cx + ax * (tip ? 0.05 : 0.25);
+      const tz = cz + az * (tip ? 0.05 : 0.25);
+      const nx = ax * 0.75;
+      const nz = az * 0.75;
+      const w = tip ? 0.14 : 0.55;
+      leafQ.vert(bx - az * spread, low, bz + ax * spread, nx, 0.59, nz, 0, r, g, b, light * 0.64, 0, 0, 72, SPRITE.needle);
+      leafQ.vert(bx + az * spread, low, bz - ax * spread, nx, 0.59, nz, 0, r, g, b, light * 0.64, 255, 0, 72, SPRITE.needle);
+      leafQ.vert(tx + az * w, high, tz - ax * w, nx, 0.82, nz, 0, r, g, b, light, 255, 255, 30, SPRITE.needle);
+      leafQ.vert(tx - az * w, high, tz + ax * w, nx, 0.82, nz, 0, r, g, b, light, 0, 255, 30, SPRITE.needle);
+      leafQ.close();
+    }
+    return;
+  }
+  const count = open > 2 || (open === 2 && roll < lushness * 0.52) ? 2 : 1;
+  for (let k = 0; k < count; k++) {
     const ang = a + k * 1.57;
     const dx = Math.cos(ang) * size;
     const dz = Math.sin(ang) * size;
-    const tx = Math.sin(ang) * size * 0.42 * (k ? 1 : -1);
-    const tz = -Math.cos(ang) * size * 0.42 * (k ? 1 : -1);
-    const up = size * 0.9;
+    // As pontas dos ramos pendem para fora e afunilam junto ao tronco.
+    const tx = dz * 0.38 * (k ? 1 : -1) - (needle ? sx * 0.25 : 0);
+    const tz = -dx * 0.38 * (k ? 1 : -1) - (needle ? sz * 0.25 : 0);
+    const taper = needle ? 0.72 : 1;
+    const up = size * (needle ? 0.76 : 0.9);
     const L = (needle ? SPRITE.needle : SPRITE.leaf) as number;
     // Normal para cima e para fora: a copa inteira se ilumina como um volume.
-    const nx = tx * 0.5;
-    const nz = tz * 0.5;
+    const nx = sx * 0.42 + tx * 0.35;
+    const nz = sz * 0.42 + tz * 0.35;
     leafQ.vert(cx - dx - tx, cy - up, cz - dz - tz, nx, 0.72, nz, 0, r, g, b, light * 0.74, 0, 0, 60, L);
     leafQ.vert(cx + dx - tx, cy - up, cz + dz - tz, nx, 0.72, nz, 0, r, g, b, light * 0.74, 255, 0, 60, L);
-    leafQ.vert(cx + dx + tx, cy + up, cz + dz + tz, nx, 0.9, nz, 0, r, g, b, light, 255, 255, 60, L);
-    leafQ.vert(cx - dx + tx, cy + up, cz - dz + tz, nx, 0.9, nz, 0, r, g, b, light, 0, 255, 60, L);
+    leafQ.vert(cx + dx * taper + tx, cy + up, cz + dz * taper + tz, nx, 0.9, nz, 0, r, g, b, light, 255, 255, 60, L);
+    leafQ.vert(cx - dx * taper + tx, cy + up, cz - dz * taper + tz, nx, 0.9, nz, 0, r, g, b, light, 0, 255, 60, L);
     leafQ.close();
   }
 }
@@ -586,6 +640,113 @@ function farBox(x0: number, y0: number, z0: number, x1: number, y1: number, z1: 
   for (let f = 0; f < 6; f++) if (f !== 3) farFace(f, x0, y0, z0, x1, y1, z1, m, t, light, cx, cz);
 }
 
+/** Sombra de contato no horizonte, fora do alcance do mapa de sombras.
+ * Uma amostra por quina, inclusive nas divisas entre quadros. */
+const GRID = FAR_N + 1;
+const canopy = new Float32Array(GRID * GRID);
+const heights = new Int16Array(FAR_N * FAR_N);
+const sides = new Uint8Array(FAR_N * FAR_N);
+const HALO = 7;
+function shadeCrown(x: number, z: number, radius: number) {
+  const r2 = radius * radius;
+  const right = Math.min(FAR_N, (x + radius) / STEP);
+  const bottom = Math.min(FAR_N, (z + radius) / STEP);
+  const left = Math.max(0, Math.ceil((x - radius) / STEP));
+  for (let j = Math.max(0, Math.ceil((z - radius) / STEP)); j <= bottom; j++) {
+    for (let i = left; i <= right; i++) {
+      const k = j * GRID + i;
+      const d2 = (i * STEP - x) ** 2 + (j * STEP - z) ** 2;
+      canopy[k] = Math.max(canopy[k], 0.46 * (1 - d2 / r2));
+    }
+  }
+}
+
+/** Ligação de dois anéis, sem repetir os vértices a cada lado. */
+function joinRings(low: number, high: number) {
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) & 3;
+    farQ.triangle(low + i, high + i, low + j);
+    farQ.triangle(low + j, high + i, high + j);
+  }
+}
+
+/** A raiz inteira tem um único dono. A entrada do pedaço detalhado
+ * substitui de uma vez tronco e ramos, mesmo nas divisas. */
+function farTree(world: World, t: Tree, ground: number) {
+  const { x, z, y, h, kind, leaf } = t;
+  const cx = (x >> 4) & 63;
+  const cz = (z >> 4) & 63;
+  const log = DEFS[t.log].tint as Rgb;
+  const root = Math.min(ground, y - 1);
+  if (!leaf) {
+    const o = kind === 9 ? t.r : kind === 7 ? 1 : 0;
+    farBox(x - o, root, z - o, x + 1 + o, y + h * (kind === 7 ? 0.7 : 1), z + 1 + o, t.log, log, 0.8, cx, cz);
+    return;
+  }
+
+  const pine = kind === 2;
+  const wide = kind === 3;
+  const raw = DEFS[leaf].tint;
+  const c = raw === "biome" ? world.tintAt(x, z) : raw;
+  const tex = DEFS[leaf].side;
+  const px = x + (wide ? 1 : 0.5);
+  const pz = z + (wide ? 1 : 0.5);
+  const spin = t.roll * Math.PI * 2;
+  const tall = kind === 4 ? 1.6 : kind === 1 || wide ? 3.2 : 2.5;
+  const foot = pine ? y + 2 : y + h - tall;
+  const tone = 0.68 + hash01(x, z, world.seed + 212) * 0.25;
+
+  function ring(at: number, radius: number, angle: number, up: number, light: number, color: Rgb, layer: number, gain: number) {
+    const a = Math.cos(angle);
+    const b = Math.sin(angle);
+    const side = Math.sqrt(1 - up * up);
+    let last = 0;
+    for (let i = 0; i < 4; i++) {
+      const dx = i === 0 ? a : i === 1 ? -b : i === 2 ? -a : b;
+      const dz = i === 0 ? b : i === 1 ? a : i === 2 ? -b : -a;
+      const variation = layer === tex ? hash01(x + i * 47, z + Math.floor(at) * 53, world.seed) - 0.5 : 0;
+      const reach = radius * (1 + variation * 0.28);
+      last = farQ.vert(px + dx * reach, at + variation, pz + dz * reach, dx * side, up, dz * side, 0,
+        color[0] * gain, color[1] * gain, color[2] * gain, light - Math.abs(variation) * 0.26, cx, cz, 0, layer);
+    }
+    return last - 3;
+  }
+  function pole(at: number, up: number, light: number, gain: number) {
+    const lean = up < 0 ? 0 : pine ? 0.2 : 0.75;
+    return farQ.vert(px + lean * Math.cos(spin), at, pz + lean * Math.sin(spin), 0, up, 0, 0,
+      c[0] * gain, c[1] * gain, c[2] * gain, light, cx, cz, 0, tex);
+  }
+
+  // Prolonga a raiz até o plano de quatro blocos da encosta, sem troncos no ar.
+  const width = wide ? Math.SQRT2 : Math.SQRT1_2;
+  joinRings(ring(root, width, Math.PI / 4, 0, 0.68, log, DEFS[t.log].side, 1),
+    ring(foot + 0.35, width, Math.PI / 4, 0, 0.49, log, DEFS[t.log].side, 1));
+  if (pine) {
+    // Três saias giradas entre si. Os pés ficam escuros sob os galhos,
+    // a neve se concentra na ponta. A altura acompanha a árvore detalhada.
+    for (let k = 0; k < 3; k++) {
+      const r = (4.18 - k * 1.02) * (0.94 + t.roll * 0.1);
+      const base = ring(foot + h * k * 0.27, r, spin + k * 0.76, 0.32, 0.54 + k * 0.07, c, tex, tone);
+      const peak = pole(foot + h * (0.51 + k * 0.245), 1, 1, leaf === M.SNOWNEEDLE ? 2.1 : tone * 1.28);
+      for (let i = 0; i < 4; i++) farQ.triangle(base + i, peak, base + ((i + 1) & 3));
+      farQ.triangle(base, base + 1, base + 2);
+      farQ.triangle(base, base + 2, base + 3);
+    }
+  } else {
+    const r = (t.r + 0.6) * (0.94 + t.roll * 0.13);
+    const bottom = pole(foot, -1, 0.46, tone);
+    const lower = ring(foot + tall * 0.62, r, spin, -0.2, 0.64, c, tex, tone);
+    const upper = ring(foot + tall * 1.68, r * 0.8, spin + 0.57, 0.48, 0.9, c, tex, tone);
+    const peak = pole(foot + tall * 2.25, 1, 1, tone * 1.14);
+    joinRings(lower, upper);
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) & 3;
+      farQ.triangle(lower + i, lower + j, bottom);
+      farQ.triangle(upper + i, peak, upper + j);
+    }
+  }
+}
+
 /** Superfícies livres em túneis, abaixo do plano dos rios e lagos. */
 export function meshLowerWater(world: World, near: ReadonlyMap<number, unknown>) {
   const pos: number[] = [];
@@ -644,6 +805,17 @@ export function meshFar(world: World, tx: number, tz: number): Mesh | null {
   for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
     hs[i + j * G] = world.heightAt(x0 + (i - 1) * STEP + 2, z0 + (j - 1) * STEP + 2);
   }
+  canopy.fill(0);
+  heights.fill(0);
+  const skyline = new Uint8Array(PAINT * PAINT);
+  for (let dz = -HALO; dz < TILE + HALO; dz++) for (let dx = -HALO; dx < TILE + HALO; dx++) {
+    const t = world.treeAt(x0 + dx, z0 + dz);
+    if (!t) continue;
+    if (t.leaf) shadeCrown(dx + 0.5, dz + 0.5, t.r + 2);
+    if (dx < 0 || dz < 0 || dx >= TILE || dz >= TILE) continue;
+    const sample = Math.floor(dx / STEP) + 1 + (Math.floor(dz / STEP) + 1) * G;
+    farTree(world, t, hs[sample]);
+  }
   for (let j = 0; j < FAR_N; j++) for (let i = 0; i < FAR_N; i++) {
     const p = i + 1 + (j + 1) * G;
     const x = x0 + i * STEP;
@@ -651,51 +823,57 @@ export function meshFar(world: World, tx: number, tz: number): Mesh | null {
     const lowest = Math.min(hs[p - 1], hs[p + 1], hs[p - G], hs[p + G]);
     const { h, top, sub } = world.farTop(x + 2, z + 2, (hs[p] - lowest) / 2.6);
     if (h < WATER - 5) continue;
+    heights[i + j * FAR_N] = h;
+    skyline[i + j * PAINT] = Math.max(skyline[i + j * PAINT], h);
+    sides[i + j * FAR_N] = DEFS[sub].tint === "biome" ? M.DIRT : sub;
     const cx = x >> 4;
     const cz = z >> 4;
-    const t = world.tintAt(x + 2, z + 2);
-    const c = DEFS[top].tint === "biome" ? t : (DEFS[top].tint as Rgb);
-    farFace(2, x, h - 1, z, x + STEP, h, z + STEP, top, c, 0.86, cx, cz);
-    const edge = (f: number, n: number, border: boolean) => {
-      // Na divisa com o pedaço detalhado a face desce mais, para não abrir fresta.
-      const to = border ? Math.min(n, h) - 5 : n;
-      if (to >= h) return;
-      const side = DEFS[sub].tint === "biome" ? M.DIRT : sub;
-      farFace(f, x, to, z, x + STEP, h, z + STEP, side, WHITE, 0.8, cx, cz);
-    };
-    edge(0, hs[p + 1], (i & 3) === 3);
-    edge(1, hs[p - 1], (i & 3) === 0);
-    edge(4, hs[p + G], (j & 3) === 3);
-    edge(5, hs[p - G], (j & 3) === 0);
-  }
-  for (let z = z0; z < z0 + TILE; z++) for (let x = x0; x < x0 + TILE; x++) {
-    const t = world.treeAt(x, z);
-    if (!t) continue;
-    const cx = x >> 4;
-    const cz = z >> 4;
-    const log = DEFS[t.log].tint as Rgb;
-    if (!t.leaf) {
-      const o = t.kind === 9 ? t.r : t.kind === 7 ? 1 : 0;
-      farBox(x - o, t.y - 1, z - o, x + 1 + o, t.y + t.h * (t.kind === 7 ? 0.7 : 1), z + 1 + o, t.log, log, 0.8, cx, cz);
-      continue;
+    const tint = DEFS[top].tint;
+    const c = tint === "biome" ? world.tintAt(x + 2, z + 2) : tint;
+    const index = i + j * GRID;
+    const layer = DEFS[top].top;
+    for (let corner = 0; corner < 4; corner++) {
+      const [v, u] = CORNER[corner];
+      const light = 0.88 - canopy[index + u + v * GRID];
+      farQ.vert(x + u * STEP, h, z + v * STEP, 0, 1, 0, 0, c[0], c[1], c[2], light, cx & 63, cz & 63, 0, layer);
     }
-    const raw = DEFS[t.leaf].tint;
-    const c = (raw === "biome" ? world.tintAt(x, z) : raw).map((v) => v * 0.95) as Rgb;
-    farBox(x, t.y, z, x + 1, t.y + t.h - 1, z + 1, t.log, log, 0.6, cx, cz);
-    if (t.kind === 2) {
-      farBox(x - 2, t.y + 2, z - 2, x + 3, t.y + t.h * 0.55, z + 3, t.leaf, c, 0.72, cx, cz);
-      farBox(x - 1, t.y + t.h * 0.55, z - 1, x + 2, t.y + t.h + 1, z + 2, t.leaf, c, 0.9, cx, cz);
-    } else {
-      const o = t.r - (t.kind === 3 ? 0 : 0.6);
-      const tall = t.kind === 4 ? 1.4 : t.kind === 1 ? 3 : 2;
-      farBox(x - o, t.y + t.h - tall, z - o, x + 1 + o, t.y + t.h + tall * 0.6, z + 1 + o, t.leaf, c, 0.78, cx, cz);
-      farBox(x - o * 0.6, t.y + t.h + tall * 0.6, z - o * 0.6, x + 1 + o * 0.6, t.y + t.h + tall * 1.4, z + 1 + o * 0.6, t.leaf, c, 0.92, cx, cz);
+    farQ.close();
+  }
+  // Funde paredes coplanares sem ultrapassar os 16 blocos que o jogo
+  // retira de uma vez. A saia de cinco blocos ainda cobre a troca de malha.
+  for (const f of [0, 1, 4, 5]) {
+    const alongX = f >= 4;
+    const shift = FACES[f].n[0] + G * FACES[f].n[2];
+    for (let row = 0; row < FAR_N; row++) {
+      const border = (row & 3) === (f % 2 === 0 ? 3 : 0);
+      let start = 0, top = 0, bottom = 0, mat = 0;
+      for (let a = 0; a <= FAR_N; a++) {
+        const i = alongX ? a : row;
+        const j = alongX ? row : a;
+        const k = i + j * FAR_N;
+        const h = a < FAR_N ? heights[k] : 0;
+        const neighbor = h ? hs[i + 1 + (j + 1) * G + shift] : 0;
+        const to = border ? Math.min(neighbor, h) - 5 : neighbor;
+        if (top && h === top && sides[k] === mat && to === bottom && (a & 3) !== 0) continue;
+        if (top) {
+          const x = x0 + (alongX ? start : row) * STEP;
+          const z = z0 + (alongX ? row : start) * STEP;
+          const span = (a - start) * STEP;
+          farFace(f, x, bottom, z, x + (alongX ? span : STEP), top, z + (alongX ? STEP : span), mat, WHITE, 0.8, x >> 4, z >> 4);
+        }
+        start = a;
+        top = h > to ? h : 0;
+        bottom = to;
+        mat = sides[k];
+      }
     }
   }
   for (const m of world.minisIn(x0, z0, x0 + TILE - 1, z0 + TILE - 1)) {
     if (m.x >> 6 === tx && m.z >> 6 === tz) coarse(m.plan(), m.x, m.y - 1, m.z);
   }
-  return farQ.take();
+  const mesh = farQ.take();
+  if (mesh) mesh.skyline = skyline;
+  return mesh;
 }
 
 /** Uma das três grandes construções vista de longe, com metade da resolução. */

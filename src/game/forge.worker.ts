@@ -37,6 +37,7 @@ function buffers(m: Made): Transferable[] {
   if (m.chunk) out.push(m.chunk.vox.buffer as ArrayBuffer, m.chunk.col.buffer as ArrayBuffer, m.chunk.bio.buffer as ArrayBuffer);
   if (m.chunk?.deep) out.push(m.chunk.deep.buffer as ArrayBuffer);
   if (m.paint) out.push(m.paint.buffer as ArrayBuffer);
+  if (m.mesh?.skyline) out.push(m.mesh.skyline.buffer as ArrayBuffer);
   for (const g of [...Object.values(m.meshes ?? {}), m.mesh]) {
     if (g) for (const a of [g.pos, g.nrm, g.col, g.ext, g.idx]) out.push(a.buffer as ArrayBuffer);
   }

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CLOUD_FIELD } from "@/game/clouds";
 import type { SkyUniforms } from "@/game/atmosphere";
 import { CHUNK, WATER, WATER_GAP, WORLD, chunkX, chunkZ, type World } from "@/game/world";
 
@@ -150,6 +151,7 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
       uniform float uRich; uniform vec4 uRip[${RIPPLES}]; uniform vec3 uGlowAt; uniform vec3 uGlow;
       #include <fog_pars_fragment>
       ${SWELL}
+      ${CLOUD_FIELD}
       void main() {
         vec2 p = vWp.xz;
         float d = vWp.y < ${WATER - 1}.0 ? 1.0 : waterDepth(p);
@@ -192,10 +194,10 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
         } else {
           float fres = 0.04 + 0.96 * pow(1.0 - max(0.0, dot(n, eye)), 4.6);
           vec3 r = reflect(-eye, n);
-          vec3 heaven = mix(uAirLow, uAirHigh, smoothstep(0.0, 0.55, abs(r.y)));
+          vec3 heaven = mix(uAirLow, uAirHigh, 1.0 - exp(-4.55 * abs(r.y)));
           if (uRich > 0.5) {
-            float cl = texture2D(uNoise, r.xz / (abs(r.y) + 0.16) * 0.09 + uTime * vec2(0.0016, 0.0007)).r;
-            heaven = mix(heaven, uAirLow * 1.15 + uSunGlow * 0.14, smoothstep(0.6 - uCover * 0.3, 0.84 - uCover * 0.3, cl) * 0.4);
+            float cl = cloudMass(cloudsAt(vWp, r)) - cloudLevel();
+            heaven = mix(heaven, uAirLow * 1.15 + uSunGlow * 0.14, smoothstep(-0.05, 0.09, cl) * smoothstep(0.025, 0.15, r.y) * 0.58);
           }
           vec3 deep = mix(vec3(0.05, 0.2, 0.2), vec3(0.01, 0.06, 0.085), smoothstep(0.5, 7.0, d)) * (0.12 + uDay * 0.88);
           // Sol atravessando a crista da onda.

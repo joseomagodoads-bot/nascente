@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { SPRITE, TEX, TEX_COUNT, type Rgb } from "@/game/blocks";
-import { clamp, hash01, step01 } from "@/game/noise";
+import { clamp, hash01, rng, step01 } from "@/game/noise";
 
 /**
  * Texturas pintadas por código, sem baixar nada. Cada material tem cor e relevo:
@@ -18,19 +18,24 @@ function tile(freq: number, octaves: number, seed: number): Field {
   let total = 0;
   for (let o = 0; o < octaves; o++) {
     const f = freq << o;
+    // Uma amostra por nó da grade. A última linha e a última coluna repetem a primeira.
+    const stride = f + 1;
+    const nodes = new Float64Array(stride * stride);
+    for (let y = 0; y <= f; y++) for (let x = 0; x <= f; x++)
+      nodes[x + y * stride] = hash01(x % f, y % f, seed + o * 31);
     for (let y = 0; y < N; y++) {
+      const v = (y / N) * f;
+      const ty = v - Math.floor(v);
+      const sy = ty * ty * (3 - 2 * ty);
+      const row = Math.floor(v) * stride;
       for (let x = 0; x < N; x++) {
         const u = (x / N) * f;
-        const v = (y / N) * f;
         const x0 = Math.floor(u);
-        const y0 = Math.floor(v);
         const tx = u - x0;
-        const ty = v - y0;
         const sx = tx * tx * (3 - 2 * tx);
-        const sy = ty * ty * (3 - 2 * ty);
-        const at = (a: number, b: number) => hash01((x0 + a) % f, (y0 + b) % f, seed + o * 31);
-        const p = at(0, 0) + (at(1, 0) - at(0, 0)) * sx;
-        const q = at(0, 1) + (at(1, 1) - at(0, 1)) * sx;
+        const a = row + x0, b = a + stride;
+        const p = nodes[a] + (nodes[a + 1] - nodes[a]) * sx;
+        const q = nodes[b] + (nodes[b + 1] - nodes[b]) * sx;
         out[x + y * N] += (p + (q - p) * sy) * amp;
       }
     }
@@ -42,31 +47,43 @@ function tile(freq: number, octaves: number, seed: number): Field {
 }
 
 /** Células irregulares: pedra, telha solta, lama rachada. `edge` é 0 na fresta. */
-function cells(f: number, seed: number): { edge: Field; id: Field } {
+function cells(f: number, seed: number, rows = f): { edge: Field; id: Field } {
   const edge = new Float32Array(N * N);
   const id = new Float32Array(N * N);
+  // Borda periódica de um nó. A busca dos dois vizinhos mais próximos compara
+  // distâncias ao quadrado, deixando só duas raízes por pixel.
+  const stride = f + 2;
+  const cx = new Float64Array(stride * (rows + 2));
+  const cy = new Float64Array(cx.length);
+  const tone = new Float32Array(cx.length);
+  for (let y = -1; y <= rows; y++) for (let x = -1; x <= f; x++) {
+    const j = x + 1 + (y + 1) * stride;
+    const wx = (x + f) % f, wy = (y + rows) % rows;
+    cx[j] = x + 0.15 + hash01(wx, wy, seed) * 0.7;
+    cy[j] = y + 0.15 + hash01(wx, wy, seed + 1) * 0.7;
+    tone[j] = hash01(wx, wy, seed + 2);
+  }
   for (let y = 0; y < N; y++) {
+    const v = (y / N) * rows;
+    const row = Math.floor(v) * stride;
     for (let x = 0; x < N; x++) {
       const u = (x / N) * f;
-      const v = (y / N) * f;
       let d1 = 9;
       let d2 = 9;
       let best = 0;
-      for (let j = -1; j <= 1; j++) {
-        for (let i = -1; i <= 1; i++) {
-          const cx = Math.floor(u) + i;
-          const cy = Math.floor(v) + j;
-          const wx = (cx + f) % f;
-          const wy = (cy + f) % f;
-          const d = Math.hypot(cx + 0.15 + hash01(wx, wy, seed) * 0.7 - u, cy + 0.15 + hash01(wx, wy, seed + 1) * 0.7 - v);
+      const start = row + Math.floor(u);
+      for (let j = start; j <= start + 2 * stride; j += stride) {
+        for (let i = j; i < j + 3; i++) {
+          const dx = cx[i] - u, dy = cy[i] - v;
+          const d = dx * dx + dy * dy;
           if (d < d1) {
             d2 = d1;
             d1 = d;
-            best = hash01(wx, wy, seed + 2);
+            best = tone[i];
           } else if (d < d2) d2 = d;
         }
       }
-      edge[x + y * N] = clamp((d2 - d1) * 2.2, 0, 1);
+      edge[x + y * N] = clamp((Math.sqrt(d2) - Math.sqrt(d1)) * 2.2, 0, 1);
       id[x + y * N] = best;
     }
   }
@@ -86,6 +103,49 @@ function bricks(u: number, v: number, cols: number, rows: number, joint: number,
 
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const mul = (a: Rgb, m: number): Rgb => [a[0] * m, a[1] * m, a[2] * m];
+const wave = (x: number) => 0.5 + 0.5 * Math.sin(x * 2 * Math.PI);
+
+/** Pincel em coordenadas periódicas. A ponta e a nervura alimentam tanto a
+ * cor como as normais, inclusive nos tufos que cruzam a borda do bloco. */
+function fronds(kind: "grass" | "leaf" | "needle", wind: Field): Field {
+  const out = new Float32Array(N * N);
+  const rand = rng(439);
+  const broad = kind === "leaf";
+  const stroke = (x: number, y: number, angle: number, len: number, w: number, value: number) => {
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    const x2 = x + dx * len, y2 = y + dy * len;
+    const r = w + 0.5;
+    for (let v = Math.ceil(Math.min(y, y2) - r); v <= Math.max(y, y2) + r; v++) {
+      for (let u = Math.ceil(Math.min(x, x2) - r); u <= Math.max(x, x2) + r; u++) {
+        const t = ((u - x) * dx + (v - y) * dy) / len;
+        if (t < 0 || t > 1) continue;
+        const side = (u - x) * dy - (v - y) * dx;
+        const radius = w * (broad ? 4 * t * (1 - t) : 1 - t * t);
+        const cover = clamp(radius + 0.5 - Math.abs(side), 0, 1);
+        const rib = broad ? (Math.abs(side) < 0.55 ? 0.19 : -side * 0.035) : 0;
+        const i = ((u + N) % N) + ((v + N) % N) * N;
+        out[i] += cover * (value * (0.48 + 0.52 * t) + rib - out[i]);
+      }
+    }
+  };
+  const count = broad ? 170 : kind === "grass" ? 530 : 138;
+  for (let k = 0; k < count; k++) {
+    const x = rand() * N, y = rand() * N;
+    const a = kind === "grass" ? 4.6 * wind[Math.floor(x) + Math.floor(y) * N] : rand() * Math.PI * 2;
+    const m = 0.53 + rand() * 0.47;
+    if (kind === "needle") {
+      const dx = Math.cos(a), dy = Math.sin(a);
+      for (let j = 0; j < 14; j++) {
+        const d = j * 1.2;
+        stroke(x + dx * d, y + dy * d, a + (j % 2 ? 1 : -1) * (1 - j * 0.04), 6 + rand() * 5, 0.85, m);
+      }
+    } else {
+      for (let j = -1; j <= 1; j++)
+        stroke(x, y, a + j * (broad ? 1.9 : 0.65) + rand() * 0.45, (broad ? 11 : 6) + rand() * 6, broad ? 3.9 : 1.1, m);
+    }
+  }
+  return out;
+}
 
 /**
  * O quarto byte da cor. Nestas camadas ele diz onde entra a cor do bioma, do
@@ -106,19 +166,32 @@ export function makeBlockTextures(aniso: number): BlockTextures {
   const crack = cells(4, 177);
   const grains = cells(17, 211);
   const nuggets = cells(8, 236);
+  const bark = cells(15, 311, 4);
+  const sod = fronds("grass", soft), leaves = fronds("leaf", soft), needles = fronds("needle", soft);
+  // Distorção compartilhada por solo, rocha e casca. As fraturas acompanham
+  // o relevo em vez de repetir arestas retas nos blocos vizinhos.
+  const warp = new Uint16Array(N * N);
+  for (let i = 0; i < warp.length; i++) {
+    const dx = (soft[i] - 0.5) * 17 + (fine[i] - 0.5) * 4;
+    const dy = (mid[i] - 0.5) * 12 + (grit[i] - 0.5) * 2;
+    warp[i] = ((i + Math.round(dx) + N) % N) + ((Math.floor(i / N) + Math.round(dy) + N) % N) * N;
+  }
 
   const paint: Record<number, (i: number, u: number, v: number) => Px> = {};
   const grassPx = (i: number): Px => {
-    const h = fine[i] * 0.55 + grit[i] * 0.45;
-    const g = 0.5 + h * 0.62 + (soft[i] - 0.5) * 0.35;
-    return { c: [g, g, g * 0.94], h, tint: 1 };
+    const h = 0.19 + mid[i] * 0.32 + fine[i] * 0.18 + sod[i] * 0.32;
+    const g = 0.45 + sod[i] * 0.51 + mid[i] * 0.22 + fine[i] * 0.13 + (soft[i] - 0.5) * 0.2;
+    const straw = step01(0.54, 0.77, mid[i] * 0.7 + sod[i] * 0.3);
+    return { c: [g * (0.91 + straw * 0.19), g, g * (0.99 - straw * 0.26)], h, tint: 1 };
   };
   const dirtPx = (i: number): Px => {
-    const clod = step01(0.02, 0.25, small.edge[i]);
-    const pebble = small.id[i] > 0.93;
-    const base = mix([0.33, 0.22, 0.14], [0.55, 0.4, 0.26], clamp(small.id[i] * 0.55 + mid[i] * 0.6 - 0.1, 0, 1));
-    if (pebble && clod > 0.5) return { c: mul([0.48, 0.42, 0.35], 0.8 + mid[i] * 0.3), h: 0.95, gloss: 0.1 };
-    return { c: mul(base, 0.72 + clod * 0.28 + (grit[i] - 0.5) * 0.14), h: 0.2 + clod * (0.25 + small.id[i] * 0.3) + grit[i] * 0.08 };
+    const j = warp[i];
+    const clod = step01(0.02, 0.34, small.edge[j] + fine[i] * 0.18);
+    const pebble = grains.id[i] > 0.93 && grains.edge[i] > 0.29 + (fine[i] - 0.5) * 0.45;
+    if (pebble) return { c: mul([0.48, 0.42, 0.35], 0.61 + grains.edge[i] * 0.39), h: 0.57 + grains.edge[i] * 0.28, gloss: 0.09 };
+    const gritMix = mid[i] * 0.28 + small.id[j] * 0.17 + fine[i] * 0.29 + grit[i] * 0.26;
+    const base = mix([0.24, 0.16, 0.1], [0.63, 0.48, 0.32], gritMix);
+    return { c: mul(base, 0.72 + clod * 0.28), h: 0.1 + clod * 0.17 + gritMix * 0.55 };
   };
   const brickPx = (i: number, u: number, v: number, cols: number, rows: number, a: Rgb, b: Rgb, joint: Rgb, seed: number): Px => {
     const k = bricks((u + (mid[i] - 0.5) * 0.012 + 1) % 1, (v + (mid[i] - 0.5) * 0.012 + 1) % 1, cols, rows, 0.022, seed);
@@ -143,18 +216,26 @@ export function makeBlockTextures(aniso: number): BlockTextures {
   paint[TEX.grassSide] = (i, u) => {
     const v = Math.floor(i / N) / N;
     const x = Math.floor(u * N);
-    const drip = 0.74 + fine[x] * 0.2 - grit[x + 40 * N] * 0.14;
-    if (v > drip) return { ...grassPx(i), h: 0.95 };
+    const drip = 0.73 + mid[x] * 0.19 - fine[x] * 0.13 - sod[i] * 0.09;
+    if (v > drip) {
+      const p = grassPx(i);
+      const lip = step01(drip, drip + 0.15, v);
+      return { c: mul(p.c, 0.69 + 0.31 * lip), h: p.h + lip * 0.17, tint: 1 };
+    }
     const d = dirtPx(i);
-    return { ...d, c: mul(d.c, v > drip - 0.07 ? 0.6 : 1) };
+    return { ...d, c: mul(d.c, 1 - step01(drip - 0.12, drip, v) * 0.42) };
   };
   paint[TEX.holySide] = (i, u, v) => {
     const p = paint[TEX.grassSide](i, u, v);
-    return p.tint ? p : { ...paint[TEX.lime](i, u, v), c: mul(paint[TEX.lime](i, u, v).c, 0.9) };
+    if (p.tint) return p;
+    const lime = paint[TEX.lime](i, u, v);
+    return { ...lime, c: mul(lime.c, 0.9) };
   };
-  paint[TEX.snow] = (i) => {
-    const h = soft[i] * 0.7 + fine[i] * 0.2;
-    return { c: mix([0.8, 0.86, 0.94], [0.98, 0.99, 1], h * 1.1), h, gloss: grit[i] > 0.86 ? 0.9 : 0.15 };
+  paint[TEX.snow] = (i, u, v) => {
+    const drift = wave(2 * u + 6 * v + soft[i] * 1.62 + mid[i] * 0.23);
+    const frost = grit[i] > 0.86 && fine[i] > 0.55;
+    const h = 0.23 + soft[i] * 0.44 + drift * 0.15 + fine[i] * 0.09 + grit[i] * 0.06;
+    return { c: mix([0.68, 0.77, 0.89], [1, 1, 1], frost ? 1 : step01(0.22, 0.86, h)), h, gloss: frost ? 0.75 : 0.065 };
   };
   paint[TEX.ice] = (i) => {
     const line = 1 - step01(0, 0.09, crack.edge[i] + (soft[i] - 0.5) * 0.06);
@@ -192,7 +273,16 @@ export function makeBlockTextures(aniso: number): BlockTextures {
     const hot: Rgb = mix([1, 0.72, 0.2], [0.96, 0.22, 0.03], step01(0, 0.7, e));
     return { c: mix(hot, [0.15, 0.06, 0.04], step01(0.55, 1, e) * 0.85), h: e, glow: 1 - step01(0.55, 1, e) * 0.9 };
   };
-  paint[TEX.bark] = (i, u, v) => barkPx(i, u, v, [0.24, 0.17, 0.11], [0.56, 0.43, 0.3]);
+  const scales = (i: number, u: number, pine: boolean): Px => {
+    const j = warp[i];
+    const grain = wave(38 * u + 1.2 * soft[i] + 0.6 * mid[i]);
+    const raised = step01(0.02, 0.37, bark.edge[j]);
+    const h = 0.12 + raised * (0.26 + bark.id[j] * 0.24) + fine[i] * 0.16 + grain * 0.12;
+    const light = 0.26 * grain + 0.4 * bark.id[j] + 0.34 * mid[i];
+    const color = pine ? mix([0.27, 0.16, 0.1], [0.66, 0.49, 0.34], light) : mix([0.21, 0.15, 0.1], [0.57, 0.45, 0.33], light);
+    return { c: mul(color, 0.52 + raised * 0.42 + grit[i] * 0.16), h };
+  };
+  paint[TEX.bark] = (i, u) => scales(i, u, false);
   paint[TEX.barkPale] = (i, u, v) => {
     const y = Math.floor(v * 128);
     const s = fine[(Math.floor(u * N * 0.25) + y * N) % (N * N)];
@@ -204,14 +294,12 @@ export function makeBlockTextures(aniso: number): BlockTextures {
     return r > 0.46 ? { c: [0.24, 0.16, 0.1], h: 0.8 } : { c: mix([0.55, 0.39, 0.23], [0.76, 0.58, 0.37], ring), h: 0.4 + ring * 0.2 };
   };
   paint[TEX.leaf] = (i) => {
-    const e = small.edge[i];
-    const g = 0.42 + e * 0.24 + small.id[i] * 0.2 + (soft[i] - 0.5) * 0.3;
-    return { c: [g, g, g * 0.85], h: e * 0.6 + small.id[i] * 0.4, tint: 1 };
+    const g = 0.32 + leaves[i] * 0.58 + mid[i] * 0.21 + (soft[i] - 0.5) * 0.24;
+    return { c: [g * (0.85 + leaves[i] * 0.17), g, g * 0.9], h: 0.18 + leaves[i] * 0.52 + mid[i] * 0.28, tint: 1 };
   };
-  paint[TEX.needle] = (i, u, v) => {
-    const s = fine[(Math.floor(u * N) + Math.floor(((v * 0.3 + u * 0.4) % 1) * N) * N) % (N * N)];
-    const g = 0.22 + s * 0.8;
-    return { c: [g, g, g], h: s, tint: 1 };
+  paint[TEX.needle] = (i) => {
+    const g = 0.28 + 0.65 * needles[i] + 0.22 * mid[i] + (soft[i] - 0.5) * 0.27;
+    return { c: [g * (0.69 + needles[i] * 0.26), g, g * 0.95], h: 0.16 + 0.42 * needles[i] + 0.35 * mid[i], tint: 1 };
   };
   paint[TEX.cactus] = (i, u) => {
     const rib = Math.abs(Math.sin(u * Math.PI * 5));
@@ -347,12 +435,25 @@ export function makeBlockTextures(aniso: number): BlockTextures {
     return { ...p, c: mix(p.c, mul([0.36, 0.47, 0.18], 0.65 + fine[i] * 0.7), m), h: p.h + m * 0.1 * fine[i] };
   };
 
-  paint[TEX.stone] = (i) => rockPx(i, [0.33, 0.34, 0.35], [0.66, 0.65, 0.63]);
+  // Falhas desiguais e veios de quartzo em rocha exposta nas encostas.
+  paint[TEX.stone] = (i, u, v) => {
+    const j = warp[i];
+    const strata = wave(u * 3 + v * 8 + soft[i] * 1.3 + mid[i] * 0.33);
+    const fracture = (1 - step01(0, 0.21, crack.edge[j])) * step01(0.22, 0.65, mid[i]);
+    const vein = step01(0.84, 0.98, strata) * step01(0.44, 0.63, fine[i] * 0.55 + soft[i] * 0.45);
+    const gritMix = 0.25 * big.id[j] + 0.29 * mid[i] + 0.26 * fine[i] + 0.2 * grit[i];
+    const h = 0.18 + 0.61 * gritMix + 0.14 * strata - 0.23 * fracture;
+    const c = mix([0.24, 0.26, 0.3], [0.74, 0.71, 0.64], gritMix + 0.13 * strata - 0.33 * fracture);
+    return { c: mix(c, [0.87, 0.84, 0.77], vein * 0.52), h, gloss: vein * 0.21 };
+  };
   paint[TEX.gloomRock] = (i) => rockPx(i, [0.19, 0.17, 0.25], [0.45, 0.41, 0.53]);
   paint[TEX.lime] = (i) => rockPx(i, [0.68, 0.63, 0.53], [0.95, 0.92, 0.83], 0.5);
   paint[TEX.snowSide] = (i, u, v) => {
-    const drip = 0.62 + mid[Math.floor(u * N)] * 0.3;
-    return v > drip ? paint[TEX.snow](i, u, v) : rockPx(i, [0.34, 0.37, 0.41], [0.66, 0.69, 0.73]);
+    const x = Math.floor(u * N);
+    const drip = 0.54 + soft[x] * 0.26 + mid[x] * 0.13 + (fine[i] - 0.5) * 0.07;
+    if (v > drip) return paint[TEX.snow](i, u, v);
+    const p = paint[TEX.stone](i, u, v);
+    return { ...p, c: mul(p.c, 1 - 0.34 * step01(drip - 0.095, drip, v)) };
   };
   paint[TEX.dirt] = (i) => dirtPx(i);
   paint[TEX.path] = (i) => {
@@ -504,7 +605,6 @@ export function makeBlockTextures(aniso: number): BlockTextures {
   };
 
   // Duna de óxido, escória e areia de quartzo. A ondulação corre sem costuras.
-  const wave = (x: number) => 0.5 + 0.5 * Math.sin(x * 2 * Math.PI);
   paint[TEX.redSand] = (i, u, v) => {
     const wind = wave(v * 8 + u * 2 + soft[i] * 1.7);
     const gritLine = 0.1 * (grains.id[i] - 0.5) + 0.35 * grit[i];
@@ -596,7 +696,7 @@ export function makeBlockTextures(aniso: number): BlockTextures {
   paint[TEX.holyBark] = trunk([0.47, 0.33, 0.19], [1, 0.95, 0.86], 9, [1, 0.9, 0.36]);
   paint[TEX.abyssBark] = trunk([0.11, 0.085, 0.12], [0.46, 0.25, 0.27], 7, [1, 0.41, 0.1]);
   paint[TEX.darkBark] = trunk([0.12, 0.08, 0.13], [0.51, 0.35, 0.42], 11);
-  paint[TEX.pineBark] = trunk([0.24, 0.11, 0.05], [0.7, 0.43, 0.21], 12);
+  paint[TEX.pineBark] = (i, u) => scales(i, u, true);
   paint[TEX.mangrove] = trunk([0.28, 0.12, 0.11], [0.65, 0.34, 0.25], 5);
   paint[TEX.boards] = (i, u, v) => {
     const row = Math.floor(v * 4);
@@ -692,8 +792,9 @@ export function makeBlockTextures(aniso: number): BlockTextures {
   for (let layer = 0; layer < TEX_COUNT; layer++) {
     const base = layer * N * N * 4;
     const masked = MASKED.includes(layer);
+    const sample = paint[layer];
     for (let i = 0; i < N * N; i++) {
-      const p = paint[layer](i, (i % N) / N, Math.floor(i / N) / N);
+      const p = sample(i, (i % N) / N, Math.floor(i / N) / N);
       height[i] = p.h;
       const ao = 0.8 + clamp(p.h, 0, 1) * 0.2;
       const o = base + i * 4;
@@ -703,11 +804,14 @@ export function makeBlockTextures(aniso: number): BlockTextures {
       r[o + 3] = clamp(p.glow ?? 0, 0, 1) * 255;
     }
     for (let y = 0; y < N; y++) {
+      const row = y * N;
+      const prev = ((y - 1 + N) % N) * N, next = ((y + 1) % N) * N;
       for (let x = 0; x < N; x++) {
-        const at = (dx: number, dy: number) => height[((x + dx + N) % N) + ((y + dy + N) % N) * N];
-        const o = base + (x + y * N) * 4;
-        r[o] = clamp(0.5 + (at(-1, 0) - at(1, 0)) * 1.15, 0, 1) * 255;
-        r[o + 1] = clamp(0.5 + (at(0, -1) - at(0, 1)) * 1.15, 0, 1) * 255;
+        const dx = height[row + (x + N - 1) % N] - height[row + (x + 1) % N];
+        const dy = height[prev + x] - height[next + x];
+        const o = base + (x + row) * 4;
+        r[o] = clamp(0.5 + dx * 1.15, 0, 1) * 255;
+        r[o + 1] = clamp(0.5 + dy * 1.15, 0, 1) * 255;
       }
     }
   }
@@ -755,8 +859,9 @@ export function makeSprites(): THREE.DataArrayTexture {
       const w = width * (0.7 + rnd() * 0.6);
       const m = 0.62 + rnd() * 0.5;
       const grad = g.createLinearGradient(0, N, 0, N - h);
-      grad.addColorStop(0, shade(c, m * 0.5));
-      grad.addColorStop(1, shade(c, m * 1.12));
+      grad.addColorStop(0, shade(c, m * 0.44));
+      grad.addColorStop(0.54, shade([c[0] * 0.89, c[1], c[2]], m * 0.94));
+      grad.addColorStop(1, shade([c[0], c[1] * 0.97, c[2] * 0.82], m * 1.17));
       g.fillStyle = grad;
       g.beginPath();
       g.moveTo(x - w, N);
@@ -799,35 +904,52 @@ export function makeSprites(): THREE.DataArrayTexture {
     }
   };
   const draw: (() => void)[] = [];
-  draw[SPRITE.leaf] = () => {
-    for (let i = 0; i < 150; i++) {
-      const a = rnd() * 6.3;
-      const d = Math.sqrt(rnd()) * 52;
-      const m = 0.5 + (i / 150) * 0.5;
-      leaf(N / 2 + Math.cos(a) * d, N / 2 + Math.sin(a) * d, 7 + rnd() * 6, rnd() * 6.3, shade([1, 1, 0.86], m * (0.85 + rnd() * 0.3)));
-    }
+  const twig = (x: number, y: number, dx: number, dy: number, width: number, color: string) => {
+    g.lineWidth = width;
+    g.strokeStyle = color;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + dx, y + dy);
+    g.stroke();
   };
-  draw[SPRITE.needle] = () => {
-    for (let k = 0; k < 15; k++) {
-      const a = rnd() * 6.3;
-      const d = rnd() * 30;
-      const x = N / 2 + Math.cos(a) * d;
-      const y = N / 2 + Math.sin(a) * d;
-      const dir = rnd() * 6.3;
-      for (let i = 0; i < 24; i++) {
-        const t = i * 1.5;
-        const side = i % 2 ? 0.75 : -0.75;
-        g.strokeStyle = shade([0.95, 1, 0.92], 0.42 + rnd() * 0.55);
-        g.lineWidth = 2.3;
-        g.beginPath();
-        g.moveTo(x + Math.cos(dir) * t, y + Math.sin(dir) * t);
-        g.lineTo(x + Math.cos(dir) * t + Math.cos(dir + side) * 12, y + Math.sin(dir) * t + Math.sin(dir + side) * 12);
-        g.stroke();
+  draw[SPRITE.leaf] = () => {
+    // Pares de folhas presos a cada ramo, com brotos mais claros na ponta.
+    for (let k = 0; k < 13; k++) {
+      const a = k * 2.4 + rnd() * 0.28;
+      const dx = Math.cos(a), dy = Math.sin(a);
+      const len = 43 + rnd() * 10;
+      twig(64, 64, dx * len, dy * len, 2.4, shade([0.51, 0.48, 0.23], 1));
+      for (let i = 0; i < 12; i++) {
+        const t = i / 12;
+        const dir = a + (i % 2 ? 1 : -1) * (1.38 - 0.68 * t + rnd() * 0.5);
+        const r = 7 + rnd() * 5;
+        const x = 64 + dx * t * len, y = 64 + dy * t * len;
+        const lx = Math.cos(dir) * r, ly = Math.sin(dir) * r;
+        const m = 0.49 + t * 0.28 + rnd() * 0.25;
+        leaf(x + lx, y + ly, r, dir + Math.PI / 2, shade([0.85 + t * 0.12, 1, 0.83], m));
+        twig(x, y, lx * 1.62, ly * 1.62, 0.78, shade([1, 1, 0.94], m * 1.22));
       }
     }
   };
-  draw[SPRITE.grass] = () => blades(40, 0.72, 3, [1, 1, 0.82]);
-  draw[SPRITE.tall] = () => blades(34, 1, 3, [1, 1, 0.78], 34);
+  draw[SPRITE.needle] = () => {
+    // Ramos pendentes. Variação de comprimento evita bordas retas no recorte.
+    for (let k = 0; k < 14; k++) {
+      const a = k * 2.4 + rnd() * 0.37;
+      const dx = Math.cos(a), dy = Math.sin(a);
+      const len = 43 + rnd() * 12;
+      const light = 0.25 + rnd() * 0.28 - dy * 0.08;
+      for (let i = 0; i < 36; i++) {
+        const t = i / 36;
+        const x = 64 + dx * len * t, y = 60 + dy * len * t + 7 * t * t;
+        const dir = a + (i % 2 ? 1 : -1) * (1 - t * 0.62 + rnd() * 0.4);
+        const size = (11 + rnd() * 9) * (1 - 0.49 * t);
+        const m = light + t * 0.29 + rnd() * 0.19;
+        twig(x, y, Math.cos(dir) * size, Math.sin(dir) * size + 2, 2.9 - t * 1.15, shade([0.78 + t * 0.18, 1, 0.94], m));
+      }
+    }
+  };
+  draw[SPRITE.grass] = () => blades(51, 0.73, 2.35, [1, 1, 0.86]);
+  draw[SPRITE.tall] = () => blades(44, 1, 2.38, [1, 1, 0.81], 34);
   draw[SPRITE.fern] = () => {
     for (let k = 0; k < 8; k++) {
       const dir = -Math.PI / 2 + (k - 3.5) * 0.36;
@@ -882,6 +1004,7 @@ export function makeSprites(): THREE.DataArrayTexture {
   draw[SPRITE.bell] = () => bloom([1, 0.82, 0.36], [1, 0.97, 0.8], 5);
 
   for (let s = 0; s < SPRITES; s++) {
+    seed = s * 9173;
     g.clearRect(0, 0, N, N);
     draw[s]();
     const img = g.getImageData(0, 0, N, N).data;
@@ -913,11 +1036,12 @@ export function makeNoiseTexture(): THREE.DataTexture {
   const s = N;
   const a = tile(4, 5, 900);
   const b = tile(8, 4, 940);
+  const cirrus = tile(3, 5, 2047);
   const data = new Uint8Array(s * s * 4);
   for (let i = 0; i < s * s; i++) {
     data[i * 4] = a[i] * 255;
     data[i * 4 + 1] = b[i] * 255;
-    data[i * 4 + 2] = tileMix(a, b, i) * 255;
+    data[i * 4 + 2] = cirrus[i] * 255;
     data[i * 4 + 3] = 255;
   }
   const t = new THREE.DataTexture(data, s, s);
@@ -927,8 +1051,4 @@ export function makeNoiseTexture(): THREE.DataTexture {
   t.generateMipmaps = true;
   t.needsUpdate = true;
   return t;
-}
-
-function tileMix(a: Field, b: Field, i: number) {
-  return a[i] * 0.6 + b[(i * 7) % b.length] * 0.4;
 }

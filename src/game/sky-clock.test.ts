@@ -95,3 +95,31 @@ test("a aurora apaga o disco, conserva o horário e deixa Trevas habitável para
   assert.equal(air.sky.uFirmament.value.y, 1);
   assert.equal(air.sky.uFirmament.value.x, 0);
 });
+
+test("serra e iluminação acompanham o bioma, o mergulho e a qualidade", (t) => {
+  const air = new Atmosphere(new Scene(), 0);
+  t.after(() => air.dispose());
+  const at = new Vector3(512, 66, 600);
+  const set = (id: "floresta" | "gelo" | "trevas", depth = 0, sunk = false) =>
+    air.update(0, 0, id, at, at.x, at.y, at.z, true, depth, 300, sunk);
+  set("floresta");
+  assert.equal(air.sky.uRidge.value.x, 1);
+  const morning = air.sky.uSunDir.value.clone();
+  assert.ok(morning.x > 0);
+  air.hour = 15;
+  set("gelo");
+  assert.ok(air.sky.uSunDir.value.x < 0);
+  assert.equal(air.sky.uRidge.value.y, 1);
+  set("floresta", 1);
+  assert.equal(air.sky.uRidge.value.x, 0);
+  set("floresta", 0, true);
+  assert.equal(air.sky.uRidge.value.x, 0);
+  set("trevas");
+  assert.equal(air.sky.uRidge.value.x, 0);
+  for (const size of [768, 1024, 1536, 2048, 768]) {
+    air.setShadow(size);
+    assert.equal(air.sky.uFineSky.value, size <= 1024 ? 0 : 1);
+    assert.equal(air.sun.shadow.mapSize.x, size);
+    assert.ok(air.sun.shadow.needsUpdate);
+  }
+});

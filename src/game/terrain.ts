@@ -1,11 +1,13 @@
 import * as THREE from "three";
+import { HorizonIndex } from "@/game/horizon";
+import { CLOUD_FIELD } from "@/game/clouds";
 import type { SkyUniforms } from "@/game/atmosphere";
 import { bindBlockPixels } from "@/game/block-image";
 import { makeBlockTextures, makeNoiseTexture, makeSprites, type BlockTextures } from "@/game/textures";
 import { Forge, jobId, work, type Job, type Made } from "@/game/forge";
 import ForgeCrew from "@/game/forge.worker?worker&inline";
 import { PAINT, TILE, caveBand, meshChunk, meshLowerWater, type ChunkMeshes, type Mesh } from "@/game/mesher";
-import { TEX } from "@/game/blocks";
+import { SPRITE, TEX } from "@/game/blocks";
 import { SITES } from "@/game/structures";
 import { POOL_STEP, SOAK, SOAK_HEAD, SURFACE, WaterField, poolGeometry, waterMaterial } from "@/game/water";
 import { CAVE_TOP, CHUNK, WORLD, cellAt, chunkId, chunkX, chunkZ, type World } from "@/game/world";
@@ -24,16 +26,27 @@ attribute vec4 aExt; attribute vec4 aCol;
 varying vec3 vWp; varying vec3 vLp; varying vec3 vWn; varying vec3 vLamp; varying vec4 vTint; flat varying float vLayer;`;
 const FRAG_HEAD = `
 uniform highp sampler2DArray uAlbedo; uniform highp sampler2DArray uRelief; uniform sampler2D uNoise;
-uniform vec3 uSunDir; uniform vec3 uSunGlow; uniform vec3 uLow; uniform float uTime; uniform float uLamp; uniform float uCover; uniform float uDeep; uniform vec3 uHero; uniform float uRich; uniform float uDepthTex; ${SOAK_HEAD}
+uniform vec3 uSunDir; uniform vec3 uSunGlow; uniform vec3 uLow; uniform float uTime; uniform float uLamp; uniform float uCover; uniform float uDeep; uniform vec3 uHero; uniform float uRich; uniform float uDepthTex; uniform vec2 uFirmament; uniform vec2 uRidge; uniform float uDay; ${SOAK_HEAD}
+${CLOUD_FIELD}
 varying vec3 vWp; varying vec3 vLp; varying vec3 vWn; varying vec3 vLamp; varying vec4 vTint; flat varying float vLayer;`;
 
 const FOG = `
 #ifdef USE_FOG
-  vec3 seeDir = normalize(vWp - cameraPosition);
-  float seeSun = pow(max(0.0, dot(seeDir, uSunDir)), 6.0);
-  float haze = clamp((vFogDepth - fogNear) / (fogFar - fogNear), 0.0, 1.4);
-  float fogFactor = 1.0 - exp(-haze * haze * 2.6);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, linearToOutputTexel(vec4(uSunGlow, 1.0)).rgb, seeSun * 0.5 * (1.0 - uDeep)), min(1.0, fogFactor));
+  // A distância radial mantém a cor da mesma encosta ao girar a câmera.
+  vec3 ray = vWp - cameraPosition;
+  float path = length(ray);
+  float haze = clamp((path - fogNear) / max(0.1, fogFar - fogNear), 0.0, 1.4);
+  float openAir = uFirmament.y * (1.0 - uFirmament.x);
+  float seeSun = max(0.0, dot(ray / max(0.01, path), uSunDir));
+  float middle = 4.0 * haze * max(0.0, 1.0 - haze);
+  float fogFactor = mix(1.0 - exp(-haze * haze * 2.6), smoothstep(0.0, 1.0, haze), openAir);
+  vec3 mist = fogColor;
+  // O azul separa as copas distantes. Contra o sol entra luz quente.
+  float horizon = smoothstep(-0.14, 0.025, ray.y / max(0.01, path));
+  mist *= mix(vec3(1.0), vec3(0.5, 0.59, 0.71), uRidge.x * horizon);
+  mist *= mix(vec3(1.0), vec3(0.78, 0.85, 0.96), middle * uDay * openAir);
+  mist += uSunGlow * pow(seeSun, 6.0) * 0.23 * middle * openAir;
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, mist, fogFactor);
 #endif`;
 
 /** Entre a câmera e o herói, árvore vira pontilhado em vez de tapar a luta. */
@@ -51,9 +64,24 @@ const DITHER = `
 }`;
 
 const CLOUD_SHADE = `
-  float cloudN = texture2D(uNoise, (vWp.xz + uSunDir.xz * (130.0 - vWp.y)) * 0.0021 + uTime * vec2(0.0016, 0.0007)).r;
-  float cloudShade = 1.0 - smoothstep(0.62 - uCover * 0.3, 0.8 - uCover * 0.3, cloudN) * 0.62;
-  reflectedLight.directDiffuse *= cloudShade;`;
+  if (uFirmament.y > 0.01) {
+    float body = cloudMass(cloudsAt(vWp, uSunDir)) - cloudLevel();
+    float shade = smoothstep(-0.025, 0.16, body) * uFirmament.y;
+    reflectedLight.directDiffuse *= 1.0 - shade * 0.54;
+    // Fora do mapa de sombras, aproxima a direção da sombra com três
+    // amostras da altura. Sem outro passe de desenho nem outra textura.
+    if (uRich > 0.5 && vViewPosition.z > 24.0 && vWp.y > 55.0 && uDay > 0.05) {
+      vec3 stepDir = uSunDir / max(0.35, length(uSunDir.xz));
+      vec2 coord = vWp.xz / ${WORLD}.0;
+      vec2 stepUV = stepDir.xz / ${WORLD}.0;
+      float closeHill = texture2D(uDepth, coord + stepUV * 3.5).g * 255.0 - stepDir.y * 3.5;
+      float middleHill = texture2D(uDepth, coord + stepUV * 8.0).g * 255.0 - stepDir.y * 8.0;
+      float farHill = texture2D(uDepth, coord + stepUV * 17.0).g * 255.0 - stepDir.y * 17.0;
+      float blocker = max(closeHill, max(middleHill, farHill));
+      float cover = smoothstep(0.4, 3.6, blocker - vWp.y) * smoothstep(24.0, 42.0, vViewPosition.z);
+      reflectedLight.directDiffuse *= 1.0 - cover * 0.78 * uDay;
+    }
+  }`;
 
 type Page = { x: number; z: number; ctx: CanvasRenderingContext2D };
 
@@ -81,6 +109,8 @@ export class Terrain {
   private readonly caves = new Map<number, THREE.Mesh[]>();
   private readonly builtBand = new Map<number, number>();
   private band = 1;
+  private readonly horizons = new Map<THREE.Mesh, HorizonIndex>();
+  private coverage = -1;
   private readonly tiles = new Map<number, THREE.Mesh | null>();
   private readonly sites = new THREE.Group();
   private under = false;
@@ -111,6 +141,7 @@ export class Terrain {
   /** 1 quando o aparelho aguenta relevo fundo nas texturas. */
   private readonly carved = { value: 0 };
   private readonly grassFar = { value: 54 };
+  private readonly leafFar = { value: 68 };
 
   constructor(
     private readonly world: World,
@@ -128,14 +159,14 @@ export class Terrain {
     this.loaded = new THREE.DataTexture(new Uint8Array(LOOP * LOOP), LOOP, LOOP, THREE.RedFormat);
     this.loaded.needsUpdate = true;
     // 0 = terra firme: a água só aparece onde o relevo já é conhecido. A textura dá a volta a cada 1024 blocos.
-    this.depth = new THREE.DataTexture(new Uint8Array(SURVEY * SURVEY), SURVEY, SURVEY, THREE.RedFormat);
+    this.depth = new THREE.DataTexture(new Uint8Array(SURVEY * SURVEY * 2), SURVEY, SURVEY, THREE.RGFormat);
     this.depth.wrapS = this.depth.wrapT = THREE.RepeatWrapping;
     this.depth.magFilter = this.depth.minFilter = THREE.LinearFilter;
     this.depth.needsUpdate = true;
 
     const shared = {
       ...sky, uAlbedo: { value: this.tex.albedo }, uRelief: { value: this.tex.relief }, uSprites: { value: this.sprites }, uHero: hero, uLoaded: { value: this.loaded },
-      uRich: this.rich, uDepthTex: this.carved, uGrass: this.grassFar, uDepth: { value: this.depth }, uWaterCells: { value: this.waterField.texture },
+      uRich: this.rich, uDepthTex: this.carved, uGrass: this.grassFar, uLeaf: this.leafFar, uDepth: { value: this.depth }, uWaterCells: { value: this.waterField.texture },
     };
     this.solid = blockMaterial(shared, false, false);
     this.tree = blockMaterial(shared, true, false);
@@ -190,6 +221,19 @@ export class Terrain {
     const mesh = new THREE.Mesh(g, mat);
     mesh.position.set(m.at[0], 0, m.at[1]);
     mesh.updateMatrix();
+    // Malhas estáticas: a caixa do trabalhador já está pronta. Conserva a
+    // margem do vento e serve tanto para a câmera quanto para a luz do sol.
+    const box = new THREE.Box3(
+      new THREE.Vector3().fromArray(m.box),
+      new THREE.Vector3().fromArray(m.box, 3),
+    ).expandByScalar(0.5).translate(mesh.position);
+    mesh.intersectsFrustum = (f) => f.intersectsBox(box) && f.intersectsObject(mesh);
+    if (mat === this.far) {
+      const cover = new HorizonIndex(m.idx, m.ext, LOOP);
+      this.horizons.set(mesh, cover);
+      const count = cover.sync(this.loaded.image.data as Uint8Array);
+      if (count !== null) g.setDrawRange(0, count);
+    }
     mesh.castShadow = casts;
     mesh.receiveShadow = mat !== this.far;
     mesh.matrixAutoUpdate = false;
@@ -281,8 +325,49 @@ export class Terrain {
     for (const id of this.wantFar) reach = Math.min(reach, edgeOf(id, x, z));
     for (const id of this.tileBusy) reach = Math.min(reach, edgeOf(id, x, z));
     this.sight += (Math.max(40, reach) - this.sight) * (1 - Math.exp(-dt * (reach < this.sight ? 6 : 1.4)));
+    if (this.coverage !== this.loaded.version) {
+      this.coverage = this.loaded.version;
+      for (const [mesh, cover] of this.horizons) {
+        const count = cover.sync(this.loaded.image.data as Uint8Array);
+        if (count === null) continue;
+        mesh.geometry.setDrawRange(0, count);
+        if (count) mesh.geometry.index!.needsUpdate = true;
+      }
+    }
+    this.limitDetail(camera);
     this.syncWater();
     this.water.position.set(Math.round(camera.x / POOL_STEP) * POOL_STEP, SURFACE, Math.round(camera.z / POOL_STEP) * POOL_STEP);
+  }
+
+  /** Não enviar à GPU os tufos e galhos que o shader já recolheu por inteiro.
+   * A base sólida da copa continua visível e projeta sombras. O raio do bloco
+   * inclui uma margem para folhas que atravessam a divisa e oscilam no vento. */
+  private limitDetail(camera: THREE.Vector3) {
+    if (this.under) return;
+    const grass = (this.grassFar.value + CHUNK * Math.SQRT1_2 + 2) ** 2;
+    const leaf = (this.leafFar.value + CHUNK * Math.SQRT1_2 + 3) ** 2;
+    for (const parts of this.near.values()) {
+      if (!parts.length) continue;
+      const origin = parts[0].position;
+      const dx = origin.x + CHUNK / 2 - camera.x;
+      const dz = origin.z + CHUNK / 2 - camera.z;
+      const r2 = dx * dx + dz * dz;
+      for (const m of parts) {
+        if (m.material === this.grass) m.visible = r2 < grass;
+        else if (m.material === this.leaves) m.visible = r2 < leaf;
+      }
+    }
+    // Corta quadros inteiros depois da neblina. A esfera inclui as estruturas
+    // que se estendem para fora do quadro. Nunca descarta os dados do mapa.
+    const fog = this.scene.fog;
+    const limit = fog instanceof THREE.Fog ? fog.far * 1.08 : this.detail.far;
+    for (const m of this.tiles.values()) {
+      if (!m) continue;
+      const ball = m.geometry.boundingSphere!;
+      const dx = ball.center.x + m.position.x - camera.x;
+      const dz = ball.center.z + m.position.z - camera.z;
+      m.visible = m.geometry.drawRange.count > 0 && dx * dx + dz * dz < (limit + ball.radius) ** 2;
+    }
   }
 
   private readonly tileBusy = new Set<number>();
@@ -341,7 +426,7 @@ export class Terrain {
       } else if (this.wantCave.length) {
         const id = this.wantCave.shift()!;
         job = this.caveJob(id);
-      } else if (this.wantNear.length && (!this.wantFar.length || Math.min(...this.wantNear.map((i) => span(i, x, z))) < 44 || this.tiles.size > 12)) {
+      } else if (this.wantNear.length && (!this.wantFar.length || this.tiles.size > 12 || this.wantNear.some((id) => span(id, x, z) < 44))) {
         job = this.nearJob(pull(this.wantNear, byChunk));
       } else if (this.wantFar.length) {
         const id = pull(this.wantFar, byTile);
@@ -381,7 +466,7 @@ export class Terrain {
         this.group.add(mesh);
       }
       this.tiles.set(id, mesh);
-      this.wet(job.x, job.z, made.paint);
+      this.wet(job.x, job.z, made.paint, made.mesh?.skyline);
       return;
     }
     // Uma escada pode ter levado o jogador a outra altura enquanto a malha viajava.
@@ -450,6 +535,7 @@ export class Terrain {
   }
 
   private scrap(p: THREE.Mesh) {
+    this.horizons.delete(p);
     this.group.remove(p);
     p.geometry.dispose();
   }
@@ -459,6 +545,7 @@ export class Terrain {
     this.carved.value = carved ? 1 : 0;
     this.rich.value = rich ? 1 : 0;
     this.grassFar.value = Math.min(54, d.near * CHUNK - 8);
+    this.leafFar.value = (d.near + 1.4) * CHUNK;
     if (d.lush !== this.detail.lush) for (const id of this.near.keys()) this.redo.add(id);
     this.detail = d;
     this.at = "";
@@ -507,6 +594,7 @@ export class Terrain {
       const mesh = this.sites.children.find((m) => m.userData.site === s) as THREE.Mesh | undefined;
       const distance = Math.hypot(s.x - x, s.z - z) - s.r;
       if (mesh && distance > far + 80) {
+        this.horizons.delete(mesh);
         mesh.removeFromParent();
         mesh.geometry.dispose();
       } else if (!mesh && distance < far + 24 && !this.forge.busy.has(jobId({ t: "site", x: i, z: 0 }))) {
@@ -566,12 +654,17 @@ export class Terrain {
     this.loaded.needsUpdate = true;
   }
 
-  /** Fundura da água de um quadro. Sem `paint`, volta a ser terra firme. */
-  private wet(tx: number, tz: number, paint?: Uint8Array) {
+  /** R = fundo do rio, G = altura que faz sombra. Descarte limpa ambos. */
+  private wet(tx: number, tz: number, paint?: Uint8Array, skyline?: Uint8Array) {
     const data = this.depth.image.data as Uint8Array;
     const x0 = (tx & (PAGE - 1)) * PAINT;
     const z0 = (tz & (PAGE - 1)) * PAINT;
-    for (let j = 0; j < PAINT; j++) for (let i = 0; i < PAINT; i++) data[x0 + i + (z0 + j) * SURVEY] = paint ? paint[(i + j * PAINT) * 4 + 3] : 0;
+    for (let j = 0; j < PAINT; j++) for (let i = 0; i < PAINT; i++) {
+      const k = i + j * PAINT;
+      const at = 2 * (x0 + i + (z0 + j) * SURVEY);
+      data[at] = paint ? paint[k * 4 + 3] : 0;
+      data[at + 1] = skyline?.[k] ?? 0;
+    }
     this.depth.needsUpdate = true;
   }
 
@@ -633,6 +726,7 @@ export class Terrain {
 
   dispose() {
     this.forge.dispose();
+    this.horizons.clear();
     for (const o of [...this.group.children, ...this.sites.children]) (o as THREE.Mesh).geometry?.dispose();
     this.scene.remove(this.group, this.water, this.channels, this.beam);
     for (const m of [this.solid, this.tree, this.leaves, this.grass, this.far, this.waterMat, this.beam.material as THREE.Material]) m.dispose();
@@ -687,14 +781,12 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", `#include <common>\n${VERT_HEAD}\n${far ? "uniform sampler2D uLoaded;" : ""}`)
+      .replace("#include <common>", `#include <common>\n${VERT_HEAD}`)
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
          vLp = position; vWp = (modelMatrix * vec4(position, 1.0)).xyz; vWn = normal; vTint = aCol; vLayer = floor(aExt.w * 255.0 + 0.5);
-         ${far ? `vLamp = vec3(0.0);
-           ivec2 own = ivec2(aExt.xy * 255.0 + 0.5);
-           if (texelFetch(uLoaded, own, 0).r > 0.5) transformed = vec3(0.0, -9999.0, 0.0);` : "vLamp = aExt.rgb * 255.0 / 120.0;"}`,
+         ${far ? "vLamp = vec3(0.0);" : "vLamp = aExt.rgb * 255.0 / 120.0;"}`,
       );
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>\n${FRAG_HEAD}`)
@@ -741,17 +833,35 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          vec4 tex = textureGrad(uAlbedo, vec3(buv, vLayer), gx, gy);
          ${tree ? `if (vLayer == ${TEX.glass}.0 && tex.a < 0.5) discard;` : ""}
          // Na qualidade baixa o relevo só é lido em bloco que brilha sozinho.
-         bool rich = uRich > 0.5;
+         bool rich = ${far ? "false" : "uRich > 0.5 && eyeFar < 48.0"};
          vec4 rel = vec4(0.5, 0.5, 0.0, 0.0);
          if (rich || ${isLayer(GLOWING)}) rel = textureGrad(uRelief, vec3(buv, vLayer), gx, gy);
-         float macro = texture2D(uNoise, (vWp.xz + vWp.y * 0.7) * 0.013).g;
+         vec3 patchColor = texture2D(uNoise, (vWp.xz + vWp.y * 0.7) * 0.013).rgb;
+         float macro = patchColor.g;
          vec3 tone = vTint.rgb * vTint.rgb;
          // Na lateral do capim só a franja leva a cor do bioma; a terra fica como é.
          bool gem = ${isLayer([TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.cap])};
          if (gem || ${isLayer([TEX.grassSide, TEX.holySide])}) tone = mix(vec3(1.0), tone, tex.a);
-         diffuseColor.rgb = tex.rgb * tone * (0.78 + macro * 0.44);
+         diffuseColor.rgb = tex.rgb * tone * (0.7 + macro * 0.6);
+         if (${isLayer([TEX.grass, TEX.moss, TEX.grassSide])}) {
+           vec3 meadow = mix(vec3(0.52, 0.79, 1.06), vec3(0.94, 1.03, 0.89), patchColor.r);
+           diffuseColor.rgb *= mix(vec3(1.0), meadow, vLayer == ${TEX.grassSide}.0 ? tex.a : 1.0);
+         }
+         if (${isLayer([TEX.leaf, TEX.needle])}) {
+           diffuseColor.rgb *= mix(vec3(0.53, 0.63, 0.77), vec3(0.81, 0.9, 0.86), patchColor.b);
+           ${far ? `
+           // Recorte estável no espaço do mundo. Só a orla das copas distantes
+           // perde algumas agulhas. O miolo permanece opaco.
+           vec2 branchUV = (vLp.xz + vec2(0.6, -0.4) * vLp.y) * vec2(0.19, 0.15);
+           vec2 needles = texture2D(uNoise, branchUV).rg;
+           float branch = dot(needles, vec2(0.64, 0.36));
+           float rim = max(0.0, dot(normalize(vWn), toEye / max(eyeFar, 0.001)));
+           if (branch + 0.43 * rim < 0.42) discard;
+           diffuseColor.rgb *= 0.39 + 1.1 * branch;
+           ` : ""}
+         }
          vec2 lean = vec2(0.0);
-         ${far ? "" : `if (blocky > 0.0) {
+         ${far ? "" : `if (blocky > 0.0 && eyeFar < 44.0) {
            // Quina chanfrada: cada bloco se lê como um bloco, e some com a distância.
            vec2 f = raw - cell;
            vec2 side = min(f, 1.0 - f);
@@ -765,7 +875,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
       .replace(
         "#include <normal_fragment_maps>",
         `vec2 bump = (rel.xy - 0.5) * 2.0 * ${far ? "0.6" : "1.15"};
-         ${far ? "" : "bump = bump * spin + lean * 0.75;"}
+         ${far ? "" : "bump = (bump * spin + lean * 0.75) * (1.0 - smoothstep(24.0, 48.0, eyeFar));"}
          vec3 wn = normalize(normalize(vWn) + tu * bump.x + tv * bump.y);
          normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);`,
       )
@@ -780,7 +890,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          reflectedLight.indirectDiffuse *= occ * occ * 0.55 + occ * 0.45;
          reflectedLight.directDiffuse *= 0.35 + 0.65 * occ;
          ${SOAK}
-         if (rich) {
+         if (rich && rel.b > 0.0) {
          vec3 eye = normalize(cameraPosition - vWp);
          float glint = pow(max(0.0, dot(wn, normalize(eye + uSunDir))), 48.0) * rel.b;
          reflectedLight.directDiffuse += glint * dot(reflectedLight.directDiffuse, vec3(1.6)) * uSunGlow * 2.0;
@@ -800,7 +910,7 @@ function spriteMaterial(u: Shared, crown: boolean) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", `#include <common>\n${VERT_HEAD}\n${crown ? "" : "attribute vec4 aTall; uniform float uGrass;"} uniform float uTime; varying vec2 vUv2;`)
+      .replace("#include <common>", `#include <common>\n${VERT_HEAD}\n${crown ? "uniform float uLeaf;" : "attribute vec4 aTall; uniform float uGrass;"} uniform float uTime; varying vec2 vUv2;`)
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
@@ -809,7 +919,8 @@ function spriteMaterial(u: Shared, crown: boolean) {
          float gust = sin(uTime * 1.5 + wPos.x * 0.45 + wPos.z * 0.3) + 0.45 * sin(uTime * 3.7 + wPos.x * 1.7 + wPos.z);
          transformed.x += gust * aExt.z * 0.24;
          transformed.z += gust * aExt.z * 0.14;
-         ${crown ? "" : `float away = distance(wPos.xz, cameraPosition.xz);
+         float away = distance(wPos.xz, cameraPosition.xz);
+         ${crown ? `vTint.a *= 1.0 - smoothstep(uLeaf * 0.77, uLeaf, away);` : `
            transformed.y -= (aTall.w * 127.0 / 32.0 + 0.04) * step(0.01, aTall.w) * smoothstep(uGrass * 0.63, uGrass, away);`}
          vWp = wPos + transformed - position;`,
       );
@@ -819,9 +930,17 @@ function spriteMaterial(u: Shared, crown: boolean) {
       .replace(
         "#include <map_fragment>",
         `vec4 tex = texture(uSprites, vec3(vUv2, vLayer));
-         float soft = 1.0 + smoothstep(8.0, 60.0, vViewPosition.z) * 1.2;
+         float soft = 1.0 + smoothstep(8.0, 60.0, vViewPosition.z) * 0.86;
+         ${crown ? "soft *= smoothstep(0.0, 0.54, vTint.a);" : ""}
          if (tex.a * soft < 0.45) discard;
-         diffuseColor.rgb = tex.rgb * vTint.rgb * vTint.rgb;`,
+         diffuseColor.rgb = tex.rgb * vTint.rgb * vTint.rgb;
+         ${crown ? `
+           // Ramos externos filtram o sol em vez de parecerem fluorescentes.
+           diffuseColor.rgb *= mix(vec3(0.34, 0.56, 0.80), vec3(0.78, 0.92, 0.95), vUv2.y);
+         ` : `
+           if (vLayer == ${SPRITE.grass}.0 || vLayer == ${SPRITE.tall}.0 || vLayer == ${SPRITE.fern}.0)
+             diffuseColor.rgb *= mix(vec3(0.34, 0.56, 0.87), vec3(0.87, 0.97, 1.05), vUv2.y);
+         `}`,
       )
       .replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;")
       .replace(
@@ -831,7 +950,8 @@ function spriteMaterial(u: Shared, crown: boolean) {
          ${crown ? "" : SOAK}
          vec3 toward = normalize(vWp - cameraPosition);
          float through = pow(max(0.0, dot(toward, uSunDir)), 3.0);
-         reflectedLight.directDiffuse *= (0.45 + 0.55 * vTint.a) * (1.0 + through * 1.8);`,
+         reflectedLight.directDiffuse *= (0.22 + 0.78 * vTint.a) * (1.0 + through * 1.35);
+         reflectedLight.indirectDiffuse += diffuseColor.rgb * uSunGlow * (0.19 * through * vTint.a);`,
       )
       .replace("#include <fog_fragment>", FOG);
   };
