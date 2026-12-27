@@ -53,11 +53,11 @@ export const berserker: Rite = {
     const back = -0.9, down = 1.72;
     for (let k = 0; k < 3; k++) {
       const last = k === 2, lean = last ? 0 : k ? 0.55 : -0.55, size = 0.85 + k * 0.2;
-      s.hold = false;
+      s.hold = k > 0;
       yield* s.go(last ? 0.75 : 0.42, (u) => { place(size); tilt.rotation.set(lerp(k ? down : 0.2, back, smooth(u)), 0, lerp(k ? -lean : 0, lean, smooth(u))); look(blade, { show: k ? 1 : u * 1.4, heat: (k * 0.25 + (last ? 0.3 : 0)) * u }); });
       yield* s.go(0.2, (u) => { place(size); tilt.rotation.x = lerp(back, down, into(u)); });
       s.quake(last ? 1 : 0.6, last ? 0.14 : 0.07);
-      s.hit(last ? 5 : 3.8, last ? 3.4 : 1.7, { st: "bleed", stT: 4, up: last ? 1.6 : 0.3 });
+      s.hit(last ? 5 : 3.8, last ? 3.2 : 1.7, { st: "bleed", stT: 4, up: last ? 1.6 : 0.3 });
       s.spill("clot", last ? 36 : 18, { r: 1.2, v: 8, up: last ? 13 : 8, size: last ? 0.8 : 0.5 });
       s.dust(0, 0, 3, 0x3a2620, 12);
       yield last ? 0.1 : 0.12;

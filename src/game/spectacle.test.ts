@@ -15,7 +15,7 @@ registerHooks({
   },
 });
 const { Spectacle, palette } = await import("./spectacle.ts");
-const { STYLE, originOf, perform, ultCues, windup } = await import("./signatures.ts");
+const { STYLE, originOf, perform, windup } = await import("./signatures.ts");
 const { BossShow, bossLooks } = await import("./boss-show.ts");
 const { CLASSES } = await import("./classes.ts");
 const { BOSS_BY_KIND } = await import("./bestiary.ts");
@@ -44,26 +44,11 @@ test("o quadro de impacto nunca pisca em sequência e some com movimento reduzid
   s.dispose();
 });
 
-test("toda classe tem estilo e toda ult tem cena própria presa a um golpe que existe", () => {
+test("toda classe tem estilo e toda ult tem roteiro próprio", () => {
   for (const c of CLASSES) {
     assert.ok(STYLE[c.id], c.id);
     const ult = c.skills[2];
-    const cues = ultCues[ult.id];
-    assert.ok(cues, ult.id);
-    const paths = new Set<string>();
-    let falls = false;
-    const walk = (acts: typeof ult.acts | undefined) => acts?.forEach((a) => {
-      const o = originOf(a);
-      assert.ok(o?.ult, ult.id);
-      paths.add(o.path);
-      falls ||= a.k === "meteor";
-      walk(a.then);
-      a.pick?.forEach((p) => walk(p.acts));
-    });
-    walk(ult.acts);
-    ult.next?.forEach((n) => walk(n.acts));
-    for (const key of Object.keys(cues)) if (key !== "land") assert.ok(paths.has(key), `${ult.id} aponta para o golpe ${key}, que não existe`);
-    if (cues.land) assert.ok(falls, `${ult.id} espera algo cair`);
+    assert.ok(ult.acts.some((a) => a.k === "rite" && originOf(a)?.ult), ult.id);
   }
 });
 
@@ -72,6 +57,8 @@ test("todo dom desenha alguma coisa, e a cena se esvazia sozinha", () => {
   const s = new Spectacle(scene);
   s.giants.titan = (() => undefined) as never;
   for (const c of CLASSES) for (const [i, dom] of c.skills.entries()) {
+    // O palco da ult é conferido em `ultimates.test.ts`.
+    if (i === 2) continue;
     s.clear();
     windup(s, c.id, i === 2, dom.dur, 0, 0, 0);
     for (const a of dom.acts) perform(s, a, { x: 0, y: 0, z: 0, cx: 0, cy: 0, cz: -5, r: a.r ?? 3, yaw: 0, hue: c.hue, hero: {} as never });

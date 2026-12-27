@@ -94,6 +94,11 @@ export class Ultimates {
     }
   }
 
+  dispose() {
+    this.clear();
+    this.closet.dispose();
+  }
+
   clear() {
     for (const s of this.stages) s.end();
     this.stages = [];
@@ -130,12 +135,17 @@ export class Ultimates {
         const gap = Math.hypot(at.x - x, at.z - z) || 1, far = Math.max(gap, rite.reach ?? 5.5);
         const spot = { x: x + ((at.x - x) / gap) * far, z: z + ((at.z - z) / gap) * far };
         const live = this.nearest(at.x, at.z, 3) ? at : { ...spot, y: h.floor(spot.x, spot.z, y + 1) };
-        this.stages.push(new Stage(from.cls, rite, this.closet, s.scene, pal, {
+        const stage = new Stage(from.cls, rite, this.closet, s.scene, pal, {
           hero: h.p, fx: s, floor: (fx1, fz1, fy1) => h.floor(fx1, fz1, fy1), freeze: (q) => h.freezeFrame(q), shake: (q) => h.shake(q), sound: () => h.audio.hit(), mend: (q) => this.c.mend((h.p.maxHp ?? 0) * q),
           area: (ax, az, r, m, o) => this.area(on, ax, az, r, m * (a.m ?? 1), { ...o, t: o.stT }),
           aim: () => { const m = h.mobs.find((q) => q.alive && q.team === "wild" && q.id === src.target) ?? this.nearest(live.x, live.z, 9); return m && Math.hypot(m.x - h.p.x, m.z - h.p.z) < 20 ? { x: m.x, y: h.floor(m.x, m.z, Math.min(m.y, h.p.y + 2)), z: m.z } : null; },
           drag: (dx1, dz1, r, move) => { for (const m of this.inside(dx1, dz1, r)) { const [mx, mz] = move(m.x - dx1, m.z - dz1), q = 1 - m.poise * 0.8; h.pushMob(m, mx * q, mz * q); } },
-        }, live));
+          grip: (gx, gz) => { const m = h.mobs.find((q) => q.alive && q.team === "wild" && q.id === src.target) ?? this.nearest(gx, gz, 3.5); if (m && Math.hypot(m.x - gx, m.z - gz) < 7) m.grip = { x: gx, z: gz, t: 0.2 }; },
+        }, live);
+        // Contra um boss alto o palco cresce junto, para a ult nunca parecer menor que ele.
+        const foe = this.nearest(live.x, live.z, 3), tall = foe ? foe.crown * foe.scale : 0;
+        stage.root.scale.setScalar(Math.min(1.5, Math.max(1, tall / 4.2)));
+        this.stages.push(stage);
         break;
       }
       case "host": {

@@ -38,7 +38,7 @@ void main() {
 
 const FRAG = `
 varying vec3 vN; varying vec3 vV; varying vec3 vC; varying vec3 vL; varying vec4 vS; varying float vH; varying vec3 vW;
-uniform vec3 uMain; uniform vec3 uHot; uniform vec3 uTint; uniform float uT; uniform float uShow; uniform float uGone; uniform float uHeat; uniform float uAlpha; uniform vec2 uSpan; uniform float uGrain;
+uniform vec3 uMain; uniform vec3 uHot; uniform vec3 uTint; uniform float uT; uniform float uShow; uniform float uGone; uniform float uHeat; uniform float uAlpha; uniform vec2 uSpan; uniform float uGrain; uniform vec4 uHero;
 ${NOISE}
 // Relevo de cada matéria: é ele que faz pedra parecer pedra.
 float relief(vec3 p, float k) {
@@ -65,22 +65,25 @@ void main() {
   if (kind > 0.5) { vec3 dx = dFdx(vV); vec3 dy = dFdy(vV); vec3 r1 = cross(dy, n); vec3 r2 = cross(n, dx); float det = dot(dx, r1); vec3 gr = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) / max(1e-6, abs(det)) * 0.13 / max(0.2, uGrain); float far = smoothstep(0.16, 0.02, length(fwidth(p))); n = normalize(n - gr * far / (1.0 + length(gr) * 1.1)); }
   vec3 key = normalize((viewMatrix * vec4(0.45, 0.8, 0.4, 0.0)).xyz); vec3 sky = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
   float d = dot(n, key); float lit = smoothstep(-0.25, 0.9, d); float amb = 0.5 + 0.5 * dot(n, sky);
-  float rough = clamp(vS.x, 0.06, 1.0); vec3 hv = normalize(key + view); float spec = pow(max(0.0, dot(n, hv)), mix(130.0, 6.0, sqrt(rough))) * mix(1.5, 0.12, rough);
+  float rough = clamp(vS.x, 0.06, 1.0); vec3 hv = normalize(key + view); float spec = pow(max(0.0, dot(n, hv)), mix(130.0, 6.0, sqrt(rough))) * mix(1.6, 0.0, sqrt(rough)) * (1.0 - 0.3 * rough);
   float fr = pow(1.0 - max(0.0, dot(n, view)), 3.0);
   vec3 skin = vC * uTint * (0.74 + 0.42 * h + 0.12 * n3(vL * 0.9));
-  vec3 c = skin * (0.2 + 0.26 * amb + 0.92 * lit);
+  vec3 c = skin * (0.17 + 0.24 * amb + 0.8 * lit);
   // Metal reflete um céu de duas faixas.
   vec3 rf = reflect(-view, n); float band = dot(rf, sky); float env = smoothstep(-0.05, 0.12, band) * 0.75 + smoothstep(0.55, 0.62, band) * 0.6 + 0.12;
-  c = mix(c, skin * (0.18 + 1.25 * env) + skin * lit * 0.35, vS.y);
+  c = mix(c, skin * (0.14 + 0.98 * env) + skin * lit * 0.3, vS.y);
   c += mix(vec3(1.0), skin * 1.6, vS.y) * spec;
   c += uMain * fr * 0.55;
   if (kind > 5.5 && kind < 6.5) c += mix(uMain, vec3(1.0), 0.45) * (fr * 0.9 + smoothstep(0.02, 0.0, abs(h - 0.42)) * 0.35);
-  if (kind > 8.5 && kind < 9.5) { float crack = smoothstep(0.1, 0.0, abs(n3(p * 1.5 + 2.0) - 0.5)); c = mix(c, mix(uMain, uHot, crack) * 1.7, crack * (0.55 + 0.45 * sin(uT * 3.0 + vL.y))); }
+  if (kind > 8.5 && kind < 9.5) { float crack = smoothstep(0.1, 0.0, abs(n3(p * 1.5 + 2.0) - 0.5)); c = mix(c, mix(uMain, uHot, crack * 0.45) * 1.35, crack * (0.55 + 0.45 * sin(uT * 3.0 + vL.y))); }
   if (kind > 10.5) c += mix(uHot * 0.4, skin * 1.5, 0.75) * smoothstep(0.62, 0.85, h) * 0.8;
   c = mix(c, vC * uTint * (1.15 + 0.25 * sin(uT * 5.0 + vL.y * 2.0)), clamp(vS.z, 0.0, 1.0));
   c = mix(c, c * 1.5 + skin * 0.4 + uHot * 0.4, clamp(uHeat, 0.0, 1.0) * (0.55 + 0.55 * fr + 0.2 * h));
   float edge = max(smoothstep(0.09, 0.0, line) * step(uShow, 0.999), smoothstep(eat + 0.1, eat, g) * step(0.001, eat)); c = mix(c, uHot * 1.4, edge);
-  float a = smoothstep(1.3, 4.6, length(vV)) * mix(uAlpha, 1.0, clamp(spec + fr * 0.6 + edge, 0.0, 1.0) * step(uAlpha, 0.999)); if (a < 0.01) discard;
+  float a = smoothstep(1.3, 4.6, length(vV)) * mix(uAlpha, 1.0, clamp(spec + fr * 0.6 + edge, 0.0, 1.0) * step(uAlpha, 0.999)); 
+  // Na luta contra o chefe, o que passa entre a câmera e o herói abre uma janela: ele precisa se ver.
+  if (uHero.w > 0.5) { vec3 q = (viewMatrix * vec4(uHero.xyz, 1.0)).xyz; vec2 off = vV.xy / vV.z * -q.z + q.xy; a *= 1.0 - 0.86 * smoothstep(0.8, 2.6, -q.z - vV.z) * smoothstep(3.6, 1.5, length(off * vec2(1.0, 0.8))); }
+  if (a < 0.01) discard;
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
   gl_FragColor = vec4(gl_FragColor.rgb * a, a);
@@ -98,6 +101,17 @@ export type Rite = {
   reach?: number;
 };
 export type Blow = Partial<Pick<Act, "st" | "stT" | "knock" | "up" | "heal">>;
+/** Uma área que a ult de um chefe avisa no chão antes de doer. Coordenadas do mundo. */
+export type Threat = {
+  shape: "disc" | "lane" | "doom" | "wave";
+  x: number; z: number; r: number; m: number; delay: number;
+  w?: number; yaw?: number; dur?: number;
+  /** Faixa que gira e queima enquanto dura, em radianos por segundo. */
+  turn?: number;
+  /** Quantos abrigos o golpe da arena inteira deixa. */
+  n?: number;
+};
+type Spot = { x: number; z: number };
 /** O que o palco pede ao combate. */
 export type Ring = {
   hero: { x: number; y: number; z: number };
@@ -111,6 +125,13 @@ export type Ring = {
   freeze: (t: number) => void;
   sound: () => void;
   mend: (k: number) => void;
+  /** Segura o alvo no centro do palco: ult que começou não erra porque o boss pulou. */
+  grip?: (x: number, z: number) => void;
+  /** Só na ult de chefe: marca o chão e devolve os abrigos, se houver. */
+  threat?: (t: Threat) => Spot[];
+  /** Só na ult de chefe: raio da arena e onde o dono está. */
+  arena?: number;
+  boss?: () => { x: number; y: number; z: number };
 };
 
 function clothe(pal: Pal) {
@@ -118,10 +139,24 @@ function clothe(pal: Pal) {
     vertexShader: VERT, fragmentShader: FRAG,
     uniforms: {
       uMain: { value: new THREE.Color(pal.main) }, uHot: { value: new THREE.Color(pal.hot) }, uTint: { value: new THREE.Color(1, 1, 1) }, uT: { value: 0 }, uShow: { value: 1 }, uGone: { value: 0 },
-      uHeat: { value: 0 }, uAlpha: { value: 1 }, uWave: { value: 0 }, uGrain: { value: 1 }, uSpan: { value: new THREE.Vector2(0, 1) },
+      uHeat: { value: 0 }, uAlpha: { value: 1 }, uWave: { value: 0 }, uGrain: { value: 1 }, uHero: { value: new THREE.Vector4() }, uSpan: { value: new THREE.Vector2(0, 1) },
     },
     side: THREE.DoubleSide, forceSinglePass: true, transparent: true, depthWrite: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   });
+}
+
+/** Amostras que guardam o desenho das ults pronto na placa: material sem ninguém usando é esquecido. */
+export function warm(scene: THREE.Object3D, pal: Pal, x: number, y: number, z: number) {
+  const geo = new THREE.BufferGeometry(), flat = (n: number) => new THREE.Float32BufferAttribute(new Float32Array(3 * n).fill(1), n);
+  geo.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+  for (const [name, n] of [["normal", 3], ["color", 3], ["surf", 4]] as const) geo.setAttribute(name, flat(n));
+  const one = new THREE.Mesh(geo, clothe(pal)), many = new THREE.InstancedMesh(geo, clothe(pal), 1), both = [one, many];
+  many.setMatrixAt(0, new THREE.Matrix4());
+  for (const m of both) { m.scale.setScalar(0.001); m.position.set(x, y, z); m.frustumCulled = false; m.castShadow = true; scene.add(m); }
+  return {
+    hide: () => { for (const m of both) m.removeFromParent(); },
+    dispose: () => { for (const m of both) { m.removeFromParent(); m.material.dispose(); } many.dispose(); geo.dispose(); },
+  };
 }
 
 /** Troca o que a luz faz com uma peça. */
@@ -190,6 +225,8 @@ export class Stage {
   dt = 1 / 60;
   /** Preso: o palco para de seguir o alvo. */
   hold = false;
+  /** O golpe final já saiu: o alvo está livre. */
+  private freed = false;
   private readonly rite: Rite;
   private readonly id: string;
   private readonly closet: Wardrobe;
@@ -279,6 +316,7 @@ export class Stage {
         if (l > 0.05) { const k = Math.min(1, (6 * dt) / l); p.x += dx * k; p.z += dz * k; p.y += (m.y - p.y) * Math.min(1, dt * 4); }
       }
     }
+    else if (!this.freed) this.ring.grip?.(this.root.position.x, this.root.position.z);
     for (const run of this.loops) run(dt);
     // O que nasce durante a volta entra na fila nova, não na que está sendo lida.
     const now = this.scripts;
@@ -294,7 +332,8 @@ export class Stage {
       return true;
     });
     this.scripts = left.concat(this.scripts);
-    for (const m of this.skins) m.uniforms.uT.value = this.t;
+    const h = this.ring.hero;
+    for (const m of this.skins) { m.uniforms.uT.value = this.t; if (this.ring.arena) m.uniforms.uHero.value.set(h.x, h.y + 1, h.z, 1); }
     return this.scripts.length > 0;
   }
   end() {
@@ -315,19 +354,41 @@ export class Stage {
   }
   /** Onde o herói está, visto do palco. */
   get hero() {
-    const a = this.root.rotation.y, p = this.root.position, h = this.ring.hero, dx = h.x - p.x, dz = h.z - p.z, k = this.root.scale.x;
-    return { x: (dx * Math.cos(a) - dz * Math.sin(a)) / k, y: (h.y - p.y) / k, z: (dx * Math.sin(a) + dz * Math.cos(a)) / k };
+    return this.local(this.ring.hero);
   }
+  private local(p: { x: number; y?: number; z: number }) {
+    const a = this.root.rotation.y, o = this.root.position, dx = p.x - o.x, dz = p.z - o.z, k = this.root.scale.x;
+    return { x: (dx * Math.cos(a) - dz * Math.sin(a)) / k, y: ((p.y ?? o.y) - o.y) / k, z: (dx * Math.sin(a) + dz * Math.cos(a)) / k };
+  }
+
+  // ---- ult de chefe: tudo que dói é avisado no chão antes
+
+  get reach() { return this.ring.arena ?? 16; }
+  get boss() { return this.local(this.ring.boss?.() ?? this.root.position); }
+  private warn(shape: Threat["shape"], x: number, z: number, r: number, m: number, delay: number, o: Partial<Threat> = {}) {
+    const w = this.world(x, 0, z);
+    return (this.ring.threat?.({ shape, x: w.x, z: w.z, r, m, delay, ...o }) ?? []).map((p) => this.local(p));
+  }
+  mark(x: number, z: number, r: number, m: number, delay: number) { this.warn("disc", x, z, r, m, delay); }
+  /** Faixa que sai de (x, z) na direção `a`, em que 0 aponta para +z e π/2 para +x. */
+  lane(x: number, z: number, a: number, len: number, w: number, m: number, delay: number, o: { dur?: number; turn?: number } = {}) {
+    this.warn("lane", x, z, len, m, delay, { w, yaw: a + this.root.rotation.y + Math.PI, ...o });
+  }
+  /** A arena inteira, menos os abrigos que devolve. */
+  doom(delay: number, m: number, r: number, n: number) { return this.warn("doom", 0, 0, r, m, delay, { n }); }
+  wave(x: number, z: number, r: number, m: number) { this.warn("wave", x, z, r, m, 0); }
+
   hit(r: number, m: number, o: Blow = {}, x = 0, z = 0) {
     const w = this.world(x, 0, z);
-    const n = this.ring.area(w.x, w.z, r, m, o);
+    const n = this.ring.area(w.x, w.z, r * this.root.scale.x, m, o);
     if (n) this.ring.sound();
+    if (m >= 3.3 && this.t > 2.4) this.freed = true;
     return n;
   }
   /** Puxa (positivo) ou empurra para longe do ponto, em blocos por segundo. */
   pull(r: number, v: number, x = 0, z = 0) {
     const w = this.world(x, 0, z), k = v * this.dt;
-    this.ring.drag(w.x, w.z, r, (dx, dz) => { const l = Math.hypot(dx, dz); return l < 0.6 && k > 0 ? [0, 0] : [(-dx / (l || 1)) * k, (-dz / (l || 1)) * k]; });
+    this.ring.drag(w.x, w.z, r * this.root.scale.x, (dx, dz) => { const l = Math.hypot(dx, dz); return l < 0.6 && k > 0 ? [0, 0] : [(-dx / (l || 1)) * k, (-dz / (l || 1)) * k]; });
   }
   quake(k: number, stop = 0) {
     this.ring.shake(k);
@@ -346,15 +407,15 @@ export class Stage {
       const a = Math.random() * TAU, k = Math.sqrt(Math.random()), c = rnd(0.35, 1) * v;
       return { x: x + Math.sin(a) * k * r, y: y + Math.random() * 0.4, z: z + Math.cos(a) * k * r, vx: Math.sin(a) * c, vy: up * rnd(0.45, 1.15), vz: Math.cos(a) * c, a: Math.random() * TAU, b: Math.random() * TAU, s: spin * rnd(-1, 1), k: size * rnd(0.55, 1.25) };
     });
-    const self = this;
-    this.also((function* () {
-      yield* self.go(dur, (u, dt) => {
+    const fly = this.go(dur, (u, dt) => {
         bits.forEach((b, i) => {
-          b.vy -= g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.a += b.s * dt; b.b += b.s * 0.7 * dt;
+        b.vy -= g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.a += b.s * dt; b.b += b.s * 0.7 * dt;
           if (b.y < b.k * 0.12 && b.vy < 0) { b.y = b.k * 0.12; b.vy *= -bounce; b.vx *= 0.6; b.vz *= 0.6; b.s *= 0.5; }
           put(w, i, b.x, b.y, b.z, b.k * (1 - into((u - 0.7) / 0.3)), b.a, b.b, b.a * 0.4);
         });
-      });
+    });
+    this.also((function* () {
+      yield* fly;
       w.visible = false;
     })());
     return w;

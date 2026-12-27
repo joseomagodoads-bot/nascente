@@ -1,8 +1,8 @@
 import { bossReady, clearBossModels, prepareBoss, strikeTime } from "./boss-model";
 import { NAUSEA_SECONDS } from "@/game/geysers";
 import * as THREE from "three";
-import type { Blow } from "@/game/titans";
 import { Zs } from "./zone-shape";
+import type { Threat } from "./rites/stage";
 import { bossShelters, eruptionAngle, formation, insideArena } from "./battlefield";
 import { Encounters, type Mode } from "./hunts/encounters";
 import { capacity, hunts, sourceOf, type Source, type Position } from "./hunts/rules";
@@ -152,6 +152,8 @@ export type Mob = {
   /** Dano acumulado contra a postura (boss). */
   strain: number;
   daze: number;
+  /** Preso no palco de uma ult do herói: não age nem sai do lugar. */
+  grip?: { x: number; z: number; t: number };
   asleep: number;
   phase2: boolean;
   /** Terceira forma, só dos bosses secretos. */
@@ -201,8 +203,6 @@ export type Zone = {
   /** 1 gruda em quem bate, 2 gruda no alvo, até faltar `lock` segundos. */
   follow: 0 | 1 | 2;
   landing?: boolean;
-  /** Golpe de colosso: o impacto é desenhado do tamanho dele. */
-  blow?: Blow;
   /** Orientação do aviso em relação à frente do atacante. */
   offset?: number;
   charge?: boolean;
@@ -217,6 +217,8 @@ export type Zone = {
   turn: number;
   /** Muralha: rompe o chão no comprimento todo. */
   wall: boolean;
+  /** Da ult do boss: quem desenha o golpe é ela. */
+  rite?: boolean;
   safe: { x: number; z: number; r: number }[] | null;
 };
 
@@ -312,6 +314,7 @@ export class Horde {
   banner: Banner | null = null;
 
   private readonly zones: Zone[] = [];
+  private boomT = 0;
   private readonly shots: Shot[] = [];
   private readonly basics = new Map<string, Move[]>();
   private readonly busy = new Set<number>();
@@ -334,6 +337,7 @@ export class Horde {
 
   constructor(private readonly on: Stage) {
     this.fx = new HordeFx(on.scene, on.audio, on.spectacle);
+    if (this.fx.show) this.fx.show.quake = (k) => on.shake(k);
     this.hunts = new Encounters(on, this.mobs, this.fx);
   }
 
@@ -540,6 +544,7 @@ export class Horde {
     m.act = null;
     m.lastAnim = null;
     m.leap = null;
+    m.grip = undefined;
     m.climb = undefined;
     m.sweep = null;
     m.path = [];
@@ -901,6 +906,7 @@ export class Horde {
       insideArena(this.on.hero, duel.center, duel.radius - 0.6);
       insideArena(duel.enemy, duel.center, duel.radius - 1.2);
     } else if (this.fight) insideArena(this.on.hero, this.fight.lair, this.fight.lair.r - 0.6);
+    this.fx.show?.step(dt);
     this.stepZones(dt);
     this.stepShots(dt);
     this.stepAil(dt);
@@ -982,8 +988,12 @@ export class Horde {
       this.cancel(m);
       this.start(m, SHOUT, true);
     }
+    // Ult de boss em andamento não é interrompida; o resto espera a do herói acabar.
+    if (m.grip && (m.grip.t -= dt) <= 0) m.grip = undefined;
+    const held = m.grip && !(m.boss && m.act?.mv === m.def.skills[0]) ? m.grip : undefined;
+    if (held && (m.act || m.leap || m.circle)) this.cancel(m);
     const turns = m.boss && (m.phase2 ? m.boss.secret && !m.phase3 && m.hp < m.max * 0.27 : m.hp < m.max * (m.boss.secret ? 0.62 : 0.52));
-    if (turns && !m.circle && m.daze <= 0 && !m.leap && m.under <= 0) this.shiftForm(m);
+    if (turns && !m.circle && m.daze <= 0 && !m.leap && m.under <= 0 && !m.grip) this.shiftForm(m);
 
     if (m.boss && m.stun > 0) {
       // Boss não para: atordoar só o atrasa e desgasta a postura.
@@ -993,6 +1003,10 @@ export class Horde {
     }
     if (m.daze > 0 || (m.stun > 0 && (!m.act || m.poise < 0.69))) {
       if (m.act) this.cancel(m);
+    } else if (held) {
+      const k = Math.min(1, dt * 7);
+      this.move(m, (held.x - m.x) * k, (held.z - m.z) * k);
+      m.alt -= m.alt * Math.min(1, dt * 9);
     } else if (m.act) this.runAct(m, dt);
     else if (m.asleep <= 0) this.think(m, dt);
 
@@ -1739,6 +1753,7 @@ export class Horde {
         if (z.owner === m && (m.boss || z.follow || z.landing) && (z.live <= 0 || z.lock < 0 || z.turn)) z.dur = -1;
       }
     }
+    if (m.boss) this.fx.show?.hush(m);
     m.act = null;
     m.circle = null;
     m.pullT = m.gazeT = 0;
@@ -2095,51 +2110,12 @@ export class Horde {
         }
         return;
       }
-      case "colossus": {
+      case "rite": {
         const l = this.fight?.lair;
         if (!l) return;
-        const last = f.i === f.n - 1;
-        const delay = last ? 1.5 : 1.2;
-        const z = this.zone(m, { shape: Zs.Disc, delay, dmg: p * f.m * (last ? 1.3 : 1), r: f.r * (last ? 1.35 : 1), x: tx, z: tz, y: this.ground(tx, tz, m.y, 3), follow: 2, lock: last ? 0.95 : 0.72 });
-        this.fx.show?.colossus(m, f, z, l);
-        if (!f.i) on.audio.roar(0.4);
+        this.fx.show?.rite(m, { x: l.x, y: this.fight!.y, z: l.z, r: l.r }, on.hero, (x, z, y) => this.ground(x, z, y, 3), (t) => this.threat(m, t, p));
+        on.audio.roar(0.4);
         on.shake(0.2);
-        return;
-      }
-      case "lanes": {
-        const l = this.fight?.lair;
-        if (!l) return;
-        // Do lado do boss para o do herói, como as muralhas; aqui a passagem é a faixa ao lado.
-        const a = Math.atan2(tx - m.x, tz - m.z), dx = Math.sin(a), dz = Math.cos(a), w = (l.r * 2) / f.n;
-        const lanes: Zone[] = [];
-        for (let i = f.odd; i < f.n; i += 2) {
-          const off = -l.r + (i + 0.5) * w, half = Math.sqrt(l.r * l.r - off * off);
-          lanes.push(this.zone(m, { shape: Zs.Line, delay: 1.25, dur: 0.45, dmg: p * f.m, r: half * 2, w: w * 0.84, wall: true, x: l.x + dz * off - dx * half, z: l.z - dx * off - dz * half, y: m.y, yaw: Math.atan2(-dx, -dz), loud: i < 2 }));
-        }
-        this.fx.show?.cavalry(m, lanes);
-        on.audio.warn();
-        return;
-      }
-      case "blades": {
-        const l = this.fight?.lair;
-        if (!l) return;
-        const spots: Zone[] = [];
-        for (let i = 0; i < f.n; i++) {
-          const a = i * 2.39996 + m.id, d = i % 6 ? Math.sqrt((i + 0.5) / f.n) * (l.r - 1.5) : 0;
-          const x = i % 6 ? l.x + Math.sin(a) * d : on.hero.x, z = i % 6 ? l.z + Math.cos(a) * d : on.hero.z;
-          spots.push(this.zone(m, { shape: Zs.Disc, delay: 1 + Math.floor(i / 6) * f.gap + (i % 6) * 0.04, dmg: p * f.m, r: f.r, x, z, y: this.ground(x, z, m.y, 3), loud: i % 6 === 0, follow: i % 6 ? 0 : 2, lock: 0.7 }));
-        }
-        this.fx.show?.blades(m, spots, true);
-        on.audio.warn();
-        return;
-      }
-      case "maw": {
-        const l = this.fight?.lair;
-        if (!l) return;
-        const a = Math.random() * TAU, reach = 10;
-        const z = this.zone(m, { shape: Zs.Line, delay: 1.05, dur: 0.3, dmg: p * f.m, r: reach * 2, w: f.w, wall: true, x: tx + Math.sin(a) * reach, z: tz + Math.cos(a) * reach, y: m.y, yaw: a });
-        this.fx.show?.maw(m, z);
-        on.audio.warn();
         return;
       }
       case "doom": {
@@ -2156,6 +2132,20 @@ export class Horde {
         return;
       }
     }
+  }
+
+  /** Um aviso da ult do boss vira área de verdade. O desenho do golpe é da ult, aqui só ficam marca, som e dano. */
+  private threat(m: Mob, t: Threat, p: number) {
+    const base = { rite: true, dmg: p * t.m, delay: t.delay, x: t.x, z: t.z, y: this.fight?.y ?? m.y, r: t.r };
+    if (t.shape === "disc") this.zone(m, { ...base, shape: Zs.Disc, y: this.ground(t.x, t.z, base.y, 3) });
+    else if (t.shape === "wave") this.zone(m, { ...base, shape: Zs.Ring, dur: t.r / 8.5 });
+    else if (t.shape === "lane") this.zone(m, { ...base, shape: Zs.Line, w: t.w ?? 2, yaw: t.yaw ?? 0, dur: t.dur ?? 0.12, turn: t.turn ?? 0, tick: t.turn ? 0.5 : 0 });
+    else {
+      const l = this.fight?.lair, safe = l ? bossShelters(l, m, this.on.hero, t.r, t.n ?? 3, t.delay) : [];
+      if (l && safe.length) this.zone(m, { ...base, shape: Zs.Doom, r: l.r, dur: 0.09, safe });
+      return safe;
+    }
+    return [];
   }
 
   private clearPull(m: Mob, p: Stage["hero"]) {
@@ -2247,7 +2237,7 @@ export class Horde {
     }
     if (Math.abs(y - z.y) > (z.owner.boss ? 4 : 2.6)) return false;
     if (z.source.kind === "arvore" && z.shape === Zs.Cone && y - z.y > 0.4) return false;
-    if (z.shape === Zs.Cone || z.shape === Zs.Line || (z.shape === Zs.Disc && (z.follow === 1 || z.landing))) {
+    if (!z.rite && (z.shape === Zs.Cone || z.shape === Zs.Line || (z.shape === Zs.Disc && (z.follow === 1 || z.landing)))) {
       const origin = z.follow === 1 && z.ahead > 0 ? z.owner : z;
       if (!lineOfSight(this.on.world, { x: origin.x, y: origin.y + 0.9, z: origin.z }, { x, y: y + 0.9, z: zz })) return false;
     }
@@ -2296,6 +2286,7 @@ export class Horde {
           }
         }
       }
+      if (z.rite && z.turn && z.live > 0) z.yaw += z.turn * dt;
       if (z.delay > 0) {
         // O aviso marca o destino previsto. Paredes podem encurtar o salto.
         if (z.landing) {
@@ -2321,7 +2312,7 @@ export class Horde {
           }
         }
         this.strike(z, p);
-        if (z.tick && z.shape !== Zs.Disc) this.spray(z, dt);
+        if (z.tick && z.shape !== Zs.Disc && !z.rite) this.spray(z, dt);
       }
       if (z.live >= z.dur) this.zones.splice(i, 1);
     }
@@ -2363,6 +2354,12 @@ export class Horde {
     if (z.dmg <= 0) return;
     const hex = ELEMENTS[z.el].color;
     const big = m.boss ? 1.6 : 1;
+    if (z.rite) {
+      // Várias áreas chegam juntas: um estrondo só.
+      if (this.t - this.boomT > 0.09) this.on.audio.boom(z.shape === Zs.Doom ? 0.5 : 0.9);
+      this.boomT = this.t;
+      return;
+    }
     if (m.boss) this.fx.boss.impact(m, z);
     this.fx.show?.land(m, z);
     if (z.ahead === -1) {
@@ -2720,7 +2717,7 @@ export class Horde {
   }
 
   private drawZone(z: Zone) {
-    if (z.owner.boss && z.dmg > 0 && z.delay <= 0 && (z.tick || z.shape === Zs.Ring)) this.fx.boss.sustain(z.owner, z, this.t);
+    if (z.owner.boss && z.dmg > 0 && z.delay <= 0 && !z.rite && (z.tick || z.shape === Zs.Ring)) this.fx.boss.sustain(z.owner, z, this.t);
     if (z.show <= 0) return;
     const hex = ELEMENTS[z.el].color;
     const staged = z.wall || (z.owner.boss && z.shape === Zs.Disc && !z.landing && !z.puddle);

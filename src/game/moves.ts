@@ -1,4 +1,3 @@
-import type { TitanKind } from "./titans";
 import type { Anim } from "@/game/monster-pose";
 
 /** De que é feito o golpe. Dá a cor do aviso no chão e a marca que fica em quem leva. */
@@ -61,15 +60,8 @@ export type Fx =
   | { k: "gaze"; t: number; m: number }
   /** Muralhas que varrem a arena, cada uma com uma passagem. */
   | { k: "rows"; n: number; gap: number; dt: number; m: number }
-  /* A ult de cada boss, feita destas peças. As figuras são de `boss-show.ts`. */
-  /** Um golpe do colosso do boss onde o herói está. `i` de `n`, um a cada `gap`: a figura é a mesma do primeiro ao último. */
-  | { k: "colossus"; kind: TitanKind; i: number; n: number; gap: number; r: number; m: number }
-  /** Exército que atravessa a arena, faixa sim, faixa não. `odd` troca as faixas. */
-  | { k: "lanes"; n: number; odd: 0 | 1; m: number }
-  /** `n` armas que caem pela arena, em levas de seis; uma de cada leva procura o herói. */
-  | { k: "blades"; n: number; r: number; gap: number; m: number }
-  /** Serpente gigante que atravessa o lugar do herói. */
-  | { k: "maw"; w: number; m: number };
+  /** A ult do boss: o roteiro inteiro, com os avisos e as figuras, mora em `rites/boss/`. */
+  | { k: "rite" };
 
 export type Move = {
   name: string;
@@ -93,10 +85,6 @@ export type Move = {
   phase?: 1 | 2 | 3;
   weight?: number;
 };
-
-/** Os `n` golpes do colosso de um boss, a partir de `at`. */
-export const colossus = (kind: TitanKind, n: number, gap: number, r: number, m: number, at = 0): [number, Fx][] =>
-  Array.from({ length: n }, (_, i) => [at + i * gap, { k: "colossus", kind, i, n, gap, r, m }]);
 
 type Tune = Partial<Omit<Move, "name">>;
 

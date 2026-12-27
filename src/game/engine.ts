@@ -3692,7 +3692,7 @@ export class NascenteEngine {
 
     // Alvo grande pede mais distância; a queda também se afasta um pouco.
     const tall = foe ? foe.crown * foe.scale : 0;
-    const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9) + (p.dead ? 1.2 : this.rival >= 0 ? 1.45 : 0) + this.spectacle.lens.want * 5;
+    const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9) + (p.dead ? 1.2 : this.rival >= 0 ? 1.45 : 0) + this.spectacle.lens.want * 3;
     this.camFar += (far - this.camFar) * ease(3);
     this.camSlope += (this.slopeAhead(x, y, z) - this.camSlope) * ease(2.2);
 
@@ -3750,7 +3750,7 @@ export class NascenteEngine {
     }
     // Ult gigante: o olhar sobe para mostrar o colosso, sem perder o herói de vista.
     this.awe += (this.spectacle.lens.want - this.awe) * ease(2.6);
-    this.look.y += this.awe * 3.5;
+    this.look.y += this.awe * 2.9;
     if (this.shake > 0) {
       const s = this.prefs.steady ? 0 : this.shake * 0.5;
       this.camera.position.x += Math.sin(this.t * 71) * s * 0.4;
@@ -3759,7 +3759,7 @@ export class NascenteEngine {
     }
     // Quadro de impacto: a lente mergulha no golpe e volta.
     this.punch = Math.max(this.punch * Math.exp(-dt * 7), this.spectacle.takeKick());
-    const fov = this.baseFov + this.prefs.fov + (this.sprinting && !this.prefs.steady ? 5 : 0) + this.awe * 14 - this.punch * 9;
+    const fov = this.baseFov + this.prefs.fov + (this.sprinting && !this.prefs.steady ? 5 : 0) + this.awe * 9 - this.punch * 9;
     if (Math.abs(fov - this.camera.fov) > 0.02) {
       this.camera.fov += (fov - this.camera.fov) * ease(5);
       this.camera.updateProjectionMatrix();

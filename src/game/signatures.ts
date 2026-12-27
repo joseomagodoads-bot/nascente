@@ -73,16 +73,6 @@ function rise(c: Scene, kind: GiantKind, o: { d?: number; size?: number; h?: num
     yaw: c.yaw + (o.face === false ? 0 : Math.PI), flap: o.flap ? Math.sin(t * 7.5) * o.flap : 0,
   }), { dur: o.dur ?? 1.7, d: o.delay, ghost: o.ghost });
 }
-/** Figura que despenca do céu e chega em `t`. */
-function drop(c: Scene, kind: GiantKind, size: number, o: { pitch?: number; hold?: number; spin?: number; off?: number } = {}) {
-  const total = c.t + (o.hold ?? 0.55);
-  c.s.giants.show(kind, c.pal, (_u, t) => {
-    const u = Math.min(1, t / c.t), fall = u ** 3;
-    return { x: c.cx - c.fx * 3 * c.k * (1 - fall), y: c.cy + (o.off ?? 0) * c.k + 13 * c.k * (1 - fall), z: c.cz - c.fz * 3 * c.k * (1 - fall), size: size * c.k * (0.7 + 0.3 * u), yaw: c.yaw, pitch: (o.pitch ?? 0) * (1 - fall * 0.4), roll: (o.spin ?? 0) * (1 - u) };
-  }, { dur: total, ghost: 0.15 });
-  c.s.floor(Floor.Seal, c.cx, c.cy, c.cz, c.r, c.pal, c.t + 0.2);
-  for (let i = 0; i < 3; i++) c.s.halo(c.cx, c.cy + (9 - i * 2.8) * c.k, c.cz, (3.4 - i * 0.7) * c.k, c.pal, c.t * 0.8, i * c.t * 0.22);
-}
 /** Explosão grande com tudo: miolo, elemento e o quadro de impacto. */
 function finale(c: Scene, r = c.r, k = 1.6) {
   c.s.blast(c.cx, c.cy, c.cz, r, c.pal, { k });
@@ -98,13 +88,6 @@ function lattice(c: Scene, n: number, r: number, gap: number, h = 1.2) {
     c.s.swoosh(c.cx + Math.sin(a) * off, c.cy + h, c.cz + Math.cos(a) * off, c.pal, { r: r * 1.6, w: r * 0.16, sweep: 1.7, yaw: a, tilt: (i % 2 ? 1 : -1) * (0.45 + (i % 4) * 0.22), dur: 0.32, d: i * gap, hue: i % 3 ? c.pal.main : c.pal.hot });
   }
 }
-/** Coroa de lâminas em pé em volta de um ponto. */
-function crown(c: Scene, n: number, r: number, size: number, dur: number, lean = 0.12) {
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU, sx = Math.sin(a), cz = Math.cos(a);
-    c.s.blade(c.x + sx * r, c.y, c.z + cz * r, i % 2 ? c.pal.main : c.pal.bright, size * c.k, dur, { d: i * 0.028, dir: V(-sx * lean, -1, -cz * lean) });
-  }
-}
 /** Trajeto que sobe em volta de quem conjura e se lança para a frente. */
 function coil(c: Scene, r: number, h: number, reach: number) {
   return (u: number, o: THREE.Vector3) => {
@@ -114,12 +97,6 @@ function coil(c: Scene, r: number, h: number, reach: number) {
 }
 
 type Cue = (c: Scene) => void;
-/** Cor do chão rachando em volta de quem chama: abre toda invocação grande. */
-function gate(c: Scene, r: number, k = 1.5) {
-  c.cx = c.x; c.cz = c.z;
-  finale(c, r, k);
-  c.s.column(c.x, c.y, c.z, 0.9 * c.k, 13 * c.k, c.pal, 1);
-}
 
 /** Dons comuns que pedem mais que o desenho do tipo de golpe. */
 const DOMS: Record<string, Record<string, Cue>> = {
@@ -345,8 +322,6 @@ export function landed(s: Spectacle, a: Act, o: { cx: number; cy: number; cz: nu
   const from = ORIGIN.get(a);
   const pal = palette(a.hue ?? o.hue, from && !a.hue ? STYLE[from.cls][1] : undefined);
   const el = element(a, from?.cls);
-  const fx = -Math.sin(o.yaw), fz = -Math.cos(o.yaw);
-  const c: Scene = { s, hero: o.hero, pal, el, x: o.cx, y: o.cy, z: o.cz, cx: o.cx, cy: o.cy, cz: o.cz, fx, fz, rx: -fz, rz: fx, yaw: o.yaw, r: o.r, t: 1, k: 1 };
   if (from?.ult) s.dim(0.66, 0.5, pal, V(o.cx, o.cy, o.cz));
   s.blast(o.cx, o.cy, o.cz, o.r, pal, { k: 0.9 });
   s.flourish(el, o.cx, o.cy, o.cz, o.r * 0.9, pal, 0.04);

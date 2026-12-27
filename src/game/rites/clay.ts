@@ -90,9 +90,13 @@ export class Clay {
       const cx = lo.x + i * step + half, cy = lo.y + j * step + half, cz = lo.z + k * step + half;
       const list = this.prims.filter((p) => Math.hypot(p.at.x - cx, p.at.y - cy, p.at.z - cz) < p.far * 1.02 + diag + p.k + step);
       if (!list.some((p) => !p.cut)) continue;
-      near.set(id(i, j, k), list);
+      // Bloco inteiro fora ou inteiro dentro da massa: a superfície não passa por ele.
+      const mid = this.sdf(list, cx, cy, cz);
+      if (mid > diag * 1.7) continue;
+      const deep = mid < -diag * 1.7;
+      if (!deep) near.set(id(i, j, k), list);
       for (let c = 0; c <= B; c++) for (let b = 0; b <= B; b++) for (let a = 0; a <= B; a++) {
-        const q = id(i + a, j + b, k + c), v = this.sdf(list, lo.x + (i + a) * step, lo.y + (j + b) * step, lo.z + (k + c) * step);
+        const q = id(i + a, j + b, k + c), v = deep ? mid : this.sdf(list, lo.x + (i + a) * step, lo.y + (j + b) * step, lo.z + (k + c) * step);
         f[q] = f[q] === 1 ? v : Math.min(f[q], v);
       }
     }

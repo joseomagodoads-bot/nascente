@@ -510,7 +510,7 @@ export const CLASSES: ClassDef[] = [
     mech: { name: "Vínculo", text: "Um lobo anda sempre com você e volta 10 segundos depois de cair. Juntos no mesmo alvo, batem 25% mais.", max: 0 },
     basic: { clips: ["whipCrack", "whipBack", "whipLow", "whipSpin"], durs: [0.5, 0.48, 0.5, 0.62], mul: [0.95, 0.95, 1, 1.4], stam: [9, 9, 10, 13], range: 4, arc: 0.3 },
     skills: [
-      { id: "dom1", name: "Laço", blurb: "O chicote agarra e traz.", cost: 16, cd: 5.5, clip: "whipPull", dur: 0.62, acts: [{ at: 0.36, k: "beam", r: 7.5, m: 0.6 }, { at: 0.44, k: "pull", r: 8, s: 0.7, m: 0.7, st: "slow", t: 2 }, { at: 0.6, k: "host", troop: "fera", way: "carga", n: 10, t: 3, v: 14, m: 0.3, knock: 0.4 }] },
+      { id: "dom1", name: "Laço", blurb: "O chicote agarra e traz.", cost: 16, cd: 5.5, clip: "whipPull", dur: 0.62, acts: [{ at: 0.36, k: "beam", r: 7.5, m: 0.6 }, { at: 0.44, k: "pull", r: 8, s: 0.7, m: 0.7, st: "slow", t: 2 }, { at: 0.62, k: "nova", r: 3.2, m: 0.9, knock: 0.6, st: "bleed", t: 3 }] },
       { id: "dom2", name: "Falcão", blurb: "Por doze segundos ele escolhe os olhos certos.", cost: 22, cd: 13, clip: "falconCall", dur: 0.85, acts: [{ at: 0.56, k: "familiar", shape: "bird", t: 12, v: 0.95, r: 12, m: 0.62, st: "bleed" }, { at: 0.6, k: "command", heal: 0.4 }] },
       { id: "domU", name: "Rei dos Ventos", blurb: "Você estala o chicote e uma sombra cobre o vale. Ela tem garras.", cost: 44, cd: 24, clip: "stampede", dur: 1.5, acts: [{ at: 0.32, k: "rite" }] },
     ],

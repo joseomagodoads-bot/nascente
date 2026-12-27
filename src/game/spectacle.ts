@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Domains } from "@/game/domains";
 import { Giants } from "@/game/giants";
 import { Legions } from "@/game/legions";
+import { warm } from "@/game/rites/stage";
 import { Titans } from "@/game/titans";
 
 /**
@@ -494,6 +495,7 @@ export class Spectacle {
   /** Quadro de impacto em curso. */
   readonly blow = { t: 0, cool: 0, bg: new THREE.Color(), ray: new THREE.Color(), hot: new THREE.Color(), at: new THREE.Vector3(), seed: 0 };
   private kick = 0;
+  private sample: ReturnType<typeof warm> | null = null;
   private readonly time = { value: 0 };
   private readonly stoneTint = { value: new THREE.Color(0x4a4650) };
   private readonly set: Record<Family, Batch>;
@@ -581,6 +583,7 @@ export class Spectacle {
     this.later.length = 0;
     for (const p of this.plays) p.done?.();
     this.plays = [];
+    this.sample?.hide();
     for (const b of Object.values(this.set)) b.clear();
     this.giants.clear();
     this.titans.clear();
@@ -593,6 +596,7 @@ export class Spectacle {
   dispose() {
     this.clear();
     for (const b of Object.values(this.set)) b.dispose();
+    this.sample?.dispose();
     for (const g of this.bases) g.dispose();
     this.giants.dispose();
     this.titans.dispose();
@@ -616,6 +620,8 @@ export class Spectacle {
     this.legions.rehearse(pal, x, y, z);
     this.domains.raise("lua", pal, { x, y, z, r: 0.002, yaw: 0, dur: 0.05 });
     this.domains.orb("sol", pal, x, y, z);
+    this.sample ??= warm(this.scene, pal, x, y, z);
+    this.wait(0.05, () => this.sample?.hide());
     for (const b of Object.values(this.set)) b.flush(this.time.value);
   }
 

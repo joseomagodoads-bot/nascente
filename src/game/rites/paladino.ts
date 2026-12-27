@@ -57,9 +57,9 @@ export const paladino: Rite = {
     s.dust(0, 0, 4, 0xc8b48a, 16);
     const arm = s.group(), club = s.part("hammer", arm);
     const ring = (k: number) => {
-      const m = s.part("toll", s.root, { alpha: 0.65 });
+      const m = s.part("toll", s.root, { alpha: 0.42 });
       m.position.y = 2.4;
-      s.also(s.go(0.85, (u) => { const r = 2.8 + out(u) * (6 + k * 2.5); m.scale.set(r, 1.6 + k * 0.4, r); m.rotation.y = u * (k % 2 ? 1 : -1); look(m, { gone: into(u) }); }));
+      s.also(s.go(0.85, (u) => { const r = 2.8 + out(u) * (3.6 + k * 0.9); m.scale.set(r, 1.1 + k * 0.2, r); m.rotation.y = u * (k % 2 ? 1 : -1); look(m, { gone: into(u) }); }));
     };
     for (let k = 0; k < 3; k++) {
       const side = k % 2 ? -1 : 1, last = k === 2;
