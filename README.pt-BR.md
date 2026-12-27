@@ -142,15 +142,23 @@ Para ver os novos pontos, crie um mundo com a semente 42. Fale com Lia na foguei
 
 Há cinco portais permanentes. A lista de construções próximas mostra o exemplar mais próximo por tipo no raio de 550 blocos. São viagens de ida. Para voltar, abra o mapa com **N** ou toque no minimapa e escolha a fogueira. Durante um combate de chefe, a névoa bloqueia a viagem.
 
-**M** abre o menu. Em Qualidade da imagem, ative a medição de FPS e chunks ativos. A contagem se refere aos pedaços do mundo no motor principal. Em Salvar e voltar aos mundos, escolha outra partida ou crie uma nova. Antes da troca o jogo arquiva a partida atual no armazenamento local. Os saves de mapa v4 sem a opção `landmarks` mantêm a geração anterior e recebem os moradores e os cinco portais fixos.
+**M** abre o menu. Em **Configurações → Imagem**, ligue **Mostrar FPS e trechos ativos** para acompanhar a resolução do relevo e a quantidade de trechos do mundo em memória. Em Salvar e voltar aos mundos, escolha outra partida ou crie uma nova. Antes da troca o jogo arquiva a partida atual no armazenamento local. Os saves de mapa v4 sem a opção `landmarks` mantêm a geração anterior e recebem os moradores e os cinco portais fixos.
 
 Para verificar o terreno com Node 24, use `node --test src/game/*.test.ts` e `node scripts/medir-nascente.mjs`. A simulação mede apenas os arrays de blocos e de plantas das construções. O uso total de memória depende da máquina, do navegador, da qualidade e da renderização.
+
+## Qualidade da imagem
+
+Em **Configurações → Imagem**, selecione **Ultra** para usar os sete mapas de relevo de 2048 × 2048, sombras de até 4096 × 4096 e reflexos do cenário em rios e lagos próximos. O jogo prepara os mapas em segundo plano e começa com 128 px. O indicador de FPS mostra a resolução em uso. Se o navegador bloquear o processamento em segundo plano, o relevo inicial continua ativo.
+
+No Ultra, os sete mapas juntos ocupam 112 MiB sem contar as cópias na placa de vídeo e os níveis reduzidos da textura. O modo Alta usa 1024 px e consome um quarto dessa memória para os mesmos mapas. Nos dois modos, as texturas de cor dos blocos têm 256 × 256 por camada após o carregamento. O modo Auto alterna entre Mínima e Alta. Só a escolha manual ativa o Ultra.
+
+Para conferir o resultado, use a semente 42 e procure a estrada perto de X 510, Z 610. Na margem em X 680, Z 476, olhe na direção norte e incline a câmera para ver o fundo e o reflexo das árvores. O reflexo do terreno é atualizado apenas quando a água está no campo de visão. Leve e Mínima usam apenas o reflexo do céu.
 
 ## Mundo
 
 - `src/game/world.ts`: relevo, biomas, estradas, árvores e consultas de colisão. O continente do centro tem 1024×1024 blocos, com a fogueira onde se nasce; dali para fora o mundo não acaba, e os biomas são sorteados pela semente. Tudo é gerado em pedaços de 16×16 conforme o jogador anda, e o que ficou para trás é esquecido. Só o que foi colocado ou tirado vai para o save, numa chave própria.
 - `src/game/forge.ts` e `forge.worker.ts`: montam os pedaços fora do fio do jogo. Onde a página não deixa abrir um worker, montam em prestações no próprio jogo.
-- `src/game/quality.ts` e `pace.ts`: quatro níveis de qualidade e a escada que sobe e desce sozinha. Dá para fixar um nível e ligar o medidor de FPS no Menu.
+- `src/game/quality.ts` e `pace.ts`: quatro níveis automáticos e o modo Ultra manual.
 - `src/game/water.ts` e `swim.ts`: a superfície vista dos dois lados, marolas, raios de luz, nado, mergulho e fôlego. `World.isWater` diz onde há água, e buraco cavado ao lado dela inunda.
 - `src/game/structures.ts`: as três grandes construções (`SITES`) e as mini construções sorteadas (`MINIS`). Mudar `x`/`z` em `SITES` leva junto terreno, bioma e marcador do mapa.
 - As 12 camadas de cavernas estão em `src/game/world.ts`. O Atlas consulta as faixas de profundidade em `oreBands`. A lista de minérios está em `src/game/ores.ts`. O reflexo do Limiar Dourado está em `src/game/depths-view.ts` e não grava blocos no mapa.

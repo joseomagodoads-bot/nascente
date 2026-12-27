@@ -1,4 +1,5 @@
 import { DEFS, M, SPRITE, TEX, type Rgb } from "@/game/blocks";
+import { FLORA } from "@/game/foliage";
 import { clamp, fbm, hash01, smooth, step01 } from "@/game/noise";
 import { CARVE, SITES, type Blueprint } from "@/game/structures";
 import { CAVE_TOP, CHUNK, MAX_Y, MIN_Y, SPAWN_X, SPAWN_Z, WATER, WATER_GAP, cellAt, cellKey, chunkId, type Chunk, type Tree, type World } from "@/game/world";
@@ -346,6 +347,13 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
 
   for (const q of [solidQ, treeQ, leafQ, grassQ]) q.reset(x0, z0);
   const step = [1, -1, PP, -PP, P, -P];
+  // Quatro dígitos em base três cabem no quarto byte assinado já existente.
+  // A quina só recebe relevo se o próximo cubo não prolonga a mesma face.
+  const rim = (at: number, side: number, same: number) => {
+    const other = pad[at];
+    if (!other || CLEAR[other]) return 1;
+    return other !== same && !pad[at + side] ? 2 : 0;
+  };
   const ao = [0, 0, 0, 0];
   const lit = new Float32Array(16);
   for (let y = low; y < high; y++) {
@@ -373,6 +381,9 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
           // Minério fundo aparece na ardósia, e não na pedra clara.
           const layer = face === TEX.ore && wy < 36 ? TEX.oreDeep : face;
           const cell = k + step[f];
+          const dx = n[0] ? P : 1, dy = n[1] ? P : PP;
+          const border = leafy ? 0 : rim(k - dx, step[f], m) + 3 * rim(k + dx, step[f], m) +
+            9 * rim(k - dy, step[f], m) + 27 * rim(k + dy, step[f], m);
           const su = u[0] + u[2] * P + u[1] * PP;
           const sv = v[0] + v[2] * P + v[1] * PP;
           for (let i = 0; i < 4; i++) {
@@ -410,7 +421,7 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
             const bio = t === "biome";
             const leafDim = leafy ? 0.82 : 1;
             q.vert(
-              vx, vy, vz, n[0], n[1], n[2], 0,
+              vx, vy, vz, n[0], n[1], n[2], border,
               (bio ? tint(vx, vz, 0) : t[0]) * leafDim, (bio ? tint(vx, vz, 1) : t[1]) * leafDim, (bio ? tint(vx, vz, 2) : t[2]) * leafDim,
               ao[i] * lit[i * 4 + 3] * dim * 0.95,
               Math.min(255, lit[i * 4] * 120), Math.min(255, lit[i * 4 + 1] * 120), Math.min(255, lit[i * 4 + 2] * 120), layer,
@@ -490,7 +501,8 @@ function bushy(x: number, y: number, z: number, m: number, open: number, exposed
     const tz = -dx * 0.38 * (k ? 1 : -1) - (needle ? sz * 0.25 : 0);
     const taper = needle ? 0.72 : 1;
     const up = size * (needle ? 0.76 : 0.9);
-    const L = (needle ? SPRITE.needle : SPRITE.leaf) as number;
+    const L = needle ? (m === M.SNOWNEEDLE || k ? FLORA.spruce : SPRITE.needle)
+      : roll > 0.66 || m === M.GOLDLEAF ? FLORA.birch : SPRITE.leaf;
     // Normal para cima e para fora: a copa inteira se ilumina como um volume.
     const nx = sx * 0.42 + tx * 0.35;
     const nz = sz * 0.42 + tz * 0.35;
@@ -502,18 +514,50 @@ function bushy(x: number, y: number, z: number, m: number, open: number, exposed
   }
 }
 
-/** Tufo em pé: duas folhas cruzadas presas ao chão. */
+const PATCHES = [SPRITE.grass, FLORA.field, FLORA.fine, FLORA.lawn];
+
+/** Folhas abertas em leque. As raízes se distribuem pelo terreno e as pontas
+ * se afastam do centro para que a planta também tenha volume vista de cima. */
 function tuft(x: number, y: number, z: number, w: number, h: number, a: number, sprite: number, c: Rgb, light: number, sway = 1) {
-  if (lushness < 1 && hash01(Math.floor(x * 16), Math.floor(z * 16), 9) > lushness) return;
-  for (let k = 0; k < 2; k++) {
-    const dx = Math.cos(a + k * 1.6) * w * 0.5;
-    const dz = Math.sin(a + k * 1.6) * w * 0.5;
-    const e = Math.min(127, h * 32);
-    const s = clamp(h * sway * 90, 0, 255);
-    grassQ.vert(x - dx, y - 0.04, z - dz, 0, 1, 0, 0, c[0], c[1], c[2], light * 0.62, 0, 0, 0, sprite);
-    grassQ.vert(x + dx, y - 0.04, z + dz, 0, 1, 0, 0, c[0], c[1], c[2], light * 0.62, 255, 0, 0, sprite);
-    grassQ.vert(x + dx, y + h, z + dz, 0, 1, 0, e, c[0], c[1], c[2], light, 255, 255, s, sprite);
-    grassQ.vert(x - dx, y + h, z - dz, 0, 1, 0, e, c[0], c[1], c[2], light, 0, 255, s, sprite);
+  const ix = Math.floor(x * 16), iz = Math.floor(z * 16);
+  if (lushness < 1 && hash01(ix, iz, 9) > lushness) return;
+  const grass = sprite === SPRITE.grass || sprite === SPRITE.tall;
+  const fern = sprite === SPRITE.fern;
+  const roll = hash01(ix, iz, 7);
+  const short = sprite === SPRITE.grass && h < 0.3;
+  const thin = grass && (lushness < 0.5 ? roll > 0.17 : short && (lushness < 0.9 || roll < 0.5));
+  const count = thin ? 1 : grass && lushness > 0.9 && !short && roll < 0.36 ? 3 : 2;
+  for (let k = 0; k < count; k++) {
+    const q = hash01(ix + k, iz, 5);
+    const angle = a + k * 2.29 + q * 0.65;
+    const ax = Math.cos(angle), az = Math.sin(angle);
+    const reach = w * (grass ? 0.08 : 0.05);
+    const cx = x - az * reach, cz = z + ax * reach;
+    const height = h * (0.81 + q * 0.4);
+    const spread = Math.min(height * (0.36 + q * 0.49), w * 0.35) * (grass || fern ? 1 : 0.4);
+    const width = w * (0.43 + 0.12 * q);
+    // A raiz é estreita e não fica paralela à copa. Uma leve torção
+    // impede a moita inteira de desaparecer quando a câmera passa de lado.
+    const dx = ax * width, dz = az * width;
+    const twist = grass ? (q < 0.5 ? -0.24 : 0.24) : 0;
+    const root = grass ? 0.54 + 0.14 * q : 0.85;
+    const bx = dx * root - dz * twist, bz = dz * root + dx * twist;
+    const tx = cx - az * spread, tz = cz + ax * spread;
+    const tilt = grass ? (hash01(ix, iz + k, 18) - 0.5) * height * 0.52 : 0;
+    const left = height - tilt, right = height + tilt;
+    const el = Math.min(127, Math.round(left * 32)), er = Math.min(127, Math.round(right * 32));
+    const weight = clamp(height * sway * (70 + roll * 56), 0, 255);
+    const u = q < 0.5 ? 0 : 255;
+    let layer = sprite;
+    if (sprite === SPRITE.grass) layer = PATCHES[(Math.floor(roll * 4) + k) & 3];
+    if (sprite === SPRITE.tall && k === 1 && roll < 0.56) layer = FLORA.plume;
+    if (fern && k === 1) layer = FLORA.bracken;
+    const m = light * (0.83 + 0.17 * q);
+    const nx = -az * 0.31, nz = ax * 0.31;
+    grassQ.vert(cx - bx, y - 0.02, cz - bz, -ax * 0.15, 0.92, -az * 0.15, 0, c[0], c[1], c[2], m * 0.64, u, 0, 0, layer);
+    grassQ.vert(cx + bx, y - 0.02, cz + bz, ax * 0.15, 0.92, az * 0.15, 0, c[0], c[1], c[2], m * 0.64, 255 - u, 0, 0, layer);
+    grassQ.vert(tx + dx, y + right, tz + dz, nx + ax * 0.24, 0.91, nz + az * 0.24, er, c[0], c[1], c[2], m, 255 - u, 255, weight, layer);
+    grassQ.vert(tx - dx, y + left, tz - dz, nx - ax * 0.24, 0.91, nz - az * 0.24, el, c[0], c[1], c[2], m, u, 255, weight, layer);
     grassQ.close();
   }
 }
@@ -550,7 +594,8 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
   const px = x + 0.2 + rnd(1) * 0.6;
   const pz = z + 0.2 + rnd(2) * 0.6;
   const spin = rnd(3) * 6.3;
-  const c: Rgb = [tint(0) * 1.55, tint(1) * 1.55, tint(2) * 1.55];
+  const green = 1.11 + rnd(33) * 0.48;
+  const c: Rgb = [tint(0) * green * (0.64 + rnd(34) * 0.43), tint(1) * green, tint(2) * green * 1.58];
   const flower: Rgb = [0.95, 0.95, 0.95];
   if (DEFS[top].kind !== "ground" || top === M.PATH || top === M.LAVA) return;
   if (Math.hypot(x + 0.5 - SPAWN_X, z + 0.5 - SPAWN_Z) < 3.4) return;
@@ -572,16 +617,24 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
     }
     return;
   }
-  // Manchas contínuas cruzam bordas dos pedaços. Cada detalhe substitui um
-  // tufo ou uma pedra que já existia, sem novos vértices nem colisão.
+  // Manchas contínuas cruzam bordas dos pedaços. As faixas de relva curta
+  // e as flores usam ruídos distintos para evitar a repetição de fileiras.
   const patch = smooth(x * 0.095, z * 0.095, s + 321);
   if ((top === M.GRASS || top === M.PODZOL) && biome === 0) {
     const lush = fbm(x * 0.07, z * 0.07, s + 61);
     const meadow = smooth(x * 0.045, z * 0.045, s + 64);
-    if (roll < 0.3 + lush * 0.75) tuft(px, y, pz, 1.05, 0.34 + lush * 0.36, spin, SPRITE.grass, c, light);
-    if (lush > 0.52 && rnd(6) < 0.42) tuft(x + rnd(7), y, z + rnd(8), 1.1, 0.7 + rnd(9) * 0.4, spin + 1, SPRITE.tall, c, light);
-    if (rnd(10) < step01(0.6, 0.85, meadow) * 0.3) tuft(x + rnd(11), y, z + rnd(12), 0.9, 0.6, spin, patch + rnd(13) * 0.18 < 0.59 ? SPRITE.poppy : SPRITE.daisy, flower, light);
-    else if (rnd(10) > 0.965) tuft(px, y, pz, 1.4, 0.7, spin, SPRITE.fern, c, light);
+    const high = lushness > 0.5;
+    if (roll < 0.79 + lush * 0.3) tuft(px, y, pz, 1.02 + rnd(19) * 0.43, 0.18 + lush * 0.28 + rnd(4) * 0.19, spin, SPRITE.grass, c, light);
+    if (high && rnd(17) < 0.37 + patch * 0.36)
+      tuft(2 * x + 1 - px, y, 2 * z + 1 - pz, 0.7 + rnd(22) * 0.37, 0.13 + rnd(23) * 0.16, spin + 1, rnd(24) < 0.14 ? FLORA.clover : SPRITE.grass, c, light);
+    if (lush > 0.45 && rnd(6) < 0.43) tuft(x + rnd(7), y, z + rnd(8), 0.98, 0.51 + rnd(9) * 0.42, spin + 1, SPRITE.tall, c, light);
+    const blooming = step01(0.52, 0.79, meadow) * 0.29 + 0.018;
+    if (rnd(10) < blooming) {
+      const hue = patch + (rnd(13) - 0.5) * 0.25;
+      const species = hue < 0.27 ? FLORA.bluebell : hue < 0.53 ? SPRITE.poppy : hue < 0.77 ? SPRITE.daisy : FLORA.yarrow;
+      tuft(x + rnd(11), y, z + rnd(12), 0.48 + rnd(16) * 0.3, 0.43 + rnd(15) * 0.36, spin, species, flower, light);
+    } else if (rnd(10) > 0.956 || (top === M.PODZOL && rnd(15) < 0.24))
+      tuft(px, y, pz, 1.08 + rnd(16) * 0.48, 0.55 + rnd(17) * 0.53, spin, SPRITE.fern, c, light);
     if (rnd(14) < 0.012) pebble(px, y, pz, 0.18 + rnd(4) * 0.3, M.STONE, light);
   } else if (biome === 1) {
     if (roll < 0.34) tuft(px, y, pz, 1.05, 0.5 + rnd(4) * 0.5, spin, SPRITE.tall, c, light);
@@ -589,7 +642,8 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
     else if (roll > 0.97) tuft(px, y, pz, 1.4, 0.8, spin, SPRITE.fern, c, light);
     else if (roll > 0.955) pebble(px, y, pz, 0.2 + rnd(4) * 0.25, patch > 0.57 ? M.GLOW : M.MOSS, light, patch > 0.57 ? 1.3 : 0.7);
   } else if (biome === 2) {
-    if (roll < 0.03) tuft(px, y, pz, 1.1, 0.8, spin, SPRITE.dry, patch > 0.55 ? [1, 0.64, 0.38] : flower, light, 0.5);
+    if (roll < 0.03) tuft(px, y, pz, 1.06, 0.53 + rnd(16) * 0.36, spin, patch > 0.55 ? FLORA.brush : SPRITE.dry, flower, light, 0.5);
+    else if (roll > 0.55 && roll < 0.58 && patch > 0.41 && lushness > 0.5) tuft(px, y, pz, 0.88, 0.59, spin, FLORA.aloe, flower, light, 0.24);
     else if (roll < 0.045) tuft(px, y, pz, 0.8, 0.5, spin, SPRITE.grass, [0.75, 0.62, 0.3], light);
     else if (roll > 0.982) pebble(px, y, pz, 0.16 + rnd(4) * 0.36, patch > 0.55 ? M.CLAY : M.SANDSTONE, light);
     else if (roll > 0.978) for (let i = 0; i < 4; i++) pebble(x + i * 0.27, y, z + 0.5, 0.07, M.BONE, light, 7 - Math.abs(i - 1.5) * 2);
@@ -604,8 +658,8 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
     else if (roll > 0.978) for (let i = 0; i < 4; i++) pebble(x + i * 0.27, y, z + 0.5, 0.07, M.BONE, light, 7 - Math.abs(i - 1.5) * 2);
   } else if (biome === 5) {
     if (top !== M.HOLY && top !== M.GRASS) return;
-    if (roll < 0.46) tuft(px, y, pz, 1, 0.3 + rnd(4) * 0.3, spin, SPRITE.grass, c, light);
-    else if (roll < 0.52) tuft(px, y, pz, 0.95, 0.5 + patch * 0.36, spin, patch > 0.65 ? SPRITE.daisy : SPRITE.bell, flower, light);
+    if (roll < 0.46 || (roll > 0.56 && roll < 0.87)) tuft(px, y, pz, 1.24, 0.25 + rnd(4) * 0.33, spin, SPRITE.grass, c, light);
+    else if (roll < 0.56) tuft(px, y, pz, 0.95, 0.5 + patch * 0.36, spin, patch > 0.65 ? SPRITE.daisy : SPRITE.bell, flower, light);
     else if (roll > 0.985) pebble(px, y, pz, 0.18 + rnd(4) * 0.2, M.LIME, light);
   } else if (biome === 6) {
     if (roll < 0.05) pebble(px, y, pz, 0.16 + rnd(4) * 0.36, patch > 0.65 ? M.OBSIDIAN : M.BASALT, light, 0.4 + patch);
@@ -661,15 +715,6 @@ function shadeCrown(x: number, z: number, radius: number) {
   }
 }
 
-/** Ligação de dois anéis, sem repetir os vértices a cada lado. */
-function joinRings(low: number, high: number) {
-  for (let i = 0; i < 4; i++) {
-    const j = (i + 1) & 3;
-    farQ.triangle(low + i, high + i, low + j);
-    farQ.triangle(low + j, high + i, high + j);
-  }
-}
-
 /** A raiz inteira tem um único dono. A entrada do pedaço detalhado
  * substitui de uma vez tronco e ramos, mesmo nas divisas. */
 function farTree(world: World, t: Tree, ground: number) {
@@ -691,59 +736,29 @@ function farTree(world: World, t: Tree, ground: number) {
   const tex = DEFS[leaf].side;
   const px = x + (wide ? 1 : 0.5);
   const pz = z + (wide ? 1 : 0.5);
-  const spin = t.roll * Math.PI * 2;
-  const tall = kind === 4 ? 1.6 : kind === 1 || wide ? 3.2 : 2.5;
-  const foot = pine ? y + 2 : y + h - tall;
-  const tone = 0.68 + hash01(x, z, world.seed + 212) * 0.25;
-
-  function ring(at: number, radius: number, angle: number, up: number, light: number, color: Rgb, layer: number, gain: number) {
-    const a = Math.cos(angle);
-    const b = Math.sin(angle);
-    const side = Math.sqrt(1 - up * up);
+  const layer = leaf === M.SNOWNEEDLE ? FLORA.frostTree : pine ? FLORA.pineTree : kind === 4 ? FLORA.palmTree : FLORA.broadTree;
+  const top = y + h + (pine ? 2 : kind === 4 ? 2.5 : kind === 1 || wide ? 4 : 3.5);
+  const radius = (t.r + (pine ? 1.82 : 1.32)) * (0.97 + 0.16 * hash01(x, z, world.seed + 207));
+  const tone = 0.81 + hash01(x, z, world.seed + 212) * 0.28;
+  // Dois recortes perpendiculares. O byte Z livre de aExt guarda o
+  // endereço da espécie e a quina UV. Zero é reservado ao solo e à obra.
+  for (let plane = 0; plane < 2; plane++) {
+    const a = t.roll * Math.PI * 2 + plane * Math.PI / 2;
+    const ax = Math.cos(a), az = Math.sin(a);
     let last = 0;
     for (let i = 0; i < 4; i++) {
-      const dx = i === 0 ? a : i === 1 ? -b : i === 2 ? -a : b;
-      const dz = i === 0 ? b : i === 1 ? a : i === 2 ? -b : -a;
-      const variation = layer === tex ? hash01(x + i * 47, z + Math.floor(at) * 53, world.seed) - 0.5 : 0;
-      const reach = radius * (1 + variation * 0.28);
-      last = farQ.vert(px + dx * reach, at + variation, pz + dz * reach, dx * side, up, dz * side, 0,
-        color[0] * gain, color[1] * gain, color[2] * gain, light - Math.abs(variation) * 0.26, cx, cz, 0, layer);
+      const [u, v] = CORNER[i];
+      const side = u ? 1 : -1;
+      const packed = 1 + 4 * (layer - FLORA.broadTree) + i;
+      last = farQ.vert(px + ax * side * radius, v ? top : root, pz + az * side * radius,
+        ax * side * 0.59, v ? 0.91 : 0.45, az * side * 0.59, 0,
+        c[0] * tone, c[1] * tone, c[2] * tone, v ? 1 : 0.59, cx, cz, packed, tex);
     }
-    return last - 3;
-  }
-  function pole(at: number, up: number, light: number, gain: number) {
-    const lean = up < 0 ? 0 : pine ? 0.2 : 0.75;
-    return farQ.vert(px + lean * Math.cos(spin), at, pz + lean * Math.sin(spin), 0, up, 0, 0,
-      c[0] * gain, c[1] * gain, c[2] * gain, light, cx, cz, 0, tex);
-  }
-
-  // Prolonga a raiz até o plano de quatro blocos da encosta, sem troncos no ar.
-  const width = wide ? Math.SQRT2 : Math.SQRT1_2;
-  joinRings(ring(root, width, Math.PI / 4, 0, 0.68, log, DEFS[t.log].side, 1),
-    ring(foot + 0.35, width, Math.PI / 4, 0, 0.49, log, DEFS[t.log].side, 1));
-  if (pine) {
-    // Três saias giradas entre si. Os pés ficam escuros sob os galhos,
-    // a neve se concentra na ponta. A altura acompanha a árvore detalhada.
-    for (let k = 0; k < 3; k++) {
-      const r = (4.18 - k * 1.02) * (0.94 + t.roll * 0.1);
-      const base = ring(foot + h * k * 0.27, r, spin + k * 0.76, 0.32, 0.54 + k * 0.07, c, tex, tone);
-      const peak = pole(foot + h * (0.51 + k * 0.245), 1, 1, leaf === M.SNOWNEEDLE ? 2.1 : tone * 1.28);
-      for (let i = 0; i < 4; i++) farQ.triangle(base + i, peak, base + ((i + 1) & 3));
-      farQ.triangle(base, base + 1, base + 2);
-      farQ.triangle(base, base + 2, base + 3);
-    }
-  } else {
-    const r = (t.r + 0.6) * (0.94 + t.roll * 0.13);
-    const bottom = pole(foot, -1, 0.46, tone);
-    const lower = ring(foot + tall * 0.62, r, spin, -0.2, 0.64, c, tex, tone);
-    const upper = ring(foot + tall * 1.68, r * 0.8, spin + 0.57, 0.48, 0.9, c, tex, tone);
-    const peak = pole(foot + tall * 2.25, 1, 1, tone * 1.14);
-    joinRings(lower, upper);
-    for (let i = 0; i < 4; i++) {
-      const j = (i + 1) & 3;
-      farQ.triangle(lower + i, lower + j, bottom);
-      farQ.triangle(upper + i, peak, upper + j);
-    }
+    // Reutiliza os oito vértices no verso, mantendo o descarte de faces
+    // internas do terreno e das construções com o mesmo material.
+    farQ.close();
+    farQ.triangle(last - 3, last - 1, last - 2);
+    farQ.triangle(last - 3, last, last - 1);
   }
 }
 

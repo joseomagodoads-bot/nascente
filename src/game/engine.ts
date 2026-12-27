@@ -1366,7 +1366,11 @@ export class NascenteEngine {
     this.viewW = w;
     this.viewH = h;
     const tier = TIERS[this.tier];
-    this.dpr = Math.min(window.devicePixelRatio || 1, tier.dpr);
+    // No Ultra, até 1,5× por eixo em Full HD. Limite de 8,3 milhões
+    // de amostras para que telas 4K não multipliquem novamente o custo.
+    this.dpr = this.prefs.quality === "ultra"
+      ? Math.min(Math.max(1.5, window.devicePixelRatio || 1), 2.5, Math.sqrt(8294400 / (w * h)))
+      : Math.min(window.devicePixelRatio || 1, tier.dpr);
     // Tela comum já tem poucos pontos: muito abaixo disto vira borrão.
     const least = [0.85, 0.8, 0.7, 0.6][this.tier];
     const scale = this.prefs.quality === "auto" ? this.pace.load.scale : 1;
@@ -1444,16 +1448,17 @@ export class NascenteEngine {
     const next = this.prefs.quality === "auto" ? this.pace.load.tier : tierOf(this.prefs.quality);
     if (next !== this.tier) {
       this.tier = next;
-      this.dress();
     }
+    this.dress();
     this.pace.hush();
     this.resize();
   }
 
   private dress() {
     const t = TIERS[this.tier];
-    this.terrain.setDetail(t.detail, t.rich, t.carved);
-    this.air.setShadow(t.shadow);
+    const ultra = this.prefs.quality === "ultra";
+    this.terrain.setDetail(t.detail, t.rich, t.carved, ultra);
+    this.air.setShadow(ultra ? Math.min(4096, this.renderer.capabilities.maxTextureSize) : t.shadow);
   }
 
   private putPlayer(x: number, z: number, savedY?: number) {
@@ -3355,6 +3360,7 @@ export class NascenteEngine {
       this.rehearsal.play(this.renderer, this.camera, x, y, z);
       this.horde.fx.rehearse(false);
     }
+    this.pool.reflect(this.renderer, this.camera, this.tier, this.prefs.quality === "ultra");
     this.renderer.render(this.scene, this.camera);
     this.placeFloaters(dt);
     this.placePings();
@@ -4238,7 +4244,7 @@ export class NascenteEngine {
       rift: this.rift > 0 ? Math.min(1, this.rift / 1.5) : 0,
       aimAt: p.dead ? "" : this.sightOn,
       contact: this.nearby()?.id,
-      perf: this.prefs.meter ? `${Math.round(this.fps)} FPS · ${TIERS[this.tier].name} · ${this.world.activeChunks} chunks` : "",
+      perf: this.prefs.meter ? `${Math.round(this.fps)} FPS · ${this.prefs.quality === "ultra" ? "Ultra" : TIERS[this.tier].name} · relevo ${this.terrain.reliefSize} px · ${this.world.activeChunks} trechos` : "",
     });
   }
 

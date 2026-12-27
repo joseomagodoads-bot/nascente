@@ -1,4 +1,4 @@
-import { DEFS, M, PLACED } from "@/game/blocks";
+import { DEFS, M, PLACED, TEX_COUNT } from "@/game/blocks";
 import { LAVA_BLOCK, WATER_BLOCK } from "@/game/content";
 import { MASKED, TEX_SIZE } from "@/game/textures";
 
@@ -7,10 +7,23 @@ const SIDE = 32;
 let pixels: Uint8Array | null = null;
 const made = new Map<number, string>();
 
-/** O motor entrega as texturas assim que termina de pintar. */
-export function bindBlockPixels(p: Uint8Array) {
-  if (pixels === p) return;
-  pixels = p;
+/** Guarda apenas as amostras dos ícones, para a mochila não reter o atlas
+ * inteiro quando o jogador fecha o mundo ou troca de qualidade. */
+export function bindBlockPixels(p: Uint8Array, size: number = TEX_SIZE) {
+  const step = size / SIDE;
+  if (!Number.isInteger(step) || p.length !== size * size * TEX_COUNT * 4)
+    throw new Error("Resolução incompatível com o atlas de blocos");
+  pixels ??= new Uint8Array(SIDE * SIDE * TEX_COUNT * 4);
+  for (let layer = 0; layer < TEX_COUNT; layer++) {
+    for (let y = 0; y < SIDE; y++) {
+      const row = ((layer + 1) * size - 1 - y * step) * size;
+      for (let x = 0; x < SIDE; x++) {
+        const from = (row + x * step) * 4;
+        const to = ((layer * SIDE + y) * SIDE + x) * 4;
+        for (let k = 0; k < 4; k++) pixels[to + k] = p[from + k];
+      }
+    }
+  }
   made.clear();
 }
 
@@ -31,12 +44,11 @@ function face(i: number, side: number): HTMLCanvasElement {
   const tint = def.tint === "biome" ? [0.36, 0.62, 0.22] : def.tint;
   const masked = MASKED.includes(layer);
   const img = g.createImageData(SIDE, SIDE);
-  const step = TEX_SIZE / SIDE;
-  const from = layer * TEX_SIZE * TEX_SIZE * 4;
+  const from = layer * SIDE * SIDE * 4;
   for (let y = 0; y < SIDE; y++)
     for (let x = 0; x < SIDE; x++) {
-      const s = from + ((TEX_SIZE - 1 - y * step) * TEX_SIZE + x * step) * 4;
       const o = (y * SIDE + x) * 4;
+      const s = from + o;
       const m = masked ? pixels![s + 3] / 255 : 1;
       // A tinta multiplica luz; aqui os bytes já são da tela.
       for (let k = 0; k < 3; k++) img.data[o + k] = pixels![s + k] * (1 + (Math.sqrt(tint[k]) - 1) * m);

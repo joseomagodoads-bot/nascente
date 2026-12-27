@@ -1,7 +1,7 @@
 import { LADDER } from "@/game/pace";
 import type { Detail } from "@/game/terrain";
 
-export type QualityPref = "auto" | "alta" | "media" | "leve" | "minima";
+export type QualityPref = "auto" | "ultra" | "alta" | "media" | "leve" | "minima";
 
 /** Tudo o que muda entre um aparelho forte e um fraco. */
 export type Tier = {
@@ -47,5 +47,6 @@ export function drawsOnCpu(): boolean {
 }
 
 export function tierOf(pref: QualityPref): number {
+  if (pref === "ultra") return 0;
   return TIERS.findIndex((t) => t.id === pref);
 }

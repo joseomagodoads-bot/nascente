@@ -27,8 +27,8 @@ export type Air = {
 /** Ar de cada bioma ao meio-dia. A hora do dia escurece e esquenta estas cores. */
 export const AIR: Record<BiomeId, Air> = {
   floresta: {
-    fog: 0xb6cde7, zenith: 0x2c589d, near: 16, far: 400, sun: 0xfff1d8, sunPower: 5.15,
-    hemiSky: 0xa2c5fa, hemiGround: 0x827657, hemiPower: 1.58, cover: 0.46, mote: 0xf4efb0, drift: [0.25, 0.05, 0.12], moteSize: 0.05, moteAlpha: 0.6,
+    fog: 0xb6cde7, zenith: 0x2355a0, near: 16, far: 400, sun: 0xfff1d8, sunPower: 5.55,
+    hemiSky: 0x9bb8e8, hemiGround: 0x867455, hemiPower: 1.47, cover: 0.405, mote: 0xf4efb0, drift: [0.25, 0.05, 0.12], moteSize: 0.05, moteAlpha: 0.6,
   },
   pantano: {
     fog: 0x8fa294, zenith: 0x587a86, near: 6, far: 150, sun: 0xe6e2b4, sunPower: 2.7,
@@ -280,7 +280,9 @@ export class Atmosphere {
   setShadow(size: number) {
     if (size === this.mapSize) return;
     this.sky.uFineSky.value = size >= 1536 ? 1 : 0;
-    this.sun.shadow.radius = size >= 1536 ? 2.05 : 1.25;
+    this.sun.shadow.radius = size >= 3072 ? 2.6 : size >= 1536 ? 1.75 : 1.25;
+    this.sun.shadow.normalBias = size >= 3072 ? 0.027 : size >= 1536 ? 0.041 : 0.06;
+    this.sun.shadow.bias = size >= 3072 ? -0.00019 : -0.0004;
     this.sun.shadow.needsUpdate = true;
     this.mapSize = size;
     this.sun.shadow.mapSize.set(size, size);
@@ -328,7 +330,7 @@ export class Atmosphere {
     // Arco oblíquo: sombras longas de manhã e no fim da tarde. O relógio da
     // simulação permanece independente da elevação visual do sol.
     const elevation = Math.sin(stepA) * s;
-    const dir = sky.uSunDir.value.set(Math.cos(stepA) * s, Math.max(0.09, elevation * 0.78), 0.52 * Math.max(0.3, Math.abs(elevation))).normalize();
+    const dir = sky.uSunDir.value.set(Math.cos(stepA) * s, Math.max(0.09, elevation * 0.65), 0.52 * Math.max(0.3, Math.abs(elevation))).normalize();
     const day = skyDaylight(this.hour, veil);
     const dusk = Math.exp(-((lift / 0.24) ** 2)) * (isDay ? 1 : 0.4) * (1 - veil);
     const glow = THREE.MathUtils.smoothstep(Math.abs(lift + 0.03), 0, 0.1);

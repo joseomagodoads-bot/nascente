@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { WaterReflection } from "@/game/water-reflection";
 import { CLOUD_FIELD } from "@/game/clouds";
 import type { SkyUniforms } from "@/game/atmosphere";
 import { CHUNK, WATER, WATER_GAP, WORLD, chunkX, chunkZ, type World } from "@/game/world";
@@ -59,24 +60,52 @@ float waterDepth(vec2 pos) {
     return depth < 0.5 ? -2.0 : depth;
   }
   return (texture2D(uDepth, fract(pos / ${WORLD}.0)).r * 255.0 - 40.0) / 28.0;
+}
+// Distância às duas bordas mais próximas, só onde uma célula muda de seco para molhado.
+float bankGap(vec2 pos, bool inWater) {
+  vec2 local = fract(pos);
+  vec2 edge = min(local, 1.0 - local);
+  vec2 stepTo = step(vec2(0.5), local) * 2.0 - 1.0;
+  vec2 center = floor(pos) + 0.5;
+  float gap = 1.0;
+  if (edge.x < 0.43 && (waterDepth(center + vec2(stepTo.x, 0.0)) > 0.0) != inWater) gap = edge.x;
+  if (edge.y < 0.43 && (waterDepth(center + vec2(0.0, stepTo.y)) > 0.0) != inWater) gap = min(gap, edge.y);
+  return gap;
 }`;
 
-/** Luz filtrada pela água no que está submerso: cor que some com a fundura e teias de sol no fundo. */
+/** Absorção no leito, cáusticas projetadas pelo sol e uma faixa úmida na margem. */
 export const SOAK = `
-if (vWp.y < ${SURFACE.toFixed(2)}) {
-  float wd = waterDepth(vWp.xz);
+{
   float sink = ${SURFACE.toFixed(2)} - vWp.y;
-  if (wd > -0.9 && sink <= wd + 0.1) {
-    vec3 soak = exp(-sink * vec3(0.26, 0.075, 0.055));
-    float web = 0.0;
-    if (uRich > 0.5) {
-      vec2 q = vWp.xz * 0.085 + vWp.y * 0.03;
-      float c1 = texture2D(uNoise, q + uTime * vec2(0.011, 0.007)).g;
-      float c2 = texture2D(uNoise, q * 1.31 - uTime * vec2(0.009, 0.012)).g;
-      web = pow(max(0.0, 1.0 - abs(c1 - c2) * 3.4), 6.0) * exp(-sink * 0.1);
+  if (sink > 0.0) {
+    float wd = waterDepth(vWp.xz + vWn.xz * 0.015);
+    if (wd > -0.9 && sink <= wd + 0.1) {
+      vec3 absorb = exp(-sink * vec3(0.32, 0.105, 0.071));
+      float web = 0.0;
+      if (uRich > 0.5 && uDay > 0.06 && sink < 9.0 && vViewPosition.z < 46.0) {
+        vec2 at = (vWp.xz + uSunDir.xz * sink / max(0.38, uSunDir.y)) * 0.16;
+        vec2 a = texture2D(uNoise, at + uTime * vec2(0.018, -0.024)).rg;
+        vec2 b = texture2D(uNoise, at.yx * 1.28 + a * 0.09 + uTime * vec2(0.014, 0.021)).gb;
+        vec2 lines = abs(a - b);
+        web = 1.0 - smoothstep(0.0, 0.049, min(lines.x, lines.y));
+        web *= uDay * exp(-sink * 0.28) * (1.0 - smoothstep(28.0, 46.0, vViewPosition.z));
+      }
+      reflectedLight.directDiffuse *= absorb * (0.8 + web * 1.85);
+      reflectedLight.indirectDiffuse *= absorb * vec3(0.78, 0.94, 1.0);
     }
-    reflectedLight.directDiffuse *= soak * (0.75 + web * 2.4);
-    reflectedLight.indirectDiffuse *= soak;
+  } else if (sink > -0.46 && uRich > 0.5 && vViewPosition.z < 38.0) {
+    vec2 base = vWp.xz - vWn.xz * 0.02;
+    float gap = bankGap(base, false);
+    if (gap < 0.43) {
+      float wash = texture2D(uNoise, vWp.xz * 0.31 + uTime * vec2(0.018, -0.025)).g;
+      float wet = (1.0 - smoothstep(0.015, 0.14 + wash * 0.29, gap))
+        * (1.0 - smoothstep(0.15, 0.45, -sink)) * (1.0 - smoothstep(25.0, 38.0, vViewPosition.z));
+      vec3 viewWet = normalize(cameraPosition - vWp);
+      float glimmer = pow(max(0.0, dot(reflect(-uSunDir, vWn), viewWet)), 32.0);
+      reflectedLight.directDiffuse *= 1.0 - wet * 0.39;
+      reflectedLight.indirectDiffuse *= 1.0 - wet * 0.46;
+      reflectedLight.indirectDiffuse += wet * (uLow * 0.047 + uSunGlow * glimmer * 0.24);
+    }
   }
 }`;
 
@@ -130,23 +159,26 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
     fog: true,
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...sky, uDepth: { value: depth }, uLoaded: { value: loaded }, uWaterCells: { value: cells }, uRich: rich,
+      uMirrorMap: { value: null }, uMirrorPV: { value: new THREE.Matrix4() }, uMirrorReach: { value: 0 },
       uRip: { value: Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 0, 9, 0)) },
       uGlowAt: { value: new THREE.Vector3() },
       uGlow: { value: new THREE.Color(0) },
     },
-    vertexShader: `varying vec3 vWp; ${SOAK_HEAD} uniform float uTime;
+    vertexShader: `varying vec3 vWp; varying vec4 vMirror; uniform mat4 uMirrorPV; ${SOAK_HEAD} uniform float uTime;
       #include <fog_pars_vertex>
       ${SWELL}
       void main() {
         vec4 w = modelMatrix * vec4(position, 1.0);
         float deep = w.y < ${WATER - 1}.0 ? 1.0 : waterDepth(w.xz);
+        vMirror = uMirrorPV * w;
         vec2 slope;
         w.y += swell(w.xz, deep, distance(w.xz, cameraPosition.xz), slope);
         vWp = w.xyz;
         vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `varying vec3 vWp;
+    fragmentShader: `varying vec3 vWp; varying vec4 vMirror;
+      uniform vec2 uFirmament; uniform vec3 uLow; uniform sampler2D uMirrorMap; uniform float uMirrorReach;
       uniform sampler2D uNoise; ${SOAK_HEAD} uniform vec3 uSunDir; uniform vec3 uSunGlow; uniform vec3 uAirHigh; uniform vec3 uAirLow; uniform float uTime; uniform float uDay; uniform float uCover;
       uniform float uRich; uniform vec4 uRip[${RIPPLES}]; uniform vec3 uGlowAt; uniform vec3 uGlow;
       #include <fog_pars_fragment>
@@ -157,13 +189,21 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
         float d = vWp.y < ${WATER - 1}.0 ? 1.0 : waterDepth(p);
         // Terra firme: nada de lençol d'água atravessando poço ou buraco.
         if (d < -1.3) discard;
-        vec2 a = p * 0.034 + uTime * vec2(0.013, 0.009);
-        vec2 b = p * 0.071 - uTime * vec2(0.011, 0.016);
-        float e = 0.012;
-        #define W(o) (texture2D(uNoise, a + o).g + texture2D(uNoise, b + o * 2.0).r * 0.7)
-        float w0 = W(vec2(0.0));
-        vec2 g = vec2(W(vec2(e, 0.0)) - w0, W(vec2(0.0, e)) - w0);
-        // Anéis de quem entra, nada ou bate na água.
+        float dist = length(cameraPosition - vWp);
+        vec3 eye = (cameraPosition - vWp) / max(0.001, dist);
+        bool channel = vWp.y < ${WATER - 1}.0;
+        bool detail = uRich > 0.5 && dist < 56.0;
+        // Onda longa na geometria e ondulações menores cruzando o vento na superfície.
+        vec3 a = texture2D(uNoise, p * vec2(0.059, 0.12) + uTime * vec2(0.018, 0.029)).rgb - 0.5;
+        vec3 b = texture2D(uNoise, p.yx * vec2(0.11, 0.22) - uTime * vec2(0.023, 0.018)).rgb - 0.5;
+        vec2 g = (a.gr * 0.19 + b.rg * 0.14);
+        float fleck = a.b + b.g;
+        if (detail) {
+          vec3 chop = texture2D(uNoise, p * vec2(0.44, 0.83) + a.bg * 0.13 + uTime * vec2(-0.036, 0.067)).rgb - 0.5;
+          float fade = 1.0 - smoothstep(21.0, 56.0, dist);
+          g += chop.gb * 0.106 * fade;
+          fleck += chop.r * fade;
+        }
         float crest = 0.0;
         for (int i = 0; i < ${RIPPLES}; i++) {
           vec4 r = uRip[i];
@@ -171,53 +211,86 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
           vec2 q = p - r.xy;
           float len = length(q);
           float ring = len - r.z * 2.6;
-          float amp = r.w * exp(-r.z * 1.7) * exp(-ring * ring * 5.0);
-          g += q / max(0.05, len) * sin(ring * 9.0) * amp * 0.5;
+          float amp = r.w * exp(-r.z * 1.7 - ring * ring * 5.0);
+          g += q / max(0.05, len) * sin(ring * 9.0) * amp * 0.42;
           crest += amp * max(0.0, cos(ring * 9.0));
         }
-        vec3 eye = normalize(cameraPosition - vWp);
-        float far = 1.0 / (1.0 + distance(cameraPosition, vWp) * 0.02);
         vec2 slope;
-        swell(p, d, distance(p, cameraPosition.xz), slope);
-        vec3 n = normalize(vec3(-g.x * 2.4 * far - slope.x * 1.8, 1.0, -g.y * 2.4 * far - slope.y * 1.8));
+        swell(p, d, length(p - cameraPosition.xz), slope);
+        vec2 tilt = slope * 1.42 + g / (1.0 + dist * 0.028);
+        vec3 n = normalize(vec3(-tilt.x, 1.0, -tilt.y));
         vec3 c;
         float alpha;
         if (cameraPosition.y < vWp.y) {
-          // De baixo: um disco de céu em cima da cabeça, e em volta a água se espelha.
-          float up = dot(-eye, n);
-          float open = smoothstep(0.6, 0.74, up);
-          vec3 above = mix(uAirLow, uAirHigh, smoothstep(0.6, 1.0, up)) * 1.05;
-          float sun = max(0.0, dot(normalize(-eye + vec3(n.x, 0.0, n.z) * 0.5), uSunDir));
-          above += uSunGlow * (pow(sun, 60.0) * 3.0 + pow(sun, 7.0) * 0.4);
-          c = mix(fogColor * (0.9 + w0 * 0.35), above, open);
+          // Janela de Snell. Fora do cone crítico o céu desaparece no reflexo interno.
+          float opening = smoothstep(0.65, 0.71, dot(-eye, n));
+          vec3 through = refract(-eye, -n, 1.333);
+          vec3 above = mix(uAirLow, uAirHigh, smoothstep(0.0, 0.92, through.y));
+          float sun = max(0.0, dot(through, uSunDir));
+          above += uSunGlow * (pow(sun, 155.0) * 4.5 + pow(sun, 8.0) * 0.48);
+          vec3 inside = mix(uLow, uAirLow * vec3(0.12, 0.39, 0.47), 0.38 + fleck * 0.18);
+          c = mix(inside, above * vec3(0.8, 1.0, 1.04), opening);
           alpha = 0.96;
         } else {
-          float fres = 0.04 + 0.96 * pow(1.0 - max(0.0, dot(n, eye)), 4.6);
+          float cosine = clamp(dot(n, eye), 0.0, 1.0);
+          float fres = 0.041 + 0.94 * pow(1.0 - cosine, 4.45);
           vec3 r = reflect(-eye, n);
           vec3 heaven = mix(uAirLow, uAirHigh, 1.0 - exp(-4.55 * abs(r.y)));
           if (uRich > 0.5) {
             float cl = cloudMass(cloudsAt(vWp, r)) - cloudLevel();
-            heaven = mix(heaven, uAirLow * 1.15 + uSunGlow * 0.14, smoothstep(-0.05, 0.09, cl) * smoothstep(0.025, 0.15, r.y) * 0.58);
+            heaven = mix(heaven, uAirLow * 1.05 + uSunGlow * 0.18, smoothstep(-0.05, 0.09, cl) * smoothstep(0.025, 0.15, r.y) * 0.63);
           }
-          vec3 deep = mix(vec3(0.05, 0.2, 0.2), vec3(0.01, 0.06, 0.085), smoothstep(0.5, 7.0, d)) * (0.12 + uDay * 0.88);
-          // Sol atravessando a crista da onda.
-          deep += vec3(0.02, 0.16, 0.13) * uDay * max(0.0, w0 - 0.8) * (1.0 + 2.0 * max(0.0, dot(-eye, uSunDir)));
-          c = mix(deep, heaven, fres);
+          // A captura anterior é reprojetada pela posição no mundo, não pela tela.
+          if (!channel && dist < uMirrorReach && vMirror.w > 0.0) {
+            vec2 right = vec2(viewMatrix[0][0], viewMatrix[2][0]);
+            vec2 offset = vec2(dot(tilt, right), dot(tilt, vec2(-right.y, right.x)));
+            vec2 uv = vMirror.xy / vMirror.w * 0.5 + 0.5 + offset * vec2(0.16, 0.32);
+            vec2 edge = min(uv, 1.0 - uv);
+            float weight = smoothstep(0.0, 0.05, min(edge.x, edge.y))
+              * (1.0 - smoothstep(uMirrorReach * 0.69, uMirrorReach, dist));
+            vec3 mirror = texture2D(uMirrorMap, uv).rgb;
+            heaven = mix(heaven, mirror, weight);
+            fres = mix(fres, 0.125 + 0.87 * fres, weight);
+          }
+
+          // Absorção pelo caminho percorrido na água. O fundo real é desenhado
+          // antes desta camada e continua visível na margem e nos canais.
+          float depth = max(0.1, d - ${WATER_GAP});
+          float path = depth / sqrt(0.438 + cosine * cosine * 0.562);
+          float opacity = 1.0 - exp(-path * 0.285);
+          vec3 body = mix(vec3(0.023, 0.208, 0.173), vec3(0.005, 0.048, 0.073), smoothstep(0.5, 6.0, depth));
+          float exposure = channel ? uFirmament.y : 1.0;
+          body *= (0.092 + uDay * exposure * 0.908) * (1.0 + fleck * 0.19);
+          body += vec3(0.014, 0.064, 0.058) * uDay * exposure * max(0.0, fleck) * max(0.0, dot(-eye, uSunDir));
+          alpha = fres + opacity * (1.0 - fres);
+          // A água dispersa parte do brilho, sobretudo na faixa vermelha.
+          heaven *= vec3(0.81, 0.91, 0.965);
+          c = mix(body, heaven, fres / max(0.01, alpha));
+
           float sun = max(0.0, dot(r, uSunDir));
-          c += uSunGlow * (pow(sun, 420.0) * 7.0 + pow(sun, 40.0) * 0.22);
-          // Fogueira, tocha e magia também se refletem.
+          float shine = pow(sun, 620.0) * 3.45 + pow(sun, 64.0) * 0.16;
+          c += uSunGlow * shine;
+          alpha = mix(alpha, 1.0, min(1.0, shine));
           vec3 toGlow = uGlowAt - vWp;
-          float gd = length(toGlow);
-          float near = 1.0 / (1.0 + gd * gd * 0.07);
-          c += uGlow * near * (pow(max(0.0, dot(r, toGlow / gd)), 26.0) * 1.6 + 0.05 * max(0.0, toGlow.y / gd));
-          float foam = (1.0 - smoothstep(-0.5, 1.1, d)) * smoothstep(0.86, 1.12, w0 + sin(uTime * 0.8 + p.x * 0.2) * 0.05);
-          // Espuma que vai e volta na beira.
-          float lap = sin(d * 5.2 - uTime * 1.5 + w0 * 5.0);
-          foam = max(foam, smoothstep(0.55, 0.95, lap) * (1.0 - smoothstep(0.1, 1.5, d)) * smoothstep(0.62, 0.95, w0) * 0.9);
-          foam = max(foam, crest * 0.7);
-          c = mix(c, vec3(0.8, 0.86, 0.86) * (0.2 + uDay * 0.8), min(1.0, foam) * 0.55);
-          // Perto da margem dá para ver o fundo; no fundo a água fecha.
-          alpha = clamp(max(fres, smoothstep(-1.2, 6.5, d) * 0.9), 0.3, 0.97);
+          float gd = max(0.01, length(toGlow));
+          c += uGlow / (1.0 + gd * gd * 0.07) * (pow(max(0.0, dot(r, toGlow / gd)), 26.0) * 1.6 + 0.05 * max(0.0, toGlow.y / gd));
+
+          // Escuma estreita apenas no contato com terra. As ondas desmancham
+          // a linha branca em fiapos, sem cobrir cada quadrado de água rasa.
+          float foam = crest * 0.76;
+          float shoreRange = uRich > 0.5 ? 46.0 : 18.0;
+          if (!channel && dist < shoreRange) {
+            float shore = bankGap(p, true);
+            float lap = 0.5 + 0.5 * sin(uTime * 1.7 + dot(p, vec2(1.1, 0.39)) + a.g * 5.6);
+            float width = 0.065 + lap * 0.165 + fleck * 0.084;
+            float lace = 1.0 - smoothstep(0.0, 0.039, abs(shore - width));
+            float edge = 1.0 - smoothstep(0.0, max(0.03, width), shore);
+            foam += (edge * 0.72 + lace * 0.55) * smoothstep(-0.32, 0.21, fleck + b.r * 0.36)
+              * (1.0 - smoothstep(shoreRange * 0.63, shoreRange, dist));
+          }
+          foam = clamp(foam, 0.0, 1.0);
+          c = mix(c, (uAirLow * 0.65 + uSunGlow * 0.57) * vec3(0.9, 1.0, 1.04), foam);
+          alpha = mix(alpha, 1.0, foam);
         }
         gl_FragColor = vec4(c, alpha);
         #include <tonemapping_fragment>
@@ -235,8 +308,10 @@ export class Pool {
   private readonly glow: THREE.Color;
   private readonly deep = { value: 0 };
   private next = 0;
+  private readonly reflection: WaterReflection;
 
   constructor(scene: THREE.Scene, mat: THREE.ShaderMaterial, sky: SkyUniforms) {
+    this.reflection = new WaterReflection(scene, mat, SURFACE);
     this.rip = mat.uniforms.uRip.value as THREE.Vector4[];
     this.glowAt = mat.uniforms.uGlowAt.value as THREE.Vector3;
     this.glow = mat.uniforms.uGlow.value as THREE.Color;
@@ -265,7 +340,7 @@ export class Pool {
         side: THREE.DoubleSide,
         forceSinglePass: true,
         blending: THREE.AdditiveBlending,
-        uniforms: { uTime: sky.uTime, uSunDir: sky.uSunDir, uSunGlow: sky.uSunGlow, uDay: sky.uDay, uDeep: this.deep },
+        uniforms: { uTime: sky.uTime, uSunDir: sky.uSunDir, uSunGlow: sky.uSunGlow, uDay: sky.uDay, uDeep: this.deep, uNoise: sky.uNoise, uFineSky: sky.uFineSky },
         vertexShader: `attribute vec3 aSeed; uniform float uTime; uniform vec3 uSunDir; varying vec2 vU; varying float vA;
           void main() {
             // Cada raio mora num lugar do mundo e reaparece do outro lado quando fica para trás.
@@ -282,9 +357,14 @@ export class Pool {
             gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
           }`,
         fragmentShader: `uniform vec3 uSunGlow; uniform float uDay; uniform float uDeep; varying vec2 vU; varying float vA;
+          uniform sampler2D uNoise; uniform float uTime; uniform float uFineSky;
           void main() {
-            float a = (1.0 - vU.x * vU.x) * (1.0 - vU.y) * max(0.0, vA) * uDeep * uDay * 0.16;
-            gl_FragColor = vec4((uSunGlow * 0.6 + vec3(0.2, 0.5, 0.45)) * a, 1.0);
+            float a = (1.0 - vU.x * vU.x) * (1.0 - vU.y) * max(0.0, vA) * uDeep * uDay * 0.14;
+            if (uFineSky > 0.5) {
+              vec2 at = vU * vec2(0.49, 0.15) + vec2(uTime * 0.063, vA * 0.13);
+              a *= 0.35 + 1.35 * texture2D(uNoise, at).g;
+            }
+            gl_FragColor = vec4(uSunGlow * vec3(0.67, 1.08, 1.27) * a, 1.0);
           }`,
       }),
     );
@@ -308,7 +388,12 @@ export class Pool {
     this.glow.copy(light.color).multiplyScalar(Math.min(1.5, light.intensity * 0.09));
   }
 
+  reflect(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, tier: number, ultra = false) {
+    this.reflection.draw(renderer, camera, tier, ultra);
+  }
+
   dispose() {
+    this.reflection.dispose();
     this.rays.removeFromParent();
     this.rays.geometry.dispose();
     (this.rays.material as THREE.Material).dispose();

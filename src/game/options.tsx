@@ -12,7 +12,8 @@ const modes = [
 ] as const;
 const quality: Record<QualityPref, string> = {
   auto: "O alcance e a resolução se ajustam ao desempenho do aparelho.",
-  alta: "Mais vegetação, reflexos na água e sombras detalhadas a longa distância.",
+  ultra: "Relevo 2K, reflexos do cenário e sombras de alta resolução. Requer mais memória de vídeo.",
+  alta: "Relevo 1K, vegetação densa, reflexos do cenário e sombras detalhadas.",
   media: "Mantém reflexos e iluminação com menos vegetação ao longe.",
   leve: "Reduz a distância visível e simplifica a água para ganhar fluidez.",
   minima: "Alcance curto e resolução limitada para aparelhos com menos potência.",
@@ -112,7 +113,7 @@ export function Options({ prefs, refresh, noGpu }: { prefs: Prefs; refresh?: () 
       </>}
       {tab === "screen" && <>
         <Choices<QualityPref> title="Qualidade da imagem" value={v.quality}
-          choices={[["auto", "Auto"], ...TIERS.map((t): [QualityPref, string] => [t.id, t.name])]}
+          choices={[["auto", "Auto"], ["ultra", "Ultra"], ...TIERS.map((t): [QualityPref, string] => [t.id, t.name])]}
           change={quality => set({ quality })} />
         <p className="nv-sub">{quality[v.quality]}</p>
         {noGpu && <p className="nv-sub">Aceleração gráfica indisponível. A qualidade mínima pode ajudar.</p>}

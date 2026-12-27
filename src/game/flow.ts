@@ -410,7 +410,7 @@ function flowMaterial(sky: SkyUniforms, torch: Record<string, { value: unknown }
     fog: true,
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: sky.uTime, uNoise: sky.uNoise, uSunDir: sky.uSunDir, uSunGlow: sky.uSunGlow,
-      uAirLow: sky.uAirLow, uAirHigh: sky.uAirHigh, uGlowAt: torch.uGlowAt, uGlow: torch.uGlow,
+      uAirLow: sky.uAirLow, uAirHigh: sky.uAirHigh, uFineSky: sky.uFineSky, uGlowAt: torch.uGlowAt, uGlow: torch.uGlow,
     },
     vertexShader: `attribute vec3 aRun; varying vec3 vWp; varying vec3 vN; varying vec3 vRun;
       #include <fog_pars_vertex>
@@ -420,7 +420,7 @@ function flowMaterial(sky: SkyUniforms, torch: Record<string, { value: unknown }
         #include <fog_vertex>
       }`,
     fragmentShader: `varying vec3 vWp; varying vec3 vN; varying vec3 vRun;
-      uniform sampler2D uNoise; uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunGlow; uniform vec3 uAirLow; uniform vec3 uAirHigh; uniform vec3 uGlowAt; uniform vec3 uGlow;
+      uniform sampler2D uNoise; uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunGlow; uniform vec3 uAirLow; uniform vec3 uAirHigh; uniform vec3 uGlowAt; uniform vec3 uGlow; uniform float uFineSky;
       #include <fog_pars_fragment>
       void main() {
         vec3 eye = normalize(cameraPosition - vWp);
@@ -438,36 +438,45 @@ function flowMaterial(sky: SkyUniforms, torch: Record<string, { value: unknown }
         vec3 magma = mix(vec3(0.11,0.008,0.003), vec3(1.45,0.092,0.008), smoothstep(0.28,0.63,melt));
         gl_FragColor = vec4(magma + vec3(1.3,0.46,0.048)*rim, 1.0);
         #else
+        bool fine = uFineSky > 0.5 && distance(cameraPosition, vWp) < 28.0;
         float a; float foam; vec3 n = vN;
         if (side) {
-          // Lençol caindo: fios compridos que aceleram para baixo.
-          float h = dot(vWp.xz, vec2(abs(vN.z), abs(vN.x)));
-          float go = uTime * (0.25 + vRun.y * 0.5);
-          float s1 = texture2D(uNoise, vec2(h * 0.31, vWp.y * 0.055 + go)).g;
-          float s2 = texture2D(uNoise, vec2(h * 0.73 + 0.4, vWp.y * 0.11 + go * 1.6)).r;
-          foam = smoothstep(0.42, 0.72, s1 * 0.6 + s2 * 0.45);
-          n = normalize(vN + vec3(abs(vN.z), 0.0, abs(vN.x)) * (s1 - s2) * 1.6);
-          a = 0.62 + foam * 0.34;
+          // Na queda a espuma acompanha a lâmina. As bordas da poça são translúcidas.
+          float h = dot(vWp.xz, abs(vN.zx));
+          float speed = uTime * (0.104 + vRun.y * 0.31);
+          float veil = texture2D(uNoise, vec2(h * 0.35, vWp.y * 0.073 + speed)).g;
+          vec2 yarn = texture2D(uNoise, vec2(h * 0.89 + veil * 0.046, vWp.y * 0.15 + speed * 1.72)).rg;
+          float threads = fine ? texture2D(uNoise, vec2(h * 2.43, vWp.y * 0.31 + speed * 3.4)).g : yarn.y;
+          float falling = smoothstep(0.4, 0.95, vRun.y);
+          foam = smoothstep(0.447, 0.70, veil * 0.47 + yarn.x * 0.31 + threads * 0.22) * (0.23 + falling * 0.73);
+          n = normalize(vN + vec3(abs(vN.z), 0.0, abs(vN.x)) * (veil - yarn.x) * 0.84 + vec3(0.0, (yarn.y - 0.5) * 0.54, 0.0));
+          a = 0.26 + falling * 0.21;
         } else {
-          // Duas fases que se revezam: a correnteza anda sem esticar o desenho.
-          vec2 go = vRun.xz * 0.36;
-          float p0 = fract(uTime * 0.55); float p1 = fract(uTime * 0.55 + 0.5);
-          vec2 q = vWp.xz * 0.19;
-          vec2 w0 = texture2D(uNoise, q - go * p0).rg; vec2 w1 = texture2D(uNoise, q + 0.37 - go * p1).rg;
-          float k = abs(1.0 - 2.0 * p0);
-          vec2 w = mix(w0, w1, k);
-          foam = smoothstep(0.56, 0.74, w.g) * (0.25 + length(vRun.xz) * 0.55);
-          n = normalize(vec3((w.r - 0.5) * 0.9, 1.0, (w.g - 0.5) * 0.9));
-          a = 0.55 + foam * 0.35;
+          // As duas fases correm no sentido da vazão sem um salto na emenda.
+          vec2 go = vRun.xz * 0.35;
+          float p0 = fract(uTime * 0.51);
+          vec2 uv = vWp.xz * 0.21;
+          vec3 w0 = texture2D(uNoise, uv - go * p0).rgb;
+          vec3 w1 = texture2D(uNoise, uv + 0.37 - go * fract(p0 + 0.5)).rgb;
+          vec3 w = mix(w0, w1, abs(1.0 - 2.0 * p0)) - 0.5;
+          if (fine) w += (texture2D(uNoise, vWp.xz * 0.75 + w.rb * 0.11 - vec2(0.035, 0.064) * uTime).rgb - 0.5) * 0.43;
+          float current = min(1.0, length(vRun.xz));
+          float thickness = fract(vWp.y - 0.02) + 0.02;
+          foam = smoothstep(0.125, 0.31, w.g) * (0.13 + current * 0.55);
+          n = normalize(vec3(w.r * 0.39, 1.0, w.g * 0.39));
+          a = 0.12 + 0.28 * thickness + current * 0.038;
         }
-        float fres = 0.05 + 0.95 * pow(1.0 - abs(dot(n, eye)), 4.0);
-        vec3 lit = uAirLow * 0.62 + uSunGlow * (0.22 + 0.3 * max(0.0, dot(n, uSunDir))) + 0.012;
-        vec3 toGlow = uGlowAt - vWp; float gd = length(toGlow);
-        lit += uGlow * 0.5 / (1.0 + gd * gd * 0.09);
-        vec3 c = mix(lit * vec3(0.16, 0.5, 0.56), uAirHigh * 0.8 + uAirLow * 0.2, fres * 0.7);
-        c = mix(c, lit * vec3(1.05, 1.18, 1.2), foam);
-        c += uSunGlow * pow(max(0.0, dot(reflect(-eye, n), uSunDir)), 90.0) * 2.0;
-        gl_FragColor = vec4(c, min(0.97, a + fres * 0.3));
+        float fres = 0.043 + 0.91 * pow(max(0.0, 1.0 - abs(dot(n, eye))), 4.45);
+        vec3 r = reflect(-eye, n);
+        vec3 sky = mix(uAirLow, uAirHigh, 1.0 - exp(-4.55 * abs(r.y)));
+        vec3 lit = uAirLow * 0.59 + uSunGlow * (0.16 + 0.25 * max(0.0, dot(n, uSunDir))) + 0.012;
+        vec3 toGlow = uGlowAt - vWp;
+        lit += uGlow * 0.5 / (1.0 + dot(toGlow, toGlow) * 0.09);
+        float shine = pow(max(0.0, dot(r, uSunDir)), 185.0);
+        a += (1.0 - a) * fres;
+        vec3 c = mix(lit * vec3(0.074, 0.345, 0.368), sky * vec3(0.78, 0.89, 0.96), fres / a);
+        c = mix(c, lit * vec3(1.0, 1.17, 1.21), foam) + uSunGlow * shine * 2.1;
+        gl_FragColor = vec4(c, mix(a, 0.986, max(foam, shine)));
         #endif
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

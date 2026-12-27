@@ -142,6 +142,8 @@
 .nv-toggle[aria-checked=true] i::after {transform:translateX(22px);background:#172534;}
 .nv-reset {display:flex;min-height:44px;align-items:center;justify-content:center;gap:7px;color:var(--color-muted);font-size:.91rem;margin:.85rem auto 0;}
 .nv-choice {display:flex;border:var(--hairline);border-radius:5px;overflow:hidden;}
+.nv-choice:has(button:nth-child(6)) {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));}
+@media(max-width:480px){.nv-choice:has(button:nth-child(6)){grid-template-columns:repeat(3,minmax(0,1fr));}}
 .nv-choice button {min-height:44px;flex:1;font-size:.89rem;line-height:1.2;padding:5px 1px;}
 .nv-choice button[aria-pressed=true] {background:var(--gold);color:var(--color-bg);font-weight:600;}
 .nv-choice button:focus-visible {outline-offset:-3px;}

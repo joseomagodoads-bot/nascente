@@ -48,7 +48,7 @@ export function loadPrefs(): Prefs {
     for (const key of ["invertY", "follow", "meter", "muted", "steady"] as const) {
       if (typeof raw[key] === "boolean") base[key] = raw[key];
     }
-    if (raw.quality && ["alta", "media", "leve", "minima"].includes(raw.quality)) base.quality = raw.quality;
+    if (raw.quality && ["ultra", "alta", "media", "leve", "minima"].includes(raw.quality)) base.quality = raw.quality;
     if (typeof raw.rung === "number" && Number.isInteger(raw.rung) && raw.rung >= 0 && raw.rung < 8) base.rung = raw.rung;
     if (raw.device === "touch" || raw.device === "desk") base.device = raw.device;
   } catch {

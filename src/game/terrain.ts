@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { SURFACE_HEAD, SURFACE_UV, SURFACE_COLOR } from "@/game/surface-shader";
+import { upgradeBlockTextures } from "@/game/texture-upgrade";
+import { SurfaceMaps } from "@/game/surface-maps";
 import { HorizonIndex } from "@/game/horizon";
 import { CLOUD_FIELD } from "@/game/clouds";
 import type { SkyUniforms } from "@/game/atmosphere";
@@ -42,9 +45,9 @@ const FOG = `
   float fogFactor = mix(1.0 - exp(-haze * haze * 2.6), smoothstep(0.0, 1.0, haze), openAir);
   vec3 mist = fogColor;
   // O azul separa as copas distantes. Contra o sol entra luz quente.
-  float horizon = smoothstep(-0.14, 0.025, ray.y / max(0.01, path));
-  mist *= mix(vec3(1.0), vec3(0.5, 0.59, 0.71), uRidge.x * horizon);
-  mist *= mix(vec3(1.0), vec3(0.78, 0.85, 0.96), middle * uDay * openAir);
+  float horizon = smoothstep(-0.19, -0.09, ray.y / max(0.01, path));
+  mist *= mix(vec3(1.0), vec3(0.31, 0.43, 0.61), uRidge.x * horizon);
+  mist *= mix(vec3(1.0), vec3(0.67, 0.75, 0.88), middle * uDay * openAir);
   mist += uSunGlow * pow(seeSun, 6.0) * 0.23 * middle * openAir;
   gl_FragColor.rgb = mix(gl_FragColor.rgb, mist, fogFactor);
 #endif`;
@@ -91,7 +94,13 @@ export class Terrain {
   detail: Detail;
   /** Até onde o mundo já está montado em volta do herói. A neblina não passa daqui. */
   sight = 60;
-  private readonly tex: BlockTextures;
+  private tex: BlockTextures;
+  private cancelAtlas: (() => void) | null = null;
+  private readonly surface: SurfaceMaps;
+  private readonly albedo: { value: THREE.DataArrayTexture };
+  private readonly relief: { value: THREE.DataArrayTexture };
+  private readonly aniso: number;
+  private readonly ultra = { value: 0 };
   private readonly sprites = makeSprites();
   private readonly group = new THREE.Group();
   private readonly solid: THREE.Material;
@@ -153,8 +162,12 @@ export class Terrain {
     seen: number[] = [],
   ) {
     this.detail = detail;
-    this.tex = makeBlockTextures(Math.min(4, renderer.capabilities.getMaxAnisotropy()));
-    bindBlockPixels(this.tex.pixels);
+    this.aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    this.surface = new SurfaceMaps(this.aniso);
+    this.tex = makeBlockTextures(this.aniso);
+    this.albedo = { value: this.tex.albedo };
+    this.relief = { value: this.tex.relief };
+    bindBlockPixels(this.tex.pixels, this.tex.size);
     sky.uNoise.value = this.noise;
     this.loaded = new THREE.DataTexture(new Uint8Array(LOOP * LOOP), LOOP, LOOP, THREE.RedFormat);
     this.loaded.needsUpdate = true;
@@ -165,7 +178,8 @@ export class Terrain {
     this.depth.needsUpdate = true;
 
     const shared = {
-      ...sky, uAlbedo: { value: this.tex.albedo }, uRelief: { value: this.tex.relief }, uSprites: { value: this.sprites }, uHero: hero, uLoaded: { value: this.loaded },
+      ...sky, uSurface: this.surface.sampler, uUltra: this.ultra,
+      uAlbedo: this.albedo, uRelief: this.relief, uSprites: { value: this.sprites }, uHero: hero, uLoaded: { value: this.loaded },
       uRich: this.rich, uDepthTex: this.carved, uGrass: this.grassFar, uLeaf: this.leafFar, uDepth: { value: this.depth }, uWaterCells: { value: this.waterField.texture },
     };
     this.solid = blockMaterial(shared, false, false);
@@ -213,6 +227,7 @@ export class Terrain {
     g.setAttribute("position", new THREE.BufferAttribute(m.pos, 3));
     g.setAttribute("normal", new THREE.BufferAttribute(m.nrm, 4, true));
     // O mesmo buffer: o quarto byte da normal é a altura da folha.
+    if (mat === this.solid || mat === this.tree) g.setAttribute("aEdge", g.getAttribute("normal"));
     if (mat === this.grass) g.setAttribute("aTall", g.getAttribute("normal"));
     g.setAttribute("aCol", new THREE.BufferAttribute(m.col, 4, true));
     g.setAttribute("aExt", new THREE.BufferAttribute(m.ext, 4, true));
@@ -540,8 +555,29 @@ export class Terrain {
     p.geometry.dispose();
   }
 
+  get reliefSize() {
+    return this.surface.sampler.value.image.width;
+  }
+
   /** Quanto detalhe o aparelho aguenta. O horizonte continua lá. */
-  setDetail(d: Detail, rich: boolean, carved: boolean) {
+  setDetail(d: Detail, rich: boolean, carved: boolean, ultra = false) {
+    this.ultra.value = ultra ? 1 : 0;
+    this.surface.resize(ultra ? 2048 : carved ? 1024 : rich ? 512 : 256);
+    // Não refazer as 99 camadas durante oscilações do modo automático.
+    if (carved && this.tex.size < 256 && !this.cancelAtlas) {
+      this.cancelAtlas = upgradeBlockTextures(this.aniso, tex => {
+        this.cancelAtlas = null;
+        const prev = this.tex;
+        this.tex = tex;
+        this.albedo.value = tex.albedo;
+        this.relief.value = tex.relief;
+        bindBlockPixels(tex.pixels, tex.size);
+        prev.dispose();
+      });
+    } else if (!carved && this.cancelAtlas) {
+      this.cancelAtlas();
+      this.cancelAtlas = null;
+    }
     this.carved.value = carved ? 1 : 0;
     this.rich.value = rich ? 1 : 0;
     this.grassFar.value = Math.min(54, d.near * CHUNK - 8);
@@ -734,6 +770,8 @@ export class Terrain {
     this.channels.geometry.dispose();
     this.waterField.texture.dispose();
     this.beam.geometry.dispose();
+    this.cancelAtlas?.();
+    this.surface.dispose();
     this.tex.dispose();
     for (const t of [this.sprites, this.noise, this.loaded, this.depth]) t.dispose();
   }
@@ -781,15 +819,20 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", `#include <common>\n${VERT_HEAD}`)
+      .replace("#include <common>", `#include <common>\n${VERT_HEAD}\n${far ? "varying vec2 vCrownUV; flat varying float vCrown;" : "attribute vec4 aEdge; flat varying float vEdges;"}`)
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
          vLp = position; vWp = (modelMatrix * vec4(position, 1.0)).xyz; vWn = normal; vTint = aCol; vLayer = floor(aExt.w * 255.0 + 0.5);
-         ${far ? "vLamp = vec3(0.0);" : "vLamp = aExt.rgb * 255.0 / 120.0;"}`,
+         ${far ? `vLamp = vec3(0.0);
+           float code = floor(aExt.z * 255.0 + 0.5) - 1.0;
+           vCrown = floor(code / 4.0);
+           float corner = mod(code,4.0);
+           vCrownUV = vec2(float(corner == 1.0 || corner == 2.0),float(corner >= 2.0));` :
+           "vLamp = aExt.rgb * 255.0 / 120.0; vEdges = floor(aEdge.w * 127.0 + 0.5);"}`,
       );
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", `#include <common>\n${FRAG_HEAD}`)
+      .replace("#include <common>", `#include <common>\n${FRAG_HEAD}\n${SURFACE_HEAD}\n${far ? "uniform highp sampler2DArray uSprites; varying vec2 vCrownUV; flat varying float vCrown;" : "flat varying float vEdges;"}`)
       .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${tree ? DITHER : ""}`)
       .replace(
         "#include <map_fragment>",
@@ -804,17 +847,22 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          vec2 gx = dFdx(buv); vec2 gy = dFdy(buv);
          ${far ? "" : `
          // Cada bloco de rocha gira a textura para um lado: o chão não vira papel de parede.
-         vec2 cell = floor(buv);
+         ${SURFACE_UV}
          vec3 home = floor(vWp - normalize(vWn) * 0.5);
          float luck = fract(sin(dot(home, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
          mat2 spin = mat2(1.0);
-         if (blocky > 1.5) {
+         if (blocky > 1.5 && !macroRelief) {
            float q = floor(luck * 4.0);
            spin = q < 1.0 ? mat2(1.0) : q < 2.0 ? mat2(0.0, 1.0, -1.0, 0.0) : q < 3.0 ? mat2(-1.0) : mat2(0.0, -1.0, 1.0, 0.0);
          }
          vec2 raw = buv;
+         // Materiais naturais compartilham a fase nas seis faces.
+         if (natural && !bank && vLayer != ${TEX.snowSide}.0 && vLayer != ${TEX.soil}.0) {
+           buv = surfaceUV * 0.73 + phase;
+           gx *= 0.73; gy *= 0.73;
+         }
          buv = spin * buv; gx = spin * gx; gy = spin * gy;
-         if (uDepthTex > 0.5 && eyeFar < 13.0 && blocky > 0.5) {
+         if (uDepthTex > 0.5 && eyeFar < 13.0 && blocky > 0.5 && !macroRelief) {
            // Relevo de verdade: o olhar desce na textura até bater na pedra.
            vec3 v = toEye / eyeFar;
            vec2 slope = spin * vec2(dot(v, tu), dot(v, tv)) / max(0.3, dot(v, normalize(vWn)));
@@ -850,32 +898,40 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          if (${isLayer([TEX.leaf, TEX.needle])}) {
            diffuseColor.rgb *= mix(vec3(0.53, 0.63, 0.77), vec3(0.81, 0.9, 0.86), patchColor.b);
            ${far ? `
-           // Recorte estável no espaço do mundo. Só a orla das copas distantes
-           // perde algumas agulhas. O miolo permanece opaco.
-           vec2 branchUV = (vLp.xz + vec2(0.6, -0.4) * vLp.y) * vec2(0.19, 0.15);
-           vec2 needles = texture2D(uNoise, branchUV).rg;
-           float branch = dot(needles, vec2(0.64, 0.36));
-           float rim = max(0.0, dot(normalize(vWn), toEye / max(eyeFar, 0.001)));
-           if (branch + 0.43 * rim < 0.42) discard;
-           diffuseColor.rgb *= 0.39 + 1.1 * branch;
+           if (vCrown >= 0.0) {
+             vec4 crown = texture(uSprites, vec3(vCrownUV,24.0 + vCrown), -0.38);
+             if (crown.a < 0.26) discard;
+             bool trunk = crown.r > crown.g * 1.15;
+             bool iced = vCrown == 2.0 && crown.b > 0.43;
+             vec3 color = trunk || iced ? vec3(1.0) : mix(tone, vec3(1.0),0.16);
+             diffuseColor.rgb = crown.rgb * color * (0.39 + 0.48 * patchColor.g);
+           }
            ` : ""}
          }
          vec2 lean = vec2(0.0);
-         ${far ? "" : `if (blocky > 0.0 && eyeFar < 44.0) {
-           // Quina chanfrada: cada bloco se lê como um bloco, e some com a distância.
-           vec2 f = raw - cell;
-           vec2 side = min(f, 1.0 - f);
-           float near = min(1.0, blocky) * (1.0 - smoothstep(16.0, 44.0, eyeFar)) * (an.y > 0.6 ? 0.5 : 1.0);
-           vec2 cut = (1.0 - smoothstep(0.0, 0.07, side)) * near;
-           lean = cut * sign(f - 0.5);
-           diffuseColor.rgb *= 1.0 - 0.3 * near * (1.0 - smoothstep(0.0, 0.035, min(side.x, side.y)));
-           diffuseColor.rgb *= 1.0 + (luck - 0.5) * 0.17 * min(1.0, blocky);
+         ${far ? "" : `${SURFACE_COLOR}
+         if (vEdges > 0.0 && eyeFar < 35.0 && !special) {
+           // As faces coplanares continuam lisas. Só uma borda livre dobra a normal.
+           vec4 code = mod(floor(vEdges / vec4(1.0,3.0,9.0,27.0)),3.0);
+           vec2 edgeUV = fract(raw);
+           vec4 span = vec4(edgeUV.x,1.0-edgeUV.x,edgeUV.y,1.0-edgeUV.y);
+           vec4 exposed = 1.0 - step(vec4(0.4),abs(code-1.0));
+           float abrasion = mix(0.018,0.076,reliefField.b);
+           vec4 edge = (1.0 - smoothstep(vec4(0.0),vec4(abrasion),span)) * exposed;
+           lean = vec2(edge.y-edge.x,edge.w-edge.z);
+           if (natural || paving) {
+             float irregular = 0.065 + max(0.0, reliefField.a-0.28) * 0.34;
+             vec4 blendMask = (1.0 - smoothstep(vec4(0.0),vec4(irregular),span)) * step(vec4(1.5),code);
+             float joint = max(max(blendMask.x,blendMask.y),max(blendMask.z,blendMask.w));
+             vec3 seam = mix(vec3(0.055,0.036,0.018),vec3(0.14,0.135,0.11),reliefField.b);
+             diffuseColor.rgb = mix(diffuseColor.rgb,seam,joint * fineWeight * 0.87);
+           }
          }`}`,
       )
       .replace(
         "#include <normal_fragment_maps>",
         `vec2 bump = (rel.xy - 0.5) * 2.0 * ${far ? "0.6" : "1.15"};
-         ${far ? "" : "bump = (bump * spin + lean * 0.75) * (1.0 - smoothstep(24.0, 48.0, eyeFar));"}
+         ${far ? "" : "bump = (bump * spin * blockMix + lean * 0.57) * (1.0 - smoothstep(24.0, 48.0, eyeFar)) + localBump;"}
          vec3 wn = normalize(normalize(vWn) + tu * bump.x + tv * bump.y);
          normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);`,
       )
@@ -890,6 +946,24 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          reflectedLight.indirectDiffuse *= occ * occ * 0.55 + occ * 0.45;
          reflectedLight.directDiffuse *= 0.35 + 0.65 * occ;
          ${SOAK}
+         ${far ? "" : `
+         reflectedLight.directDiffuse *= cavity;
+         if (rich && specular > 0.0) {
+           vec3 look = normalize(toEye);
+           vec3 halfway = normalize(look + uSunDir);
+           float ndh = clamp(dot(wn,halfway),0.0,1.0);
+           float gloss = clamp(specular + rel.b * 0.28,0.03,0.93);
+           float rough = max(0.22,0.72 - gloss * 0.57);
+           float a2 = rough * rough * rough * rough;
+           float denom = ndh*ndh*(a2 - 1.0) + 1.0;
+           float distribution = a2 / max(0.001,3.14159 * denom * denom);
+           float fresh = pow(1.0 - clamp(dot(look,halfway),0.0,1.0),5.0);
+           vec3 f0 = steel ? diffuseColor.rgb * 0.72 : vec3(0.043);
+           vec3 fresnel = mix(f0,vec3(1.0),fresh);
+           float visibility = clamp(dot(reflectedLight.directDiffuse, vec3(0.25,0.62,0.13)) /
+             max(0.012,dot(diffuseColor.rgb,vec3(0.25,0.62,0.13))),0.0,1.15);
+           reflectedLight.directDiffuse += fresnel * uSunGlow * visibility * distribution * gloss;
+         }`}
          if (rich && rel.b > 0.0) {
          vec3 eye = normalize(cameraPosition - vWp);
          float glint = pow(max(0.0, dot(wn, normalize(eye + uSunDir))), 48.0) * rel.b;
@@ -929,17 +1003,17 @@ function spriteMaterial(u: Shared, crown: boolean) {
       .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${crown ? DITHER : ""}`)
       .replace(
         "#include <map_fragment>",
-        `vec4 tex = texture(uSprites, vec3(vUv2, vLayer));
+        `vec4 tex = texture(uSprites, vec3(vUv2, vLayer), -0.42);
          float soft = 1.0 + smoothstep(8.0, 60.0, vViewPosition.z) * 0.86;
          ${crown ? "soft *= smoothstep(0.0, 0.54, vTint.a);" : ""}
-         if (tex.a * soft < 0.45) discard;
+         if (tex.a * soft < ${crown ? "0.40" : "0.32"}) discard;
          diffuseColor.rgb = tex.rgb * vTint.rgb * vTint.rgb;
          ${crown ? `
            // Ramos externos filtram o sol em vez de parecerem fluorescentes.
            diffuseColor.rgb *= mix(vec3(0.34, 0.56, 0.80), vec3(0.78, 0.92, 0.95), vUv2.y);
          ` : `
-           if (vLayer == ${SPRITE.grass}.0 || vLayer == ${SPRITE.tall}.0 || vLayer == ${SPRITE.fern}.0)
-             diffuseColor.rgb *= mix(vec3(0.34, 0.56, 0.87), vec3(0.87, 0.97, 1.05), vUv2.y);
+           if (vLayer == ${SPRITE.grass}.0 || vLayer == ${SPRITE.tall}.0 || vLayer == ${SPRITE.fern}.0 || (vLayer >= 12.0 && vLayer < 18.0))
+             diffuseColor.rgb *= mix(vec3(0.18, 0.36, 0.52), vec3(0.74, 0.87, 0.88), vUv2.y);
          `}`,
       )
       .replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;")
