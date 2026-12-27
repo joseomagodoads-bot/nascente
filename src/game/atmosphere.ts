@@ -555,6 +555,12 @@ export class Bursts {
     }
   }
 
+  clear() {
+    this.life.fill(0);
+    this.sparks.alpha.fill(0);
+    this.sparks.flush();
+  }
+
   update(dt: number) {
     const s = this.sparks;
     const drag = Math.exp(-dt * 3);

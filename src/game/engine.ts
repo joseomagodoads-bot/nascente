@@ -1,3 +1,4 @@
+import { bossReady, hasBossModel, prepareBoss } from "./boss-model";
 import * as THREE from "three";
 import { BiomeDetails } from "@/game/biome-details";
 import { CONTACTS, GATES, arrive, contactAt, landing, routes, transact } from "@/game/crossroads";
@@ -192,6 +193,7 @@ export class NascenteEngine {
   private precision = 0;
   private relicReady = 0;
   private pendingReturn = "";
+  private huntRequest = 0;
   private camPitch = CAM_PITCH;
   private camSide = 0;
   private camLift = 0;
@@ -3606,13 +3608,27 @@ export class NascenteEngine {
     return this.horde.lairs();
   }
 
-  startHunt(region: BiomeId, mode: Mode) {
+  async startHunt(region: BiomeId, mode: Mode) {
     const p = this.player;
     if (p.dead || this.horde.rival() || !refuge(p,CAMP)) return;
     if (mode === "training" && !this.save.victories?.includes("sagrado")) return;
-    if (mode === "training") {region = "sagrado";this.save.bell = true;}
+    if (mode === "training") region = "sagrado";
     const rival = mode === "rival" ? this.save.rivals?.[region] : undefined;
     if (mode === "rival" && !rival) return;
+    const ticket = ++this.huntRequest;
+    const kind = rival?.kind ?? (mode === "lesson" ? hunts[region].lesson : hunts[region].kind);
+    if (hasBossModel(kind) && !bossReady(kind)) {
+      this.say("Preparando " + defOf(kind).name + "…");
+      try {
+        await prepareBoss(kind);
+      } catch {
+        if (!this.disposed && ticket === this.huntRequest)
+          this.say("Não foi possível carregar o chefe. Tente a caçada outra vez.");
+        return;
+      }
+      if (this.disposed || ticket !== this.huntRequest || p.dead || !refuge(p, CAMP) ||
+          this.horde.rival() || !bossReady(kind)) return;
+    }
     const lair = this.world.lairs.find(l=>l.biome===region)!;
     // Reuse the flat biome arena, never the obsolete 112-block map coordinates.
     const center = {x:lair.x+0.5,z:lair.z+0.5};
@@ -3621,7 +3637,8 @@ export class NascenteEngine {
       return y!==null && !this.world.isWater(Math.floor(q.x),y,Math.floor(q.z)) ? {...q,y} : null;
     };
     const origin = clear(center);
-    const directions = [0,1,-1,2,-2,3,-3,4];
+    // Entrada oblíqua para o pilar de cobertura não tapar o chefe na câmera.
+    const directions = [0.42,-0.42,0,1,-1,2,-2,3,-3,4];
     const entry = origin && directions.map(i=>clear(offset(center,Math.PI+i*Math.PI/4,4.5)))
       .find(q=>q && Math.abs(q.y-origin.y)<=1 && this.world.sees(q.x,q.y+1,q.z,origin.x,origin.y+1,origin.z));
     if (!origin || !entry) {this.say("A entrada da arena está obstruída.");return;}
@@ -3633,6 +3650,7 @@ export class NascenteEngine {
     this.putPlayer(entry.x,entry.z);
     p.yaw = p.face = this.camYaw = facing(entry, origin);
     this.camPitch=0.42;
+    if (mode === "training") this.save.bell = true;
     this.horde.beginHunt(region,mode,origin);
     this.lock = this.horde.rival()!.id;
     this.rival = this.lock;
@@ -3699,6 +3717,7 @@ export class NascenteEngine {
 
   /** Leva o herói até um lugar do mapa. */
   travel(x: number, z: number, yaw: number, y?: number) {
+    this.huntRequest++;
     if (this.player.dead) return;
     if (this.horde.rival()) {
       this.say("A névoa não deixa sair");

@@ -2,9 +2,15 @@
 
 [Read in English](README.md)
 
-Para jogar sem instalação, abra `Nascente.html` no Chrome ou Edge com WebGL 2. Esta edição une o continente, a missão da carta e as caçadas na mesma partida. Na fogueira, abra **M → Caçadas**. Segure o ataque por 0,38 s e solte para um golpe pesado. Uma esquiva precisa libera o contra-ataque. A vitória sobre o Sacristão libera o treino com o Badalo Oco.
+[Baixe o ZIP do jogo](https://github.com/joseomagodoads-bot/nascente/archive/refs/heads/main.zip), extraia os arquivos e mantenha a pasta `offline` ao lado de `Nascente.html`. Abra o HTML no Chrome ou Edge com WebGL 2. Esta edição une o continente, a missão da carta e as caçadas na mesma partida. Na fogueira, abra **M → Caçadas**. Segure o ataque por 0,38 s e solte para um golpe pesado. Uma esquiva precisa libera o contra-ataque. A vitória sobre o Sacristão libera o treino com o Badalo Oco.
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
+
+## Os 17 chefes
+
+Abra **Testar modelos 3D → Chefes**. Escolha pelo nome, arraste para girar, use **Ampliar** ou **Atacar**. A galeria não modifica seu mundo. Em uma partida, há sete chefes de bioma, três secretos e sete de caçada. Para entrar em uma caçada, vá à fogueira e escolha **M → Caçadas → Chefe**.
+
+Os 18 modelos em `src/game/bosses` têm esqueleto, texturas, repouso e ataque. Seraphel troca a máscara pelo véu na segunda fase. O jogo prepara as duas formas antes do confronto. O instante de impacto segue o tempo de cada golpe e de suas repetições.
 
 ## Construção e Limiar Dourado, versão 2.2
 
@@ -33,11 +39,11 @@ O comando `node scripts/test-elenco.mjs` atrasa a leitura das imagens, simula fa
 
 A tela de criação abre com a guerreira. **Modelo HD** confirma que a malha e a textura foram carregadas. Se houver uma partida, escolha **Novo mundo → Criar personagem → Elenco**. Cada uma das 30 opções tem um modelo próprio. Os 11 moradores recebem os modelos detalhados automaticamente. As armas, a armadura equipada e os acessórios de classe continuam articulados no jogo.
 
-Em **Aparência**, é possível ajustar altura, porte, corpo e cores sem perder o modelo HD. Outra raça, corte de cabelo, barba, marca, capacete ou capa ativa o modelo básico. Para voltar, use **Restaurar modelo HD e raça da classe**. A aparência de uma partida salva é preservada. A edição HTML inclui os 42 arquivos para uso offline.
+Em **Aparência**, é possível ajustar altura, porte, corpo e cores sem perder o modelo HD. Outra raça, corte de cabelo, barba, marca, capacete ou capa ativa o modelo básico. Para voltar, use **Restaurar modelo HD e raça da classe**. A aparência de uma partida salva é preservada. A edição offline inclui os 42 modelos do elenco e os 18 dos chefes.
 
 Os arquivos em `src/game/hd` guardam posição, normais, coordenadas UV, pesos de articulação, materiais por vértice ou por articulação, índices e uma textura JPEG de cada personagem. O decodificador fica em `src/game/hd-model.ts`. A edição GLB mantém as animações, a textura e os acessórios, mas a iluminação e os efeitos de jogo variam de acordo com o visualizador.
 
-Para gerar o HTML com as texturas originais, rode `npm run offline`. Para reproduzir a versão compacta do repositório com Node.js 24, instale os pacotes opcionais com `npm install --no-save --package-lock=false sharp fzstd@0.1.1` e execute `npm run offline -- --compact`. A compactação conjunta das malhas mantém os vértices e as animações. As texturas JPEG são recodificadas na mesma resolução. As duas versões funcionam offline.
+Para gerar o HTML com as texturas originais, rode `npm run offline`. Para reproduzir a versão compacta do repositório com Node.js 24, instale os pacotes opcionais com `npm install --no-save --package-lock=false sharp fzstd@0.1.1` e execute `npm run offline -- --compact --parts`. Omita `--parts` para reunir tudo em um único HTML. A compactação conjunta das malhas mantém os vértices e as animações. As texturas JPEG são recodificadas na mesma resolução. As duas versões funcionam offline.
 
 ### Controles e exportação
 

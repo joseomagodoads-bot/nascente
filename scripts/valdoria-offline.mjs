@@ -1,6 +1,6 @@
 // Build the desktop React entry with fonts and terrain worker embedded.
 import { build } from "vite";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +22,42 @@ if (
 }
 const css = styles.map((s) => s.source).join("\n");
 let js = scripts[0].code.replace(/<\/script/gi, "<\\/script");
+// Keep the model archives outside the Zstandard cast archive. Recompressing
+// strings of gzipped GLBs would inflate startup memory on phones. The normal
+// distribution is a single HTML. --parts uses adjacent classic scripts so
+// the repository download still works from file:// without a server or CORS.
+const split = process.argv.includes("--parts");
+const bosses = [];
+js = js.replace(
+  /(["'`])(data:application\/(?:gzip|octet-stream);base64,H4sI[A-Za-z0-9+/]+=*)\1/g,
+  (_, quote, url) => "globalThis.nascenteBosses[" + (bosses.push(url) - 1) + "]",
+);
+if (bosses.length !== 18) throw Error("Expected all 18 boss models in the build");
+let prelude = "";
+if (split) await mkdir(path("offline"), { recursive: true });
+for (let start = 0; start < bosses.length; start += 9) {
+  const payload = JSON.stringify(bosses.slice(start, start + 9));
+  const source =
+    "globalThis.nascenteBosses ??= [];\nglobalThis.nascenteBosses.splice(" +
+    start +
+    ", 0, ..." +
+    payload +
+    ");\n";
+  if (split) {
+    const file = "offline/chefes-" + (start / 9 + 1) + ".js";
+    await writeFile(path(file), source);
+    prelude += '<script src="' + file + '"></script>';
+  } else {
+    prelude += "<script>" + source + "</script>";
+  }
+}
+const check = split
+  ? `
+if (globalThis.nascenteBosses?.length !== ${bosses.length}) {
+  document.body.innerHTML = '<main style="padding:8vw;color:#efe2c0;background:#07131f;min-height:100vh;font:18px/1.5 system-ui"><h1>Nascente</h1><p>Faltam os arquivos dos chefes. Extraia o ZIP completo e mantenha a pasta offline ao lado de Nascente.html.</p><a style="color:#f6c475" href="https://github.com/joseomagodoads-bot/nascente/archive/refs/heads/main.zip">Baixar o jogo completo</a></main>';
+  throw Error("Missing offline boss data");
+}`
+  : "";
 // Optional size-optimized download. Keep every mesh, texture dimension and UV.
 // The normal build embeds the source bytes without re-encoding.
 if (process.argv.includes("--compact")) {
@@ -48,6 +84,7 @@ if (process.argv.includes("--compact")) {
 const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Nascente · Caminhos de Valdória</title><style>${css}</style></head>
-<body><div id="root"></div><script type="module">${js}</script></body></html>`;
+<body><div id="root"></div>${prelude}<script type="module">${check}
+${js}</script></body></html>`;
 await writeFile(path("Nascente.html"), html);
 console.log("Offline HTML:", Buffer.byteLength(html), "bytes");

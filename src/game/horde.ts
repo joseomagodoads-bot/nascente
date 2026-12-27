@@ -1,3 +1,4 @@
+import { bossReady, clearBossModels, prepareBoss, strikeTime } from "./boss-model";
 import { NAUSEA_SECONDS } from "@/game/geysers";
 import * as THREE from "three";
 import { Encounters, type Mode } from "./hunts/encounters";
@@ -302,6 +303,7 @@ export class Horde {
   readonly hunts: Encounters;
   readonly fx: HordeFx;
   private bakeT = 0;
+  private preparing = new Map<string, number>();
   private tick = 0;
   banner: Banner | null = null;
 
@@ -337,6 +339,8 @@ export class Horde {
     this.gemGeo.dispose();
     this.fx.dispose();
     clearKit();
+    this.preparing.clear();
+    clearBossModels();
   }
 
   /* ---------- o que o motor pergunta ---------- */
@@ -426,6 +430,7 @@ export class Horde {
 
   clearPopulation() {
     this.hunts.clear();
+    this.fx.reset();
     for (const m of this.mobs) {
       m.alive = false;
       m.mesh.removeFromParent();
@@ -897,7 +902,7 @@ export class Horde {
       for (const [dx, dz] of AROUND) for (const r of SPAWNS[w.biomeId(p.x + dx, p.z + dz)]) kinds.push(r.kind);
       if (w.mouths(p.x, p.z, 30).length) for (const r of CAVE_SPAWNS[1]) kinds.push(r.kind);
     }
-    for (const l of this.dens()) if (Math.hypot(l.x - p.x, l.z - p.z) < 110) kinds.push(l.boss.kind);
+    // Os chefes são carregados à parte em stepLairs, sem gerar a forma antiga.
     return kinds.some((k) => {
       const def = defOf(k);
       return bake(def.kind, def.look);
@@ -2498,6 +2503,22 @@ export class Horde {
         continue;
       }
       if (!this.ready(boss)) continue;
+      if (!m && !bossReady(boss.kind)) {
+        // Não crie uma entidade invisível capaz de atacar durante o download.
+        if ((this.preparing.get(boss.kind) ?? 0) <= this.t) {
+          this.preparing.set(boss.kind, Infinity);
+          void prepareBoss(boss.kind).then(() => {
+            this.preparing.delete(boss.kind);
+            this.lairT = 0;
+          }, () => {
+            if (!this.preparing.has(boss.kind)) return;
+            this.preparing.set(boss.kind, this.t + 5);
+            if (Math.hypot(p.x - l.x, p.z - l.z) < l.r)
+              this.on.say("Falha ao carregar o chefe. Tentando novamente…");
+          });
+        }
+        continue;
+      }
       if (!m) {
         m = this.createMob(boss.kind, boss.rank, "wild");
         m.boss = boss;
@@ -2654,11 +2675,16 @@ export class Horde {
     let wind = 0;
     let hit = 0;
     let since = 0;
+    let progress: number | null = null;
     if (m.act) {
       const act = m.act;
       let seg = act.segs[0];
       for (const s of act.segs) if (act.t >= s.from) seg = s;
       anim = seg.anim;
+      if (m.rig.bossBody) {
+        const next = act.segs[act.segs.indexOf(seg) + 1];
+        progress = strikeTime(act.t, seg.from, seg.hit, next?.from ?? act.total);
+      }
       if (act.t < seg.hit) wind = ease(Math.min(1, ((act.t - seg.from) / Math.max(0.05, seg.hit - seg.from)) * 1.25));
       else {
         since = act.t - seg.hit;
@@ -2671,14 +2697,26 @@ export class Horde {
     }
     // Longe, o corpo mexe em quadros alternados; o passo e a posição seguem lisos.
     const every = away < 24 || m.boss ? 1 : 2;
-    if ((this.tick + m.id) % every === 0) poseMonster(m.rig, {
+    const body = m.rig.bossBody?.(m.phase2);
+    if (body) {
+      const rest = m.asleep;
+      const death = dead * dead;
+      body.animate(dt, m.alive ? progress : null, m.alive ? m.speed : 0);
+      body.group.rotation.set(
+        rest * 0.22 + Math.min(1, m.daze) * 0.29 - Math.min(m.hurt, 0.12),
+        anim === "giro" ? (progress ?? 0) * TAU : 0,
+        m.bank * 0.14 + death * 1.38,
+      );
+      body.group.scale.y = 1 - rest * 0.22 - death * 0.3;
+      m.rig.veil(Math.min(1, (hide - away) / 10, 2 * (1 - dead)));
+    } else if ((this.tick + m.id) % every === 0) poseMonster(m.rig, {
       t: this.t, dt: dt * every, id: m.id, phase: m.phase, speed: m.alive ? m.speed : 0,
       flying: m.alive && (m.alt > 0.45 || m.leap !== null) && (!!m.def.fly || !!m.def.look.wings || m.def.look.a === "dragao"),
       alert: m.aggro || m.team === "ally", anim, wind, hit, since,
       hurt: m.hurt, daze: Math.min(1, Math.max(m.daze, m.stun * 1.5)), dead, asleep: m.asleep, bank: m.bank,
     });
 
-    m.gem.visible = m.alive && !m.boss && away < 22;
+    m.gem.visible = m.alive && !m.boss && !body && away < 22;
     m.gem.rotation.y += dt * 1.5;
     if (m.rig.aura.visible) {
       m.rig.aura.rotation.y = this.t * 0.8;
@@ -2695,6 +2733,7 @@ export class Horde {
     else em.set(m.rageT > 0 || m.fury ? 0xff3a1a : hex).multiplyScalar(Math.max(heat, m.rageT > 0 || m.fury ? 0.14 + Math.sin(this.t * 9) * 0.05 : 0));
     const dim = m.asleep > 0.5 ? 0.25 : 1;
     const pulse = (m.phase3 ? 2 : m.phase2 ? 1.5 : 1) + wind * 0.9 + Math.sin(this.t * 3 + m.id) * 0.1;
+    body?.light(em, dim * pulse * (1 - dead));
     m.rig.glow.color.copy(m.rig.glowColor).multiplyScalar(dim * pulse * (m.alive ? 1 : 1 - dead));
   }
 }

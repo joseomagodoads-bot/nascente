@@ -176,6 +176,17 @@ export class HordeFx {
     this.wall.visible = on;
   }
 
+  /** Ao trocar de arena, as colunas e espinhos da luta anterior não podem
+   * encobrir o próximo adversário, mesmo ao voltar ao mesmo covil. */
+  reset() {
+    this.begin();
+    this.spikeList.fill(null);
+    this.pillarList.fill(null);
+    this.spikes.count = this.pillars.count = this.shots.count = this.halos.count = this.marks.count = 0;
+    this.arena(0);
+    this.bursts.clear();
+  }
+
   begin() {
     this.markN = 0;
     this.shotN = 0;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Scan, ScanFace, Swords, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Scan, ScanFace, Swords, X, ZoomIn } from "lucide-react";
 import * as THREE from "three";
 import { Stage } from "./stage";
 import { acquireHD, prepareHD } from "./hd-model";
@@ -7,10 +7,11 @@ import { portrait } from "./portrait-rig";
 import { ROSTER } from "./roster";
 import { classById, SOUL_DOMS } from "./classes";
 import { raceById } from "./races";
+import { bossList, loadBoss, type BossActor } from "./boss-model";
 
 type Status = "loading" | "ready" | "failed" | "webgl";
 type Inspector = {
-  select(id: number): void;
+  select(id: number, boss?: (typeof bossList)[number]): void;
   focus(close: boolean): void;
   action(): void;
   dispose(): void;
@@ -32,15 +33,51 @@ function heroInspector(canvas: HTMLCanvasElement, status: (value: Status) => voi
   };
 }
 
-// Lia e a Celestial usam as articulações e os arquivos do mundo. Não há
-// personagem provisório e nenhuma entidade é criada na partida salva.
+// A caixa de repouso não inclui a espada estendida ou a órbita de Ysmir.
+// Amostre a malha articulada só na entrada e recalcule a distância apenas
+// quando o jogador girar o modelo ou redimensionar a janela.
+function bossFraming(actor: BossActor, camera: THREE.PerspectiveCamera) {
+  const points: number[] = [];
+  const point = new THREE.Vector3();
+  for (const progress of [null, null, null, null, 0.25, 0.47]) {
+    actor.animate(progress === null ? 3.8 / 4 : 0, progress);
+    actor.group.updateMatrixWorld(true);
+    actor.group.traverse((part) => {
+      if (!(part instanceof THREE.SkinnedMesh)) return;
+      for (let i = 0; i < part.geometry.attributes.position.count; i += 7) {
+        part.getVertexPosition(i, point).applyMatrix4(part.matrixWorld);
+        points.push(point.x, Math.abs(point.y - actor.height * 0.5), point.z);
+      }
+    });
+  }
+  const focal = 1.15 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  let angle = NaN,
+    aspect = 0,
+    distance = 0;
+  return (yaw: number) => {
+    if (yaw === angle && aspect === camera.aspect) return distance;
+    angle = yaw;
+    aspect = camera.aspect;
+    const c = Math.cos(yaw),
+      s = Math.sin(yaw);
+    distance = actor.height;
+    for (let i = 0; i < points.length; i += 3) {
+      const x = points[i] * c + points[i + 2] * s;
+      const z = points[i + 2] * c - points[i] * s;
+      distance = Math.max(distance, Math.max(Math.abs(x) / aspect, points[i + 1]) * focal + z);
+    }
+    return distance;
+  };
+}
+
+// O estúdio usa os modelos do mundo sem criar entidades na partida salva.
 function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => void): Inspector {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.91;
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.03, 60);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.03, 200);
   const key = new THREE.DirectionalLight(0xffe3c4, 1.85);
   key.position.set(-3, 5, 4);
   const rim = new THREE.DirectionalLight(0xb1d3ff, 2.25);
@@ -58,6 +95,10 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
   resize();
 
   let actor: ReturnType<typeof portrait> | undefined;
+  let creature: BossActor | undefined;
+  let framing: ReturnType<typeof bossFraming> | undefined;
+  let request = 0;
+  let attack: number | null = null;
   let cancel: (() => void) | undefined, release: (() => void) | undefined;
   let drag: { id: number; x: number } | undefined;
   let yaw = 0,
@@ -86,14 +127,33 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
   canvas.addEventListener("pointercancel", up);
 
   function remove() {
+    request++;
+    creature?.dispose();
+    creature = undefined;
+    framing = undefined;
+    attack = null;
     cancel?.();
     actor?.dispose();
     release?.();
     actor = release = cancel = undefined;
   }
+  function drawBoss(dt: number) {
+    if (!creature || !framing) return;
+    if (attack !== null) attack = attack >= 1 ? null : Math.min(1, attack + dt / 1.3);
+    creature.animate(dt, attack);
+    creature.group.rotation.y = yaw;
+
+    const { height } = creature;
+    const center = height * (0.5 + 0.12 * zoom);
+    camera.position.set(0, center + 0.09 * height, framing(yaw) * (1 - 0.45 * zoom));
+    camera.lookAt(0, center, 0);
+    renderer.render(scene, camera);
+  }
   renderer.setAnimationLoop((now) => {
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
+    zoom += ((close ? 1 : 0) - zoom) * (1 - Math.exp(-dt * 9));
+    if (creature) return drawBoss(dt);
     if (!actor) return;
     seconds += dt;
     if (turn > 0) {
@@ -118,7 +178,6 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
         );
       }
     } else actor.lookAtVisitor(seconds, 0.08 * Math.sin(seconds * 0.6));
-    zoom += ((close ? 1 : 0) - zoom) * (1 - Math.exp(-dt * 9));
     const distance = winged
       ? Math.max(4.3, 3.75 / camera.aspect)
       : Math.max(3.78, 1.48 / camera.aspect);
@@ -129,14 +188,36 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
     renderer.render(scene, camera);
   });
   return {
-    select(id) {
-      if (id !== 31 && id !== 42) throw Error("Personagem desconhecido");
+    select(id, boss) {
       remove();
       winged = id === 42;
       yaw = 0.15;
       zoom = turn = seconds = 0;
       close = false;
       renderer.clear();
+      if (boss) {
+        const ticket = request;
+        loadBoss(boss.kind, boss.veil)
+          .then((model) => {
+            if (ticket !== request) {
+              model.dispose();
+              return;
+            }
+            creature = model;
+            framing = bossFraming(model, camera);
+            yaw = model.depth > model.width ? 0.45 : 0.1;
+            scene.add(model.group);
+            drawBoss(0);
+            status("ready");
+          })
+          .catch(() => {
+            if (ticket !== request) return;
+            remove();
+            status("failed");
+          });
+        return;
+      }
+      if (id !== 31 && id !== 42) throw Error("Personagem desconhecido");
       cancel = prepareHD(
         id,
         () => {
@@ -155,7 +236,8 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
       close = on;
     },
     action: () => {
-      turn = 2 * Math.PI;
+      if (creature) attack = 0;
+      else turn = 2 * Math.PI;
     },
     dispose() {
       renderer.setAnimationLoop(null);
@@ -172,20 +254,23 @@ function guestInspector(canvas: HTMLCanvasElement, status: (value: Status) => vo
 
 export function CastViewer({ onBack }: { onBack: () => void }) {
   const [hero, setHero] = useState(1);
-  const [guest, setGuest] = useState<0 | 31 | 42>(0);
+  const [guest, setGuest] = useState<0 | 31 | 42 | "boss">(0);
+  const [bossIndex, setBossIndex] = useState(0);
   const [status, setStatus] = useState<Status>("loading");
   const [close, setClose] = useState(false);
   const [attempt, retry] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const inspector = useRef<Inspector | null>(null);
-  const visiting = guest !== 0;
-  const selected = guest || hero;
+  const studio = guest !== 0;
+  const visiting = guest === 31 || guest === 42;
+  const boss = guest === "boss" ? bossList[bossIndex] : undefined;
+  const selected = guest === "boss" ? bossIndex : guest || hero;
   useEffect(() => {
     const element = canvas.current!;
     const lost = () => setStatus("webgl");
     element.addEventListener("webglcontextlost", lost);
     try {
-      inspector.current = (visiting ? guestInspector : heroInspector)(element, setStatus);
+      inspector.current = (studio ? guestInspector : heroInspector)(element, setStatus);
     } catch {
       setStatus("webgl");
     }
@@ -198,18 +283,18 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
       if (initialized && !element.isConnected)
         element.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
     };
-  }, [visiting, attempt]);
+  }, [studio, attempt]);
 
   useEffect(() => {
     if (!inspector.current) return;
     setClose(false);
     setStatus("loading");
     try {
-      inspector.current.select(selected);
+      inspector.current.select(selected, boss);
     } catch {
       setStatus("failed");
     }
-  }, [selected, attempt]);
+  }, [selected, boss, attempt]);
 
   useEffect(() => {
     const back = (e: KeyboardEvent) => {
@@ -220,28 +305,33 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
   }, [onBack]);
 
   const ready = status === "ready";
-  const title = guest === 31 ? "Lia" : guest === 42 ? "Celestial" : heroes[hero - 1];
+  const title =
+    boss?.name ?? (guest === 31 ? "Lia" : guest === 42 ? "Celestial" : heroes[hero - 1]);
   const subtitle =
-    guest === 31
+    boss?.category ??
+    (guest === 31
       ? "Aldeã do acampamento"
       : guest === 42
         ? "Inimiga do bioma Sagrado"
-        : raceById(ROSTER[hero - 1].race).name;
+        : raceById(ROSTER[hero - 1].race).name);
   const tab =
-    "h-11 rounded-full px-3 text-sm font-medium aria-pressed:bg-[#f6c475] aria-pressed:text-[#20180d]";
+    "h-11 min-w-11 rounded-full px-1.5 min-[375px]:px-3 text-sm font-medium aria-pressed:bg-[#f6c475] aria-pressed:text-[#20180d]";
   const button =
     "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-line px-4 text-sm font-medium text-fg disabled:opacity-50";
   return (
     <main className="nv-birth game-lock absolute inset-0 flex flex-col bg-bg">
       <header className="safe-t relative flex shrink-0 items-center justify-center border-b border-line px-2 pb-2">
         <nav aria-label="Modelos 3D" className="mr-10 flex items-center gap-1 sm:mr-0">
+          <button type="button" className={tab} aria-pressed={!studio} onClick={() => setGuest(0)}>
+            Heróis
+          </button>
           <button
             type="button"
             className={tab}
-            aria-pressed={!visiting}
-            onClick={() => setGuest(0)}
+            aria-pressed={guest === "boss"}
+            onClick={() => setGuest("boss")}
           >
-            Heróis
+            Chefes
           </button>
           <button
             type="button"
@@ -271,7 +361,7 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
       </header>
       <div className="relative min-h-0 flex-1 bg-[#07131f]">
         <canvas
-          key={Number(visiting) + "-" + attempt}
+          key={Number(studio) + "-" + attempt}
           ref={canvas}
           aria-label={title + " em 3D"}
           className="absolute inset-0 h-full w-full cursor-grab touch-none active:cursor-grabbing"
@@ -297,7 +387,7 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
             )}
           </div>
         )}
-        {!visiting && (
+        {!studio && (
           <>
             <button
               type="button"
@@ -319,8 +409,39 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
         )}
       </div>
       <footer className="safe-b flex shrink-0 flex-col items-center justify-center gap-2 border-t border-line px-3 pt-2 landscape:flex-row landscape:gap-6">
-        <div className="min-w-0 text-center">
-          {visiting ? (
+        <div className="min-w-0 max-w-full text-center">
+          {boss ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label="Chefe anterior"
+                className="nv-icon shrink-0"
+                onClick={() => setBossIndex((bossIndex + bossList.length - 1) % bossList.length)}
+              >
+                <ChevronLeft />
+              </button>
+              <select
+                value={bossIndex}
+                onChange={(e) => setBossIndex(Number(e.target.value))}
+                aria-label="Escolher chefe"
+                className="h-11 min-w-0 rounded-md border border-line bg-bg px-2 font-display text-base text-accent sm:text-lg"
+              >
+                {bossList.map(({ name }, i) => (
+                  <option key={i} value={i}>
+                    {String(i + 1).padStart(2, "0")} · {name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                aria-label="Próximo chefe"
+                className="nv-icon shrink-0"
+                onClick={() => setBossIndex((bossIndex + 1) % bossList.length)}
+              >
+                <ChevronRight />
+              </button>
+            </div>
+          ) : visiting ? (
             <h1 className="font-display text-xl text-accent">{title}</h1>
           ) : (
             <select
@@ -338,7 +459,7 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
           )}
           <p className="mt-1 text-xs text-muted">{subtitle}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           <button
             type="button"
             className={button}
@@ -348,8 +469,8 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
               setClose(!close);
             }}
           >
-            {close ? <Scan size={17} /> : <ScanFace size={17} />}{" "}
-            {close ? "Corpo inteiro" : "Ver rosto"}
+            {close ? <Scan size={17} /> : boss ? <ZoomIn size={17} /> : <ScanFace size={17} />}{" "}
+            {close ? "Corpo inteiro" : boss ? "Ampliar" : "Ver rosto"}
           </button>
           <button
             type="button"
@@ -363,7 +484,8 @@ export function CastViewer({ onBack }: { onBack: () => void }) {
               inspector.current?.action();
             }}
           >
-            {!visiting && <Swords size={17} />} {visiting ? "Girar 360°" : "Golpes"}
+            {!visiting && <Swords size={17} />}{" "}
+            {visiting ? "Girar 360°" : boss ? "Atacar" : "Golpes"}
           </button>
         </div>
         <p className="text-xs text-muted landscape:hidden">Arraste para girar o modelo</p>

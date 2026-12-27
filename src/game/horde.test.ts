@@ -181,3 +181,48 @@ test("água apaga a queimadura sem remover o veneno", (t) => {
   h["stepAil"](0.51);
   assert.equal(damage[0][0], 100 * 0.07);
 });
+
+test("os 17 chefes têm malhas e clipes inteiros, com duas formas de Seraphel", async () => {
+  const { bossList, hasBossModel } = await import("./boss-model.ts");
+  const { BOSS_BY_KIND } = await import("./bestiary.ts");
+  const { hunts } = await import("./hunts/rules.ts");
+  const { gunzipSync } = await import("node:zlib");
+  const expected = [...Object.keys(BOSS_BY_KIND), ...Object.values(hunts).map(h => h.kind)];
+  assert.deepEqual([...new Set(bossList.map(b => b.kind))].sort(), expected.sort());
+  assert.equal(new Set(bossList.map(b => b.file)).size, 18);
+  assert.deepEqual(bossList.filter(b => b.veil).map(b => b.kind), ["bossSagrado"]);
+  for (const { kind, file } of bossList) {
+    assert.ok(hasBossModel(kind));
+    const glb = gunzipSync(readFileSync(new URL("./bosses/" + file + ".glb.gz", base)));
+    assert.equal(glb.toString("ascii", 0, 4), "glTF");
+    assert.equal(glb.readUInt32LE(8), glb.length);
+    const info = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
+    assert.ok(info.meshes.length && info.skins[0].joints.length && info.images.length, file);
+    assert.deepEqual(info.animations.map((a: { name: string }) => a.name), ["Idle", "Attack"]);
+    for (const clip of info.animations) assert.ok(clip.channels.length, file);
+    for (const mat of info.materials) assert.ok(mat.pbrMetallicRoughness.baseColorTexture, file);
+  }
+  assert.equal(hasBossModel("lobo"), false);
+  for (const h of Object.values(hunts)) assert.equal(hasBossModel(h.lesson), false);
+});
+
+test("o ponto de impacto da animação segue o golpe e cada repetição", async () => {
+  const { strikeTime } = await import("./boss-model.ts");
+  for (const [start, hit, end] of [[0, 0.85, 1.325], [1.325, 1.8, 3.02], [0, 0.26, 0.51]]) {
+    assert.equal(strikeTime(start, start, hit, end), 0);
+    assert.equal(strikeTime(hit, start, hit, end), 0.47);
+    assert.ok(Math.abs(strikeTime(end, start, hit, end) - 1) < 1e-12);
+  }
+});
+
+test("um covil sem modelo não acorda um inimigo invisível", async (t) => {
+  const { h, hero, stage } = arena();
+  t.after(() => h.dispose());
+  Object.assign(stage.world, { lairs: [{ biome: "floresta", x: hero.x, z: hero.z, r: 24 }] });
+  h.step(0.04);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  h.step(0.3);
+  assert.equal(h.rival(), null);
+  assert.equal(h.mobs.length, 0);
+  assert.equal(h.bossHud(), null);
+});

@@ -1,3 +1,4 @@
+import { strikeTime } from "../boss-model";
 import * as THREE from "three";
 import type { Mob, Stage as Arena } from "../horde";
 import type { BiomeId } from "../content";
@@ -161,15 +162,35 @@ export class Encounters {
   attach(m: Mob) {
     const def = MONSTERS[m.kind];
     if (!def) return;
-    const { group, rig, crown } = makeCreature(m.kind, def.color, def.accent);
-    m.mesh.removeFromParent();
-    m.mesh = group;
-    m.crown = crown;
+    const actor = m.rig.bossBody?.(false);
+    let rig: CreatureRig;
+    if (actor) {
+      // Um único corpo no mundo. Os sinais do ataque usam a raiz do próprio GLB.
+      rig = {
+        kind: m.kind,
+        root: actor.group,
+        arms: [],
+        legs: [],
+        wings: [],
+        materials: [],
+        moving: false,
+        stride: 0,
+        strike: 0,
+      };
+      m.gem.visible = false;
+      m.rig.aura.visible = false;
+    } else {
+      const creature = makeCreature(m.kind, def.color, def.accent);
+      m.mesh.removeFromParent();
+      m.mesh = creature.group;
+      m.crown = creature.crown;
+      rig = creature.rig;
+      this.on.scene.add(m.mesh);
+    }
     Object.assign(m, { model: rig, action: null, turn: 0, signal: 0, secondBell: 0, phase: 1 });
     m.hp = m.max = def.hp;
     m.scale = def.scale;
     m.age = 1;
-    this.on.scene.add(group);
   }
   custom(m: Mob): m is Hunter {
     return "model" in m;
@@ -182,7 +203,7 @@ export class Encounters {
     for (const m of this.mobs)
       if (this.custom(m)) {
         m.mesh.removeFromParent();
-        disposeModel(m.mesh);
+        if (!m.rig.bossBody) disposeModel(m.mesh);
       }
   }
   dispose() {
@@ -261,7 +282,30 @@ export class Encounters {
         m.mesh.position.set(m.x, m.y, m.z);
         m.mesh.rotation.y = m.yaw + Math.PI;
         m.mesh.scale.setScalar(m.scale);
-        poseCreature(m.model, t, dt, true, m.hurt > 0);
+        const actor = m.rig.bossBody?.(m.phase2);
+        if (actor) {
+          const a = m.action;
+          let progress: number | null = null;
+          if (a) {
+            const repeat = a.wind + a.echo;
+            const split = a.wind + (a.active + a.echo) * 0.5;
+            const end = repeat + a.active + a.recover;
+            progress =
+              a.echo && a.t >= split
+                ? strikeTime(a.t, split, repeat, end)
+                : strikeTime(a.t, 0, a.wind, a.echo ? split : end);
+          }
+          actor.group.scale.y = 1;
+          actor.group.position.y = 0;
+          actor.animate(dt, progress, m.model.moving && !m.stun && !m.daze ? m.def.speed : 0);
+          const flash = m.rig.solid.emissive;
+          if (m.hurt > 0) flash.setRGB(0.55, 0.5, 0.42);
+          else if (m.signal > 0) flash.setRGB(0.32, 0.2, 0.04);
+          else if (a && a.t < a.wind)
+            flash.setHex(MONSTERS[m.kind].accent).multiplyScalar((0.14 * a.t) / a.wind);
+          else flash.setRGB(0, 0, 0);
+          actor.light(flash, m.phase2 ? 1.5 : 1);
+        } else poseCreature(m.model, t, dt, true, m.hurt > 0);
         this.drawSignals(m);
       }
   }

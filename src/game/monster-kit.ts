@@ -1,3 +1,4 @@
+import { acquireBoss, hasBossModel, type BossActor } from "./boss-model";
 import { portrait } from "./portrait-rig";
 import { acquireHD, hasHD, prepareHD } from "./hd-model";
 import * as THREE from "three";
@@ -67,6 +68,7 @@ export type MonsterRig = {
   glow: THREE.MeshBasicMaterial;
   glowColor: THREE.Color;
   aura: THREE.Mesh;
+  bossBody?: (phase2: boolean) => BossActor;
   updatePortrait?: () => void;
   /** Esmaece quem está no limite do que se enxerga: 0 sumido, 1 inteiro. */
   veil(alpha: number): void;
@@ -1632,7 +1634,57 @@ function fading<T extends THREE.Material>(mat: T, name: string, fade: { value: n
 
 const STILL = new THREE.Matrix4();
 
+// Os chefes entram por este caminho antes de cutOf. Não construímos a malha
+// procedural nem um segundo esqueleto para servir de suporte ao GLB.
+function makeBoss(kind: string, look: Look): MonsterRig {
+  const normal = acquireBoss(kind);
+  const veil = kind === "bossSagrado" ? acquireBoss(kind, true) : undefined;
+  const group = new THREE.Group();
+  let current = normal;
+  group.add(current.group);
+  const fade = { value: 1 };
+  for (const actor of [normal, veil]) {
+    actor?.surfaces(mat => fading(mat, "chefe", fade));
+  }
+  // Canais de cor e estado do contrato MonsterRig. Não entram na cena.
+  const solid = new THREE.MeshLambertMaterial();
+  const glow = new THREE.MeshBasicMaterial();
+  const aura = new THREE.Mesh(auraGeo, new THREE.MeshBasicMaterial());
+  aura.visible = false;
+  let shaded = true;
+  return {
+    group, look, height: normal.height, solid, glow, glowColor: new THREE.Color(),
+    joints: [], tags: new Map(), crest: [], aura,
+    bossBody(phase2) {
+      const desired = phase2 && veil ? veil : normal;
+      if (current !== desired) {
+        current.group.removeFromParent();
+        current = desired;
+        group.add(current.group);
+      }
+      return current;
+    },
+    near() {},
+    veil(alpha) { fade.value = alpha; },
+    shade(on) {
+      if (on === shaded) return;
+      shaded = on;
+      normal.shade(on);
+      veil?.shade(on);
+    },
+    dispose() {
+      group.removeFromParent();
+      normal.dispose();
+      veil?.dispose();
+      solid.dispose();
+      glow.dispose();
+      aura.material.dispose();
+    },
+  };
+}
+
 export function makeMonster(kind: string, look: Look): MonsterRig {
+  if (hasBossModel(kind)) return makeBoss(kind, look);
   const cut = cutOf(kind, look);
   const group = new THREE.Group();
   const misty = look.a === "alma" && !look.scythe;
