@@ -17,6 +17,9 @@ try {
     export {MONSTERS} from "@/game/bestiary";
     export {Hero} from "@/game/hero";
     export {ROSTER} from "@/game/roster";
+    export {RACES} from "@/game/races";
+    export {selectRace} from "@/game/identity";
+    export {raceMesh} from "@/game/hd-parts";
     export {Stage} from "@/game/stage";
     export {Vfx} from "@/game/vfx";
     export {TravelersView} from "@/game/travelers-view";
@@ -82,7 +85,7 @@ try {
     MONSTERS,
     Stage,
     Vfx,
-    ROSTER,
+    ROSTER, RACES, selectRace, raceMesh,
     TravelersView,
     PEOPLE,
     Scene,
@@ -274,6 +277,63 @@ try {
     stage.vfx.after(hero, 0xffffff);
     assert(stage.vfx.live.length);
   }
+  // Exercita também as trocas de raça fora do par original da classe.
+  // A malha final é uma só. Nenhum triângulo pode misturar os dois atlas.
+  let combinations = 0;
+  for (const [i, preset] of ROSTER.entries()) {
+    const heads = new Set();
+    for (const race of RACES) {
+      const soul = selectRace(preset, race.id, false);
+      assert.equal(await select(soul), "ready", preset.cls + "/" + race.id);
+      const hero = stage.hero;
+      const geo = hero.mesh.geometry;
+      const { skinIndex, position, uv, normal } = geo.attributes;
+      const source = raceMesh(soul);
+      const why = preset.cls + "/" + race.id;
+      assert.equal(stage.scene.children.length, 1, why);
+      assert.equal(hero.soul.race, race.id, why);
+      assert.equal(ROSTER[source-1].race, race.id, why);
+      assert.equal(presetNumber(soul), i + 1, why);
+      const combined = source !== i + 1;
+      const shader = { uniforms: {}, vertexShader: ShaderLib.standard.vertexShader,
+        fragmentShader: ShaderLib.standard.fragmentShader };
+      hero.mesh.material.onBeforeCompile(shader);
+      assert.equal(!!shader.uniforms.hdAnatomy, combined, why);
+      if (combined) assert.notEqual(shader.uniforms.hdAnatomy.value, hero.mesh.material.map);
+      const joints = new Set();
+      let face = 0, body = 0;
+      for (let j = 0; j < position.count; j++) {
+        const b = skinIndex.getX(j);
+        joints.add(b);
+        if (b === 3 && (uv.getX(j) > 1.5) === combined) face++;
+        if (b < 3 && uv.getX(j) <= 1.5) body++;
+      }
+      assert(face > 4000 && body > 1200, why);
+      assert.equal(joints.has(23), race.body.tail !== "none", why);
+      assert.equal(joints.has(27) || (race.id === "acolito" && source === 1 && hero.mesh.getObjectByName("Insígnias")?.geometry.attributes.skinIndex.array.includes(27)),
+        race.body.wings !== "none", why);
+      if (combined) {
+        assert.equal(geo.userData.raceModel, source);
+        assert.equal(geo.userData.classModel, i + 1);
+        const tri = geo.index.array;
+        for (let j = 0; j < tri.length; j += 3) {
+          const a = uv.getX(tri[j]) > 1.5;
+          if (a !== (uv.getX(tri[j+1]) > 1.5) || a !== (uv.getX(tri[j+2]) > 1.5))
+            assert.fail("Costura entre texturas: " + why);
+        }
+      }
+      assert(position.array.every(Number.isFinite) && normal.array.every(Number.isFinite), why);
+      const point = new Vector3();
+      stage.step(1/30);
+      for (let j = 0; j < position.count; j+=257)
+        assert(Number.isFinite(hero.mesh.getVertexPosition(j, point).lengthSq()), why);
+      heads.add(source);
+      combinations++;
+    }
+    assert.equal(heads.size, 20);
+  }
+  assert.equal(combinations, 600);
+  console.log("OK: 600 combinações de classe e raça com um esqueleto, malha HD e articulações raciais.");
   const scene = new Scene(),
     residents = new TravelersView(scene);
   for (const [i, actor] of PEOPLE.entries()) {
@@ -354,9 +414,9 @@ try {
   const first = ROSTER[0];
   assert.equal(
     await select({ ...first, look: { ...first.look, mark: 1 } }),
-    "base",
+    "ready",
   );
-  assert.equal(globalThis.oldBodies, 1);
+  assert.equal(globalThis.oldBodies, 0);
   stage.hero.dispose();
   stage.vfx.dispose();
   console.log(

@@ -50,3 +50,49 @@ test("andar junto à borda bloqueia o vão e deixa deslizar na direção segura"
   assert.deepEqual(carefulStep(.93, 0, .1, -.1, x => x < 1), { dx: 0, dz: -.1 });
   assert.deepEqual(carefulStep(-1.05, 0, .1, .1, (x, z) => x < -1 || z <= 0), { dx: .1, dz: 0 });
 });
+
+test("toque ou arraste move, troca e libera sem consumir estoque nem repor uma vaga manual", async () => {
+  const { clearSlot } = await import("./hotbar.ts");
+  const bag = BLOCKS.map((_, i) => i < 3 ? [24, 16, 12][i] : 0);
+  const initial = bag.slice();
+  const start = quickSlots(bag);
+  const moved = bindSlot(start, 0, 8);
+  assert.equal(moved[8], 0);
+  assert.equal(moved[0], -1);
+  const swapped = bindSlot(moved, 2, 8);
+  assert.equal(swapped[8], 2);
+  assert.equal(swapped[2], 0);
+  const removed = clearSlot(swapped, 8);
+  const restored = quickSlots(bag, JSON.parse(JSON.stringify(removed)));
+  assert.deepEqual(restored, removed);
+  assert.ok(!restored.includes(2));
+  assert.equal(buildBar(bag, 0, restored).visible[8], -1);
+  assert.ok(buildBar(bag, 0, restored).all.includes(2), "material continua acessível nas páginas");
+  assert.equal(bindSlot(restored, 2, 8)[8], 2);
+  assert.deepEqual(clearSlot(restored, 9), restored);
+  assert.deepEqual(clearSlot(restored, -1), restored);
+  assert.deepEqual(clearSlot(restored, 8), restored);
+  assert.deepEqual(bag, initial);
+});
+
+test("trocar um dos nove atalhos por uma pilha da segunda página traz a seleção para a primeira", () => {
+  const bag = BLOCKS.map(() => 1);
+  const slots = quickSlots(bag);
+  const changed = bindSlot(slots, 12, 4);
+  const hud = buildBar(bag, 12, changed);
+  assert.equal(hud.visible[4], 12);
+  assert.equal(hud.page, 0);
+  assert.ok(hud.all.includes(slots[4]));
+  assert.equal(new Set(hud.all).size, BLOCKS.length);
+});
+
+test("um atalho de balde continua disponível após despejar a última unidade", async () => {
+  const { clearSlot } = await import("./hotbar.ts");
+  const bag = BLOCKS.map(() => 0);
+  const slots = quickSlots(bag);
+  const clear = clearSlot(slots, slots.indexOf(WATER_BLOCK));
+  const refilled = bindSlot(quickSlots(bag, clear), WATER_BLOCK, 7);
+  assert.equal(buildBar(bag, WATER_BLOCK, refilled).visible[7], WATER_BLOCK);
+  assert.equal(bag[WATER_BLOCK], 0);
+  assert.equal(adjacentSlot(refilled, LAVA_BLOCK, 1), WATER_BLOCK);
+});

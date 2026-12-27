@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { gunzipSync } from "three/addons/libs/fflate.module.js";
 
+import { MARK_COLORS } from "./looks";
+import { raceMesh } from "./hd-parts";
 import { ROSTER } from "./roster";
 import { classMesh as presetNumber, fitBody, pigments } from "./hd-fit";
 import { dimsOf, type Soulful } from "./hero-body";
@@ -40,12 +42,9 @@ export function actorNumber(id: string) {
 
 export { presetNumber };
 
-// Uma aparência de exibição nunca é gravada sobre a alma do jogador.
-// Reutilizar a classe preserva as empunhaduras e as animações das habilidades.
-export function displaySoul<T extends Soulful>(soul: T, useClassModel: boolean): T {
-  if (!useClassModel || presetNumber(soul)) return soul;
-  const match = ROSTER.find((p) => p.cls === soul.cls);
-  return match ? { ...soul, ...match, look: { ...match.look } } : soul;
+// Compatibilidade com saves antigos: a classe jamais reescreve a raça.
+export function displaySoul<T extends Soulful>(soul: T, _useClassModel = true): T {
+  return soul;
 }
 
 // NHD2 inclui uma região de material por vértice após os pesos. Os cinco canais de posição e UV e a sequência de índices usam
@@ -232,7 +231,42 @@ export function hasHD(id: number) {
 
 // O consumidor só constrói a personagem quando malha e textura estão prontas.
 // Cancelar uma escolha não interrompe o pedido ainda usado por outra cena.
-export function prepareHD(id: number, ready: () => void, failed: (err: unknown) => void) {
+export function prepareHD(target: number | Soulful, ready: () => void, failed: (err: unknown) => void) {
+  if (typeof target === "number") return prepareOne(target, ready, failed);
+  const body = presetNumber(target), face = raceMesh(target);
+  if (body === face) return prepareOne(body, ready, failed);
+  // A primeira parte pronta não pode ser expulsa do cache se houver
+  // moradores entrando na mesma cena enquanto a segunda ainda baixa.
+  const waiting: Slot[] = [];
+  let done = false;
+  const finish = () => {
+    done = true;
+    for (const slot of waiting) slot.uses--;
+    waiting.length = 0;
+    trim();
+  };
+  const read = (id: number) => prepareOne(id, () => {
+    if (done) return;
+    const slot = pool.get(id)!;
+    slot.uses++;
+    waiting.push(slot);
+    if (waiting.length === 2) {
+      try { ready(); } finally { finish(); }
+    }
+  }, (err) => {
+    if (done) return;
+    finish();
+    failed(err);
+  });
+  const cancelA = read(body), cancelB = read(face);
+  return () => {
+    if (!done) finish();
+    cancelA();
+    cancelB();
+  };
+}
+
+function prepareOne(id: number, ready: () => void, failed: (err: unknown) => void) {
   if (!id || hasHD(id)) {
     ready();
     return () => {};
@@ -287,11 +321,18 @@ export type PreparedHD = {
 export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Color }; fade: { value: number } } }, spectral?: number, soul?: Soulful): PreparedHD {
   const slot = pool.get(id);
   if (!slot) throw Error("O modelo do personagem ainda não está pronto.");
-  pool.delete(id);
-  pool.set(id, slot);
-  slot.uses++;
+  const faceId = soul ? raceMesh(soul) : id;
+  const donor = pool.get(faceId);
+  if (!donor) throw Error("A anatomia da raça ainda não está pronta.");
   const { body: original, head, map } = slot.data;
-  const body = soul ? fitBody(original, id, soul) : original;
+  const body = soul ? fitBody(original, id, soul, donor.data.body) : original;
+  const paired = donor !== slot;
+  for (const key of paired ? [id, faceId] : [id]) {
+    const source = pool.get(key)!;
+    pool.delete(key);
+    pool.set(key, source);
+    source.uses++;
+  }
   const colors = pigments(id, soul);
   const material = new THREE.MeshStandardMaterial({
     map,
@@ -304,8 +345,23 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
     material.color.set(0x282333);
     material.emissive.set(spectral).multiplyScalar(0.28);
   }
-  const finish = prepareFinish(material, soul && dimsOf(soul));
+  const dims = soul && dimsOf(soul);
+  const finish = prepareFinish(material, dims);
+  const marked = !!soul?.look.mark;
+  material.customProgramCacheKey = () => "nascente-hd-" + Number(paired) + Number(marked);
   material.onBeforeCompile = (sh) => {
+    if (paired) {
+      sh.uniforms.hdAnatomy = { value: donor.data.map };
+      sh.uniforms.hdOriginalSkin = { value: Number(soul?.look.skin === ROSTER[faceId - 1].look.skin) };
+    }
+    if (marked && soul && dims) {
+      const { mark, markColor } = soul.look;
+      sh.uniforms.hdInk = { value: new THREE.Color(MARK_COLORS[markColor] ?? MARK_COLORS[0]) };
+      sh.uniforms.hdFace = { value: new THREE.Vector3(
+        dims.sole + dims.shin + dims.thigh + dims.headY + .11*dims.headR,
+        1/dims.headR, mark,
+      ) };
+    }
     Object.assign(sh.uniforms, finish);
     sh.uniforms.hdFlash = base.tint.flash;
     sh.uniforms.hdSkin = { value: colors.skin };
@@ -323,6 +379,8 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
       .replace(
         "#include <common>",
         `#include <common>
+        ${paired ? "uniform sampler2D hdAnatomy; uniform float hdOriginalSkin;" : ""}
+        ${marked ? "uniform vec3 hdInk, hdFace;" : ""}
         varying vec3 vFinish;
         varying vec4 vArmor;
         varying vec3 vHDPos;
@@ -343,7 +401,9 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
       )
       .replace(
         "#include <map_fragment>",
-        `#include <map_fragment>
+        `${paired ? `
+        if (vMapUv.x > 1.5) diffuseColor *= texture2D(hdAnatomy, vMapUv - vec2(2.,0.));
+        else diffuseColor *= texture2D(map, vMapUv);` : "#include <map_fragment>"}
         if(hdFade<0.999 && fract(dot(floor(gl_FragCoord.xy),vec2(.4375,.3125)))>hdFade) discard;
         float hdLuma = dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
         float hdSkinMask = smoothstep(.45,.92,vFinish.z);
@@ -351,11 +411,33 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
         bool hdFibre = vFinish.z > .095 && vFinish.z < .2;
         vec4 hdPigment = hdSkinMask>.5 ? hdSkin : hdEye ? hdEyes : hdFibre ? hdHair : hdDye;
         float tintStrength=hdPigment.a;
+        ${paired ? "if (vMapUv.x > 1.5 && hdSkinMask > .5) tintStrength *= 1. - hdOriginalSkin;" : ""}
         if(hdEye) tintStrength *= (1.-smoothstep(.29,.78,hdLuma));
         if(vFinish.y>.5) tintStrength *= .22;
         float targetLight = dot(hdPigment.rgb,vec3(.2126,.7152,.0722));
         vec3 painted = hdPigment.rgb * hdLuma / (.17 + .54*targetLight);
         diffuseColor.rgb=mix(diffuseColor.rgb,painted,tintStrength);
+        ${marked ? `
+        // Coordenadas em pose de repouso: cicatrizes acompanham o crânio,
+        // sem invadir a íris, as placas do capacete ou as costas.
+        vec2 pt = vec2(vHDPos.x,vHDPos.y-hdFace.x)*hdFace.y;
+        if (!hdEye && vHDPos.z > .033 && abs(pt.x)<.09 && abs(pt.y)<.09 && vFinish.x < .78) {
+          float band = 0.;
+          float diag = pt.x - pt.y*.41;
+          if (hdFace.z < 1.5) band = 1.-smoothstep(.001,.004,abs(diag-.036)+abs(pt.y)*.04);
+          else if (hdFace.z < 2.5) band = 1.-smoothstep(.019,.023,abs(pt.y+.006));
+          else if (hdFace.z < 3.5) band = 1.-smoothstep(.001,.004,
+            min(min(abs(diag+.028),abs(diag+.04)),abs(diag+.052)) + abs(pt.y)*.025);
+          else if (hdFace.z < 4.5) {
+            vec2 q = abs(vec2(abs(pt.x)-.044,pt.y+.039));
+            band = 1.-smoothstep(.001,.003,min(abs(q.x+.6*q.y-.011),q.x+max(0.,q.y-.024)));
+          } else if (hdFace.z < 5.5) {
+            vec2 q = pt*145.;
+            band = step(.68,hdHash(floor(q))) * step(.019,abs(pt.x))
+              * step(abs(pt.y+.026),.018)*(1.-smoothstep(.08,.25,length(fract(q)-.5)));
+          } else band = smoothstep(.002,.005,pt.x);
+          diffuseColor.rgb = mix(diffuseColor.rgb,hdInk*(.28+hdLuma),.80*band);
+        }` : ""}
         float forged = smoothstep(.08,.96,vArmor.a);
         // A luminância local mantém o relevo de cada rebite e bordado.
         vec3 enamel = vArmor.rgb/max(.01,vArmor.a) * (.075 + 1.34*hdLuma);
@@ -416,6 +498,7 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
       material.dispose();
       if (body !== original) body.dispose();
       slot.uses--;
+      if (paired) donor.uses--;
       trim();
     },
   };

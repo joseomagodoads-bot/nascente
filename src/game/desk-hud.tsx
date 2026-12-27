@@ -2,7 +2,8 @@ import { Apple, ChevronLeft, ChevronRight, Droplet, Heart, Mouse, Shield, Swords
 import type { NascenteEngine } from "@/game/engine";
 import "./play-hud.css";
 import { DESK_KEYS, BUILD_KEYS } from "@/game/desk-keys";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { countOf } from "@/game/gear";
 import { BlockIcon } from "@/game/block-icon";
 import { BLOCKS, LAVA_BLOCK, WATER_BLOCK, type HudSnap } from "@/game/content";
 
@@ -34,13 +35,11 @@ function MouseHint({ button, children }: { button: "left" | "right" | "wheel"; c
 
 function MouseGuide({ hud }: { hud: HudSnap }) {
   const liquid = hud.block === WATER_BLOCK || hud.block === LAVA_BLOCK;
-  const breaking = liquid ? "Recolher" : hud.atFeet ? "Segure para descer" : "Segure para cavar";
   const placing = liquid ? hud.facingLiquid ? "Encher balde" : "Despejar"
     : BLOCKS[hud.block].id === "sementes" ? "Plantar" : hud.atFeet ? "Subir um bloco" : "Colocar";
   return (
     <div className="nv-build-help" role="group" aria-label="Controles de construção">
-      <MouseHint button="left">{breaking}</MouseHint>
-      <MouseHint button="right">{placing}</MouseHint>
+      <MouseHint button="left">{liquid ? placing : "Clique para colocar · Segure para quebrar"}</MouseHint>
       <MouseHint button="wheel">Trocar bloco</MouseHint>
     </div>
   );
@@ -198,32 +197,69 @@ function SkillBar({ hud, engine, icons }: { hud: HudSnap; engine: NascenteEngine
   </div>;
 }
 
-export function BlockBar({ hud, engine, touch = false }: { hud: HudSnap; engine: NascenteEngine; touch?: boolean }) {
+export function BlockBar({ hud, engine, touch = false, onEmpty }: { hud: HudSnap; engine: NascenteEngine; touch?: boolean; onEmpty?: () => void }) {
   const { page, pages, visible } = hud.bar;
+  const swipe = useRef<{ id: number; x: number; y: number; index: number } | null>(null);
+  const consumed = useRef(false);
   const active = BLOCKS[hud.block];
   const qty = hud.bag[hud.block] || 0;
+  const canFill = countOf(engine.save, "balde") > 0;
+  const bucket = hud.block === WATER_BLOCK || hud.block === LAVA_BLOCK;
   return <section className={"nv-quick" + (touch ? " nv-quick-touch" : "")} aria-label="Materiais de construção">
     <div className="nv-bar-title">
       <div className="nv-selected-item" aria-live="polite">
         <strong>{active.name}</strong>
-        <span data-empty={!qty}>{qty ? "× " + qty : "Sem estoque"}</span>
+        <span data-empty={!qty && !(bucket && canFill)}>{qty ? "× " + qty : bucket ? canFill ? "Encher balde" : "Precisa de balde" : "Sem estoque"}</span>
       </div>
       {hud.precisionStep && <span className="is-steady"><Shield size={13}/> Passo seguro</span>}
-      {pages > 1 && <div className="nv-page">
+      {pages > 1 && (touch ? <button type="button" className="nv-turn-page"
+        aria-label={`Página ${page + 1} de ${pages}. Próximos materiais`}
+        onClick={() => engine.cycleBlocks(1,true)}>{page + 1} / {pages}<ChevronRight size={15}/></button> : <div className="nv-page">
         <button aria-label="Página anterior de blocos" title="Página anterior (PgUp)" type="button" onClick={() => engine.cycleBlocks(-1,true)}><ChevronLeft size={17}/></button>
         <span>{page+1}/{pages}</span>
         <button aria-label="Próxima página de blocos" title="Próxima página (PgDn)" type="button" onClick={() => engine.cycleBlocks(1,true)}><ChevronRight size={17}/></button>
-      </div>}
+      </div>)}
     </div>
-    <div className="nv-blocks">
+    <div className="nv-blocks"
+      onPointerDown={e => {
+        if (swipe.current) return;
+        consumed.current = false;
+        if (!touch || e.pointerType === "mouse") return;
+        const button = (e.target as Element).closest("button");
+        if (!button) return;
+        button.setPointerCapture(e.pointerId);
+        swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY, index: Number(button.dataset.position) };
+      }}
+      onPointerCancel={e => {
+        if (swipe.current?.id === e.pointerId) { swipe.current = null; consumed.current = true; }
+      }}
+      onPointerUp={e => {
+        const start = swipe.current;
+        if (!start || start.id !== e.pointerId) return;
+        swipe.current = null;
+        const dx = e.clientX - start.x;
+        // O segundo dedo não gera click quando o primeiro move o personagem.
+        consumed.current = true;
+        const dy = Math.abs(e.clientY - start.y);
+        if (Math.abs(dx) > 26 || dy > 26) {
+          if (pages > 1 && Math.abs(dx) > dy) engine.cycleBlocks(dx < 0 ? 1 : -1, true);
+          return;
+        }
+        const i = visible[start.index];
+        if (BLOCKS[i]) engine.selectBlock(i);
+        else onEmpty?.();
+      }}
+      onClickCapture={e => { if (consumed.current && e.detail) e.stopPropagation(); }}>
+
       {visible.map((i,n) => {
         const block = BLOCKS[i];
         const count = hud.bag[i] ?? 0;
-        return <button type="button" key={n} aria-pressed={i === hud.block} title={block?.name || "Escolha um bloco na mochila"}
-          aria-label={block ? block.name + ", " + count : "Espaço livre " + (n+1)}
-          disabled={!block} data-empty={!count} onClick={() => engine.selectBlock(i)}>
+        const filling = canFill && !count && (i === WATER_BLOCK || i === LAVA_BLOCK);
+        return <button type="button" key={n} data-position={n} aria-pressed={i === hud.block} title={block?.name || "Escolha um bloco na mochila"}
+          aria-label={block ? block.name + (filling ? " · Coletar" : ", " + count) : "Espaço livre " + (n+1)}
+          disabled={!block && !onEmpty} data-empty={!count && !filling} onClick={() => block ? engine.selectBlock(i) : onEmpty?.()}>
           {!touch && <kbd>{n+1}</kbd>}
-          {block && <><BlockIcon block={i} className="nv-cube"/><b>{count}</b></>}
+          {block && <><BlockIcon block={i} className="nv-cube"/>{!filling && <b>{count}</b>}</>}
         </button>;
       })}
     </div>

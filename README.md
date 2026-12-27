@@ -1,6 +1,6 @@
 # Nascente — Paths of Valdória
 
-## V2.3 · Three seals and ten lairs
+## V2.4 · Three seals and ten lairs
 
 Ask Elsa in the castle, Ivo at the bastion and Sira at the sanctuary for clues. Follow the architecture to each hidden room. Press **V** or tap **Examinar relicário**. Each seal grants supplies once per world. All three grant four solar lanterns.
 
@@ -8,31 +8,29 @@ Use **Caçadas** at the campfire to fight a regional boss. Move sideways after t
 
 The five open arenas have a radius of 22 blocks. The bastion and sanctuary have radii of 16 and 18 blocks. Secret lairs reach 24. Fog marks the edge and the **Sair** button leaves a hunt. Existing saves keep their world version. Terrain around the arenas changes and previously placed blocks in the expanded lair protection zone can be reclaimed.
 
-## Combat gallery
-
-Open **Testar modelos 3D** to inspect the same models and animations used in the world. Drag to rotate.
-
-- **Heróis** shows all 30 class poses, grips and accessories. Choose **Golpes** to try a combo.
-- **Chefes** opens at `?modelos=1&aba=chefes`. Use **Ocultar efeitos** to inspect the moving parts and **Mostrar efeitos** to check blade trails, electrical arcs and fire at the jaws.
-- **Criaturas** opens at `?modelos=1&aba=criaturas`. Pick one of 68 species and press **Atacar** repeatedly to cycle through its attacks.
-
-Boss bodies have separate geometry for moving components such as feathers, tails, cloth, blades and armor. Run `node scripts/test-chefes.mjs` to validate mesh layers, skin weights, effects and resource disposal. The test samples each animation at 33 positions. Use the WebGL 2 gallery for visual checks of textures and lighting.
-
 ## The 17 bosses
 
-Choose **Testar modelos 3D → Chefes** to rotate, zoom in and preview attacks without changing a save. The same articulated bodies appear in the seven biome lairs, three secret lairs and seven camp hunts. Seraphel wears a mask in phase one and a veil in phase two.
+Seven biome bosses and three hidden bosses live in the world. Choose **Caçadas → Chefe** by the campfire for seven additional hunt bosses. Seraphel wears a mask in phase one and a veil in phase two.
+
+Boss bodies have separate geometry for moving components such as feathers, tails, cloth, blades and armor. Run `node scripts/test-chefes.mjs` to validate mesh layers, skin weights, effects and resource disposal.
 
 **[Download the game ZIP](https://github.com/joseomagodoads-bot/nascente/archive/refs/heads/main.zip)**. Extract it before opening `Nascente.html`. Keep the `offline` folder beside the file. To build one portable HTML instead, run `npm run offline`.
 
-## V2.2.2 · Mouse building and buckets
+## Building by touch or mouse
 
-Click the mouse wheel to toggle first-person building. Scroll to choose a solid block, such as **Terra**. Left click once to break one block. Hold the left mouse button or **X** to keep digging until you release it. The crosshair shows the material and progress for the current block. Right click places a block against the selected face. Look down at your feet and hold left to dig straight down or hold right to jump and build a tower one block at a time. Hold the wheel to free the cursor for the inventory and item bar. Click the scene to resume aiming.
+Leave the protected camp area, tap the hammer or press **B**, then choose a block from the bar. Tap the exact face where you want to place it. On desktop, aim at the face and click. Hold your finger or the left mouse button down to dig through successive blocks. Each block has its own progress bar. Release to stop. Dragging before mining begins turns the camera.
 
-On touchscreens tap **Construir**, then choose a solid block. Use **Cavar** and **Colocar** to dig and place at the crosshair. Hold **Cavar** to keep digging. Tap **Mais** for more actions. Use **Cavar ↓** to dig straight down or **Subir ↑** to jump and place a block under your feet. Hold to repeat. The **Y** value beside the biome shows your elevation.
+Look down at the block supporting your feet. Hold to dig down or tap once with a solid block selected to jump and build under your feet. Clear space above your head first. Walk over fallen blocks, logs and ores to collect them. Overflow goes into the saddlebags. If those fill up, the remaining items stay on the ground across saves.
 
-Walk over dropped blocks, logs and ores to collect them once they land. Overflow goes into the saddlebags. If those are full too, the remaining items stay on the ground across saves.
+Craft a bucket at the workbench with three iron bars. Select **Água** or **Lava**, then tap or click a source to fill one empty bucket. Tap or click a dry face to pour and recover the bucket. Water recipes also return the empty bucket.
 
-Craft an iron bucket at the workbench with three iron bars. Scroll to **Água**. Right click water to fill one empty bucket and right click a dry spot to pour. Pouring water or using it in a recipe returns the bucket. Water carried over from earlier saves counts as filled buckets.
+## Inventory and equipment
+
+Open **Mochila** from the top of the screen or press **E** or **I**. Tap or click a block, then one of the **nine slots along the bottom**. You can also drag blocks on desktop. Select a shortcut and then another position to move it, or use **Retirar** to clear it. Shortcuts use the stack in your pack.
+
+Under **Arma e armadura**, the six slots hold a weapon, helmet, chest piece, greaves, boots and either a shield or an amulet. Select an item and tap its matching slot or **Equipar**. Select a worn item and choose **Tirar** to remove it. Class restrictions apply to weapons and shields. The pack holds 48 weapons and up to 400 units per material stack, with 24 overflow stacks in the saddlebags. Incompatible equipment returns to your pack when you change class.
+
+Tap or click a nearby workbench or furnace in build mode to open **Fabricar**. Check the recipe for the required station and materials. After crafting a piece, return to **Mochila** to equip it.
 
 ## V2.2 · Building and the Golden Threshold
 
@@ -44,13 +42,13 @@ Craft a furnace with eight stone and one wood, place it on open ground and use *
 
 The last cave layer opens onto a golden reflection of the landscape. There is no floor under the openings. Falling through kills the hero.
 
-## All 30 classes in HD
+## Character creation · 30 classes and 20 races
 
-Open **Testar modelos 3D** to rotate the 30 heroes, Lia and the Celestial without starting or changing a game. For custom saves, **Continuar em HD** uses a class preset for display only. Uncheck **Usar visual HD da classe** to see your custom appearance.
+Choose **Classe**, then **Raça**. Each class suggests an initial appearance. Once you choose a race, switching classes preserves that choice. Try the Death Knight with two races. The head and proportions follow the race, while the weapon and attacks stay with the class.
 
-The 30 cast presets and 11 residents are built directly from their articulated 3D meshes. The game waits for geometry and texture data before creating each character. Entering the world reuses the same resource with an independent skeleton. Open **Elenco** and look for **Modelo HD**. The offline edition includes all 42 cast models, plus the 18 boss models. Selecting a class equips the associated HD model and race unless you opt to keep your current custom appearance. Height, build, frame and color changes keep the HD mesh. A different race, haircut, beard, mark, helmet or cape switches to the basic model. Select **Restaurar modelo HD e raça da classe** in **Aparência** to restore it. Run `node scripts/modelos.mjs` to export the animated GLBs with textures and equipment.
+All 600 combinations use modular 3D parts. The creator and the world use the same HD combination. Your hero appears once the mesh and texture are ready. Use **Tentar novamente** if loading fails. In **Aparência**, adjust body shape, height, build, markings and colors. Haircuts and beards are part of each base head. Drag to rotate and use **Ver rosto** to zoom in.
 
-An open-world 3D action RPG that runs in the browser, on phones and computers. You are born with a random race, class, face and gifts, wake up next to a campfire, and walk into a world that never ends.
+The offline edition includes 42 base models covering the 30 classes, 11 residents and the Celestial, plus 18 boss models.
 
 [Português](README.pt-BR.md)
 
@@ -62,11 +60,11 @@ Open the extracted `Nascente.html` in Chrome or Edge with WebGL 2 enabled. No se
 
 Open **Configurações → Som → Testar som**. Each press cycles through sword, pickaxe and portal cues. The first tap or key press enables browser audio. The title screen and pause menu share effects, ambience and music levels, saved on this device.
 
-Three.js animates the cast meshes and generates the terrain, monsters and custom characters at runtime. Open **Entrar no mundo → Elenco** to try the 30 presets, then drag to rotate, toggle the face view or try **Classe → Golpes**. Saved heroes matching a preset and the 11 residents use the new geometry automatically.
+Three.js animates characters and generates terrain and monsters at runtime.
 
 Run `npm run offline` to embed the original textures. To reproduce the compact download on Node.js 24, run `npm install --no-save --package-lock=false sharp fzstd@0.1.1` and then `npm run offline -- --compact --parts`. This re-encodes JPEGs at the same resolution and packs the meshes together with lossless Zstandard compression. Both versions include all animations and work offline.
 
-Run `node scripts/modelos.mjs` to export the 41 characters as GLB files in `Personagens/`. The export covers the heroes and residents. The Celestial is included in the game. The game adds surface patterns, physics and combat effects at runtime. Run `node scripts/test-elenco.mjs` to simulate delayed image decoding, cancellation, failure and retry, and verify that no procedural body is built for the cast. Use `node scripts/modelos.mjs --check --all` to validate every race and class pairing plus all 11 residents.
+Run `node scripts/modelos.mjs` to export the 41 characters as GLB files in `Personagens/`. The export covers the heroes and residents. The Celestial is included in the game. The game adds surface patterns, physics and combat effects at runtime. Run `node scripts/test-elenco.mjs` to simulate delayed image decoding, cancellation, failure and retry, and check how class and race parts fit together. Use `node scripts/modelos.mjs --check --all` to validate every race and class pairing plus all 11 residents.
 
 > **Single player.** Worlds are stored in the current browser profile, not in GitHub. Keep the HTML in the same location. Different file paths, browsers and the Windows app may use separate saves. Back up browser data before migrating. Clearing site data can erase worlds.
 
@@ -160,8 +158,8 @@ The installer is written to `desktop/saida/`. On Linux this step needs Wine.
 |---|---|
 | `W` `A` `S` `D` | Move |
 | Mouse | Look around |
-| Left click | Tap to attack; hold for 0.38 seconds and release for a heavy attack |
-| Right click or `R` | Lock on to a target |
+| Left click | In combat, tap to attack or hold for 0.38 seconds and release for a heavy attack |
+| Right click or `R` | Lock on to a target in combat |
 | `Shift` | Dodge (hold to run) |
 | `Space` | Jump (hold to swim up) |
 | `C` | Dive in water, or open crafting near a station or with a land claim |
@@ -178,28 +176,23 @@ The installer is written to `desktop/saida/`. On Linux this step needs Wine.
 | `H` | Show or hide controls for the current mode |
 | Mouse wheel | Select a material in build mode or zoom in combat |
 
-Building starts in first person. Press `F` to switch cameras and hold `Shift` to stop at ledges while walking. Aim at a face and hold left click to dig or right click to place blocks. With a solid block selected, look straight down and hold right click to jump and build under your feet. You can also hold `J` to dig straight down or `R` to build straight up.
+Building starts in first person. Press `F` to switch cameras. Hold `Shift` to stop at ledges while walking. Click to place a block or hold the left button to dig. Holding the right button repeats placement, including under your feet when looking down.
 
-Scroll or press `1` to `9` to select a material. Use Page Up and Page Down to switch pages. Hold `Ctrl` and click the wheel to select the block at the crosshair if you have it. Select a material in the inventory to pin it to the first page. Pins persist when stacks run out.
-
-The bar includes water and lava even when you have none. Each collection requires an empty bucket. Select water with `U` or lava with `L`, then right click a source to fill the bucket. Right click a dry spot to pour.
-
-Select an item in the inventory to equip it. All classes can wear four armor pieces and an amulet. Your class determines the weapons you can wield and whether a shield can replace your amulet. Changing class returns incompatible equipment to the inventory. The pack holds 48 weapons and up to 400 units per material stack, with another 24 overflow stacks.
+Scroll or press `1` to `9` to select a material. Use Page Up and Page Down to switch pages. Hold `Ctrl` and click the wheel to select a block you already carry. Press `U` for water or `L` for lava.
 
 ### Touch
 
 | Input | Action |
 |---|---|
 | Stick, halfway / all the way | Walk / run |
-| Double tap on the stick | Dodge |
+| Double tap on the stick | Dodge in combat or toggle safe walking near edges in build mode |
 | Hold the dodge button | Sprint |
 | Drag anywhere on the screen | Turn the camera |
 | Orange button | Tap to attack, hold and release to charge, or hold to harvest a resource |
 | Crosshair button | Lock on, or center the camera |
 | Hammer button | Build mode |
-| Camera button | Switch views while building |
-| **Copiar** | Select the block at the crosshair if you carry it |
-| Hold **Borda** | Stop at the edge while walking |
+| Tap a face in build mode | Place the selected block |
+| Hold a block in build mode | Break blocks continuously until you release |
 
 Sensitivity, inverted look, control type and graphics quality are in the menu.
 

@@ -1,18 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Dices, Play, Swords, ScanFace, Scan, Check } from "lucide-react";
+import { ChevronLeft, ChevronRight, Dices, Play, Swords, ScanFace, Scan } from "lucide-react";
 import { CLASSES, classById, domsOf, type ClassDef } from "@/game/classes";
 import { rollSoul, type Soul } from "@/game/content";
-import { BEARDS, BULKS, CAPES, DYES, FRAMES, HAIR_STYLES, HEADS, MANE_STYLES, MARKS, MARK_COLORS, TALLS, fitLook, lookSizes, rollLook, type Look } from "@/game/looks";
+import { BULKS, CAPES, DYES, FRAMES, MARKS, MARK_COLORS, TALLS, fitLook, lookSizes, rollLook, type Look } from "@/game/looks";
 import { RACES, raceById } from "@/game/races";
 import { ROSTER } from "@/game/roster";
-import { presetNumber } from "./hd-model";
+import { selectClass, selectRace } from "./identity";
 import { Stage } from "@/game/stage";
 
-type Tab = "elenco" | "raca" | "classe" | "visual";
+type Tab = "raca" | "classe" | "visual";
 const TABS: { id: Tab; name: string }[] = [
-  { id: "elenco", name: "Elenco" },
-  { id: "raca", name: "Raça" },
   { id: "classe", name: "Classe" },
+  { id: "raca", name: "Raça" },
   { id: "visual", name: "Aparência" },
 ];
 const ROLES: ClassDef["role"][] = ["Linha de frente", "Lâmina", "Distância", "Magia", "Apoio"];
@@ -23,9 +22,10 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stage = useRef<Stage | null>(null);
   const [soul, setSoul] = useState<Soul>(() => from ?? { ...rollSoul(), ...ROSTER[0], look: { ...ROSTER[0].look } });
-  const [tab, setTab] = useState<Tab>(from ? "classe" : "elenco");
+  const [tab, setTab] = useState<Tab>("classe");
   const [portrait, setPortrait] = useState(false);
-  const [keepCustom, setKeepCustom] = useState(false);
+  const [raceChosen, setRaceChosen] = useState(!!from);
+  const [customized, setCustomized] = useState(!!from);
   function focusHead(on: boolean) {
     setPortrait(on);
     stage.current?.face(on);
@@ -50,16 +50,19 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
   }, []);
   useEffect(() => stage.current?.set(soul, setDetail), [soul]);
 
-  const blocked = fail || detail === "loading" || detail === "failed";
-  function put(next: Partial<Soul>) {
-    setSoul((s) => ({ ...s, ...next }));
+  const blocked = fail || detail !== "ready";
+  function update(next: Soul) {
+    if (next === soul) return;
+    setDetail("loading");
+    setSoul(next);
   }
   function chooseClass(id: Soul["cls"]) {
-    const preset = ROSTER.find(p => p.cls === id);
-    if (preset && (!keepCustom || presetNumber(soul))) {
-      put({ ...preset, look: { ...preset.look } });
-      setKeepCustom(false);
-    } else put({ cls: id });
+    if (soul.cls !== id) update(selectClass(soul, id, raceChosen || customized, customized));
+    focusHead(false);
+  }
+  function chooseRace(id: Soul["race"]) {
+    setRaceChosen(true);
+    update(selectRace(soul, id, customized));
     focusHead(false);
   }
   function open(next: Tab) {
@@ -71,14 +74,13 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
     <main className="game-lock nv-birth absolute inset-0 flex flex-col bg-bg landscape:flex-row">
       <div className="relative min-h-0 flex-[1.05] landscape:flex-1">
         <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none" />
-        {fail && <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-muted">Este aparelho não abriu o 3D.</p>}
+        {fail && <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-muted">Não foi possível iniciar o 3D. Abra o jogo em um navegador com WebGL 2.</p>}
         <header className="safe-t pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 px-4">
           <div>
             <h1 className="font-display text-2xl leading-tight text-fg">{race.name}</h1>
             <p className="text-sm text-accent">{cls.name}</p>
-            {!fail && detail === "base" && <p className="mt-1 text-xs text-accent">Edição livre · modelo básico</p>}
-            {!fail && detail !== "base" && <p role="status" className="mt-1 text-xs font-medium text-accent">
-              {detail === "ready" ? "Modelo HD" : detail === "loading" ? "Carregando modelo HD…" : "Falha ao carregar o personagem."}
+            {!fail && detail !== "ready" && <p role="status" className="mt-1 text-xs font-medium text-accent">
+              {detail === "loading" ? "Preparando personagem…" : "Falha ao carregar o personagem."}
             </p>}
             {note && <p className="mt-1 max-w-56 text-xs leading-snug text-muted">{note}</p>}
           </div>
@@ -86,7 +88,7 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
             Voltar
           </button>
         </header>
-        {!fail && (detail === "loading" || detail === "failed") && (
+        {!fail && detail !== "ready" && (
           <div className="absolute inset-0 grid place-items-center pointer-events-none">
             {detail === "loading" ? <span aria-hidden="true" className="size-8 rounded-full border-2 border-line border-t-accent motion-safe:animate-spin" /> :
               <button type="button" className="pointer-events-auto rounded-full border border-accent px-5 py-3 text-accent" onClick={() => stage.current?.set(soul, setDetail)}>Tentar novamente</button>}
@@ -100,15 +102,15 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
         <button
           type="button"
           onClick={() => {
-            const next = ROSTER[Math.floor(Math.random() * ROSTER.length)];
-            const rolled = rollSoul();
-            setSoul(tab === "elenco" || tab === "classe" ? { ...rolled, ...next, look: { ...next.look } } : rolled);
+            setRaceChosen(true);
+            setCustomized(true);
+            update(rollSoul());
             focusHead(false);
           }}
           className="absolute right-3 bottom-3 flex size-12 items-center justify-center gap-2 rounded-full border border-line bg-bg/85 text-sm font-medium text-fg active:scale-95 lg:w-auto lg:px-4"
         >
           <Dices className="size-5 text-accent" />
-          <span className="sr-only lg:not-sr-only">{tab === "elenco" || tab === "classe" ? "Sortear elenco" : "Sortear"}</span>
+          <span className="sr-only lg:not-sr-only">Sortear personagem</span>
         </button>
       </div>
 
@@ -128,30 +130,9 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
           ))}
         </div>
         <div key={tab} className="sheet-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          {tab === "elenco" && (
-            <>
-              <p className="mb-2 text-sm text-muted">Escolha um dos 30 modelos HD ou personalize um herói nas outras abas.</p>
-              <div className="flex flex-col">
-                {ROSTER.map((preset, index) => {
-                  const selected = presetNumber(soul) === index + 1;
-                  return <button type="button" key={preset.cls} aria-pressed={selected}
-                    onClick={() => { setKeepCustom(false); put({ ...preset, look: { ...preset.look } }); focusHead(false); }}
-                    className={`flex min-h-14 items-center gap-3 border-b border-line px-2 text-left hover:bg-white/5 ${selected ? "bg-accent/10" : ""}`}>
-                    <span className="font-mono text-xs text-accent">{String(index + 1).padStart(2, "0")}</span>
-                    <span className="flex-1">
-                      <span className="block text-base font-medium leading-5">{classById(preset.cls).name}</span>
-                      <span className="block text-xs text-muted">{raceById(preset.race).name}</span>
-                    </span>
-                    {selected ? <Check className="size-5 text-accent" /> : <ChevronRight className="size-4 text-muted" />}
-                  </button>;
-                })}
-              </div>
-            </>
-          )}
           {tab === "raca" && (
             <>
-              <p className="mb-2 text-sm text-muted">Cada modelo HD tem uma raça de origem. Escolher outra raça ativa a edição livre com o modelo básico.</p>
-              <Chips items={RACES} value={soul.race} onPick={(id) => put({ race: id, look: fitLook(soul.look, id) })} />
+              <Picker label="Raça" items={RACES} value={soul.race} onPick={chooseRace} />
               <p className="mt-3 text-sm leading-snug text-muted">{race.blurb}</p>
               <p className="mt-2 text-sm leading-snug text-fg">
                 <b className="text-accent">{race.trait.name}.</b> {race.trait.text}
@@ -169,36 +150,20 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
           )}
           {tab === "classe" && (
             <>
-              {detail === "base" ? <>
-                <label className="flex min-h-11 items-center gap-2 text-sm text-fg">
-                  <input type="checkbox" checked={keepCustom} onChange={e => setKeepCustom(e.currentTarget.checked)} />
-                  Manter raça e edição livre ao trocar de classe
-                </label>
-                <button type="button" className="mb-3 rounded-full border border-accent px-4 py-2 text-sm text-accent" onClick={() => {
-                  const preset = ROSTER.find(p => p.cls === soul.cls)!;
-                  put({ ...preset, look: { ...preset.look } });
-                  setKeepCustom(false);
-                  focusHead(false);
-                }}>Usar modelo HD e raça da classe</button>
-              </> :
-                <p className="mb-2 text-sm text-muted">Cada classe do elenco usa sua própria raça e aparência. Você pode personalizar depois.</p>}
-              <Chips items={ORDERED} value={soul.cls} onPick={chooseClass} />
+              <Picker label="Classe" items={ORDERED} value={soul.cls} onPick={chooseClass} />
               <Kit key={cls.id} soul={soul} onPlay={(i) => { focusHead(false); if (i < 0) stage.current?.combo(); else stage.current?.play(i); }} />
             </>
           )}
           {tab === "visual" && <>
-            <p className="mb-2 text-sm text-muted">Altura, porte, corpo e cores mantêm o modelo HD. Outros cortes de cabelo, barbas, marcas, capacetes ou capas usam o modelo básico.</p>
-            <button className="mb-2 min-h-11 w-full rounded-lg border border-accent px-3 text-sm text-accent" type="button" onClick={() => {
-              const preset = ROSTER.find(p => p.cls === soul.cls)!;
-              put({ ...preset, look: { ...preset.look } });
-              setKeepCustom(false);
-              focusHead(false);
-            }}>Restaurar modelo HD e raça da classe</button>
-            <Looks soul={soul} onLook={(look) => put({ look })} onFace={focusHead} /></>}
+            <Looks soul={soul} onLook={(look) => {
+              setCustomized(true);
+              update({ ...soul, look });
+            }} onFace={focusHead} />
+          </>}
         </div>
         <div className="safe-b shrink-0 border-t border-line px-4 pt-3">
           <button type="button" disabled={blocked} onClick={() => onBorn(soul)} className="disabled:opacity-50 mb-3 h-14 w-full rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.99]">
-            {detail === "loading" ? "Preparando…" : from ? "Continuar" : "Nascer"}
+            {fail || detail === "failed" ? "3D indisponível" : detail === "loading" ? "Preparando…" : from ? "Continuar" : "Nascer"}
           </button>
         </div>
       </section>
@@ -206,28 +171,18 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
   );
 }
 
-function Chips<T extends string>({ items, value, onPick }: { items: { id: T; name: string }[]; value: T; onPick: (id: T) => void }) {
-  const row = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = row.current;
-    const on = el?.querySelector<HTMLElement>("[aria-pressed=true]");
-    if (el && on) el.scrollTo({ left: on.offsetLeft - el.clientWidth / 2 + on.clientWidth / 2, behavior: "smooth" });
-  }, [value]);
-  return (
-    <div ref={row} className="sheet-scroll relative -mx-4 grid snap-x auto-cols-max grid-flow-col grid-rows-2 gap-1.5 overflow-x-auto px-4 pb-1">
-      {items.map((r) => (
-        <button
-          key={r.id}
-          type="button"
-          aria-pressed={value === r.id}
-          onClick={() => onPick(r.id)}
-          className={`h-11 rounded-full border px-3.5 text-sm ${value === r.id ? "border-accent bg-accent font-semibold text-bg" : "border-line text-fg"}`}
-        >
-          {r.name}
-        </button>
-      ))}
-    </div>
-  );
+function Picker<T extends string>({ label, items, value, onPick }: {
+  label: string; items: { id: T; name: string }[]; value: T; onPick: (id: T) => void;
+}) {
+  const index = items.findIndex(item => item.id === value);
+  const cycle = (n: number) => onPick(items[(index + n + items.length) % items.length].id);
+  return <div className="nv-select-hero">
+    <button type="button" aria-label={label + " anterior"} onClick={() => cycle(-1)}><ChevronLeft size={18}/></button>
+    <select aria-label={label} value={value} onChange={e => onPick(e.currentTarget.value as T)}>
+      {items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </select>
+    <button type="button" aria-label={label + " seguinte"} onClick={() => cycle(1)}><ChevronRight size={18}/></button>
+  </div>;
 }
 
 /** Barra em torno de 1: metade é o valor comum. */
@@ -325,10 +280,7 @@ function Looks({ soul, onLook, onFace }: { soul: Soul; onLook: (l: Look) => void
   };
   const mane = { hair: "Cabelo", leaf: "Folhagem", feather: "Penacho", fin: "Crista", spikes: "Espinhos", none: "" }[b.mane];
   const words: [keyof Look, string, readonly string[], boolean][] = [
-    ["hair", mane, b.mane === "hair" ? HAIR_STYLES : MANE_STYLES, true],
-    ["beard", "Barba", BEARDS, true],
     ["mark", "Marca", MARKS, true],
-    ["head", "Cabeça", HEADS, true],
     ["frame", "Corpo", FRAMES, false],
     ["tall", "Altura", TALLS, false],
     ["bulk", "Porte", BULKS, false],
@@ -337,7 +289,7 @@ function Looks({ soul, onLook, onFace }: { soul: Soul; onLook: (l: Look) => void
   ];
   const colors: [keyof Look, string, number[], boolean][] = [
     ["skin", "Pele", b.skins, false],
-    ["hairColor", `Cor: ${mane.toLowerCase()}`, b.hairs, true],
+    ["hairColor", mane, b.hairs, true],
     ["eyes", "Olhos", b.eyes, true],
     ["markColor", "Cor da marca", MARK_COLORS, true],
   ];
@@ -348,14 +300,12 @@ function Looks({ soul, onLook, onFace }: { soul: Soul; onLook: (l: Look) => void
         onClick={() => {
           onFace(false);
           const rolled = rollLook(soul.race);
-          if (presetNumber(soul)) {
-            const { tall, bulk, frame, skin, eyes, hairColor, dye } = rolled;
-            onLook({ ...look, tall, bulk, frame, skin, eyes, hairColor, dye });
-          } else onLook(rolled);
+          const { tall, bulk, frame, skin, eyes, hairColor, dye, mark, markColor, cape } = rolled;
+          onLook({ ...look, tall, bulk, frame, skin, eyes, hairColor, dye, mark, markColor, cape });
         }}
         className="mb-1 flex h-11 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg active:scale-[0.99]"
       >
-        <Dices className="size-4 text-accent" /> {presetNumber(soul) ? "Sortear aparência em HD" : "Sortear só a aparência"}
+        <Dices className="size-4 text-accent" /> Sortear aparência
       </button>
       {colors
         .filter(([k]) => n[k] > 1 && (k !== "markColor" || look.mark > 0))

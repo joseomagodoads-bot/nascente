@@ -1,4 +1,5 @@
 import { HeroFocus } from "./hero-focus";
+import { raceMesh } from "./hd-parts";
 import { presetNumber, acquireHD, type PreparedHD } from "./hd-model";
 import { DISPLAY, present, type DisplayPose } from "./hero-reference";
 import { shadeCharacter } from "./character-shade";
@@ -141,7 +142,7 @@ function take(s: Soulful, d: Dims, rest: Parameters<typeof buildBody>[2], cast: 
   const key = `${cast ? "gear" : "custom"}|${s.race}|${s.cls}|${Object.values(s.look).join()}`;
   let hit = cache.get(key);
   if (!hit) {
-    hit = { body: cast ? buildAccessories(s, d, rest) : shadeCharacter(buildBody(s, d, rest)), weapon: buildWeapon(classById(s.cls)), uses: 0 };
+    hit = { body: cast ? buildAccessories(s, d, rest, raceMesh(s) === 1) : shadeCharacter(buildBody(s, d, rest)), weapon: buildWeapon(classById(s.cls)), uses: 0 };
     cache.set(key, hit);
   }
   hit.uses++;
@@ -228,7 +229,7 @@ export class Hero {
   private prone = 0;
   private swam = false;
 
-  constructor(readonly soul: Soulful, o: { shadow?: boolean; ghost?: number; model?: PreparedHD } = {}) {
+  constructor(readonly soul: Soulful, o: { shadow?: boolean; ghost?: number; model?: PreparedHD; summoned?: boolean } = {}) {
     const cls = classById(soul.cls);
     this.dims = dimsOf(soul);
     this.height = heightOf(soul);
@@ -238,9 +239,11 @@ export class Hero {
     const preset = presetNumber(soul);
     this.material = makeHeroMaterial();
     this.steel = makeHeroMaterial();
-    // O elenco nasce da própria malha articulada. O gerador de anatomia
-    // só é chamado para uma combinação que o jogador personalizou.
-    const model = o.model ?? (preset ? acquireHD(preset, this.material, o.ghost, soul) : undefined);
+    // O jogador, inclusive uma alma antiga personalizada, só entra após
+    // a composição HD. A escultura sem textura serve para invocações
+    // independentes e simulações sem navegador, nunca para troca de raça.
+    const model = o.model ?? (o.summoned || typeof window === "undefined"
+      ? undefined : acquireHD(preset, this.material, o.ghost, soul));
     this.releaseHD = model?.release;
     const got = take(soul, this.dims, rest, !!model);
     this.key = got.key;
@@ -283,7 +286,7 @@ export class Hero {
     this.spin.add(this.frame);
     this.group.add(this.spin);
     this.group.scale.setScalar(this.height);
-    const wingScale = model && (preset === 18 || preset === 25) ? 1 : 1.4;
+    const wingScale = model ? 1 : 1.4;
     bones.wingL.scale.setScalar(wingScale);
     bones.wingR.scale.setScalar(wingScale);
 

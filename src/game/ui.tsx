@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import {
   Apple,
-  Camera,
-  Footprints,
-  Copy,
   Anvil,
   ArrowUp,
   Axe,
@@ -29,7 +26,6 @@ import {
   Ghost,
   Heart,
   Magnet,
-  Ellipsis,
   Minus,
   PawPrint,
   Send,
@@ -76,17 +72,13 @@ import {
 } from "lucide-react";
 import {
   BIOMES,
-  BLOCKS,
-  LAVA_BLOCK,
-  WATER_BLOCK,
   type HudSnap,
   type Soul,
   SKILL_MUL,
   skillRankIndex,
 } from "@/game/content";
 import { BagPanel } from "@/game/bag-ui";
-import { CastViewer } from "./cast-viewer";
-import { displaySoul, prepareHD, presetNumber } from "./hd-model";
+import { prepareHD } from "./hd-model";
 import { Birth } from "@/game/birth";
 import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
@@ -108,7 +100,7 @@ import { WorldMap } from "@/game/worldmap";
 import { hunts, regions, MONSTERS as huntList } from "./hunts/rules";
 import type { Mode } from "./hunts/encounters";
 
-type Phase = "gate" | "models" | "birth" | "choose" | "world";
+type Phase = "gate" | "birth" | "choose" | "world";
 
 /** Painéis que pausam o jogo e soltam o mouse. */
 type Panel = "none" | "visit" | "menu" | "map" | "mochila" | "fabricar";
@@ -120,18 +112,16 @@ export function NascenteApp() {
   const [error, setError] = useState("");
   const [seed, setSeed] = useState("");
   const [same, setSame] = useState(false);
-  const [classModel, setClassModel] = useState(false);
   const saveRef = useRef<Save | null>(null);
   const existing = shelf?.save;
   useEffect(() => {
     if (phase !== "gate" || !shelf) return;
-    const saved = existing && presetNumber(displaySoul(existing.soul,true));
+    const saved = existing?.soul;
     // O modelo inicial fica pronto durante a permanência na tela de entrada.
     return prepareHD(saved || 1, () => {}, () => {});
   }, [phase, existing, shelf]);
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("modelos") === "1") setPhase("models");
     try {
       gameAudio.mix(loadPrefs());
       setShelf(worldShelf());
@@ -167,8 +157,7 @@ export function NascenteApp() {
     };
   }, [phase]);
 
-  function enter(save: Save, useClassModel = false) {
-    setClassModel(useClassModel);
+  function enter(save: Save) {
     saveRef.current = save;
     setPhase("world");
   }
@@ -210,14 +199,11 @@ export function NascenteApp() {
               seed={seed}
               onSeed={setSeed}
               onRestore={activate}
-              onModels={() => setPhase("models")}
-              onContinue={(useHD) => existing && (existing.unborn ? setPhase("choose") : enter(existing, useHD))}
+              onContinue={() => existing && (existing.unborn ? setPhase("choose") : enter(existing))}
               onBorn={(keep) => { setError(""); setSame(keep); setPhase("birth"); }}
             />
           ) : !error && <p className="p-6 text-muted">Abrindo o mundo…</p>}
         </>
-      ) : phase === "models" ? (
-        <CastViewer onBack={() => setPhase("gate")} />
       ) : phase === "birth" ? (
         <Birth note={same ? "Nova alma na semente " + existing?.seed : "Semente " + parseSeed(seed)} onBorn={born} onBack={() => setPhase("gate")} />
       ) : phase === "choose" && existing ? (
@@ -228,7 +214,7 @@ export function NascenteApp() {
           onBack={() => setPhase("gate")}
         />
       ) : (
-        <World save={saveRef.current!} useClassModel={classModel} onWorlds={() => {
+        <World save={saveRef.current!} onWorlds={() => {
           setShelf(worldShelf());
           setSeed(randomSeed());
           setError("");
@@ -239,7 +225,7 @@ export function NascenteApp() {
   );
 }
 
-function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: boolean; onWorlds: () => void }) {
+function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<HTMLCanvasElement>(null);
@@ -294,13 +280,14 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
     const floats = floatRef.current;
     const map = mapRef.current;
     if (!canvas || !floats || !map) return;
-    const visual = displaySoul(save.soul, useClassModel);
+    const visual = save.soul;
     let live: NascenteEngine | undefined;
     const start = () => {
       try {
         const engine = new NascenteEngine(canvas, floats, map, save, setHud, visual);
         live = engine;
         engineRef.current = engine;
+        engine.onCraft = () => openPanel("fabricar");
         engine.mouseControls = deskRef.current;
         engine.onMouse = (on, asked) => {
           setHeld(on);
@@ -314,14 +301,14 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           : message);
       }
     };
-    const cancel = prepareHD(presetNumber(visual), start, () =>
+    const cancel = prepareHD(visual, start, () =>
       setFail("Falhou o carregamento do personagem. Verifique a conexão e abra o mundo novamente."));
     return () => {
       cancel();
       live?.dispose();
       engineRef.current = null;
     };
-  }, [save, openPanel, useClassModel]);
+  }, [save, openPanel]);
 
   useEffect(() => {
     // Trocou de aparelho no meio do jogo: nada fica apertado do outro.
@@ -427,7 +414,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           {hud?.buff && <p className="mt-1 text-xs text-accent">{hud.buff}</p>}
         </div>
         <div className="nv-nav flex flex-col items-end gap-2 [&_button]:pointer-events-auto [@media(max-height:440px)]:flex-row-reverse [@media(max-height:440px)]:items-start">
-          <button type="button" aria-label="Abrir o mapa" onClick={() => openPanel("map")}>
+          <button type="button" hidden={!desk && hud?.build} aria-label="Abrir o mapa" onClick={() => openPanel("map")}>
             <canvas ref={mapRef} width={168} height={168} className="h-16 w-16 rounded-lg border border-line sm:h-28 sm:w-28" />
           </button>
           {desk ? (
@@ -447,7 +434,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
               <button
                 type="button"
                 aria-label={full ? "Sair da tela cheia" : "Tela cheia"}
-                hidden={!shell() && !document.fullscreenEnabled}
+                hidden={(!desk && hud?.build) || (!shell() && !document.fullscreenEnabled)}
               onClick={toggleFull}
                 className="flex size-8 items-center justify-center rounded-lg bg-bg/75 text-fg hover:bg-bg"
               >
@@ -475,7 +462,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
             <button
               type="button"
               aria-label={full ? "Sair da tela cheia" : "Tela cheia"}
-              hidden={!shell() && !document.fullscreenEnabled}
+              hidden={(!desk && hud?.build) || (!shell() && !document.fullscreenEnabled)}
               onClick={toggleFull}
               className="flex size-11 items-center justify-center rounded-lg border border-line bg-bg text-fg"
             >
@@ -492,16 +479,6 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           </div>
           )}
           {desk && held && !hud?.build && <span className="rounded-md bg-bg/75 px-2 py-1 text-xs text-fg">Segure a roda do mouse para soltar o cursor</span>}
-          {hud?.build && !hud.hasPlot && !hud.refuge && (
-            <button
-              type="button"
-              onClick={() => engineRef.current?.claimHere()}
-              className="nv-claim flex h-11 items-center gap-2 rounded-lg bg-accent px-3 text-sm font-semibold text-bg"
-            >
-              Fincar marco aqui
-              {desk && <Key>T</Key>}
-            </button>
-          )}
         </div>
       </header>
 
@@ -518,9 +495,6 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           {!!hud.hunt && <button type="button" className="hunt-button absolute bottom-48 left-3 z-20 rounded-lg border border-line bg-bg/90 px-3 py-2 text-sm text-fg sm:bottom-32" onClick={()=>engineRef.current?.leaveHunt()}>Sair · {hud.hunt}</button>}
           {(hud.warning || hud.counter || hud.charge>0) && <div className={`pointer-events-none absolute top-[13.5rem] left-1/2 z-10 w-max max-w-[94%] -translate-x-1/2 rounded-lg border px-3 py-1.5 text-center text-xs font-semibold sm:top-24 ${hud.flash?"border-white bg-amber-200 text-black":"border-line bg-bg/90 text-[#ffd28f]"}`}>
             {hud.warning}{hud.counter?" · Estocar!":hud.charge>0?` · Pesado ${Math.round(hud.charge*100)}%`:""}
-          </div>}
-          {hud.build&&<div className="nv-relics absolute bottom-60 left-3 z-20 flex max-w-[85%] flex-wrap gap-1">
-            {save.victories?.filter(b=>["gelo","pantano","vulcao","deserto"].includes(b)).map(b=><button key={b} className="rounded-lg border border-line bg-bg/90 p-2 text-xs text-fg" onClick={()=>engineRef.current?.useRelic(b)}>{hunts[b].reward}</button>)}
           </div>}
         </>
       )}
@@ -571,7 +545,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
 
       {hud && !hud.dead && panel === "none" && !sheet && !birth && (
         <>
-          <Sight on={hud.aimAt} />
+          {(desk || !hud.build) && <Sight on={hud.aimAt} />}
           {hud.breath < 0.99 && <Breath value={hud.breath} />}
         </>
       )}
@@ -590,7 +564,10 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
               engine.stick.x = x;
               engine.stick.y = y;
             }}
-            onRoll={(x, y) => { if (!hud?.build) engineRef.current?.requestDodge(x, y); }}
+            onRoll={(x, y) => {
+              if (hud?.build) engineRef.current?.pressSteady(!hud.precisionStep);
+              else engineRef.current?.requestDodge(x, y);
+            }}
           />
 
           {hud?.build ? (
@@ -696,9 +673,9 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
       )}
 
       {!desk && hud?.build && panel === "none" && !sheet && !birth && !hud.dead && engineRef.current &&
-        <BlockBar hud={hud} engine={engineRef.current} touch />}
+        <BlockBar hud={hud} engine={engineRef.current} touch onEmpty={() => openPanel("mochila")} />}
 
-      {(panel === "mochila" || panel === "fabricar") && engineRef.current && <BagPanel key={panel} engine={engineRef.current} start={panel} onClose={closePanel} />}
+      {(panel === "mochila" || panel === "fabricar") && engineRef.current && <BagPanel key={panel} engine={engineRef.current} start={panel} building={!!hud?.build} activeBlock={hud?.block} onClose={closePanel} />}
 
       {sheet && (
         <SoulSheet
@@ -724,6 +701,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
       {panel === "menu" && (
         <Menu
           huntFirst={huntFirst}
+          engine={engineRef.current}
           save={save}
           hud={hud}
           onHunt={(region,mode)=>{closePanel();engineRef.current?.startHunt(region,mode);}}
@@ -881,53 +859,16 @@ function hold(down: () => void, up: () => void) {
   };
 }
 
-/** As ações principais conservam a posição e a captura do dedo ao trocar a mira. */
+/** O próprio cenário recebe a construção. Aqui só ficam movimentos. */
 function TouchBuilder({ hud, engine }: { hud: HudSnap; engine: NascenteEngine }) {
-  const [more, setMore] = useState(false);
-  const liquid = hud.block === WATER_BLOCK || hud.block === LAVA_BLOCK;
-  const seeds = BLOCKS[hud.block].id === "sementes";
-  const fluid = hud.block === LAVA_BLOCK ? "lava" : "água";
-  const Bucket = hud.block === LAVA_BLOCK ? Flame : Waves;
   return <div className="nv-touch-build">
-    {more && <div className="nv-vertical" id="nv-vertical">
-      {!liquid && !seeds && (["down", "up"] as const).map(direction => (
-        <button type="button" key={direction}
-          aria-label={direction === "down" ? "Cavar para baixo" : "Subir com bloco"}
-          {...hold(() => engine.pressVertical(direction, true), () => engine.pressVertical(direction, false))}>
-          {direction === "down" ? <><ArrowDown size={18}/> Cavar ↓</> : <><ArrowUp size={18}/> Subir ↑</>}
-        </button>
-      ))}
-      <button type="button" aria-label="Selecionar bloco da mira" {...press(() => engine.pickBlock())}>
-        <Copy size={18}/>Copiar
-      </button>
-    </div>}
-    <button type="button" aria-label="Alternar câmera" {...press(() => engine.toggleBuildView())}>
-      <Camera size={19}/>{hud.firstPerson ? "3ª pessoa" : "1ª pessoa"}
-    </button>
-    <button type="button" aria-label={hud.swim ? "Mergulhar" : "Passo seguro"} aria-pressed={hud.precisionStep}
-      {...hold(() => {
-        if (hud.swim) engine.holdRun = true;
-        else engine.pressSteady(true);
-      }, () => {engine.holdRun = false; engine.pressSteady(false);})}>
-      {hud.swim ? <ArrowDown size={19}/> : <Footprints size={19}/>}{hud.swim ? "Descer" : "Borda"}
-    </button>
-    <button type="button" aria-label="Mais ações de construção" aria-expanded={more}
-      aria-controls={more ? "nv-vertical" : undefined} {...press(() => setMore(v => !v))}>
-      {more ? <><X size={19}/> Fechar</> : <><Ellipsis size={19}/> Mais</>}
-    </button>
-    <button type="button" aria-label={hud.swim ? "Subir" : "Pular"}
+    {hud.swim && <button type="button" aria-label="Mergulhar"
+      {...hold(() => { engine.holdRun = true; }, () => { engine.holdRun = false; })}>
+      <ArrowDown size={23} />
+    </button>}
+    <button type="button" aria-label={hud.swim ? "Nadar" : "Pular"}
       {...hold(() => engine.pressJump(true), () => engine.pressJump(false))}>
-      <ArrowUp size={22}/>{hud.swim ? "Subir" : "Pular"}
-    </button>
-    <button type="button" className="nv-cavar" aria-label={liquid ? "Recolher " + fluid : "Cavar"}
-      aria-description={liquid ? undefined : "Segure para cavar em sequência"}
-      {...hold(() => engine.pressDig(true), () => engine.pressDig(false))}
-      onPointerCancel={() => engine.pressDig(false, true)}>
-      {liquid ? <><Bucket size={22}/> Recolher</> : <><Pickaxe size={22}/> Cavar</>}
-    </button>
-    <button type="button" className="nv-place" aria-label={liquid ? "Despejar " + fluid : seeds ? "Plantar" : "Colocar bloco"}
-      {...hold(() => engine.pressPlace(true), () => engine.pressPlace(false))}>
-      {liquid ? <><Bucket size={22}/> Despejar</> : <><Hammer size={22}/>{seeds ? "Plantar" : "Colocar"}</>}
+      <ArrowUp size={25}/>
     </button>
   </div>;
 }
@@ -1049,7 +990,7 @@ function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void;
     const far = Math.hypot(off.x, off.y);
     // No toque duplo a direção é sempre lida da base, mesmo que ela se mova.
     const aim = { x: off.x / Math.max(1, far), y: -off.y / Math.max(1, far) };
-    const again = now - tap.current.at < 300;
+    const again = tap.current.at > 0 && now - tap.current.at < 300;
     const floats = far > STICK * 0.62;
     center.current = floats ? { x: e.clientX, y: e.clientY } : home;
     setShift(floats ? off : { x: 0, y: 0 });
@@ -1155,7 +1096,7 @@ function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose
 }
 
 function Menu({
-  huntFirst, save,
+  huntFirst, save, engine,
   hud, onHunt, onExitHunt,
   prefs,
   noGpu,
@@ -1169,6 +1110,7 @@ function Menu({
 }: {
   save: Save;
   huntFirst: boolean;
+  engine: NascenteEngine | null;
   hud: HudSnap | null;
   onHunt: (region: HudSnap["biomeId"],mode: Mode)=>void;
   onExitHunt: ()=>void;
@@ -1215,6 +1157,15 @@ function Menu({
         <div key={page} className="nv-inner">
         {page === "soul" && <>
         <p className="text-sm text-muted">{race.name} · {save.kills} abates · {save.deaths} quedas</p>
+        {hud?.build && engine && <section className="nv-building-options">
+          <h3>Construção</h3>
+          <button type="button" className="nv-line" onClick={() => { onClose(); engine.toggleBuildView(); }}>
+            {hud.firstPerson ? "Jogar em terceira pessoa" : "Jogar em primeira pessoa"}
+          </button>
+          {!hud.hasPlot && !hud.refuge && <button type="button" className="nv-line" onClick={() => { onClose(); engine.claimHere(); }}>Fincar marco aqui</button>}
+          {save.victories?.filter(b => ["gelo","pantano","vulcao","deserto"].includes(b)).map(b =>
+            <button type="button" key={b} className="nv-line" onClick={() => { onClose(); engine.useRelic(b); }}>{hunts[b].reward}</button>)}
+        </section>}
         <button type="button" onClick={() => setFailed(!onWorlds())}
           className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg">
           <LogOut className="size-4" /> Salvar e voltar aos mundos

@@ -61,6 +61,8 @@ function game(seed: number, x: number, z: number) {
   const engine = Object.assign(Object.create(NascenteEngine.prototype), setup) as typeof setup & {
     stepDig(dt: number): void; doPlace(): void;
     mouseAct(button: number): void; stepConstruction(dt: number): void;
+    startBuildStroke(stroke: import("./build-gesture.ts").BuildStroke): void;
+    endBuildStroke(cancel: boolean, now: number): void;
   };
   const click = () => {
     req.brk = true;
@@ -341,4 +343,40 @@ test("retirar lava do vulcão consome um balde e a fonte não reaparece ao carre
   assert.equal(copy.cell(x, base, z), M.AIR);
   assert.equal(countOf(loaded, "balde"), 1);
   assert.equal(countOf(loaded, "b:lava"), 1);
+});
+
+test("um toque direto enche o balde na água e o próximo despeja na face seca", async t => {
+  const { startStroke } = await import("./build-gesture.ts");
+  const { engine, flow, dispose } = game(339, 335, -116);
+  t.after(dispose);
+  const { save, player } = engine;
+  give(save, "balde", 1);
+  player.x = 335.55;
+  const tapEngine = Object.assign(engine, {
+    mouseControls: false, holdDig: false, holdPlace: false, placeWait: 0, towerWait: 0,
+    camera: new PerspectiveCamera(70, 16 / 9, 0.05, 300), raycaster: new Raycaster(),
+    ndc: new Vector2(), ghost: new Object3D(), camYaw: Math.PI / 2, camPitch: 1,
+  });
+  let time = 0;
+  function tap() {
+    tapEngine.startBuildStroke(startStroke(14, 100, 400, 180, { width: 800, height: 360, left: 0, top: 0 }));
+    tapEngine.endBuildStroke(false, 210);
+    for (let i = 0; i < 30; i++) {
+      tapEngine.stepConstruction(1 / 60);
+      tapEngine.req.place = tapEngine.req.brk = false;
+      flow.update(player.x, player.z, time += 1 / 60, 1 / 60);
+    }
+  }
+  tap();
+  assert.equal(countOf(save, "b:agua"), 1);
+  assert.equal(countOf(save, "balde"), 0);
+  tap();
+  assert.equal(countOf(save, "b:agua"), 1);
+  assert.equal(countOf(save, "balde"), 0);
+  tapEngine.camYaw = -Math.PI / 2;
+  tapEngine.camPitch = .5;
+  tap();
+  assert.equal(countOf(save, "b:agua"), 0);
+  assert.equal(countOf(save, "balde"), 1);
+  assert.equal(flow.source(336, WATER + 1, -116), "player");
 });

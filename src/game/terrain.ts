@@ -100,6 +100,7 @@ export class Terrain {
   readonly albedo: { value: THREE.DataArrayTexture };
   private readonly relief: { value: THREE.DataArrayTexture };
   private readonly aniso: number;
+  private atlasFilter: number;
   private readonly ultra = { value: 0 };
   private readonly sprites = makeSprites();
   private readonly group = new THREE.Group();
@@ -163,8 +164,9 @@ export class Terrain {
   ) {
     this.detail = detail;
     this.aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    this.surface = new SurfaceMaps(this.aniso);
-    this.tex = makeBlockTextures(this.aniso);
+    this.atlasFilter = detail.near <= 2 ? 1 : detail.near === 3 ? Math.min(2, this.aniso) : this.aniso;
+    this.surface = new SurfaceMaps(this.atlasFilter);
+    this.tex = makeBlockTextures(this.atlasFilter);
     this.albedo = { value: this.tex.albedo };
     this.relief = { value: this.tex.relief };
     bindBlockPixels(this.tex.pixels, this.tex.size);
@@ -314,7 +316,7 @@ export class Terrain {
 
     if (this.forge.apart) {
       // Mandar a malha para a placa também custa: no máximo duas por quadro.
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < (this.detail.near <= 2 ? 1 : 2); i++) {
         const made = this.forge.take();
         if (!made) break;
         this.accept(made, x, z);
@@ -562,7 +564,14 @@ export class Terrain {
   /** Quanto detalhe o aparelho aguenta. O horizonte continua lá. */
   setDetail(d: Detail, rich: boolean, carved: boolean, ultra = false) {
     this.ultra.value = ultra ? 1 : 0;
-    this.surface.resize(ultra ? 2048 : carved ? 1024 : rich ? 512 : 256);
+    const minimal = d.near <= 2;
+    const filter = minimal ? 1 : rich ? this.aniso : Math.min(2, this.aniso);
+    if (filter !== this.atlasFilter) {
+      this.atlasFilter = filter;
+      this.tex.albedo.anisotropy = filter;
+      this.tex.albedo.needsUpdate = true;
+    }
+    this.surface.resize(ultra ? 2048 : carved ? 1024 : rich ? 512 : minimal ? 128 : 256, filter);
     // Não refazer as 99 camadas durante oscilações do modo automático.
     if (carved && this.tex.size < 256 && !this.cancelAtlas) {
       this.cancelAtlas = upgradeBlockTextures(this.aniso, tex => {

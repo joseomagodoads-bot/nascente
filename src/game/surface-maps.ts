@@ -18,7 +18,7 @@ function detailMap(pixels: Uint8Array<ArrayBuffer>, side: number, anisotropy: nu
  * cancela a preparação anterior, inclusive ao sair para a tela inicial. */
 export class SurfaceMaps {
   readonly sampler: { value: THREE.DataArrayTexture };
-  private readonly aniso: number;
+  private aniso: number;
   private job?: Worker;
   private pending = 0;
   private finish?: () => void;
@@ -35,7 +35,12 @@ export class SurfaceMaps {
     this.finish?.();
     this.finish = undefined;
   }
-  resize(target: number) {
+  resize(target: number, aniso = this.aniso) {
+    if (aniso !== this.aniso) {
+      this.aniso = aniso;
+      this.sampler.value.anisotropy = Math.min(8, aniso);
+      this.sampler.value.needsUpdate = true;
+    }
     if (this.pending === target) return;
     this.cancel();
     if (this.sampler.value.image.width === target || typeof Worker === "undefined") return;

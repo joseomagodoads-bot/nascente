@@ -22,7 +22,7 @@ import { GoldenDepths, FarmView, lostInVoid } from "@/game/depths-view";
 import { growth, harvest, plant } from "@/game/homestead";
 import { digRate, followSeam, sameDig, type Dig } from "@/game/mining";
 import { Pace } from "@/game/pace";
-import { drawsOnCpu, firstRung, TIERS, tierOf } from "@/game/quality";
+import { drawsOnCpu, firstRung, sceneDensity, TIERS, tierOf } from "@/game/quality";
 import { loadPrefs, savePrefs, type Prefs } from "@/game/prefs";
 import { loadSeen, saveSeen, writeSave, type Save } from "@/game/save";
 import { Atmosphere, Bursts } from "@/game/atmosphere";
@@ -53,6 +53,7 @@ import { Flow, MAX_SPRINGS } from "@/game/flow";
 import { sulfurPass, sulfurTick } from "@/game/geysers";
 import { contact, coolLava, footing } from "@/game/thermal";
 import { traceBlock } from "@/game/block-target";
+import { isPlaceTap, moveStroke, startStroke, triggerBreak, type BuildPoint, type BuildStroke } from "@/game/build-gesture";
 import { skyLabel } from "@/game/sky-clock";
 import { MAX_CARVED } from "@/game/rules";
 import { lineOfSight } from "@/game/monster-mind";
@@ -137,6 +138,12 @@ type Vertical = "up" | "down";
 /** Radianos por pixel: atravessar um celular em pé vira cerca de 125°. */
 const LOOK_TURN = 0.0056;
 const MOUSE_TURN = 0.0024;
+// Em aparelhos lentos a fila pode entregar a pressão e a soltura juntas.
+// Compare o instante de cada evento. WebViews antigos usam o horário Unix.
+function inputTime(e: Event) {
+  const now = performance.now();
+  return e.timeStamp > 0 && e.timeStamp <= now + 1 ? e.timeStamp : now;
+}
 const LOCK_RANGE = 18;
 const SPRINT = 1.42;
 const SPRINT_COST = 17;
@@ -155,7 +162,10 @@ export class NascenteEngine {
   holdRun = false;
   /** Botão de ataque segurado: minera ou corta sem parar. */
   holdWork = false;
-  /** Botão de tirar bloco seguro no celular. */
+  /** O toque no cenário pode mirar fora do centro, mesmo com o manche em uso. */
+  private stroke?: BuildStroke;
+  private tappedPoint?: BuildPoint;
+  onCraft: (() => void) | null = null;
   holdDig = false;
   holdPlace = false;
   private placeWait = 0;
@@ -290,7 +300,6 @@ export class NascenteEngine {
   /** Tamanho da tela em pontos, guardado: perguntar ao navegador a cada quadro refaz o layout. */
   private viewW = 1;
   private viewH = 1;
-  private dpr = 1;
   private fireT = 0;
   private stepSide = 1;
   private strafe = 0;
@@ -336,6 +345,8 @@ export class NascenteEngine {
   private t = 0;
   private planar = 0;
   private hudT = 0;
+  private mapT = 0;
+  private pausedDraw = 0;
   private saveT = 0;
   private spawnT = 0.4;
   private shake = 0;
@@ -362,7 +373,17 @@ export class NascenteEngine {
   private readonly onKeyUp: (e: KeyboardEvent) => void;
   private readonly onBlur: () => void;
   /** Fechou o jogo: grava na hora, sem esperar o próximo save. */
-  private readonly onLeave = () => this.persist();
+  private readonly onLeave = () => {
+    this.letGo();
+    this.persist();
+  };
+  private readonly onHidden = () => {
+    if (document.hidden) this.letGo();
+  };
+  private readonly onLostCapture = (e: PointerEvent) => {
+    // A captura do mouse passa ao navegador quando o cursor é preso.
+    if (e.pointerType !== "mouse" && this.fingers.has(e.pointerId)) this.onPointerUp(e);
+  };
   private readonly onPointerDown: (e: PointerEvent) => void;
   private readonly onPointerMove: (e: PointerEvent) => void;
   private readonly onPointerUp: (e: PointerEvent) => void;
@@ -491,7 +512,7 @@ export class NascenteEngine {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.tier < 2, alpha: false, powerPreference: "high-performance" });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = this.tier !== 3;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.camera = new THREE.PerspectiveCamera(48, 1, 0.12, 760);
     this.air = new Atmosphere(this.scene, 150);
@@ -727,10 +748,6 @@ export class NascenteEngine {
     this.onKeyDown = (e) => {
       if (this.paused || this.veiled || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented ||
           e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
-      if (this.build && (e.code === "KeyJ" || e.code === "KeyR")) {
-        if (!e.repeat) this.pressVertical(e.code === "KeyJ" ? "down" : "up", true);
-        return;
-      }
       if (!e.repeat) this.pressed.add(e.code);
       if (e.code === "KeyF" && !e.repeat && !this.build) this.beginAttack();
       if (this.build && (e.code === "PageUp" || e.code === "PageDown")) e.preventDefault();
@@ -739,7 +756,6 @@ export class NascenteEngine {
     };
     this.onKeyUp = (e) => {
       this.keys.delete(e.code);
-      if (e.code === "KeyJ" || e.code === "KeyR") this.pressVertical(e.code === "KeyJ" ? "down" : "up", false);
       if (e.code === "KeyF") this.releaseAttack();
     };
     this.onBlur = () => {
@@ -761,12 +777,13 @@ export class NascenteEngine {
     };
     this.onPointerDown = (e) => {
       this.audio.unlock();
+      if (this.paused || this.veiled || this.player.dead) return;
       if (e.pointerType === "mouse") {
         // O primeiro clique também conta quando o navegador troca a captura
         // do cursor e não envia o mousedown correspondente.
         if (this.build && e.button === 0 && !this.choosingWithMouse) {
           if (!this.mouseHeld) this.grabMouse(true);
-          this.beginMouseDig();
+          this.startBuildStroke(startStroke(e.pointerId, inputTime(e)));
           e.preventDefault();
           return;
         }
@@ -782,7 +799,16 @@ export class NascenteEngine {
         // Na construção, o mousedown já executa a ação mesmo antes da captura.
         if (this.mouseFree || this.build) return;
         if (e.button !== 0 && e.button !== 2) return;
-      } else e.preventDefault();
+      } else {
+        e.preventDefault();
+        if (this.build) {
+          // Só o canvas entra no mapa de dedos. O polegar no manche ou no
+          // pulo pode continuar pressionado enquanto a outra mão constrói.
+          if (this.fingers.size) this.endBuildStroke(true);
+          else this.startBuildStroke(startStroke(e.pointerId, inputTime(e),
+            e.clientX, e.clientY, this.canvas.getBoundingClientRect()));
+        }
+      }
       this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0, at: 0, down: performance.now() });
       this.pinch = this.fingerSpan();
       if (this.fingers.size === 1) this.swipe = 0;
@@ -798,13 +824,17 @@ export class NascenteEngine {
         // Ao prender o mouse, alguns navegadores soltam um salto enorme.
         if (performance.now() - this.mouseSince < 120) return;
         const cap = (v: number) => Math.max(-160, Math.min(160, v));
-        this.lookBy(cap(e.movementX), cap(e.movementY), MOUSE_TURN, 110);
+        this.strokeLook(cap(e.movementX), cap(e.movementY), true);
         return;
       }
       if (this.mouseFree && e.pointerType === "mouse") {
         const at = e.offsetX / (this.canvas.clientWidth || 1);
         this.mouseEdge = at < 0.05 ? -1 : at > 0.95 ? 1 : 0;
-        this.lookBy(e.movementX, e.movementY, MOUSE_TURN, 110);
+        this.strokeLook(e.movementX, e.movementY, true);
+        return;
+      }
+      if (e.pointerType === "mouse" && this.build && this.stroke && !this.stroke.direct) {
+        this.strokeLook(e.movementX, e.movementY, true);
         return;
       }
       const f = this.fingers.get(e.pointerId);
@@ -823,25 +853,29 @@ export class NascenteEngine {
       if (both) this.camDist = Math.min(8, Math.max(3.4, this.camDist - (span - this.pinch) * 0.018));
       this.pinch = span;
       // Os primeiros pixels podem ser só o tremor de um toque.
-      if (this.lock < 0 && f.moved < 5) return;
-      this.lookBy(dx, dy, LOOK_TURN, 44);
+      if (this.lock < 0 && f.moved < 5 && !this.stroke) return;
+      this.strokeLook(dx, dy, false);
     };
     this.onPointerUp = (e) => {
-      if (this.build && e.pointerType === "mouse" && (e.button === 0 || e.type === "pointercancel")) {
-        this.holdMain = false;
-        if (e.type === "pointercancel") this.cancelDig();
-      }
+      const cancelled = e.type !== "pointerup";
       const f = this.fingers.get(e.pointerId);
+      if (this.stroke?.id === e.pointerId) {
+        // Alguns Androids condensam todos os movimentos no evento final.
+        if (!cancelled && f && this.stroke.direct)
+          moveStroke(this.stroke, e.clientX - f.x, e.clientY - f.y);
+        this.endBuildStroke(cancelled, inputTime(e));
+      }
+      if (cancelled && e.pointerType === "mouse") this.holdPlace = false;
       if (!f) return;
       this.fingers.delete(e.pointerId);
       this.dragging = this.fingers.size > 0;
       this.pinch = this.fingerSpan();
-      const tap = e.type !== "pointercancel" && f.moved < 12 && performance.now() - f.down < 260;
+      if (this.build || this.paused || this.veiled || this.player.dead) return;
+      const tap = !cancelled && f.moved < 12 && performance.now() - f.down < 260;
       if (!tap) return;
       if (e.pointerType === "mouse") {
         if (e.button === 0 || e.button === 2) this.mouseAct(e.button);
-      } else if (this.build) this.req.place = true;
-      else this.req.attack = true;
+      } else this.req.attack = true;
     };
     this.onMouseUp = (e) => {
       if (e.button === 1 && this.wheelTimer !== null) {
@@ -849,10 +883,15 @@ export class NascenteEngine {
         if (!this.paused && !this.veiled && !this.player.dead) this.mouseAct(1);
       }
       if (e.button === 2) this.holdPlace = false;
-      if (e.button === 0) {this.holdMain = false; this.releaseAttack();}
+      if (e.button === 0) {
+        if (this.stroke && !this.stroke.direct) this.endBuildStroke(false, inputTime(e));
+        this.holdMain = false;
+        this.releaseAttack();
+      }
     };
     this.onMouseDown = (e) => {
       if (this.paused || this.veiled || this.player.dead) return;
+      if (this.build && e.button !== 0) this.endBuildStroke(true);
       // Evita a rolagem automática do navegador, inclusive no primeiro clique.
       if (e.button === 1) {
         e.preventDefault();
@@ -863,7 +902,8 @@ export class NascenteEngine {
         }
         this.wheelTimer = window.setTimeout(() => {
           this.wheelTimer = null;
-          this.holdMain = this.holdPlace = this.mouseFree = false;
+          this.resetConstruction();
+          this.mouseFree = false;
           this.mouseEdge = 0;
           this.choosingWithMouse = true;
           if (this.mouseHeld) this.releaseMouse();
@@ -873,7 +913,7 @@ export class NascenteEngine {
       }
       if (this.build && e.button === 0) {
         e.preventDefault();
-        this.beginMouseDig();
+        if (!this.stroke && !this.holdPlace) this.startBuildStroke(startStroke(-1, inputTime(e)));
         return;
       }
       if (e.button === 0) this.holdMain = true;
@@ -887,6 +927,7 @@ export class NascenteEngine {
       const held = document.pointerLockElement === this.canvas;
       if (held === this.mouseHeld) return;
       this.mouseHeld = held;
+      if (!held || this.stroke?.direct) this.resetConstruction();
       // O ponteiro pode chegar depois de outro painel abrir, especialmente no primeiro quadro.
       if (held && (this.paused || this.veiled)) {
         this.releaseMouse();
@@ -906,6 +947,7 @@ export class NascenteEngine {
       // Logo depois do Esc a recusa é passageira; num clique avulso, é a página que não deixa.
       if (this.mouseHeld || this.mouseFree || !this.mouseClick || performance.now() - this.mouseSince < 2000) return;
       this.mouseFree = true;
+      if (this.stroke?.direct) this.resetConstruction();
       this.dragging = false;
       this.fingers.clear();
       this.onMouse?.(true, true);
@@ -921,11 +963,16 @@ export class NascenteEngine {
       else this.camDist = Math.min(8, Math.max(3.4, this.camDist + turn * 0.22));
     };
     this.onContext = (e) => e.preventDefault();
-    this.onResize = () => this.resize();
+    this.onResize = () => {
+      if (this.stroke?.direct) this.endBuildStroke(true);
+      this.resize();
+    };
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onBlur);
     window.addEventListener("pagehide", this.onLeave);
+    document.addEventListener("visibilitychange", this.onHidden);
+    this.canvas.addEventListener("lostpointercapture", this.onLostCapture);
     this.canvas.addEventListener("pointerdown", this.onPointerDown, { passive: false });
     this.canvas.addEventListener("pointermove", this.onPointerMove, { passive: false });
     window.addEventListener("pointerup", this.onPointerUp);
@@ -1015,11 +1062,41 @@ export class NascenteEngine {
     }
   }
 
+  private startBuildStroke(stroke: BuildStroke) {
+    if (!this.build || this.paused || this.veiled || this.player.dead || this.holdPlace) return;
+    this.endBuildStroke(true);
+    this.stroke = stroke;
+  }
+
+  private endBuildStroke(cancel: boolean, now = performance.now()) {
+    const stroke = this.stroke;
+    if (!stroke) return;
+    this.stroke = undefined;
+    if (stroke.phase === "break") {
+      this.holdDig = this.holdMain = false;
+      this.cancelDig();
+    } else if (!cancel && this.build && !this.paused && !this.veiled && !this.player.dead && isPlaceTap(stroke, now)) {
+      this.tappedPoint = stroke.direct?.point;
+      this.requestPlace();
+    }
+  }
+
+  private strokeLook(dx: number, dy: number, mouse: boolean) {
+    const stroke = this.stroke;
+    if (stroke && (mouse ? !stroke.direct : stroke.direct)) {
+      const delta = moveStroke(stroke, dx, dy);
+      if (!delta) return;
+      dx = delta.x;
+      dy = delta.y;
+    }
+    this.lookBy(dx, dy, mouse ? MOUSE_TURN : LOOK_TURN, mouse ? 110 : 44);
+  }
+
   /** Gira a câmera; com alvo travado, um deslize maior que `flick` troca de alvo. */
   private lookBy(dx: number, dy: number, rate: number, flick: number) {
     const tilt = dy * rate * this.prefs.look * (rate === MOUSE_TURN ? 0.85 : 0.68) * (this.prefs.invertY ? -1 : 1);
-    if (this.mouseBuild && this.eyeView) {
-      // Sem atraso entre mover o mouse e clicar, mesmo em uma máquina lenta.
+    if (this.eyeView) {
+      // O gesto seguinte já usa o novo ângulo, mesmo em aparelhos lentos.
       this.camYaw -= dx * rate * this.prefs.look;
       this.camPitch = THREE.MathUtils.clamp(this.camPitch + tilt * 1.8, -Math.PI / 2, LOOK_DOWN);
       return;
@@ -1133,6 +1210,7 @@ export class NascenteEngine {
   }
 
   private resetConstruction() {
+    this.stroke = this.tappedPoint = undefined;
     this.verticalTap = this.verticalHeld = null;
     this.tower = null;
     this.cancelDig();
@@ -1158,6 +1236,8 @@ export class NascenteEngine {
   private setBuild(on: boolean) {
     this.resetIntent();
     this.resetConstruction();
+    this.fingers.clear();
+    this.dragging = false;
     this.holdWork = false;
     this.recenter = false;
     this.owedYaw = this.owedPitch = 0;
@@ -1197,7 +1277,9 @@ export class NascenteEngine {
 
   pinBlock(i: number, position: number): Done {
     if (!Number.isInteger(position) || position < 0 || position >= SLOT_COUNT ||
-        !Number.isInteger(i) || !BLOCKS[i] || !this.save.bag[i]) return { ok: false, text: "Escolha um material da mochila." };
+        !Number.isInteger(i) || !BLOCKS[i] || (!this.save.bag[i] &&
+        !((i === WATER_BLOCK || i === LAVA_BLOCK) && countOf(this.save, "balde") > 0)))
+      return { ok: false, text: "Escolha um material da mochila." };
     this.save.hotbar = bindSlot(this.quickSlots(), i, position);
     this.pushHud(true);
     if (!this.persist()) return { ok: false, text: "Atalho alterado nesta sessão. Falha ao salvar." };
@@ -1344,6 +1426,9 @@ export class NascenteEngine {
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onBlur);
     window.removeEventListener("pagehide", this.onLeave);
+    document.removeEventListener("visibilitychange", this.onHidden);
+    this.canvas.removeEventListener("lostpointercapture", this.onLostCapture);
+    this.onCraft = null;
     this.canvas.removeEventListener("pointerdown", this.onPointerDown);
     this.canvas.removeEventListener("pointermove", this.onPointerMove);
     window.removeEventListener("pointerup", this.onPointerUp);
@@ -1410,16 +1495,10 @@ export class NascenteEngine {
     const h = parent.clientHeight || 1;
     this.viewW = w;
     this.viewH = h;
-    const tier = TIERS[this.tier];
-    // No Ultra, até 1,5× por eixo em Full HD. Limite de 8,3 milhões
-    // de amostras para que telas 4K não multipliquem novamente o custo.
-    this.dpr = this.prefs.quality === "ultra"
-      ? Math.min(Math.max(1.5, window.devicePixelRatio || 1), 2.5, Math.sqrt(8294400 / (w * h)))
-      : Math.min(window.devicePixelRatio || 1, tier.dpr);
-    // Tela comum já tem poucos pontos: muito abaixo disto vira borrão.
-    const least = [0.85, 0.8, 0.7, 0.6][this.tier];
-    const scale = this.prefs.quality === "auto" ? this.pace.load.scale : 1;
-    this.renderer.setPixelRatio(Math.max(this.dpr * scale, Math.min(least, this.dpr)));
+    this.pausedDraw = 0;
+    const ratio = sceneDensity(this.tier, this.prefs.quality, window.devicePixelRatio || 1,
+      w, h, this.pace.load.scale);
+    if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     const aspect = w / Math.max(1, h);
     this.camera.aspect = aspect;
@@ -1472,6 +1551,13 @@ export class NascenteEngine {
       }
     }
     if (this.veiled) return;
+    // Em menus, só atualizar o fundo para refletir alterações de equipamento
+    // e trechos recém-carregados. A interface continua na cadência do navegador.
+    if (this.paused) {
+      this.pausedDraw -= delta;
+      if (this.pausedDraw > 0) return;
+      this.pausedDraw = 0.25;
+    } else this.pausedDraw = 0;
     this.renderWorld(this.paused ? 0 : delta);
   }
 
@@ -1504,7 +1590,9 @@ export class NascenteEngine {
     const ultra = this.prefs.quality === "ultra";
     this.terrain.setDetail(t.detail, t.rich, t.carved, ultra);
     this.horde.fx.boss.rich = t.rich;
-    this.air.setShadow(ultra ? Math.min(4096, this.renderer.capabilities.maxTextureSize) : t.shadow);
+    this.renderer.shadowMap.enabled = this.air.sun.castShadow = t.shadow > 0;
+    // Mesmo sem a passagem de sombra, o céu e a posição do sol precisam de escala finita.
+    this.air.setShadow(ultra ? Math.min(4096, this.renderer.capabilities.maxTextureSize) : t.shadow || 512);
   }
 
   private putPlayer(x: number, z: number, savedY?: number) {
@@ -1582,7 +1670,9 @@ export class NascenteEngine {
     }
     if ((this.edge("KeyB") || this.req.build) && !this.player.dead) {
       this.setBuild(!this.build);
-      this.say(this.build ? "Passe sobre os itens para recolher" : "Combate");
+      this.say(!this.build ? "Combate" : this.mouseControls
+        ? "Clique para colocar · Segure para quebrar"
+        : "Toque para colocar · Segure para quebrar · Arraste para olhar");
       this.pushHud(true);
     }
     if (this.build && this.edge("KeyF")) this.toggleBuildView();
@@ -1716,12 +1806,16 @@ export class NascenteEngine {
     this.prev.clear();
     for (const k of this.down) this.prev.add(k);
 
+    this.mapT -= dt;
     this.hudT += dt;
     this.saveT += dt;
     if (this.hudT >= 0.1) {
       this.hudT = 0;
       this.pushHud(false);
-      this.drawMinimap();
+      if (this.mapT <= 0 && (!this.build || this.mouseControls)) {
+        this.drawMinimap();
+        this.mapT = this.tier === 3 ? 0.24 : 0;
+      }
       this.notePlace();
     }
     if (this.saveT >= 4) {
@@ -2763,19 +2857,14 @@ export class NascenteEngine {
     return this.build && this.firstPerson !== false && !this.player.dead;
   }
 
-  private get mouseBuild() {
-    return this.build && this.mouseControls && !this.player.dead;
-  }
-
   private get lookingDown() {
     return this.build && this.solidSelected && (this.camPitch >= FEET_PITCH || this.verticalHeld === "down");
   }
 
   /** A própria face de apoio também permite subir, mesmo perto da borda do bloco. */
   private get atFeet() {
-    if (this.lookingDown) return true;
     const p = this.player, floor = this.aimBreak, face = this.aimPlace;
-    return !!(this.mouseBuild && this.solidSelected && floor && face &&
+    return !!(this.solidSelected && floor && face &&
       floor.x === Math.floor(p.x) && floor.z === Math.floor(p.z) &&
       face.y === floor.y + 1 && face.y <= p.y && p.y - face.y < 2.05);
   }
@@ -2805,6 +2894,13 @@ export class NascenteEngine {
 
   private stepConstruction(dt: number) {
     const p = this.player;
+    if (this.paused || this.veiled || p.dead) return this.resetConstruction();
+    const point = this.tappedPoint;
+    this.tappedPoint = undefined;
+    if (this.stroke && triggerBreak(this.stroke, performance.now())) {
+      if (this.stroke.direct) this.pressDig(true);
+      else this.beginMouseDig();
+    }
     const tap = this.verticalTap;
     this.verticalTap = null;
     this.towerWait = Math.max(0, this.towerWait - dt);
@@ -2823,14 +2919,29 @@ export class NascenteEngine {
     }
     // O bloco da frente pode ter desaparecido no passo anterior, antes de
     // desenhar outro quadro. Refaça o raio para mouse, teclado e toque.
-    if (this.lookingDown) this.aimBelow();
-    else if (this.req.brk || this.digHeld || (this.mouseBuild && this.eyeView && (this.req.place || this.holdPlace))) {
+    const direct = point ?? this.directAim();
+    if (this.lookingDown && !direct) this.aimBelow();
+    else if (this.req.brk || this.digHeld || point || (this.camera && (this.req.place || this.holdPlace))) {
       if (this.eyeView) this.buildView();
-      this.aim();
+      this.aim(direct);
     }
-    if (this.mouseBuild && this.req.place && this.facingLiquid) {
+    if (this.req.place && this.facingLiquid) {
       this.req.place = false;
       this.req.brk = true;
+    }
+    if (this.req.place && this.onCraft && this.aimBreak && this.solidSelected && !this.steadyStep()) {
+      const { x, y, z } = this.aimBreak;
+      const station = this.works.stations().find(s => s.x === x && s.y === y && s.z === z);
+      const furnace = this.world.cell(x, y, z) === M.FURNACE;
+      if (station || furnace) {
+        this.req.place = this.holdPlace = false;
+        if (station && (Math.hypot(x + .5 - p.x, z + .5 - p.z) >= 3.6 || Math.abs(y - p.y) >= 2.5))
+          return this.refuse("Chegue mais perto da estação.");
+        if (furnace && this.works.kiln()?.key !== cellKey(x, y, z))
+          return this.refuse("Chegue mais perto desta fornalha.");
+        this.onCraft();
+        return;
+      }
     }
     const below = this.atFeet;
     const raise = tap === "up" || (below && this.req.place);
@@ -2925,7 +3036,8 @@ export class NascenteEngine {
     this.audio.block(MATTER[this.world.cell(cell.x, cell.y, cell.z)], 0.5);
     this.settle(cell.x, cell.y, cell.z);
     this.noteFrame(cell.x, cell.y, cell.z);
-    if(this.block===blockIndex("fornalha"))this.say("Fornalha pronta. Abra Fabricar por perto e escolha Fundir.");
+    if (this.block === blockIndex("fornalha"))
+      this.say(this.mouseControls ? "Clique na fornalha para fundir." : "Toque na fornalha para fundir.");
   }
 
   /** Areia e cascalho em volta desta célula descem se ficaram sem apoio. */
@@ -2942,11 +3054,12 @@ export class NascenteEngine {
 
   private excavation(): HudSnap["excavation"] {
     if (!this.build || this.player.dead) return null;
+    const use = this.mouseControls ? "Clique" : "Toque";
     if (this.block === LAVA_BLOCK) {
       const filled = this.save.bag[LAVA_BLOCK] > 0;
-      const tool = this.mouseBuild && this.facingLiquid
-        ? (countOf(this.save, "balde") ? "Botão direito para encher o balde" : "Use um balde vazio")
-        : filled ? (this.mouseControls ? "Botão direito para despejar" : "Toque na chama para despejar")
+      const tool = this.facingLiquid
+        ? (countOf(this.save, "balde") ? use + " na fonte para encher o balde" : "Use um balde vazio")
+        : filled ? use + " em uma face seca para despejar"
         : countOf(this.save, "balde") ? "Mire na origem da lava" : "Fabrique um balde de ferro na bancada";
       return { name: "Lava", tool, progress: 0, why: "" };
     }
@@ -2956,8 +3069,8 @@ export class NascenteEngine {
       const empty = countOf(this.save, "balde");
       let tool = "Mire em um rio, lago ou nascente";
       if (source === "stream") tool = "Siga até a nascente";
-      else if (source && empty) tool = this.mouseControls ? "Botão direito para encher o balde" : "Toque em Recolher água";
-      else if (this.save.bag[WATER_BLOCK]) tool = this.mouseControls ? (source ? "Mire em um local seco para despejar" : "Botão direito para despejar") : "Toque nas ondas para despejar";
+      else if (source && empty) tool = use + " na água para encher o balde";
+      else if (this.save.bag[WATER_BLOCK]) tool = use + " em uma face seca para despejar";
       else if (!empty) tool = "Faça um balde na bancada com 3 barras de ferro";
       return { name: `${name} · ${empty} ${empty === 1 ? "balde vazio" : "baldes vazios"}`, tool, progress: 0, why: "" };
     }
@@ -2982,7 +3095,7 @@ export class NascenteEngine {
     return { name: plan.name, tool, progress, why: law.ok ? "" : law.why };
   }
 
-  /** Cavar leva tempo. Um toque basta para um bloco; segurando, passa para o próximo. */
+  /** Mantendo a pressão, o raio encontra o próximo bloco assim que o anterior cai. */
   private stepDig(dt: number) {
     this.digWait = Math.max(0, this.digWait - dt);
     if (!this.build || this.player.rollT > 0 || this.player.dashT > 0) {
@@ -3314,7 +3427,7 @@ export class NascenteEngine {
     this.depths.update(x,y,z,this.t);
     this.fields.update(this.save,x,y,z,this.t);
     const objective = this.save.dispatch === "levando" ? "dario" : this.save.dispatch ? "" : "lia";
-    this.travelers.update(CONTACTS, x, z, this.t, objective);
+    this.travelers.update(CONTACTS, x, z, this.t, objective, this.tier === 3);
     this.biomeDetails.update(x, y, z, TIERS[this.tier].rich);
     this.camSnap = false;
     this.bursts.update(dt);
@@ -3382,14 +3495,20 @@ export class NascenteEngine {
 
     this.runFlow(dt, x, y, z);
     this.blockOutline.visible = false;
-    if (this.build && !p.dead) {
+    // No toque não há uma segunda mira no centro brigando com o dedo.
+    // Evita calcular seleção e autorização de obra quando ele só caminha.
+    const aiming = this.build && !p.dead && (this.mouseControls || !!this.directAim() || this.digHeld || this.holdPlace);
+    if (aiming) {
       this.aim();
       const target = this.aimBreak;
       if (target) {
         this.blockOutline.position.set(target.x + .5, target.y + .5, target.z + .5);
         this.blockOutline.visible = true;
       }
-    } else this.ghost.visible = false;
+    } else {
+      this.ghost.visible = false;
+      this.aimBreak = this.aimPlace = null;
+    }
     if (this.dig) this.crack.show(this.dig.x, this.dig.y, this.dig.z, this.dig.progress);
     else this.crack.hide();
     const law = this.build && this.aimPlace ? this.works.may(this.block === WATER_BLOCK || this.block === LAVA_BLOCK ? "water" : "place", this.aimPlace.x, this.aimPlace.y, this.aimPlace.z) : null;
@@ -3405,7 +3524,7 @@ export class NascenteEngine {
     // Fora da qualidade alta a sombra anda em quadros alternados.
     const shadow = this.air.sun.shadow;
     this.beatN++;
-    shadow.autoUpdate = this.beatN % TIERS[this.tier].every === 0 || !this.rehearsed;
+    shadow.autoUpdate = this.renderer.shadowMap.enabled && (!this.rehearsed || this.beatN % TIERS[this.tier].every === 0);
     if (!this.rehearsed) {
       this.rehearsed = true;
       this.vfx.rehearse(this.hero, x, y, z);
@@ -3828,46 +3947,36 @@ export class NascenteEngine {
     this.camera.updateMatrixWorld(true);
   }
 
-  private aim() {
-    if (this.lookingDown) {
+  private directAim() {
+    return this.stroke?.phase === "look" ? undefined : this.stroke?.direct?.point;
+  }
+
+  private aim(point = this.directAim()) {
+    if (this.lookingDown && !point) {
       this.aimBelow();
       const cell = this.aimBreak;
       this.ghost.visible = !!cell && !this.dig;
       if (cell) this.ghost.position.set(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5);
       return;
     }
+    this.ndc.set(point?.x ?? 0, point?.y ?? 0);
     this.raycaster.setFromCamera(this.ndc, this.camera);
     const o = this.raycaster.ray.origin;
     const d = this.raycaster.ray.direction;
     const dist = this.eyeView ? 0 : Math.min(this.camReal, o.distanceTo(this.focus));
+    // Bancadas são objetos da cena, não blocos de terreno. Na interação
+    // curta precisam interceptar o raio antes da parede atrás delas.
+    const stations = this.onCraft && this.req.place && this.solidSelected && !this.steadyStep()
+      ? this.works.stations() : undefined;
     const hit = traceBlock(o, d, this.eyeView ? 0 : Math.max(0.5, dist - 0.4), dist + 7,
-      (x,y,z) => y >= MIN_Y && y < MAX_Y && this.world.solid(x,y,z),
+      (x,y,z) => y >= MIN_Y && y < MAX_Y && (this.world.solid(x,y,z) ||
+        !!stations?.some(s => s.x === x && s.y === y && s.z === z)),
       this.block === WATER_BLOCK ? (x,y,z) => this.world.waterSurface(x,y,z) ?? this.flow.surfaceAt(x,y,z)
         : this.block === LAVA_BLOCK ? (x,y,z) => this.lava.surfaceAt(x,y,z) : undefined);
     this.aimBreak = hit?.hit ?? null;
     const face = hit?.face;
     this.aimPlace = face && this.world.inBounds(face.x, face.y, face.z) ? face : null;
-    if (!this.eyeView && !this.aimPlace && Math.abs(d.y)<.25) {
-      const fx = -Math.sin(this.player.yaw);
-      const fz = -Math.cos(this.player.yaw);
-      const x = Math.floor(this.player.x + fx * 2.1);
-      const z = Math.floor(this.player.z + fz * 2.1);
-      const y = Math.floor(this.player.y);
-      if (!this.world.solid(x, y, z)) this.aimPlace = { x, y, z };
-      else if (!this.world.solid(x, y + 1, z)) this.aimPlace = { x, y: y + 1, z };
-    }
-    if (!this.eyeView && !this.aimBreak && Math.abs(d.y)<.25) {
-      // Mira no horizonte: vale o bloco logo à frente dos pés.
-      const x = Math.floor(this.player.x - Math.sin(this.player.yaw) * 1.4);
-      const z = Math.floor(this.player.z - Math.cos(this.player.yaw) * 1.4);
-      const foot = Math.floor(this.player.y);
-      for (const y of [foot + 1, foot, foot - 1, foot - 2]) {
-        if (!this.world.solid(x, y, z)) continue;
-        this.aimBreak = { x, y, z };
-        break;
-      }
-    }
-    const preview = this.atFeet || (this.mouseBuild && this.facingLiquid) ? this.aimBreak : this.aimPlace;
+    const preview = this.digHeld ? null : this.atFeet || this.facingLiquid ? this.aimBreak : this.aimPlace;
     if (preview) {
       this.ghost.visible = true;
       this.ghost.position.set(preview.x + 0.5, preview.y + 0.5, preview.z + 0.5);

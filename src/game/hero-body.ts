@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ROSTER } from "./roster";
 import { classById, type ClassDef, type ClassId, type Outfit } from "@/game/classes";
 import { DYES, MARK_COLORS, type Look } from "@/game/looks";
 import { PAT, raceById, type BodySpec, type RaceId } from "@/game/races";
@@ -140,11 +141,11 @@ export function buildBody(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>) {
   return sculptParts(s, d, rest, false);
 }
 
-export function buildAccessories(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>) {
-  return sculptParts(s, d, rest, true);
+export function buildAccessories(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, lightWings = false) {
+  return sculptParts(s, d, rest, true, lightWings);
 }
 
-function sculptParts(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnly: boolean): THREE.BufferGeometry {
+function sculptParts(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnly: boolean, lightWings = false): THREE.BufferGeometry {
   const sc = new Sculpt();
   const cls = classById(s.cls);
   const race = raceById(s.race).body;
@@ -170,7 +171,11 @@ function sculptParts(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnl
     if (race.wings !== "none") wings(c);
     extras(c);
   } else {
-    if (cls.id === "guerreiro") wings(c);
+    // Todas as raças com asas usam as asas NHD, exceto a guerreira
+    // Acólita original, cujo estandarte substituía as penas na prancha.
+    if (lightWings) wings(c);
+    const original = ROSTER.find(p => p.cls === cls.id);
+    if (look.cape && look.cape !== original?.look.cape) cape(c);
     if (cls.outfit.extra === "sheath" || (cls.id === "bardo" && cls.outfit.extra === "scrolls")) extras(c);
   }
   if (cls.id === "monge") {

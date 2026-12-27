@@ -549,3 +549,145 @@ test("soltar a direção e o passo seguro juntos não deixa a inércia derrubar 
     assert.ok(player.z < z, "voltar a andar sem Shift permite sair da borda");
   }
 });
+
+const { startStroke, moveStroke, isPlaceTap, BREAK_HOLD_MS, triggerBreak } = await import("./build-gesture.ts");
+
+// Origem diferente de (0,0) para descobrir regressões com insets/barras no telefone.
+const screen = { left: 27, top: 14, width: 800, height: 450 };
+const touch = (at: number) => startStroke(4, at, 427, 239, screen);
+
+test("toque curto, segurar e olhar são exclusivos até em quadros muito lentos", () => {
+  const a = touch(400);
+  assert.equal(moveStroke(a, 2, -1), null);
+  assert.equal(isPlaceTap(a, 400 + BREAK_HOLD_MS - 1), true);
+  assert.equal(isPlaceTap(a, 400 + BREAK_HOLD_MS), false);
+  assert.equal(triggerBreak(a, 400 + BREAK_HOLD_MS), true);
+  assert.equal(triggerBreak(a, 1200), false, "um único início por gesto");
+  const b = touch(200);
+  assert.deepEqual(moveStroke(b, 15, -20), { x: 15, y: -20 });
+  moveStroke(b, -15, 20);
+  assert.equal(isPlaceTap(b, 300), false, "voltar ao ponto de partida ainda é arrasto");
+  assert.equal(triggerBreak(b, 1200), false);
+});
+
+test("toque lateral usa a face debaixo do dedo, sem colocar no bloco central", () => {
+  const { world, engine, tick, camera, save, look } = mouseShaft();
+  engine.mouseControls = false;
+  for (let i = 1; i <= 6; i++) {
+    for (let j = 0; j <= 3; j++) world.breakCell(x + j, y + 1, z - i);
+  }
+  for (const j of [0, 2]) assert.ok(world.placeCell(x + j, y + 1, z - 4, dirt));
+  look(0, -74);
+  assert.deepEqual(engine.aimBreak, { x, y: y + 1, z: z - 4 });
+  const face = new Vector3(x + 2.5, y + 1.5, z - 3).project(camera);
+  const offCenter = startStroke(7, 100, screen.left + (face.x + 1) * screen.width / 2,
+    screen.top + (1 - face.y) * screen.height / 2, screen);
+  engine.startBuildStroke(offCenter);
+  engine.aim();
+  assert.equal(engine.aimBreak.x, x + 2);
+  engine.endBuildStroke(false, 180);
+  tick(10);
+  assert.equal(world.placed.get(cellKey(x + 2, y + 1, z - 3)), dirt);
+  assert.equal(world.placed.get(cellKey(x, y + 1, z - 3)), undefined);
+  assert.equal(save.bag[dirt], 3);
+  engine.aim();
+  assert.equal(engine.aimBreak.x, x, "sem dedo, a mira volta ao centro");
+  engine.startBuildStroke({ ...offCenter, since: -1000 });
+  tick(12);
+  engine.endBuildStroke(false);
+  assert.equal(world.placed.get(cellKey(x + 2, y + 1, z - 3)), undefined);
+  assert.ok(world.solid(x, y + 1, z - 4));
+});
+
+for (const mouse of [false, true]) {
+  const input = mouse ? "mouse" : "toque";
+  const stroke = (at: number) => mouse ? startStroke(1, at) : touch(at);
+
+  test(input + " coloca uma vez ao soltar cedo e cava continuamente ao segurar", () => {
+    const { world, engine, tick, save } = tunnel();
+    engine.mouseControls = mouse;
+    engine.startBuildStroke(stroke(200));
+    engine.endBuildStroke(false, 290);
+    tick(30);
+    assert.equal(world.placed.get(cellKey(x, y + 1, z - 1)), dirt);
+    assert.equal(save.bag[dirt], 3);
+    engine.startBuildStroke(stroke(-1000));
+    for (let i = 0; i < 120 && engine.dig?.z !== z - 4; i++) tick();
+    assert.equal(engine.dig.z, z - 4);
+    engine.endBuildStroke(false);
+    tick(60);
+    assert.equal(engine.dig, null);
+    for (let i = 1; i <= 3; i++) assert.ok(!world.solid(x, y + 1, z - i));
+    assert.ok(world.solid(x, y + 1, z - 4), "ao soltar, para inclusive no primeiro golpe");
+  });
+
+  test(input + " arrasta a câmera sem gastar material e pausa ou cancelamento impedem ação", () => {
+    const { world, engine, tick, save } = tunnel();
+    engine.mouseControls = mouse;
+    engine.startBuildStroke(stroke(100));
+    engine.strokeLook(32, 0, mouse);
+    assert.ok(engine.camYaw < 0);
+    engine.strokeLook(-32, 0, mouse);
+    engine.endBuildStroke(false, 160);
+    tick(50);
+    engine.startBuildStroke(stroke(-1000));
+    tick(3);
+    assert.ok(engine.dig.progress > 0);
+    engine.endBuildStroke(true);
+    tick(50);
+    engine.startBuildStroke(stroke(500));
+    engine.paused = true;
+    engine.endBuildStroke(false, 550);
+    tick();
+    engine.paused = false;
+    engine.startBuildStroke(stroke(700));
+    engine.endBuildStroke(false, 800);
+    engine.resetConstruction();
+    tick(50);
+    assert.ok(world.solid(x, y + 1, z - 2));
+    assert.ok(!world.solid(x, y + 1, z - 1));
+    assert.equal(save.bag[dirt], 4);
+  });
+}
+
+test("no toque, olhar para os pés e segurar desce, tocar no apoio sobe e erguer a mira alcança o teto", () => {
+  const { world, engine, tick, player, save, camera } = mouseShaft();
+  engine.mouseControls = false;
+  engine.strokeLook(0, 210, false);
+  engine.startBuildStroke(touch(-1000));
+  for (let i = 0; i < 100 && world.solid(x, y - 1, z); i++) tick();
+  engine.endBuildStroke(false);
+  tick(45);
+  assert.equal(player.y, y - 1);
+  assert.equal(save.bag[dirt], 5);
+  engine.startBuildStroke(touch(100));
+  engine.endBuildStroke(false, 200);
+  tick(60);
+  assert.equal(player.y, y);
+  assert.equal(save.bag[dirt], 4);
+  assert.ok(world.placeCell(x, y + 2, z, dirt));
+  engine.strokeLook(0, -460, false);
+  engine.startBuildStroke(touch(-1000));
+  tick(12);
+  engine.endBuildStroke(false);
+  assert.ok(camera.getWorldDirection(new Vector3()).y > .999);
+  assert.ok(!world.solid(x, y + 2, z));
+});
+
+test("tocar em uma bancada ou fornalha próxima abre a oficina em vez de gastar o bloco", () => {
+  for (const furnace of [false, true]) {
+    const { world, engine, tick, save } = tunnel();
+    engine.mouseControls = false;
+    let calls = 0;
+    engine.onCraft = () => calls++;
+    world.breakCell(x, y + 1, z - 2);
+    if (furnace) assert.ok(world.placeCell(x, y + 1, z - 2, blockIndex("fornalha")));
+    else save.gear.stations.push({ kind: "bancada", x, y: y + 1, z: z - 2 });
+    engine.startBuildStroke(touch(300));
+    engine.endBuildStroke(false, 420);
+    tick(5);
+    assert.equal(calls, 1);
+    assert.equal(save.bag[dirt], 4);
+    assert.ok(!world.solid(x, y + 1, z - 1));
+  }
+});

@@ -16,7 +16,7 @@ const quality: Record<QualityPref, string> = {
   alta: "Relevo 1K, vegetação densa, reflexos do cenário e sombras detalhadas.",
   media: "Mantém reflexos e iluminação com menos vegetação ao longe.",
   leve: "Reduz a distância visível e simplifica a água para ganhar fluidez.",
-  minima: "Alcance curto e resolução limitada para aparelhos com menos potência.",
+  minima: "Reduz o alcance e a resolução do cenário e desliga sombras dinâmicas. Os controles continuam nítidos.",
 };
 
 function Switch({ label, on, change }: { label: string; on: boolean; change: (next: boolean) => void }) {
@@ -130,5 +130,6 @@ export function Options({ prefs, refresh, noGpu }: { prefs: Prefs; refresh?: () 
       </>}
     </div>
     <button className="nv-reset" type="button" onClick={reset}><RotateCcw size={16}/> Restaurar padrão desta aba</button>
+    <p className="text-center text-xs text-muted">Nascente · 2.4</p>
   </div>;
 }

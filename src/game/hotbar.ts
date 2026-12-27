@@ -1,12 +1,14 @@
 import { BLOCKS, WATER_BLOCK, LAVA_BLOCK, shelf } from "@/game/content";
 
 export const SLOT_COUNT = 9;
+// -1 recebe descobertas. -2 é uma vaga que o jogador deixou livre de propósito.
+const VACANT = -2;
 /** A posição de cada material é fixa, mesmo com a pilha zerada. Só vagas recebem descobertas. */
 export function quickSlots(bag: number[], stored?: number[]): number[] {
   const slots: number[] = [];
   for (let i = 0; i < SLOT_COUNT; i++) {
     const id = Array.isArray(stored) ? stored[i] : -1;
-    slots.push(Number.isInteger(id) && BLOCKS[id] && !slots.includes(id) ? id : -1);
+    slots.push(id === VACANT ? VACANT : Number.isInteger(id) && BLOCKS[id] && !slots.includes(id) ? id : -1);
   }
   for (const id of shelf(bag, LAVA_BLOCK)) {
     const gap = slots.indexOf(-1);
@@ -14,6 +16,14 @@ export function quickSlots(bag: number[], stored?: number[]): number[] {
     if (!slots.includes(id)) slots[gap] = id;
   }
   return slots;
+}
+
+/** Retirar um atalho nunca altera a pilha. As outras vagas não devem puxá-la de volta. */
+export function clearSlot(slots: number[], position: number): number[] {
+  if (!Number.isInteger(position) || position < 0 || position >= SLOT_COUNT || !BLOCKS[slots[position]]) {
+    return slots.slice();
+  }
+  return slots.map((id, i) => i === position || id === -1 ? VACANT : id);
 }
 
 export function bindSlot(slots: number[], material: number, position: number) {
@@ -30,7 +40,7 @@ export function bindSlot(slots: number[], material: number, position: number) {
 export function buildBar(bag: number[], held: number, slots: number[]) {
   const rest = shelf(bag, held);
   if (!rest.includes(LAVA_BLOCK)) rest.push(LAVA_BLOCK);
-  const all = slots.concat(rest.filter(i => !slots.includes(i)));
+  const all = slots.map(id => id === VACANT ? -1 : id).concat(rest.filter(i => !slots.includes(i)));
   const page = Math.floor(Math.max(0, all.indexOf(held)) / SLOT_COUNT);
   const visible = all.slice(page * SLOT_COUNT, (page + 1) * SLOT_COUNT);
   while (visible.length < SLOT_COUNT) visible.push(-1);

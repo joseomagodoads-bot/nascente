@@ -1,6 +1,6 @@
 import { MaterialBook } from "@/game/material-book";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Box, BookOpen, ChevronLeft, Compass, Copy, Dices, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
+import { BookOpen, ChevronLeft, Compass, Copy, Dices, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
 import { gameAudio } from "./audio";
 import { classById } from "./classes";
 import { BUILD_KEYS, DESK_KEYS } from "./desk-keys";
@@ -13,14 +13,13 @@ import type { Save } from "./save";
 import { parseSeed, randomSeed, type Archive } from "./seed";
 import { SeedMap } from "./seed-map";
 import { shell } from "./shell";
-import { presetNumber } from "./hd-model";
 import { Wordmark } from "./wordmark";
 
 type Screen = "materials" | "new" | "library" | "same" | "options" | "guide" | Archive;
 type Props = {
   existing: Save | null; copies: Archive[]; seed: string;
   onSeed: (seed: string) => void; onRestore: (copy: Archive) => void;
-  onBorn: (keep: boolean) => void; onContinue: (hd: boolean) => void; onModels: () => void;
+  onBorn: (keep: boolean) => void; onContinue: () => void;
 };
 
 function Panel({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
@@ -54,23 +53,22 @@ export function Guide({ desk }: { desk: boolean }) {
       "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque duas vezes no manche para rolar."} Esquive no instante do golpe para contra-atacar.</p>
     <h3><MapPinned /> Coleta e construção</h3>
     <p>Chegue perto de árvores ou veios e segure o ataque. Na ferraria da fogueira, use a bancada para fabricar ferramentas. A fogueira é protegida. Caminhe até uma área livre para começar a obra.</p>
-    <p>{desk ? "Clique na rodinha do mouse ou pressione B para entrar ou sair da construção. Gire a rodinha ou use as teclas de 1 a 9 para escolher o material. PgUp e PgDn trocam de página. Segure Ctrl e clique na rodinha para selecionar o bloco da mira se ele estiver na mochila." : "Toque no martelo para construir. Escolha um material na barra e arraste no cenário para mirar."}</p>
-    <p>{desk ? "Segure o botão esquerdo para quebrar os blocos na mira até soltar. O direito coloca um bloco na face marcada. Com um bloco sólido selecionado, olhe para os pés e segure o botão esquerdo para cavar para baixo ou o direito para subir. O salto é automático. Você também pode segurar J para cavar sob os pés ou R para subir." : "Segure Cavar para quebrar blocos em sequência. Use Colocar para construir. Com um bloco sólido selecionado, abra Mais e segure Cavar ↓ para descer ou Subir ↑ para saltar e colocar um bloco."}</p>
-    <p>{desk ? "Use F para alternar a câmera. Segure Shift para andar devagar e parar na borda. Segure a rodinha para soltar o cursor e clicar na barra ou na mochila. Clique no cenário para voltar à mira." : "Toque na câmera para alternar a visão. Segure Borda para andar devagar e parar na beirada. Abra Mais e toque em Copiar para selecionar o bloco da mira se você já o tiver na mochila."}</p>
+    <p>{desk ? "Pressione B ou clique na roda do mouse para construir. Gire a roda ou use 1 a 9 para escolher o material. Clique para colocar e segure para quebrar em sequência. O botão direito também coloca blocos." : "Toque no martelo, escolha um bloco na barra e toque no mundo para colocá-lo. Segure o dedo no bloco para quebrar e continue segurando para escavar. Arraste para olhar em volta. Toque duas vezes no manche para andar sem cair da borda."}</p>
+    <p>Olhe para os pés para cavar o chão ou colocar um bloco sob você. Abra a mochila, selecione um material e toque na posição que quiser na barra de baixo. No celular, deslize a barra para ver os demais blocos.</p>
     <p>Os materiais caem no chão. Passe sobre eles para recolher e guardar na mochila.</p>
     <p>A mira livre segue a altura da câmera. Para acertar um alvo voando, olhe para cima. Desative a trava para escolher um ângulo livre.</p>
     <p>Em Mochila, fixe a pá, o machado ou a picareta. O modo automático troca de ferramenta conforme o alvo. Na construção, a barra de quebra mostra a duração do trabalho.</p>
     <h3><Flame /> Fornalha e plantação</h3>
     <p>Faça a fornalha na bancada e coloque o bloco. Abra Fabricar por perto, escolha Fundir e recolha o lote quando a brasa virar um ponto dourado. Faça carvão com madeira.</p>
-    <p>Selecione as sementes e use Colocar sobre terra ou grama. Terra arada e água por perto aceleram a safra. Use Quebrar quando o trigo dourar. A colheita devolve sementes. Junte três trigos e um carvão para fazer pão.</p>
+    <p>Selecione as sementes e plante na terra ou na grama. Terra arada e água por perto aceleram a safra. Segure sobre o trigo dourado para colher. A colheita devolve sementes. Junte três trigos e um carvão para fazer pão.</p>
     <h3><Waves /> Água e canais</h3>
-    <p>Faça um balde com três barras de ferro na bancada. Cada coleta exige um balde vazio. Despejar a água ou usá-la em uma receita devolve o balde. {desk ? "Gire a rodinha até Água. Clique com o botão direito no rio para encher o balde e em um lugar seco para despejar." : "Em Construir, escolha Água. Mire no rio e toque em Recolher água. Mire no chão e toque nas ondas para despejar."} Você pode recolher água de rios, lagos e nascentes. Em uma queda, procure a origem da correnteza.</p>
+    <p>Faça um balde com três barras de ferro na bancada. Cada coleta exige um balde vazio. Despejar a água ou usá-la em uma receita devolve o balde. {desk ? "Gire a rodinha até Água. Clique com o botão direito no rio para encher o balde e em um lugar seco para despejar." : "Em Construir, escolha Água. Toque no rio para encher o balde e no chão para despejar."} Você pode recolher água de rios, lagos e nascentes. Em uma queda, procure a origem da correnteza.</p>
     <p>Para fazer um canal, cave até um rio abaixo da linha da água. Feche a passagem com blocos para secar o trecho sem outra entrada. Segure {desk ? "Espaço" : "Pular"} para subir pela cachoeira.</p>
     <h3><Flame /> Balde e lava</h3>
-    <p>Na bancada, use três barras de ferro para fazer um balde. {desk ? "Gire a rodinha até Lava. Use o botão direito na fonte para encher o balde e em um lugar seco para despejar." : "Em Construir, selecione Lava. Toque em Recolher lava na fonte e na chama para despejar."} O balde volta vazio. Ao tocar a água, uma fonte despejada vira obsidiana e a corrente vira basalto.</p>
+    <p>Na bancada, use três barras de ferro para fazer um balde. {desk ? "Gire a rodinha até Lava. Use o botão direito na fonte para encher o balde e em um lugar seco para despejar." : "Em Construir, selecione Lava. Toque na fonte para encher o balde e no chão para despejar."} O balde volta vazio. Ao tocar a água, uma fonte despejada vira obsidiana e a corrente vira basalto.</p>
     <p>Procure lava nas encostas do vulcão. Se o gás amarelo começar a subir pelas cinzas, afaste-se. O enxofre causa náusea e o jato pode lançar você para cima. A água sobre um bloco de magma também gera um impulso.</p>
     <h3><BookOpen /> Oficina e defesa</h3>
-    <p>{desk ? "Pressione E ou I para abrir a mochila." : "Toque na mochila ao lado do mapa."} Escolha uma arma ou uma peça e use Equipar. O cadeado indica incompatibilidade com a classe. Para mudar a barra rápida, escolha um bloco e toque numa posição de 1 a 9.</p>
+    <p>{desk ? "Pressione E ou I para abrir a mochila." : "Toque no ícone da mochila."} Escolha uma arma ou uma peça e use Equipar. O cadeado indica incompatibilidade com a classe. Para mudar a barra rápida, escolha um bloco e toque numa posição de 1 a 9.</p>
     <p>Em Fabricar, abra Bancada 3 × 3. Escolha um modelo e use Preencher ou posicione os ingredientes. Só a fabricação consome material. Use a bigorna para produzir proteção. Na mochila, vista as peças ou equipe o amuleto no lugar do escudo para sobreviver a um golpe fatal.</p>
     <p>Se faltar espaço em uma pilha, confira o alforje. As infusões usam frascos de vidro e água. Beber devolve o frasco. Abra a pausa para ver a hora e a fase da Lua.</p>
     <p>Na mesa de encantamentos, Fogo incendeia o alvo por quatro segundos a cada nível. A água apaga as chamas. Para minerar debaixo d’água, apoie os pés no fundo e encante a picareta com Maré.</p>
@@ -80,7 +78,7 @@ export function Guide({ desk }: { desk: boolean }) {
   </div>;
 }
 
-export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onContinue, onModels }: Props) {
+export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
   const [screen, show] = useState<Screen | null>(null);
   useEffect(()=>{
     if(new URLSearchParams(location.search).get("materiais")==="1"){
@@ -91,8 +89,6 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
     }
   },[]);
   const [prefs] = useState(loadPrefs);
-  const canUseHD = !!existing && !existing.unborn && !presetNumber(existing.soul);
-  const [useHD, setUseHD] = useState(true);
   const [full, setFull] = useState(false);
   const [muted, setMuted] = useState(prefs.muted);
   const [copyMessage, setCopyMessage] = useState("");
@@ -156,10 +152,7 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
       } as CSSProperties}/>)}
     </div>
     <div className="nv-tools">
-      <button type="button" className="nv-models" onClick={onModels}>
-        <Box aria-hidden="true" size={17}/><span>Testar modelos 3D</span><small>V2.3</small>
-      </button>
-      <button type="button" className="nv-models nv-materials" aria-label="Atlas de materiais" onClick={()=>show("materials")}><BookOpen size={17}/><span>Blocos</span></button>
+      <button type="button" className="nv-material-link nv-materials" aria-label="Atlas de materiais" onClick={()=>show("materials")}><BookOpen size={17}/><span>Blocos</span></button>
       <button type="button" className="nv-icon" aria-label={muted ? "Ativar som" : "Silenciar"} onClick={() => {
         applyOptions(prefs, { muted: !muted }); setMuted(!muted);
         if (muted) gameAudio.ui("confirm");
@@ -173,14 +166,10 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
       <Wordmark />
       <nav ref={nav} aria-label="Menu principal" className="nv-links">
         <button type="button" className="nv-primary" data-sound="confirm"
-          onClick={() => existing ? onContinue(canUseHD && useHD) : candidate === null ? show("new") : onBorn(false)}>
-          <span>{existing ? (canUseHD && useHD ? "Continuar em HD" : "Continuar") : "Entrar no mundo"}</span>
+          onClick={() => existing ? onContinue() : candidate === null ? show("new") : onBorn(false)}>
+          <span>{existing ? "Continuar" : "Entrar no mundo"}</span>
         </button>
         {existing && <p className="nv-current">{existing.unborn ? "Escolher classe" : classById(existing.soul.cls).name + " · " + raceById(existing.soul.race).name} · Nv. {existing.level}</p>}
-        {canUseHD && <label className="nv-appearance">
-          <input type="checkbox" checked={useHD} onChange={e => setUseHD(e.currentTarget.checked)} />
-          <span>Usar visual HD da classe<small>Raça e progresso salvos ficam iguais</small></span>
-        </label>}
         <button type="button" onClick={() => show("new")}><Compass />{existing ? "Novo mundo" : "Escolher semente"}</button>
         {(existing || copies.length > 0) && <button type="button" onClick={() => show("library")}><Map />Meus mundos</button>}
         <button type="button" onClick={() => show("options")}><Settings />Configurações</button>

@@ -4,29 +4,33 @@ import { DYES } from "./looks";
 import { raceById } from "./races";
 import { ROSTER } from "./roster";
 
-// Só a troca de elementos esculpidos ou de raça precisa do editor livre.
-// Tinta, porte e cores não mudam a identidade da malha.
-const sculpted = ["hair", "beard", "mark", "head", "cape"] as const;
-
-export function classMesh(soul: Soulful) {
-  return ROSTER.findIndex(p =>
-    p.cls === soul.cls && p.race === soul.race &&
-    sculpted.every(k => p.look[k] === soul.look[k])) + 1;
-}
+import { assembleBody, raceMesh } from "./hd-parts";
+export { classMesh } from "./hd-parts";
 
 // O grupo do herói já aplica altura. O esqueleto recalcula a posição
 // dos ombros e quadris, então a malha deve acompanhar esses mesmos eixos.
-export function fitBody(source: THREE.BufferGeometry, id: number, soul: Soulful) {
+export function fitBody(source: THREE.BufferGeometry, id: number, soul: Soulful, donor = source) {
   const preset = ROSTER[id - 1];
-  if (preset.look.bulk === soul.look.bulk && preset.look.frame === soul.look.frame) return source;
+  const assembled = assembleBody(source, donor, soul);
+  if (assembled === source && preset.look.bulk === soul.look.bulk && preset.look.frame === soul.look.frame) return source;
   const a = dimsOf(preset), b = dimsOf(soul);
-  const mesh = source.clone();
-  const { position, normal, skinIndex, skinWeight } = mesh.attributes;
+  const mesh = assembled === source ? source.clone() : assembled;
+  const { position, normal, skinIndex, skinWeight, uv } = mesh.attributes;
   const depth = Math.sqrt(b.bulk / a.bulk);
   const hip = a.thigh + a.shin + a.sole;
+  const targetHip = b.thigh + b.shin + b.sole;
+  const legScale = b.thigh / a.thigh;
   const smooth = THREE.MathUtils.smoothstep;
+  const adapted = mesh.userData.adapted as Uint8Array | undefined;
+  delete mesh.userData.adapted;
   for (let i = 0; i < position.count; i++) {
-    const y = position.getY(i) - hip;
+    // O rosto já vem da raça alvo com a altura de cabeça correta.
+    // Capacetes adaptados em assembleBody também já estão na junta final.
+    if (uv.getX(i)>1.5 || adapted?.[i]) continue;
+    const bone0 = skinIndex.getX(i);
+
+    const py = position.getY(i);
+    const y = py - hip;
     const width = THREE.MathUtils.lerp(b.hipX / a.hipX, b.shoulderX / a.shoulderX, smooth(y, 0, a.shoulderY));
     let sx = 0, sz = 0, shift = 0;
     for (let j = 0; j < 4; j++) {
@@ -49,6 +53,12 @@ export function fitBody(source: THREE.BufferGeometry, id: number, soul: Soulful)
       }
       sz += weight * scale;
     }
+    // Estende o fêmur e a canela, mantendo a sola e o pivô do pé.
+    // Mãos, dedos e mangas não podem encolher com a perna.
+    const before = Math.min(hip, Math.max(a.sole, py));
+    const stretch = bone0 >= 5 && bone0 <= 12 ? targetHip - hip : (before-a.sole)*(legScale-1);
+    position.setY(i, py + stretch);
+    if (py > a.sole && py < hip && !(bone0 >= 5 && bone0 <= 12)) normal.setY(i, normal.getY(i)/legScale);
     position.setX(i, position.getX(i)*sx + shift);
     position.setZ(i, position.getZ(i)*sz);
     normal.setX(i, normal.getX(i)/sx);
@@ -64,15 +74,15 @@ export function pigments(id: number, soul?: Soulful) {
   const skin = new THREE.Vector4(1, 1, 1, 0);
   const hair = skin.clone(), eyes = skin.clone(), dye = skin.clone();
   if (soul) {
-    const original = ROSTER[id - 1].look, look = soul.look;
+    const original = ROSTER[raceMesh(soul) - 1].look, look = soul.look;
     const race = raceById(soul.race).body;
     const pigment = (v: THREE.Vector4, hex: number, mix: number) => {
       const c = new THREE.Color(hex);
       v.set(c.r,c.g,c.b,mix);
     };
-    if (look.skin !== original.skin) pigment(skin,race.skins[look.skin],.76);
-    if (look.hairColor !== original.hairColor) pigment(hair,race.hairs[look.hairColor],.86);
-    if (look.eyes !== original.eyes) pigment(eyes,race.eyes[look.eyes],.94);
+    if (look.skin !== original.skin || ROSTER[id - 1].race !== soul.race) pigment(skin,race.skins[look.skin % race.skins.length],.79);
+    if (look.hairColor !== original.hairColor) pigment(hair,race.hairs[look.hairColor % race.hairs.length],.86);
+    if (look.eyes !== original.eyes) pigment(eyes,race.eyes[look.eyes % race.eyes.length],.94);
     const paint = DYES[look.dye];
     if (paint?.mix) pigment(dye,paint.main,paint.mix);
   }

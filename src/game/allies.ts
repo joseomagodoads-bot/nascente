@@ -137,7 +137,7 @@ function person(kind: AllyId, hue: number, owner: Soulful): AllyBody {
         : kind === "golem"
           ? { race: "forjado", cls: "monge", look: { ...rollLook("forjado"), head: 0, cape: 0, bulk: 4, tall: 4 } }
           : { race: "infernal", cls: "berserker", look: { ...rollLook("infernal"), head: 0, cape: 0, bulk: 4, tall: 4 } };
-  const hero = new Hero(soul, kind === "sombra" ? { ghost: hue } : {});
+  const hero = new Hero(soul, kind === "sombra" ? { ghost: hue } : { summoned: true });
   const size = kind === "golem" ? 1.45 : kind === "demonio" ? 1.4 : 1;
   hero.group.scale.multiplyScalar(size);
   const tint = (hero.material as HeroMaterial).tint;

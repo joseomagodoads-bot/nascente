@@ -236,13 +236,13 @@ export class TravelersView {
     this.actors.delete(id);
   }
 
-  update(points: readonly TravelActor[], x: number, z: number, timeSeconds: number, mission = "") {
+  update(points: readonly TravelActor[], x: number, z: number, timeSeconds: number, mission = "", minimal = false) {
     this.frame++;
     this.signal.visible = false;
     this.surface.tint.time.value = timeSeconds;
     for (const a of points) {
       const d2 = (a.x - x) ** 2 + (a.z - z) ** 2;
-      const reach = a.kind === "gate" ? 92 : 48;
+      const reach = a.kind === "gate" ? (minimal ? 58 : 92) : (minimal ? 31 : 48);
       let m = this.actors.get(a.id);
       if (m && (m.kind !== a.kind || m.color !== a.color)) {
         this.remove(a.id, m);

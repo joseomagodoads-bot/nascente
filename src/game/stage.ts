@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { classById, domsOf, type Dom } from "@/game/classes";
 import type { Soul } from "@/game/content";
-import { prepareHD, presetNumber } from "./hd-model";
+import { prepareHD } from "./hd-model";
+import { loadPrefs } from "./prefs";
 import { Hero } from "@/game/hero";
 import { Vfx } from "@/game/vfx";
 
@@ -73,15 +74,21 @@ export class Stage {
   private readonly floor: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
   private readonly lighting?: THREE.WebGLRenderTarget;
 
+  private readonly minimal: boolean;
+  private readonly light: boolean;
+
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    this.renderer.shadowMap.enabled = true;
+    const { quality, rung } = loadPrefs();
+    const mobile = window.matchMedia("(pointer: coarse)").matches;
+    this.minimal = quality === "minima" || (quality === "auto" && (rung >= 6 || (mobile && navigator.hardwareConcurrency <= 4)));
+    this.light = this.minimal || quality === "leve" || (quality === "auto" && (mobile || rung >= 4));
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.light, alpha: true });
+    this.renderer.shadowMap.enabled = !this.minimal;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // Luz indireta pré-filtrada uma vez por palco. Mantém o reflexo do metal durante o giro.
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.84;
-    if (this.renderer.extensions.has("EXT_color_buffer_float") || this.renderer.extensions.has("EXT_color_buffer_half_float")) {
+    if (!this.minimal && (this.renderer.extensions.has("EXT_color_buffer_float") || this.renderer.extensions.has("EXT_color_buffer_half_float"))) {
       const room = new RoomEnvironment();
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       this.lighting = pmrem.fromScene(room, 0, 0.1, 100, { size: 64 });
@@ -93,8 +100,8 @@ export class Stage {
     this.scene.add(new THREE.HemisphereLight(0xd5e3ff, 0x765c53, this.lighting ? 0.36 : 1.55));
     const key = new THREE.DirectionalLight(0xffe2c4, 1.92);
     key.position.set(-3.8, 5.2, 4.1);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    key.castShadow = !this.minimal;
+    key.shadow.mapSize.setScalar(this.light ? 512 : 1024);
     Object.assign(key.shadow.camera, { left: -1.7, right: 1.7, top: 2.7, bottom: -0.85, near: 1, far: 12 });
     key.shadow.camera.updateProjectionMatrix();
     key.shadow.bias = -0.00028;
@@ -108,7 +115,7 @@ export class Stage {
     this.floor.rotation.x = -Math.PI / 2;
     this.floor.position.y = -0.003;
     this.floor.receiveShadow = true;
-    this.scene.add(this.floor);
+    if (!this.minimal) this.scene.add(this.floor);
     this.vfx = new Vfx(this.scene);
     this.timer.connect(document);
     canvas.addEventListener("pointerdown", this.down);
@@ -118,7 +125,10 @@ export class Stage {
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas);
     this.resize();
-    this.renderer.setAnimationLoop(() => {
+    let last = -Infinity;
+    this.renderer.setAnimationLoop((now) => {
+      if (this.light && now - last < 1000/30 - 1 && !this.grab) return;
+      last = now;
       this.timer.update();
       this.step(Math.min(0.05, this.timer.getDelta()));
       this.renderer.render(this.scene, this.camera);
@@ -141,6 +151,9 @@ export class Stage {
   private resize() {
     const w = this.canvas.clientWidth || 1;
     const h = this.canvas.clientHeight || 1;
+    const budget = this.minimal ? 360000 : this.light ? 680000 : 2400000;
+    const ratio = Math.min(window.devicePixelRatio || 1, this.minimal ? 1 : this.light ? 1.35 : 2, Math.sqrt(budget / (w*h)));
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.position.z = 0;
@@ -151,6 +164,7 @@ export class Stage {
     const same = this.soul && this.soul.race === soul.race && this.soul.cls === soul.cls && JSON.stringify(this.soul.look) === JSON.stringify(soul.look);
     if (same && this.hero) {
       this.soul = soul;
+      detail?.("ready");
       return;
     }
     if (this.soul?.cls !== soul.cls || this.soul.race !== soul.race) {
@@ -167,11 +181,10 @@ export class Stage {
     this.soul = soul;
     this.show = null;
     this.queue = [];
-    const id = presetNumber(soul);
-    if (id) detail?.("loading");
-    this.cancel = prepareHD(id, () => {
+    detail?.("loading");
+    this.cancel = prepareHD(soul, () => {
       this.place(new Hero(soul));
-      detail?.(id ? "ready" : "base");
+      detail?.("ready");
     }, () => detail?.("failed"));
   }
 

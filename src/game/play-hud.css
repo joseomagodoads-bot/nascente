@@ -138,15 +138,12 @@
 .nv-build-target progress::-moz-progress-bar {background:var(--gold)}
 .nv-run[data-device=desk] .nv-feedback {top:28%;width:max-content;max-width:min(460px,70vw)}
 .nv-run[data-device=desk] .nv-dig {top:calc(50% + 27px)}
-.nv-run[data-device=desk] .nv-claim {height:34px}
-.nv-run[data-device=desk] .nv-relics {bottom:76px;max-width:calc(50% - 308px)}
 .nv-run[data-device=touch] .nv-location {width:min(340px,calc(100% - 130px));max-width:340px}
 .nv-run[data-device=touch] .nv-region {font-size:17px}
 .nv-run[data-device=touch] .nv-zone {font-size:11px}
 .nv-run[data-device=touch] .nv-nav {gap:5px}
 .nv-run[data-device=touch] .nv-touch-nav {display:grid;grid-template-columns:repeat(2,44px);gap:4px}
 .nv-run[data-device=touch] .nv-touch-nav button:nth-last-child(1) {grid-column:2}
-.nv-run[data-device=touch] .nv-claim {height:36px;font-size:12px;padding:0 7px}
 .nv-run[data-device=touch] .nv-vitals {max-width:302px;font-size:11px;padding:6px 8px;margin-top:5px;color:var(--paper)}
 .nv-run[data-device=touch] .nv-pools {display:flex;flex-direction:column;gap:4px}
 .nv-run[data-device=touch] .nv-gauge {position:relative;display:grid;grid-template-columns:1fr;align-items:center;height:14px}
@@ -155,24 +152,36 @@
 .nv-run[data-device=touch] .nv-gauge .nv-track {position:absolute;left:62px;right:54px;margin:0;height:6px}
 .nv-run[data-device=touch] .nv-vitals-foot {gap:5px;font-size:10px;margin-top:4px}
 .nv-run[data-device=touch] .nv-vitals-foot small {display:none}
-.nv-touch-build {position:absolute;right:10px;bottom:0;display:grid;grid-template-columns:repeat(3,clamp(49px,16vw,62px));gap:5px}
+.nv-touch-build {position:absolute;right:20px;bottom:36px;display:grid;gap:8px}
 .nv-touch-build button {
-  pointer-events:auto;touch-action:none;display:flex;flex-direction:column;align-items:center;
-  justify-content:center;gap:3px;border:1px solid var(--trim);background:#0b1418ed;
-  color:var(--paper);border-radius:8px;height:45px;font-size:11px;line-height:1.1
+  pointer-events:auto;touch-action:none;display:grid;place-items:center;
+  border:1px solid var(--metal);background:#0b1418ce;color:var(--paper);
+  border-radius:50%;width:56px;height:56px
 }
-.nv-touch-build .nv-vertical {display:flex;grid-column:1/-1;gap:5px;justify-content:flex-end}
-.nv-vertical button {flex:1}
-.nv-touch-build>button:nth-last-child(-n+3) {height:54px;border-color:var(--metal);font-weight:600}
-.nv-touch-build button.nv-cavar {background:#293945;color:#fff4d6;border-color:#fff4d6}
-.nv-touch-build button.nv-place {background:var(--gold);color:#161a16}
-.nv-touch-build button:is(:active,[aria-pressed=true],[aria-expanded=true]) {background:#3b492d;color:#f5ffcb}
+.nv-touch-build button:active {background:var(--gold);color:#141917}
 .nv-touch-build button>* {pointer-events:none}
+.nv-building-options {display:grid;gap:8px}
+.nv-build-help,.nv-build-target {pointer-events:none}
+.nv-run[data-mode=build] [data-stick] {width:140px;height:140px}
+.nv-run[data-mode=build][data-device=touch] .nv-nav {max-width:none}
+.nv-run[data-mode=build][data-device=touch] .nv-touch-nav {display:flex;gap:5px}
+.nv-run[data-mode=build][data-device=touch] .nv-touch-nav button[hidden],
+.nv-run[data-mode=build][data-device=touch] .nv-nav>button[hidden] {display:none}
+.nv-run[data-mode=build][data-device=touch] .nv-location {max-width:calc(100% - 156px)}
+.nv-run[data-mode=build][data-device=touch] .nv-build-target:not([data-active=true]):not([data-blocked=true]) {display:none}
+.nv-run[data-mode=build][data-device=touch] .nv-zone {display:none}
+.nv-run[data-mode=build][data-device=touch] .nv-region {font-size:14px}
+.nv-run[data-mode=build][data-device=touch] .nv-region span {font-size:0}
+.nv-quick-touch .nv-turn-page {
+  display:flex;align-items:center;gap:3px;background:var(--ink);
+  border:1px solid var(--trim);border-radius:6px;min-height:35px;
+  flex-shrink:0;pointer-events:auto;padding:0 7px;touch-action:manipulation
+}
+.nv-quick-touch .nv-blocks button {touch-action:none}
 .nv-quick-touch {
-  left:50%;transform:translateX(-50%);bottom:calc(143px + max(12px,env(safe-area-inset-bottom)));
+  left:50%;transform:translateX(-50%);bottom:max(8px,env(safe-area-inset-bottom));
   width:min(520px,calc(100% - 12px))
 }
-.nv-run:has(.nv-vertical) .nv-quick-touch {bottom:calc(165px + max(12px,env(safe-area-inset-bottom)))}
 .nv-quick-touch .nv-blocks {gap:2px;padding:3px}
 .nv-quick-touch .nv-blocks button {height:44px}
 .nv-quick-touch .nv-cube {width:30px;height:30px}
@@ -202,20 +211,17 @@
 }
 @media(orientation:landscape) and (max-height:540px) {
   .nv-run[data-device=touch] .nv-nav,.nv-run[data-device=touch] .nv-touch-nav {display:flex;flex-direction:row-reverse;align-items:flex-start}
-  .nv-run[data-device=touch] .nv-claim {position:absolute;top:66px;right:12px}
   .nv-run[data-device=touch] .nv-location {max-width:min(35vw,274px)}
   .nv-run[data-device=touch] .nv-zone {display:none}
-  .nv-run[data-device=touch] .nv-touch-build {grid-template-columns:repeat(3,55px);right:6px}
-  .nv-run[data-device=touch] .nv-quick-touch {bottom:max(8px,env(safe-area-inset-bottom));left:144px;right:188px;width:auto;transform:none}
+  .nv-run[data-device=touch] .nv-quick-touch {bottom:max(8px,env(safe-area-inset-bottom));left:calc(50% + 22px);right:auto;width:min(500px,calc(100% - 246px));transform:translateX(-50%)}
   .nv-run[data-device=touch] .nv-quick-touch .nv-blocks {
-    grid-template-columns:repeat(9,minmax(26px,1fr));padding:4px;overflow-x:auto;scrollbar-width:none
+    grid-template-columns:repeat(9,minmax(0,1fr));padding:4px
   }
   .nv-run[data-device=touch] .nv-quick-touch .nv-page button {min-height:30px}
   .nv-run[data-device=touch] .nv-build-target {max-width:40vw}
   .nv-run[data-device=touch] .nv-feedback {top:29%;max-width:47vw}
   .nv-run[data-device=touch][data-mode=build] .nv-feedback {top:15%;padding:4px 7px;font-size:12px;max-width:38vw}
   .nv-run[data-device=touch] .nv-dig {width:max-content;max-width:45vw;top:auto;bottom:calc(50% + 18px)}
-  .nv-run[data-device=touch] .nv-relics {top:115px;bottom:auto;max-width:150px}
   .nv-run[data-device=touch] .nv-vitals {margin-top:3px}
 }
 @media(max-height:560px) {
@@ -229,8 +235,6 @@
   .nv-hintbox ul {font-size:10px;column-gap:5px}
 }
 @media(max-width:359px) {
-  .nv-touch-build {grid-template-columns:repeat(3,49px);gap:4px;right:4px}
-  .nv-touch-build button {font-size:10px}
   .nv-run[data-device=touch] .nv-gauge span {display:none}
   .nv-run[data-device=touch] .nv-gauge .nv-track {left:19px}
 }
@@ -241,10 +245,8 @@
 }
 .nv-actionbar .nv-weapon-slot>span:first-child {justify-content:flex-start;gap:5px}
 .nv-weapon-slot .nv-durability {width:auto;color:#b7db9f}
-.nv-run[data-mode=build] .nv-nav button.nv-claim {background:var(--ink);color:var(--gold);border-color:var(--trim)}
 @media(max-width:470px) {
   .nv-run[data-device=touch] .nv-nav {gap:5px;max-width:100px}
-  .nv-run[data-device=touch] .nv-claim {text-wrap:balance;line-height:1.1;text-align:center}
   .nv-run[data-device=touch] .nv-location {width:calc(100% - 115px)}
   .nv-run[data-device=touch] .nv-region span {font-size:11px}
 }
@@ -254,7 +256,6 @@
   .nv-run[data-mode=build] .nv-location .nv-vitals {margin-top:3px;padding:4px 7px}
   .nv-run[data-mode=build] .nv-click svg {height:16px}
   .nv-run[data-mode=build] .nv-dock {bottom:5px}
-  .nv-run[data-mode=build] .nv-nav .nv-claim {height:29px}
   .nv-run[data-mode=build] .nv-zone {display:none}
 }
 @media(max-width:800px) {
@@ -272,4 +273,13 @@
 @media(orientation:portrait) and (max-height:675px) {
   .nv-run[data-device=touch] .nv-build-target {top:auto;bottom:calc(50% + 16px)}
   .nv-run[data-device=touch][data-mode=build] .nv-feedback {top:23%;font-size:12px}
+}
+
+@media(orientation:portrait), (max-width:590px) {
+  .nv-run[data-device=touch][data-mode=build] .touch-bar {bottom:98px}
+  .nv-run[data-device=touch][data-mode=build] .nv-quick-touch {left:50%;width:min(520px,calc(100% - 12px))}
+}
+@media(max-width:590px) and (orientation:landscape) {
+  .nv-run[data-device=touch][data-mode=build] [data-stick] {transform-origin:left bottom;transform:scale(.74)}
+  .nv-run[data-device=touch][data-mode=build] .touch-bar {bottom:70px}
 }
