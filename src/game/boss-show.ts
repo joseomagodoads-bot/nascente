@@ -1,29 +1,39 @@
 import type { BiomeId } from "./content";
+import type { Motif, OrbKind } from "./domains";
 import type { GiantKind } from "./giants";
 import type { Mob, Zone } from "./horde";
 import type { Hunter } from "./hunts/encounters";
 import { stage } from "./hunts/rules";
-import { ELEMENTS } from "./moves";
+import type { ArmKind, TroopKind } from "./legions";
+import { ELEMENTS, type Fx } from "./moves";
 import { Floor, Puff, palette, type El, type Pal, type Spectacle } from "./spectacle";
+import { HIT_AT, type Blow, type Titan } from "./titans";
+import { slam } from "./ultimates";
 import { Zs } from "./zone-shape";
 
 const TAU = Math.PI * 2;
 const V = (x: number, y: number, z: number) => ({ x, y, z });
 const out = (u: number) => 1 - (1 - Math.min(1, u)) ** 3;
 
+/** O lugar da ult do chefe é escuro: as marcas do chão têm a mesma cor e precisam ganhar dele. */
+const night = (p: Pal): Pal => {
+  const dark = (c: number, k: number) => ((((c >> 16) & 255) * k) << 16) | ((((c >> 8) & 255) * k) << 8) | ((c & 255) * k);
+  return { ...p, main: dark(p.main, 0.42), deep: dark(p.deep, 0.4), bright: dark(p.bright, 0.6), alt: dark(p.alt, 0.5) };
+};
+
 /** Elemento, cores e as figuras que cada chefe chama quando mostra tudo. */
-type Look = { el: El; pal: Pal; giants: (GiantKind | "serpente")[]; n?: number };
+type Look = { el: El; pal: Pal; giants: (GiantKind | "serpente")[]; n?: number; motif?: Motif; arm?: ArmKind; orb?: OrbKind };
 const LOOKS: Record<string, Look> = {
-  bossFloresta: { el: "natureza", pal: palette(0x4fe08a, 0xffc858), giants: ["mao"], n: 4 },
-  bossPantano: { el: "veneno", pal: palette(0xa8e83a, 0x33e7bc), giants: ["serpente"], n: 3 },
-  bossDeserto: { el: "terra", pal: palette(0xffa030, 0x5decff), giants: ["lanca"], n: 5 },
-  bossGelo: { el: "gelo", pal: palette(0x3aa0ff, 0xd8f6ff), giants: ["martelo"] },
-  bossTrevas: { el: "sombra", pal: palette(0x9a3aff, 0xff427c), giants: ["caveira", "foice"] },
-  bossSagrado: { el: "luz", pal: palette(0xffc04a, 0xfff2c8), giants: ["fenix"] },
-  bossVulcao: { el: "fogo", pal: palette(0xff4a17, 0xffc030), giants: ["serpente", "fenix"] },
-  secretoDragao: { el: "raio", pal: palette(0x5a82ff, 0xffd346), giants: ["serpente", "fenix"], n: 2 },
-  secretoDemonio: { el: "sangue", pal: palette(0xff1a3c, 0xee65ff), giants: ["caveira", "mao"], n: 4 },
-  secretoGelo: { el: "gelo", pal: palette(0x38d7ff, 0x8a72ff), giants: ["lanca"], n: 6 },
+  bossFloresta: { el: "natureza", pal: palette(0x4fe08a, 0xffc858), giants: ["mao"], n: 4, motif: "mata", arm: "lanca" },
+  bossPantano: { el: "veneno", pal: palette(0xa8e83a, 0x33e7bc), giants: ["serpente"], n: 3, motif: "tinta", arm: "adaga" },
+  bossDeserto: { el: "terra", pal: palette(0xffa030, 0x5decff), giants: ["lanca"], n: 5, motif: "arena", arm: "lanca" },
+  bossGelo: { el: "gelo", pal: palette(0x3aa0ff, 0xd8f6ff), giants: ["martelo"], motif: "aurora", arm: "espada" },
+  bossTrevas: { el: "sombra", pal: palette(0x9a3aff, 0xff427c), giants: ["caveira", "foice"], motif: "espadas", arm: "espada", orb: "buraco" },
+  bossSagrado: { el: "luz", pal: palette(0xffc04a, 0xfff2c8), giants: ["fenix"], motif: "ceu", arm: "lanca" },
+  bossVulcao: { el: "fogo", pal: palette(0xff4a17, 0xffc030), giants: ["serpente", "fenix"], motif: "inferno", arm: "flecha", orb: "sol" },
+  secretoDragao: { el: "raio", pal: palette(0x5a82ff, 0xffd346), giants: ["serpente", "fenix"], n: 2, motif: "galaxia", arm: "flecha", orb: "buraco" },
+  secretoDemonio: { el: "sangue", pal: palette(0xff1a3c, 0xee65ff), giants: ["caveira", "mao"], n: 4, motif: "olhos", arm: "foice", orb: "buraco" },
+  secretoGelo: { el: "gelo", pal: palette(0x38d7ff, 0x8a72ff), giants: ["lanca"], n: 6, motif: "lua", arm: "florete" },
   galhardo: { el: "natureza", pal: palette(0x4fe08a, 0xffc858), giants: ["lobo"] },
   avo: { el: "veneno", pal: palette(0xa8e83a, 0x33e7bc), giants: ["serpente"] },
   oleiro: { el: "terra", pal: palette(0xff9c2e, 0x5decff), giants: ["punho"], n: 3 },
@@ -46,6 +56,10 @@ export class BossShow {
   /** Quantas áreas estouraram quase juntas: numa chuva de vinte, só as primeiras vêm inteiras. */
   private crowd = 0;
   private lastLand = -1;
+
+  /** O lugar que cada ult já abriu, e o colosso em cena. */
+  private readonly realms = new WeakMap<object, object>();
+  private titan: { body: Titan; x: number; z: number; zone: Zone; lunge: number } | null = null;
 
   readonly s: Spectacle;
 
@@ -116,6 +130,12 @@ export class BossShow {
   /** Acordou. */
   wake(m: Mob) {
     const look = this.look(m);
+    // Montar o colosso só na hora da ult travaria o quadro.
+    for (const mv of m.def.skills) for (const [, f] of mv.fx) {
+      if (f.k === "colossus") this.s.titans.prepare(f.kind);
+      if (f.k === "lanes") this.s.legions.prepare(m.kind === "secretoGelo" ? "sombra" : "cavaleiro", null);
+    }
+    if (look.arm) this.s.legions.prepare(null, look.arm);
     const r = m.scale * 2 + 2;
     this.s.dim(0.62, 1.3, look.pal, V(m.x, m.y + 1, m.z));
     this.s.charge(m.x, m.y, m.z, r, look.pal, 0.8);
@@ -150,6 +170,8 @@ export class BossShow {
     const r = m.scale * 2 + 3;
     const at = V(m.x, m.y + 1, m.z);
     this.s.giants.clear();
+    this.s.titans.clear();
+    this.s.domains.fall();
     this.s.dim(0.7, 1.5, pal, at);
     this.s.impact(at, pal, 0.12);
     this.s.blast(m.x, m.y, m.z, r, pal, { k: 2 });
@@ -166,11 +188,117 @@ export class BossShow {
     const look = this.look(m);
     const h = 9;
     this.s.dim(0.55, z.full, look.pal, V(z.x, z.y + h * 0.5, z.z));
-    this.s.puff(m.kind === "secretoDragao" || m.kind === "bossTrevas" || m.kind === "secretoDemonio" ? Puff.Hole : Puff.Orb, z.x, z.y + h, z.z, look.pal.main, { s1: 5.5, dur: z.full + 0.1 });
+    if (look.orb) {
+      // O astro cresce a olhos vistos e despenca no fim: é o relógio do golpe.
+      const star = this.s.domains.orb(look.orb, look.pal, z.x, z.y + h, z.z);
+      this.stage(m, z.full);
+      this.s.play(z.full, (t) => {
+        const u = t / z.full, fall = Math.max(0, (t - z.full + 0.35) / 0.35);
+        star.size = 4.4 * out(u * 1.2);
+        star.y = z.y + h - (h - 1) * fall * fall;
+      }, star.end);
+    } else this.s.puff(Puff.Orb, z.x, z.y + h, z.z, look.pal.main, { s1: 5.5, dur: z.full + 0.1 });
     this.s.arcs(z.x, z.y + h - 1, z.z, 5, look.pal, 16, { dur: z.full, up: 1 });
     this.s.rocks(z.x, z.y, z.z, look.pal, { n: 26, r: z.r * 0.8, size: 0.2, lift: 5, dur: z.full });
     for (let i = 0; i < 4; i++) this.s.halo(z.x, z.y + h - i * 1.7, z.z, 6 - i, look.pal, z.full * 0.6, i * 0.15);
     this.summon(look, m.x, m.y, m.z, m.yaw, m.scale * 1.5 + 1.2, Math.max(1, z.full), 0.1);
+  }
+
+  /** O lugar da ult: a arena inteira muda enquanto o golpe dura. */
+  private stage(m: Mob, dur: number, l?: { x: number; z: number; r: number }) {
+    const { motif, pal } = this.look(m);
+    if (!motif || !m.act || this.realms.get(m) === m.act) return;
+    this.realms.set(m, m.act);
+    const at = l ?? { x: m.x, z: m.z, r: 14 };
+    this.s.domains.raise(motif, night(pal), { x: at.x, y: m.y, z: at.z, r: at.r + 3, yaw: m.yaw, dur: Math.max(dur, m.act.total - m.act.t) });
+    this.s.wide(0.6, dur);
+  }
+
+  /** Um golpe do colosso: ele se ergue no primeiro e desce no último. */
+  colossus(m: Mob, f: Extract<Fx, { k: "colossus" }>, z: Zone, lair: { x: number; z: number; r: number }) {
+    const { pal } = this.look(m);
+    const s = this.s;
+    let t = this.titan;
+    if (!f.i || !t) {
+      const dur = (f.n - f.i) * f.gap + 1.2, size = 7.6;
+      this.stage(m, dur, lair);
+      // Atrás do boss e de lado, visto de quem está fugindo.
+      const a = Math.atan2(m.x - z.x, m.z - z.z), dx = Math.sin(a), dz = Math.cos(a);
+      const x = z.x + dx * size * 1.4 - dz * size * 0.72, q = z.z + dz * size * 1.4 + dx * size * 0.72;
+      const body = s.titans.call(f.kind, pal, { x, y: m.y, z: q, yaw: Math.atan2(z.x - x, z.z - q), size, dur });
+      const made = (t = this.titan = { body, x, z: q, zone: z, lunge: 0 });
+      s.blast(x, m.y, q, 5, pal, { k: 1.8 });
+      s.column(x, m.y, q, 2, 16, pal, 1.1);
+      s.wide(1, dur);
+      let last = 0;
+      s.play(dur, (now) => {
+        const dt = now - last, b = made.body, to = made.zone;
+        last = now;
+        const gx = to.x - made.x, gz = to.z - made.z, l = Math.hypot(gx, gz) || 1;
+        made.lunge += ((to.live > 0 || to.delay <= 0 ? 0 : 1) - made.lunge) * Math.min(1, dt * 4);
+        const go = (Math.min(b.size * 0.9, Math.max(0, l - b.size * 0.65)) * made.lunge) / l;
+        b.x = made.x + gx * go;
+        b.z = made.z + gz * go;
+        const want = Math.atan2(gx, gz) - b.yaw;
+        b.yaw += Math.atan2(Math.sin(want), Math.cos(want)) * Math.min(1, dt * 5);
+      }, () => { if (this.titan === made) this.titan = null; });
+    }
+    t.zone = z;
+    const blow: Blow = f.i === f.n - 1 ? "esmaga" : f.kind === "farao" ? "invoca" : f.kind === "ceifador" || (f.kind === "serafim" && f.i % 2 === 0) ? "varre" : (["soco", "esmaga"] as const)[f.i % 2];
+    z.blow = blow;
+    t.body.strike(blow, z.delay / HIT_AT, f.i % 2 === 1);
+    s.floor(Floor.Seal, z.x, z.y, z.z, z.r, pal, 0.6);
+  }
+
+  /** Cavaleiros atravessando as faixas marcadas, no compasso da batida. */
+  cavalry(m: Mob, lanes: Zone[]) {
+    const { pal } = this.look(m);
+    const s = this.s;
+    const kind: TroopKind = m.kind === "secretoGelo" ? "sombra" : "cavaleiro";
+    this.stage(m, 3.4);
+    const crowd = s.legions.troop(kind, pal, lanes.length * 7);
+    const stride = s.legions.stride(kind), first = lanes[0].delay;
+    s.play(first + 1.3, (t) => {
+      crowd.units.forEach((u, i) => {
+        const z = lanes[i % lanes.length], k = Math.floor(i / lanes.length);
+        const fx = -Math.sin(z.yaw), fz = -Math.cos(z.yaw), v = (z.r + 9) / 0.95, side = ((k % 3) - 1) * z.w * 0.28;
+        // Espera na borda, à vista, e dispara quando a faixa passa a valer.
+        const d = -1 - k * 1.3 + Math.max(0, t - first + 0.4) * v;
+        Object.assign(u, { x: z.x + fx * d + fz * side, y: z.y, z: z.z + fz * d - fx * side, size: 1.3, dx: fx, dy: 0, dz: fz, run: t > first - 0.4 ? 1 : 0, act: 0.3, phase: (Math.max(0, d) * 0.9) / stride + i * 0.37, show: d > z.r ? Math.min(2, 1 + (d - z.r) * 0.3) : Math.min(1, t * 2) });
+      });
+    }, crowd.end);
+  }
+
+  /** Armas do boss que param no ar em cima de cada marca e descem com ela. */
+  blades(m: Mob, spots: Zone[], ult = false) {
+    const { pal, arm } = this.look(m);
+    if (!arm || !spots.length) return;
+    const s = this.s;
+    if (ult) this.stage(m, 3.6);
+    const step = Math.ceil(spots.length / (s.density > 0.6 ? 48 : 26));
+    const list = spots.filter((_, i) => i % step === 0).map((z) => ({ z, t: z.delay }));
+    const crowd = s.legions.arms(arm, pal, list.length);
+    s.play(Math.max(...list.map((q) => q.t)) + 0.9, (t) => {
+      crowd.units.forEach((u, i) => {
+        const { z, t: at } = list[i];
+        const left = at - t, fall = Math.min(1, Math.max(0, 1 - left / 0.22)), born = Math.min(1.1, at);
+        const lean = Math.sin(i * 2.4) * 0.16, tilt = Math.cos(i * 2.4) * 0.16, h = 7.5 * (1 - fall * fall);
+        Object.assign(u, { x: z.x - lean * h, y: z.y + 0.25 + h, z: z.z - tilt * h, size: 1.5 + z.r * 0.75, dx: lean, dy: -1, dz: tilt, show: left < -0.35 ? Math.min(2, 1 + (-left - 0.35) / 0.4) : Math.min(1, Math.max(0, (t - at + born) / 0.3)) });
+      });
+    }, crowd.end);
+  }
+
+  /** Serpente que salta de um lado da marca e mergulha do outro. */
+  maw(m: Mob, z: Zone) {
+    const { pal, el } = this.look(m);
+    const s = this.s;
+    this.stage(m, 5);
+    const fx = -Math.sin(z.yaw), fz = -Math.cos(z.yaw), lead = 0.45, dur = 1.25;
+    s.wait(Math.max(0, z.delay - lead), () => {
+      s.blast(z.x, z.y, z.z, 2.8, pal, { k: 0.8 });
+      s.giants.serpent(pal, (u, o) => o.set(z.x + fx * z.r * u, z.y - 1.2 + Math.sin(u * Math.PI) * 3.4, z.z + fz * z.r * u), { dur, size: z.w * 0.27, len: 0.62 });
+      s.wait(dur * 0.62, () => { s.blast(z.x + fx * z.r, z.y, z.z + fz * z.r, 2.6, pal, { k: 0.6 }); s.flourish(el, z.x + fx * z.r, z.y, z.z + fz * z.r, 2, pal); });
+    });
   }
 
   /** O golpe chegou. */
@@ -199,6 +327,10 @@ export class BossShow {
       }
       case Zs.Disc: {
         if (z.show <= 0) return;
+        if (z.blow) {
+          slam(s, z.blow, el, pal, this.titan?.body ?? { x: m.x, y: m.y, z: m.z, yaw: m.yaw, size: 9 }, V(z.x, z.y, z.z), z.r, z.r > 4.4);
+          return;
+        }
         this.crowd = s.now - this.lastLand < 0.12 && s.now >= this.lastLand ? this.crowd + 1 : 0;
         this.lastLand = s.now;
         if (this.crowd > 3) {

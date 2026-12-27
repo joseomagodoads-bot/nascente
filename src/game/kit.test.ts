@@ -397,7 +397,7 @@ test("Fogo substitui Brasa no mesmo golpe, causa dano até o fim e apaga na águ
       damage += dmg;
       return dmg;
     },
-    vfx: { bursts: { emit() {} }, show: { now: 0 }, hit() {} },
+    vfx: { bursts: { emit() {} }, show: { now: 0, titans: { prepare() {} }, legions: { prepare() {} } }, hit() {} },
   } as unknown as import("./combat.ts").Host);
   const src = { power: 50, dom: false, ult: false, hue: 0, fx: 0, fz: -1, ax: 0, az: 0, aimed: false };
   c["strike"](mob, src, 1, { basic: true });

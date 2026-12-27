@@ -1,5 +1,8 @@
 import * as THREE from "three";
+import { Domains } from "@/game/domains";
 import { Giants } from "@/game/giants";
+import { Legions } from "@/game/legions";
+import { Titans } from "@/game/titans";
 
 /**
  * Espetáculo: a camada de desenho animado dos poderes. Rajadas de espinhos de
@@ -480,6 +483,11 @@ export class Spectacle {
   /** Preferência "reduzir movimento": sem quadro de impacto nem escurecer forte. */
   calm = false;
   readonly giants: Giants;
+  readonly titans: Titans;
+  readonly legions: Legions;
+  readonly domains: Domains;
+  /** Quanto a câmera deve recuar para caber uma ult enorme, e por quanto tempo. */
+  readonly lens = { want: 0, hold: 0 };
   /** Escurecer pedido agora, cor dele e onde fica o clarão. */
   readonly mood = { dim: 0, want: 0, hold: 0, tint: new THREE.Color(), focus: new THREE.Vector3(), heat: 0 };
   /** Quadro de impacto em curso. */
@@ -489,6 +497,7 @@ export class Spectacle {
   private readonly stoneTint = { value: new THREE.Color(0x4a4650) };
   private readonly set: Record<Family, Batch>;
   private readonly bases: THREE.BufferGeometry[] = [];
+  private plays: { t: number; dur: number; run: (t: number) => void; done?: () => void }[] = [];
   private later: { t: number; run: () => void }[] = [];
 
   constructor(scene: THREE.Scene) {
@@ -505,6 +514,9 @@ export class Spectacle {
       this.set[name] = new Batch(scene, name, base[name], this.time, this.stoneTint);
     }
     this.giants = new Giants(scene);
+    this.titans = new Titans(scene);
+    this.legions = new Legions(scene);
+    this.domains = new Domains(scene);
   }
 
   get now() {
@@ -526,9 +538,20 @@ export class Spectacle {
     else this.later.push({ t: this.time.value + d, run });
   }
 
+  /** Move peças quadro a quadro por `dur` segundos. */
+  play(dur: number, run: (t: number) => void, done?: () => void) {
+    this.plays.push({ t: 0, dur, run, done });
+  }
+
   update(dt: number) {
     this.time.value += dt;
     const t = this.time.value;
+    this.plays = this.plays.filter((p) => {
+      p.t += dt;
+      if (p.t < p.dur) p.run(p.t);
+      else p.done?.();
+      return p.t < p.dur;
+    });
     for (let i = 0; i < this.later.length; i++) {
       if (this.later[i].t > t) continue;
       const [it] = this.later.splice(i--, 1);
@@ -542,7 +565,11 @@ export class Spectacle {
     m.heat *= Math.exp(-dt * 1.7);
     if (m.heat < 0.02) m.heat = 0;
     this.blow.cool -= dt;
-    let live = this.giants.update(dt, t) || this.later.length > 0;
+    if ((this.lens.hold -= dt) <= 0) this.lens.want = 0;
+    let live = this.giants.update(dt, t) || this.later.length + this.plays.length > 0;
+    live = this.titans.update(dt, t) || live;
+    live = this.legions.update(t) || live;
+    live = this.domains.update(dt, t) || live;
     for (const b of Object.values(this.set)) live = b.flush(t) || live;
     // Com a cena vazia o relógio volta a zero: a conta na placa perde precisão com o tempo.
     if (!live && t > 60) this.time.value = 0;
@@ -550,8 +577,14 @@ export class Spectacle {
 
   clear() {
     this.later.length = 0;
+    for (const p of this.plays) p.done?.();
+    this.plays = [];
     for (const b of Object.values(this.set)) b.clear();
     this.giants.clear();
+    this.titans.clear();
+    this.legions.clear();
+    this.domains.clear();
+    this.lens.want = this.lens.hold = 0;
     Object.assign(this.mood, { dim: 0, want: 0, hold: 0, heat: 0 });
     this.blow.t = this.kick = 0;
   }
@@ -560,6 +593,9 @@ export class Spectacle {
     for (const b of Object.values(this.set)) b.dispose();
     for (const g of this.bases) g.dispose();
     this.giants.dispose();
+    this.titans.dispose();
+    this.legions.dispose();
+    this.domains.dispose();
   }
 
   /** Uma peça de cada, para o aparelho preparar os desenhos na abertura. */
@@ -574,6 +610,10 @@ export class Spectacle {
     this.crystal(x, y, z, pal.main, 0.01, 0.01, 0.05);
     this.blade(x, y, z, pal.main, 0.01, 0.05);
     this.giants.rehearse(x, y, z);
+    this.titans.rehearse(pal, x, y, z);
+    this.legions.rehearse(pal, x, y, z);
+    this.domains.raise("lua", pal, { x, y, z, r: 0.002, yaw: 0, dur: 0.05 });
+    this.domains.orb("sol", pal, x, y, z);
     for (const b of Object.values(this.set)) b.flush(this.time.value);
   }
 
@@ -588,6 +628,11 @@ export class Spectacle {
     m.hold = hold;
     m.tint.set(pal.ink);
     if (at) m.focus.set(at.x, at.y + 1, at.z);
+  }
+  /** Pede distância: 1 enquadra um colosso inteiro. */
+  wide(k: number, hold: number) {
+    this.lens.want = Math.max(this.lens.want, k);
+    this.lens.hold = Math.max(this.lens.hold, hold);
   }
   glow(k: number) {
     this.mood.heat = Math.min(1.4, this.mood.heat + k);

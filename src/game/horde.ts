@@ -1,6 +1,7 @@
 import { bossReady, clearBossModels, prepareBoss, strikeTime } from "./boss-model";
 import { NAUSEA_SECONDS } from "@/game/geysers";
 import * as THREE from "three";
+import type { Blow } from "@/game/titans";
 import { Zs } from "./zone-shape";
 import { bossShelters, eruptionAngle, formation, insideArena } from "./battlefield";
 import { Encounters, type Mode } from "./hunts/encounters";
@@ -200,6 +201,8 @@ export type Zone = {
   /** 1 gruda em quem bate, 2 gruda no alvo, até faltar `lock` segundos. */
   follow: 0 | 1 | 2;
   landing?: boolean;
+  /** Golpe de colosso: o impacto é desenhado do tamanho dele. */
+  blow?: Blow;
   /** Orientação do aviso em relação à frente do atacante. */
   offset?: number;
   charge?: boolean;
@@ -1852,9 +1855,11 @@ export class Horde {
         const arena = this.fight?.lair;
         if (!arena || !m.boss) return;
         const points = formation(m.kind, arena, { x: tx, z: tz }, m.yaw, m.phase3);
+        const marks: Zone[] = [];
         for (const [i, point] of points.entries()) {
-          this.zone(m, { shape: Zs.Disc, ...point, dmg: p * f.m, loud: i % 5 === 0, show: 0.8 });
+          marks.push(this.zone(m, { shape: Zs.Disc, ...point, dmg: p * f.m, loud: i % 5 === 0, show: 0.8 }));
         }
+        this.fx.show?.blades(m, marks);
         on.audio.warn();
         return;
       }
@@ -2088,6 +2093,53 @@ export class Horde {
             });
           }
         }
+        return;
+      }
+      case "colossus": {
+        const l = this.fight?.lair;
+        if (!l) return;
+        const last = f.i === f.n - 1;
+        const delay = last ? 1.5 : 1.2;
+        const z = this.zone(m, { shape: Zs.Disc, delay, dmg: p * f.m * (last ? 1.3 : 1), r: f.r * (last ? 1.35 : 1), x: tx, z: tz, y: this.ground(tx, tz, m.y, 3), follow: 2, lock: last ? 0.95 : 0.72 });
+        this.fx.show?.colossus(m, f, z, l);
+        if (!f.i) on.audio.roar(0.4);
+        on.shake(0.2);
+        return;
+      }
+      case "lanes": {
+        const l = this.fight?.lair;
+        if (!l) return;
+        // Do lado do boss para o do herói, como as muralhas; aqui a passagem é a faixa ao lado.
+        const a = Math.atan2(tx - m.x, tz - m.z), dx = Math.sin(a), dz = Math.cos(a), w = (l.r * 2) / f.n;
+        const lanes: Zone[] = [];
+        for (let i = f.odd; i < f.n; i += 2) {
+          const off = -l.r + (i + 0.5) * w, half = Math.sqrt(l.r * l.r - off * off);
+          lanes.push(this.zone(m, { shape: Zs.Line, delay: 1.25, dur: 0.45, dmg: p * f.m, r: half * 2, w: w * 0.84, wall: true, x: l.x + dz * off - dx * half, z: l.z - dx * off - dz * half, y: m.y, yaw: Math.atan2(-dx, -dz), loud: i < 2 }));
+        }
+        this.fx.show?.cavalry(m, lanes);
+        on.audio.warn();
+        return;
+      }
+      case "blades": {
+        const l = this.fight?.lair;
+        if (!l) return;
+        const spots: Zone[] = [];
+        for (let i = 0; i < f.n; i++) {
+          const a = i * 2.39996 + m.id, d = i % 6 ? Math.sqrt((i + 0.5) / f.n) * (l.r - 1.5) : 0;
+          const x = i % 6 ? l.x + Math.sin(a) * d : on.hero.x, z = i % 6 ? l.z + Math.cos(a) * d : on.hero.z;
+          spots.push(this.zone(m, { shape: Zs.Disc, delay: 1 + Math.floor(i / 6) * f.gap + (i % 6) * 0.04, dmg: p * f.m, r: f.r, x, z, y: this.ground(x, z, m.y, 3), loud: i % 6 === 0, follow: i % 6 ? 0 : 2, lock: 0.7 }));
+        }
+        this.fx.show?.blades(m, spots, true);
+        on.audio.warn();
+        return;
+      }
+      case "maw": {
+        const l = this.fight?.lair;
+        if (!l) return;
+        const a = Math.random() * TAU, reach = 10;
+        const z = this.zone(m, { shape: Zs.Line, delay: 1.05, dur: 0.3, dmg: p * f.m, r: reach * 2, w: f.w, wall: true, x: tx + Math.sin(a) * reach, z: tz + Math.cos(a) * reach, y: m.y, yaw: a });
+        this.fx.show?.maw(m, z);
+        on.audio.warn();
         return;
       }
       case "doom": {
@@ -2792,8 +2844,8 @@ export class Horde {
     const em = m.rig.solid.emissive;
     const hex = ELEMENTS[m.def.el].color;
     const heat = anim && !m.act?.basic ? wind * (m.boss ? 0.09 : 0.2) : m.act?.basic && wind > 0.5 ? 0.1 : 0;
-    if (m.hurt > 0) em.setRGB(0.55, 0.5, 0.42);
-    else if (m.flash > 0) em.set(RANK_COLOR[m.rank]).multiplyScalar(m.flash * (m.boss ? 0.45 : 0.8));
+    if (m.hurt > 0) em.setRGB(0.55, 0.5, 0.42).multiplyScalar(m.boss ? 0.3 : 1);
+    else if (m.flash > 0) em.set(RANK_COLOR[m.rank]).multiplyScalar(m.flash * (m.boss ? 0.2 : 0.7));
     else if (m.wardT > 0) em.setRGB(0.1, 0.2, 0.28);
     else em.set(m.rageT > 0 || m.fury ? 0xff3a1a : hex).multiplyScalar(Math.max(heat, m.rageT > 0 || m.fury ? 0.14 + Math.sin(this.t * 9) * 0.05 : 0));
     const dim = m.asleep > 0.5 ? 0.25 : 1;

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { beamHits, bodyDistance, chestY, facing, inArc, type AttackAim } from "./combat-aim";
 import { traceBlock } from "./block-target";
-import { Arts, FORMS, type Hit, type Src } from "@/game/arts";
+import { Arts, FORMS, type Core, type Hit, type Src } from "@/game/arts";
 import { makeAlly, type AllyBody } from "@/game/allies";
 import type { AudioBus } from "@/game/audio";
 import { classById, domsOf, type Act, type AllyId, type Art, type Basic, type ClassDef, type Dom, type Shape, type StatusId } from "@/game/classes";
@@ -13,6 +13,7 @@ import type { Arm } from "@/game/gear";
 import type { Hero } from "@/game/hero";
 import { raceById, type RaceDef } from "@/game/races";
 import { palette } from "@/game/spectacle";
+import { ULT_KINDS, Ultimates } from "@/game/ultimates";
 import type { Shot, Vfx } from "@/game/vfx";
 
 /** O que o combate lê e escreve no herói. */
@@ -87,7 +88,7 @@ const REACH = 1.35;
 const HUES: Partial<Record<StatusId, number>> = { burn: 0xff8a3a, poison: 0x9ad04a, bleed: 0xd03a4a, curse: 0xb060e0, chill: 0x9ae4ff };
 
 /** Áreas que `arts.ts` solta longe do corpo. */
-const FAR = new Set(["wall", "vortex", "bubble", "meteor", "clash", "mark"]);
+const FAR = new Set(["wall", "vortex", "bubble", "meteor", "clash", "mark", "titan", "domain", "arsenal", "orb", "storm"]);
 /** O círculo de magia no chão tem a letra de cada escola. */
 const SEALS: Partial<Record<ClassDef["id"], Art>> = { cronomante: "clock", bardo: "echo", druida: "petal", sacerdote: "petal", bruxo: "eye", necromante: "eye", hemomante: "eye", pistoleiro: "clock", xama: "echo" };
 
@@ -133,9 +134,10 @@ export class Combat {
   /** Golpe mágico sem mana: sai fraco, mas sai. */
   private faint = false;
   readonly arts: Arts;
+  readonly ults: Ultimates;
 
   constructor(private readonly h: Host) {
-    this.arts = new Arts({
+    const core: Core = {
       h,
       inside: (x, z, r, dot, fx, fz) => this.inside(x, z, r, dot, fx, fz),
       strike: (m, src, mul, o, kx, kz) => this.strike(m, src, mul, o, kx, kz),
@@ -148,7 +150,9 @@ export class Combat {
       mend: (n, show) => this.mend(n, show),
       petal: (x, z) => this.petal(x, z),
       haste: (k) => h.p.skillCd.forEach((c, i) => i !== this.lastDom && (h.p.skillCd[i] = c * (1 - k))),
-    });
+    };
+    this.arts = new Arts(core);
+    this.ults = new Ultimates(core);
     this.adopt();
   }
 
@@ -165,10 +169,12 @@ export class Combat {
     this.pips = this.cls.id === "pistoleiro" ? 6 : 0;
     this.wolfWait = 0.5;
     this.spared = -99;
+    for (const d of this.doms) this.ults.prepare(d.acts);
   }
 
   clear() {
     this.arts.clear();
+    this.ults.clear();
     this.stages = null;
     this.run = null;
     this.buffs = [];
@@ -428,7 +434,7 @@ export class Combat {
       vfx.flash(p.x, p.y, p.z, this.cls.hue, 1.3);
       p.invuln = Math.max(p.invuln, 0.25);
     }
-    const hits = dom.acts.filter((a) => a.m && a.k !== "orbit" && a.k !== "ray" && a.k !== "leech");
+    const hits = dom.acts.filter((a) => a.m && a.k !== "orbit" && a.k !== "ray" && a.k !== "leech" && !ULT_KINDS.has(a.k));
     const lastHit = hits[hits.length - 1];
     if (twice) for (const a of hits) this.after(a.at * dom.dur + 0.16, () => this.doAct({ ...a, d: a.k === "dash" ? undefined : a.d, k: a.k === "dash" ? "cut" : a.k, r: a.r ?? 3 }, src));
     if (id === "cronomante" && lastHit && lastHit.k !== "freeze") {
@@ -671,7 +677,8 @@ export class Combat {
         this.reload = 0;
         break;
       default:
-        this.arts.start(a, src, ox, oy, oz, cx, cy, cz);
+        if (ULT_KINDS.has(a.k)) this.ults.start(a, src, ox, oy, oz, cx, cy, cz);
+        else this.arts.start(a, src, ox, oy, oz, cx, cy, cz);
     }
   }
 
@@ -1481,6 +1488,7 @@ export class Combat {
 
     if (this.stages && (this.stages.t -= dt) <= 0) this.stages = null;
     this.arts.step(dt);
+    this.ults.step(dt);
     this.stepBolts(dt);
     this.stepZones(dt);
     this.stepAllies(dt);

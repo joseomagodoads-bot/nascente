@@ -51,17 +51,19 @@ test("toda classe tem estilo e toda ult tem cena própria presa a um golpe que e
     const cues = ultCues[ult.id];
     assert.ok(cues, ult.id);
     const paths = new Set<string>();
+    let falls = false;
     const walk = (acts: typeof ult.acts | undefined) => acts?.forEach((a) => {
       const o = originOf(a);
       assert.ok(o?.ult, ult.id);
       paths.add(o.path);
+      falls ||= a.k === "meteor";
       walk(a.then);
       a.pick?.forEach((p) => walk(p.acts));
     });
     walk(ult.acts);
     ult.next?.forEach((n) => walk(n.acts));
     for (const key of Object.keys(cues)) if (key !== "land") assert.ok(paths.has(key), `${ult.id} aponta para o golpe ${key}, que não existe`);
-    if (cues.land) assert.ok(ult.acts.some((a) => a.k === "meteor"), `${ult.id} espera algo cair`);
+    if (cues.land) assert.ok(falls, `${ult.id} espera algo cair`);
   }
 });
 

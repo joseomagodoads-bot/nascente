@@ -353,6 +353,27 @@ export class Giants {
     return a;
   }
 
+  /** Serpente guiada de fora: `fill` diz a cada quadro onde passa o corpo, da cauda à cabeça. */
+  worm(pal: Pal, fill: (points: THREE.Vector3[]) => void, o: { dur: number; size: number; head?: boolean }) {
+    const a = this.take("serpente", () => [new THREE.Mesh(this.geo("corpo", serpentGeo), energy(true)), new THREE.Mesh(this.geo("cabeça", headGeo), energy())]);
+    this.paint(a, pal, 0);
+    const skull = a.group.children[1];
+    const points = a.mats[0].uniforms.uP.value as THREE.Vector3[];
+    skull.visible = o.head !== false;
+    this.run(a, o.dur, 0, () => {
+      fill(points);
+      a.group.position.set(0, 0, 0);
+      a.group.rotation.set(0, 0, 0);
+      const n = points[23];
+      look.copy(n).multiplyScalar(2).sub(points[21]);
+      skull.position.copy(n);
+      if (look.distanceToSquared(n) > 0.0001) skull.lookAt(look);
+      skull.scale.setScalar(o.size * 0.92);
+      a.mats[0].uniforms.uFlap.value = o.size;
+    });
+    return a;
+  }
+
   /** Figura inteira guiada por `pose`. */
   show(kind: GiantKind, pal: Pal, pose: (u: number, t: number) => Pose, o: { dur?: number; d?: number; ghost?: number; gone?: number } = {}) {
     const a = this.take(kind, () => [new THREE.Mesh(this.geo(kind, () => figure(kind)), energy())]);
