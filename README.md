@@ -46,7 +46,7 @@ The last cave layer opens onto a golden reflection of the landscape. There is no
 
 Choose **Classe**, then **Raça**. Each class suggests an initial appearance. Once you choose a race, switching classes preserves that choice. Try the Death Knight with two races. The head and proportions follow the race, while the weapon and attacks stay with the class.
 
-All 600 combinations use modular 3D parts. The creator and the world use the same HD combination. Your hero appears once the mesh and texture are ready. Use **Tentar novamente** if loading fails. In **Aparência**, adjust body shape, height, build, markings and colors. Haircuts and beards are part of each base head. Drag to rotate and use **Ver rosto** to zoom in.
+All 600 combinations use modular 3D parts. The creator and the world use the same HD combination. Your hero appears once the mesh and texture are ready. Use **Tentar novamente** if loading fails. In **Aparência**, adjust hair, beard, headgear, cape, body shape, height, build, markings and colors. Every class wears its own 3D set, every race has its own full-body anatomy, and hairstyles, crests, beards and capes are modeled separately. The pieces are generated in `scripts/forja` (Blender through Python) and stored in `src/game/regalia`. Drag to rotate and use **Ver rosto** to zoom in.
 
 The offline edition includes 42 base models covering the 30 classes, 11 residents and the Celestial, plus 18 boss models.
 

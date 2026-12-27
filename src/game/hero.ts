@@ -1,5 +1,4 @@
 import { HeroFocus } from "./hero-focus";
-import { raceMesh } from "./hd-parts";
 import { presetNumber, acquireHD, type PreparedHD } from "./hd-model";
 import { DISPLAY, present, type DisplayPose } from "./hero-reference";
 import { shadeCharacter } from "./character-shade";
@@ -9,6 +8,7 @@ import { CH, CHANNELS, applyKey, sampleClip, type Key, type Pose } from "@/game/
 import { ArmorView } from "@/game/hero-armor";
 import type { Kit } from "@/game/kit";
 import { BONES, buildBody, buildAccessories, buildSkeleton, dimsOf, heightOf, type BoneId, type Dims, type Soulful } from "@/game/hero-body";
+import { buildRegalia } from "@/game/regalia";
 import { rollSpin, rollTuck } from "@/game/motion";
 import { BONE_SHADOW, makeHeroMaterial, type HeroMaterial } from "@/game/sculpt";
 import { buildWeapon, type WeaponModel } from "@/game/weapons";
@@ -138,11 +138,20 @@ const ZERO = new Float32Array(CHANNELS);
 /** Malhas prontas por aparência, com contagem de uso: a sombra do ninja usa a mesma do dono. */
 const cache = new Map<string, { body: THREE.BufferGeometry; weapon: WeaponModel; uses: number }>();
 
+/** Insígnias da prancha mais as peças modeladas, numa malha só. */
+function dressCast(s: Soulful, d: Dims, rest: Parameters<typeof buildBody>[2]) {
+  const base = buildAccessories(s, d, rest);
+  const all = buildRegalia(s, base.index?.count ? base : undefined);
+  if (!all) return base;
+  base.dispose();
+  return all;
+}
+
 function take(s: Soulful, d: Dims, rest: Parameters<typeof buildBody>[2], cast: boolean) {
   const key = `${cast ? "gear" : "custom"}|${s.race}|${s.cls}|${Object.values(s.look).join()}`;
   let hit = cache.get(key);
   if (!hit) {
-    hit = { body: cast ? buildAccessories(s, d, rest, raceMesh(s) === 1) : shadeCharacter(buildBody(s, d, rest)), weapon: buildWeapon(classById(s.cls)), uses: 0 };
+    hit = { body: cast ? dressCast(s, d, rest) : shadeCharacter(buildBody(s, d, rest)), weapon: buildWeapon(classById(s.cls)), uses: 0 };
     cache.set(key, hit);
   }
   hit.uses++;

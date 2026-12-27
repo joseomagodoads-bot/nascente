@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { gunzipSync } from "three/addons/libs/fflate.module.js";
 
 import { MARK_COLORS } from "./looks";
-import { raceMesh } from "./hd-parts";
+import { dropLoose, raceMesh } from "./hd-parts";
+import { prepareRegalia } from "./regalia";
 import { ROSTER } from "./roster";
 import { classMesh as presetNumber, fitBody, pigments } from "./hd-fit";
 import { dimsOf, type Soulful } from "./hero-body";
@@ -172,6 +173,7 @@ async function readHD(id: number, signal: AbortSignal): Promise<ModelHD> {
   }
   if (signal.aborted) throw new Error("Troca cancelada");
   const { body, head, jpeg } = decodeHD(buffer);
+  dropLoose(body, id);
   try {
     const src = URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
     try {
@@ -233,6 +235,16 @@ export function hasHD(id: number) {
 // Cancelar uma escolha não interrompe o pedido ainda usado por outra cena.
 export function prepareHD(target: number | Soulful, ready: () => void, failed: (err: unknown) => void) {
   if (typeof target === "number") return prepareOne(target, ready, failed);
+  // As peças modeladas entram junto: o herói nunca aparece pela metade.
+  let live = true, cancelBody = () => {};
+  const extras = prepareRegalia(target);
+  cancelBody = prepareBody(target, () => {
+    extras.then(() => { if (live) cancelBody = prepareBody(target, ready, failed); }, (err) => { if (live) failed(err); });
+  }, failed);
+  return () => { live = false; cancelBody(); };
+}
+
+function prepareBody(target: Soulful, ready: () => void, failed: (err: unknown) => void) {
   const body = presetNumber(target), face = raceMesh(target);
   if (body === face) return prepareOne(body, ready, failed);
   // A primeira parte pronta não pode ser expulsa do cache se houver
