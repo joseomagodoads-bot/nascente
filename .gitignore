@@ -24,3 +24,5 @@ desktop/game
 desktop/saida
 Personagens/
 verificacao/
+
+__pycache__/

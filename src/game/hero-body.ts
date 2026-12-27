@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { ROSTER } from "./roster";
 import { classById, type ClassDef, type ClassId, type Outfit } from "@/game/classes";
 import { DYES, MARK_COLORS, type Look } from "@/game/looks";
 import { PAT, raceById, type BodySpec, type RaceId } from "@/game/races";
@@ -141,11 +140,11 @@ export function buildBody(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>) {
   return sculptParts(s, d, rest, false);
 }
 
-export function buildAccessories(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, lightWings = false) {
-  return sculptParts(s, d, rest, true, lightWings);
+export function buildAccessories(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>) {
+  return sculptParts(s, d, rest, true);
 }
 
-function sculptParts(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnly: boolean, lightWings = false): THREE.BufferGeometry {
+function sculptParts(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnly: boolean): THREE.BufferGeometry {
   const sc = new Sculpt();
   const cls = classById(s.cls);
   const race = raceById(s.race).body;
@@ -171,11 +170,7 @@ function sculptParts(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnl
     if (race.wings !== "none") wings(c);
     extras(c);
   } else {
-    // Todas as raças com asas usam as asas NHD, exceto a guerreira
-    // Acólita original, cujo estandarte substituía as penas na prancha.
-    if (lightWings) wings(c);
-    const original = ROSTER.find(p => p.cls === cls.id);
-    if (look.cape && look.cape !== original?.look.cape) cape(c);
+    // Capas, cabelos e asas de luz vêm modelados à parte (regalia.ts).
     if (cls.outfit.extra === "sheath" || (cls.id === "bardo" && cls.outfit.extra === "scrolls")) extras(c);
   }
   if (cls.id === "monge") {
@@ -264,6 +259,9 @@ function dress(cls: ClassDef, look: Look): Wear {
   const main = blend(base, dye.main, dye.mix);
   return { main, second: blend(lining, dye.main, dye.mix * 0.25), trim, dark: shade(main, 0.5), kit: o.kit };
 }
+
+/** Pano, forro e acabamento da classe com a tinta escolhida. */
+export const classColors = (s: Soulful) => dress(classById(s.cls), s.look);
 
 const bare = (kit: Outfit["kit"]) => kit === "fur" || kit === "wrap";
 
