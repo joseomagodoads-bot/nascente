@@ -157,6 +157,7 @@ test("infusões devolvem o frasco, dividem a recarga e recusam efeito repetido o
   assert.ok(works.craft("frasco").ok);
   assert.ok(works.craft("pressa", 0.5, 2).ok);
   assert.equal(countOf(save, "b:agua"), 0);
+  assert.equal(countOf(save, "balde"), 2);
   assert.equal(countOf(save, "frasco"), 0);
   assert.ok(works.drink("pressa").ok);
   assert.equal(works.miningBoost(), 1.2);
@@ -175,6 +176,23 @@ test("infusões devolvem o frasco, dividem a recarga e recusam efeito repetido o
   give(save, "frasco", STACK);
   assert.ok(!works.drink("pressa").ok);
   assert.equal(countOf(save, "pressa"), 1);
+});
+
+test("o tônico devolve o balde e recusa lotes sem espaço antes de gastar água", t => {
+  const { works, save } = shop();
+  t.after(() => works.dispose());
+  give(save, "balde", STACK - 1);
+  give(save, "b:agua", 2);
+  give(save, "b:folhas", 4);
+  assert.ok(!works.craft("tonico", 0.5, 2).ok);
+  assert.equal(countOf(save, "b:agua"), 2);
+  assert.equal(countOf(save, "b:folhas"), 4);
+  assert.ok(works.craft("tonico").ok);
+  assert.ok(!works.craft("tonico").ok);
+  assert.equal(countOf(save, "balde"), STACK);
+  assert.equal(countOf(save, "tonico"), 1);
+  assert.equal(countOf(save, "b:agua"), 1);
+  assert.equal(countOf(save, "b:folhas"), 2);
 });
 
 test("um balde custa três barras e nenhuma receita, descarte ou uso inválido cria itens", t => {

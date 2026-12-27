@@ -213,9 +213,9 @@ export const BLOCKS: { id: BlockId; name: string; color: number }[] = [
 export const LAVA_BLOCK = BLOCKS.findIndex((b) => b.id === "lava");
 export const WATER_BLOCK = BLOCKS.findIndex((b) => b.id === "agua");
 
-/** O que aparece na barra de construção: o que há na mochila, o que está na mão e a água, que se colhe no rio. */
+/** O que aparece na barra de construção: o que há na mochila, o que está na mão e os dois líquidos, mesmo sem o balde cheio. */
 export function shelf(bag: number[], held: number): number[] {
-  return BLOCKS.flatMap((_, i) => ((bag[i] ?? 0) > 0 || i === held || i === WATER_BLOCK ? [i] : []));
+  return BLOCKS.flatMap((_, i) => ((bag[i] ?? 0) > 0 || i === held || i === WATER_BLOCK || i === LAVA_BLOCK ? [i] : []));
 }
 
 /** Os até nove blocos à mostra no PC, que atendem às teclas 1 a 9. */
@@ -358,6 +358,8 @@ export type HudSnap = {
   banner: Banner | null;
   ail: string;
   build: boolean;
+  atFeet: boolean;
+  facingLiquid: boolean;
   block: number;
   bag: number[];
   dead: boolean;

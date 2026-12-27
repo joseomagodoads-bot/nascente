@@ -38,7 +38,7 @@ const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
   cristal: "Luz fria. Vem dos cristais do gelo e das cavernas fundas.",
   cogumelo: "Luz verde das cavernas rasas.",
   ametista: "Cresce dentro dos geodos, no fundo da terra. Brilha de leve.",
-  agua: "Recolha de um rio, lago ou nascente. Despeje no alto para criar uma queda. Água até a cintura apaga queimaduras.",
+  agua: "Encha um balde de ferro em um rio, lago ou nascente. Despejar a água ou usá-la em uma receita devolve o balde vazio.",
   lava: "Despeje em um espaço seco para recuperar o balde de ferro. O fluxo quente causa dano.",
   magma: "Rocha quente do fundo do mundo. Ilumina de leve.",
 };
@@ -67,7 +67,7 @@ export const ITEMS: ItemDef[] = [
   { id: "pocao", name: "Poção", color: 0xe0476a, group: "uso", text: "Cura 50% da vida." },
   { id: "reparo", name: "Kit de reparo", color: 0xc5864a, group: "uso", text: "Recupera até 35% da durabilidade. Selecione a ferramenta, a arma ou a proteção na mochila." },
   { id: "amuleto", name: "Amuleto da alvorada", color: 0xf8c25f, group: "defesa", text: "Ocupa o lugar do escudo. Ao sofrer dano fatal, o amuleto se desfaz e restaura 30% da vida. Protege de golpes por 2 s." },
-  { id: "balde", name: "Balde de ferro", color: 0xa3acb7, group: "uso", text: "Leve um balde vazio para recolher lava na construção. Ao despejar, o balde volta para a mochila." },
+  { id: "balde", name: "Balde de ferro", color: 0xa3acb7, group: "uso", text: "Em Construir, selecione Água ou Lava e mire na fonte. Cada balde leva uma unidade e volta vazio ao despejar." },
   ...KIT_ITEMS,
   ...ORE_IDS.map((id): ItemDef => ({
     id,
@@ -659,6 +659,9 @@ export function batchLimit(s: Pack, r: Recipe): number {
   const cost = new Map<ItemId, number>();
   for (const [id, amount] of r.cost) cost.set(id, (cost.get(id) ?? 0) + amount);
   for (const [id, amount] of cost) n = Math.min(n, Math.floor(countOf(s, id) / amount));
+  // O lote também precisa de espaço para todos os baldes que vão voltar vazios.
+  const water = cost.get("b:agua");
+  if (water) n = Math.min(n, Math.floor(Math.max(0, STACK - countOf(s, "balde")) / water));
   return n;
 }
 
@@ -666,7 +669,10 @@ export function batchLimit(s: Pack, r: Recipe): number {
 export function makeBatch(s: Pack, r: Recipe, times: number): number {
   const made = r.make;
   if (made.kind !== "item" || !Number.isSafeInteger(times) || times < 1 || times > batchLimit(s, r)) return 0;
-  for (const [id, amount] of r.cost) give(s, id, -amount * times);
+  for (const [id, amount] of r.cost) {
+    give(s, id, -amount * times);
+    if (id === "b:agua") give(s, "balde", amount * times);
+  }
   return give(s, made.id, made.n * times);
 }
 

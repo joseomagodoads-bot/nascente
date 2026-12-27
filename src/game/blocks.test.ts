@@ -54,10 +54,10 @@ test("toda receita usa e produz coisas que existem", () => {
   for (const r of RECIPES.filter((r) => r.tab === "blocos")) for (const [id] of r.cost) assert.ok(itemDef(id), id);
 });
 
-test("a barra mostra o que há na mochila, o bloco na mão e a água", () => {
+test("a roda alcança o bloco na mão e os dois líquidos, mesmo com os baldes vazios", () => {
   const bag = BLOCKS.map(() => 0);
   bag[3] = 2;
-  assert.deepEqual(shelf(bag, 1), [1, 3, WATER_BLOCK]);
+  assert.deepEqual(shelf(bag, 1), [1, 3, WATER_BLOCK, LAVA_BLOCK]);
   bag.fill(1);
   assert.equal(shelfPage(bag, 0).length, 9);
   assert.ok(shelfPage(bag, 20).includes(20));

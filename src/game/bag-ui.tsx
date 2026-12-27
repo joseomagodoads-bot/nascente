@@ -957,10 +957,11 @@ function ItemIcon({ item }: { item: ItemDef }) {
     <path d="M16 12L22 19L16 26L10 19Z" fill="#219d9d" />
     <path d="M16 14L18 18L15 20L13 18Z" fill="#fdffde" />
   </Svg>;
-  if (item.id === "balde" || item.id === "b:lava") return <Svg>
+  if (item.id === "balde" || item.id === "b:lava" || item.id === "b:agua") return <Svg>
     <path d="M6 14C6 0 26 0 26 14" fill="none" stroke="#ced1d5" strokeWidth="2" />
     <path d="M4 11L8 28H24L28 11Z" fill={c} stroke={INK} strokeWidth="1.5" />
     <path d="M7 14H25M10 16L12 25" stroke="#f1f5f7" strokeWidth="2" />
+    {item.id === "b:agua" && <path d="M5 10Q10 7 16 10T27 10V14H5Z" fill="#82e5ff" />}
     {item.id === "b:lava" && <path d="M5 10L11 8L16 10L22 7L27 10V14H5Z" fill="#ffd054" />}
   </Svg>;
   if (item.id === "reparo") return (

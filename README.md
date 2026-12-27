@@ -6,6 +6,14 @@ Choose **Testar modelos 3D → Chefes** to rotate, zoom in and preview attacks w
 
 **[Download the game ZIP](https://github.com/joseomagodoads-bot/nascente/archive/refs/heads/main.zip)**. Extract it before opening `Nascente.html`. Keep the `offline` folder beside the file. To build one portable HTML instead, run `npm run offline`.
 
+## V2.2.2 · Mouse building and buckets
+
+Click the mouse wheel to toggle first-person building. Scroll to choose a solid block, such as **Terra**. Left click breaks the block at the crosshair. Right click places a block against the selected face. Look down at your feet and hold left to dig straight down or hold right to jump and build a tower one block at a time. Hold the wheel to free the cursor for the inventory and item bar. Click the scene to resume aiming.
+
+On touchscreens tap **Construir**, then **Cavar** to dig straight down or **Subir** to jump and place a block under your feet. Hold to repeat. The **Y** value beside the biome shows your elevation.
+
+Craft an iron bucket at the workbench with three iron bars. Scroll to **Água**. Right click water to fill one empty bucket and right click a dry spot to pour. Pouring water or using it in a recipe returns the bucket. Water carried over from earlier saves counts as filled buckets.
+
 ## V2.2 · Building and the Golden Threshold
 
 Open **Blocos** on the title screen or add `?materiais=1` to the game URL. Search the atlas for the tool, recipe or depth of a material. Try **ferro**, **madeira celestial** and **fornalha**. Free aim follows the camera vertically. Release target lock before aiming at the sky.
@@ -142,14 +150,15 @@ The installer is written to `desktop/saida/`. On Linux this step needs Wine.
 | `4` | Ultimate |
 | `F` | Attack or harvest the targeted resource |
 | `V` | Talk to a resident or activate a gate |
-| `B` | Build mode |
+| Middle click or `B` | Toggle build mode |
+| Hold middle button | Free cursor |
 | `I` | Inventory |
 | `N` | Map |
 | `M` | Menu |
 | `H` | Hide the key list |
-| Mouse wheel | Zoom |
+| Mouse wheel | Select material in build mode, zoom in combat |
 
-In build mode, hold left click to dig, right click places a block, and the wheel or `1` to `9` change the block. The bar shows only what you carry. With water selected, left click on a river or on your own spring collects it.
+In build mode, hold left click to dig, right click places a block, and the wheel or `1` to `9` change the block. The bar includes water and lava even with empty buckets. With water selected, right click on a river or spring to fill an empty bucket.
 
 ### Touch
 

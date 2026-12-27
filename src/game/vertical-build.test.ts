@@ -1,0 +1,424 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks, stripTypeScriptTypes } from "node:module";
+import { test } from "node:test";
+import { Object3D, PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
+
+// As mesmas regras de importação do teste de coleta, sem uma tela ou um Worker.
+const base = new URL("./", import.meta.url);
+registerHooks({
+  resolve(spec, context, next) {
+    if (spec.endsWith("?url&inline") || spec.endsWith("?worker&inline"))
+      return { shortCircuit: true, url: "data:text/javascript,export default null" };
+    if (spec.startsWith("@/")) return next(new URL(`../${spec.slice(2)}.ts`, base).href, context);
+    if (context.parentURL?.startsWith(base.href) && /^\.\.?\/[^.]+$/.test(spec)) spec += ".ts";
+    return next(spec, context);
+  },
+  load(url, context, next) {
+    if (!url.startsWith(base.href) || !url.endsWith(".ts")) return next(url, context);
+    const source = stripTypeScriptTypes(readFileSync(new URL(url), "utf8"), {
+      mode: "transform",
+      sourceUrl: url,
+    });
+    return { shortCircuit: true, format: "module", source };
+  },
+});
+
+const { NascenteEngine } = await import("./engine.ts");
+const { World, cellKey } = await import("./world.ts");
+const { Works } = await import("./works.ts");
+const { freshSave } = await import("./save.ts");
+const { WATER_BLOCK, LAVA_BLOCK, blockIndex, rollSoul } = await import("./content.ts");
+
+const dirt = blockIndex("terra");
+const x = -607,
+  y = -1,
+  z = -700;
+const noop = () => {};
+
+// Poço de uma célula, fora do centro da mira de ombro, com três blocos
+// recuperáveis no fundo. A subida atravessa Y = 0.
+function shaft(jumpV = 8.4) {
+  const world = new World(9);
+  for (let h = y - 3; h < y + 10; h++) world.breakCell(x, h, z);
+  for (let h = y - 3; h < y; h++) assert.ok(world.placeCell(x, h, z, dirt));
+  const save = freshSave(
+    9,
+    rollSoul(() => 0.5),
+    x + 0.42,
+    y,
+    z + 0.56,
+  );
+  save.bag[dirt] = 4;
+  const player = {
+    x: save.x,
+    y,
+    z: save.z,
+    grounded: true,
+    air: 0,
+    vy: 0,
+    lift: 0,
+    yaw: 0,
+    phase: 0,
+    rollT: 0,
+    dashT: 0,
+    leapT: 0,
+    poseT: 0,
+    pushX: 0,
+    pushZ: 0,
+    hurt: 0,
+    dead: false,
+  };
+  const works = Object.assign(Object.create(Works.prototype), {
+    host: { world, save, player },
+    gear: save.gear,
+    publicStations: [],
+  });
+  const req = { build: false, lock: false, place: false, brk: false, jump: false, skill: -1 };
+  let jumps = 0;
+  const engine = Object.assign(Object.create(NascenteEngine.prototype), {
+    world,
+    works,
+    save,
+    player,
+    req,
+    block: dirt,
+    build: true,
+    t: 0,
+    camPitch: 0.27,
+    camYaw: 0,
+    velX: 0,
+    velZ: 0,
+    turn: 0,
+    lock: -1,
+    verticalHeld: null,
+    verticalTap: null,
+    tower: null,
+    towerWait: 0,
+    aimBreak: null,
+    aimPlace: null,
+    dig: null,
+    digWait: 0,
+    placeWait: 0,
+    holdPlace: false,
+    holdMain: false,
+    down: new Set(),
+    prev: new Set(),
+    stick: { x: 0, y: 0 },
+    prefs: { follow: false },
+    combat: { jumpV, speed: 1 },
+    horde: { drag: () => 1 },
+    swim: {
+      afloat: false,
+      sub: 0,
+      below: false,
+      step: () => false,
+      current: () => null,
+      immersed: () => false,
+    },
+    flow: { look: () => null },
+    lava: { look: () => null },
+    terrain: { touch: noop },
+    bursts: { emit: noop },
+    portals: { changed: noop },
+    audio: { block: noop, jump: () => jumps++, land: noop, deny: noop, step: noop },
+    say: noop,
+  });
+  function tick(n = 1) {
+    for (let i = 0; i < n; i++) {
+      engine.t += 1 / 60;
+      engine.takeWish();
+      engine.movePlayer(1 / 60);
+      engine.stepConstruction(1 / 60);
+      req.place = req.brk = req.jump = false;
+      const cx = Math.floor(player.x),
+        cz = Math.floor(player.z);
+      assert.ok(!world.solid(cx, Math.floor(player.y), cz), "bloco nos pés");
+      assert.ok(!world.solid(cx, Math.floor(player.y + 1.85), cz), "bloco na cabeça");
+    }
+  }
+  function tap(action: "up" | "down") {
+    engine.pressVertical(action, true);
+    engine.pressVertical(action, false);
+  }
+  return { world, player, engine, save, tick, tap, jumps: () => jumps };
+}
+
+// A mira usa a câmera e o raio reais do centro da tela. Só a renderização fica de fora.
+function mouseShaft(jumpV = 8.4) {
+  const game = shaft(jumpV);
+  const { engine } = game;
+  const camera = new PerspectiveCamera(70, 16 / 9, 0.05, 300);
+  const raycaster = new Raycaster();
+  Object.assign(engine, {
+    mouseControls: true,
+    camera,
+    raycaster,
+    ndc: new Vector2(),
+    ghost: new Object3D(),
+  });
+  engine.prefs.look = 1;
+  function turn(dx: number, dy: number) {
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 160));
+    for (let i = 0; i < steps; i++) engine.lookBy(dx / steps, dy / steps, 0.0024, 110);
+  }
+  function look(dx: number, dy: number) {
+    turn(dx, dy);
+    engine.buildView();
+    engine.aim();
+  }
+  return { ...game, look, turn, camera, ray: raycaster.ray };
+}
+
+test("um toque curto cava só o piso e o próximo salto repõe um único bloco", () => {
+  const { engine, player, world, save, tick, tap } = shaft();
+  player.x = x + 0.02;
+  player.z = z + 0.98;
+  engine.aimBreak = { x: x + 1, y, z };
+  tap("down");
+  tick(90);
+  assert.equal(player.y, y - 1);
+  assert.equal(save.bag[dirt], 5);
+  assert.ok(world.solid(x + 1, y, z));
+  tap("up");
+  tick(3);
+  assert.ok(player.y > y - 1 && player.y < y);
+  assert.equal(save.bag[dirt], 5, "espera os pés saírem do espaço do bloco");
+  tick(90);
+  assert.equal(player.y, y);
+  assert.equal(world.placed.get(cellKey(x, y - 1, z)), dirt);
+  assert.equal(save.bag[dirt], 4);
+});
+
+test("segurar cava em sequência e soltar impede a próxima escavação", () => {
+  const { engine, player, save, tick } = shaft();
+  engine.pressVertical("down", true);
+  for (let i = 0; i < 180 && player.y > y - 2; i++) tick();
+  engine.pressVertical("down", false);
+  tick(90);
+  assert.equal(player.y, y - 2);
+  assert.equal(save.bag[dirt], 6);
+});
+
+for (const jumpV of [8.4, 10.6]) {
+  test(`segurar sobe um bloco por salto até acabar a terra com impulso ${jumpV}`, () => {
+    const { engine, player, world, save, tick, jumps } = shaft(jumpV);
+    engine.pressVertical("up", true);
+    tick(300);
+    engine.pressVertical("up", false);
+    assert.equal(jumps(), 4);
+    assert.equal(player.y, y + 4);
+    assert.ok(player.grounded);
+    for (let h = y; h < y + 4; h++) assert.equal(world.placed.get(cellKey(x, h, z)), dirt);
+    assert.equal(save.bag[dirt], 0);
+  });
+}
+
+test("teto baixo, terreno alheio e troca de coluna não gastam blocos", () => {
+  for (const reason of ["teto", "terreno", "coluna"]) {
+    const { world, save, player, tick, tap } = shaft();
+    if (reason === "teto") assert.ok(world.placeCell(x, y + 2, z, dirt));
+    if (reason === "terreno") {
+      save.gear.plots.push({
+        id: "lote",
+        owner: "outro",
+        ownerName: "Lia",
+        x,
+        y,
+        z,
+        r: 7,
+        friends: [],
+      });
+      tap("down");
+      tick(60);
+      assert.ok(world.solid(x, y - 1, z));
+    }
+    tap("up");
+    tick(3);
+    if (reason === "coluna") {
+      for (let h = y; h < y + 6; h++) world.breakCell(x + 1, h, z);
+      player.x += 1;
+    }
+    tick(90);
+    assert.equal(save.bag[dirt], 4, reason);
+    assert.equal(player.y, y, reason);
+    assert.ok(!world.solid(x, y, z), reason);
+  }
+});
+
+test("a subida não despeja líquidos nem planta sementes", () => {
+  for (const block of [WATER_BLOCK, LAVA_BLOCK, blockIndex("sementes")]) {
+    const { engine, save, player, tick, tap } = shaft();
+    engine.block = block;
+    save.bag[block] = 1;
+    tap("up");
+    tick(60);
+    assert.equal(save.bag[block], 1);
+    assert.equal(player.y, y);
+    assert.equal(save.crops?.length ?? 0, 0);
+  }
+});
+
+test("trocar de material durante o salto cancela a colocação e a repetição", () => {
+  const { engine, player, save, tick } = shaft();
+  const stone = blockIndex("pedra");
+  save.bag[stone] = 2;
+  engine.pressVertical("up", true);
+  tick(3);
+  assert.ok(player.y > y);
+  engine.selectBlock(stone);
+  tick(90);
+  assert.equal(player.y, y);
+  assert.equal(save.bag[dirt], 4);
+  assert.equal(save.bag[stone], 2);
+});
+
+test("olhar nos pés e apertar pulo e colocar juntos aproveita o salto", () => {
+  const { engine, player, save, tick } = shaft();
+  engine.camPitch = 1.3;
+  engine.req.jump = engine.req.place = true;
+  tick(90);
+  assert.equal(player.y, y + 1);
+  assert.equal(save.bag[dirt], 3);
+});
+
+test("com a mira normal, colocar continua usando a face do bloco ao lado", () => {
+  const { engine, player, world, save, tick, jumps } = shaft();
+  world.breakCell(x + 1, y, z);
+  engine.aimPlace = { x: x + 1, y, z };
+  engine.requestPlace();
+  tick(60);
+  assert.equal(jumps(), 0);
+  assert.equal(player.y, y);
+  assert.equal(world.placed.get(cellKey(x + 1, y, z)), dirt);
+  assert.equal(save.bag[dirt], 3);
+});
+
+test("o clique da roda pede para entrar e sair da construção sem travar o alvo", () => {
+  const { engine } = shaft();
+  for (const building of [false, true]) {
+    engine.build = building;
+    engine.req.build = false;
+    engine.mouseAct(1);
+    assert.equal(engine.req.build, true);
+    assert.equal(engine.req.lock, false);
+    assert.equal(engine.req.brk, false);
+    assert.equal(engine.req.place, false);
+  }
+});
+
+test("só com o mouse, segurar o esquerdo cava dois níveis e o direito reconstrói a coluna", () => {
+  const { engine, world, player, save, jumps, tick, look, camera } = mouseShaft();
+  look(0, 400);
+  assert.ok(camera.getWorldDirection(new Vector3()).y < -0.999);
+  assert.deepEqual(engine.aimBreak, { x, y: y - 1, z });
+  engine.holdMain = true;
+  engine.mouseAct(0);
+  for (let i = 0; i < 180 && player.y > y - 2; i++) tick();
+  engine.holdMain = false;
+  tick(60);
+  assert.equal(player.y, y - 2);
+  assert.equal(jumps(), 0);
+  assert.equal(save.bag[dirt], 6);
+
+  engine.holdPlace = true;
+  engine.mouseAct(2);
+  for (let i = 0; i < 180 && save.bag[dirt] > 4; i++) tick();
+  engine.holdPlace = false;
+  tick(90);
+  assert.equal(player.y, y);
+  assert.ok(player.grounded);
+  assert.equal(jumps(), 2);
+  assert.equal(save.bag[dirt], 4);
+  for (let h = y - 2; h < y; h++) assert.equal(world.placed.get(cellKey(x, h, z)), dirt);
+});
+
+test("um clique direito rápido mirando nos pés sobe um bloco sem apertar pulo", () => {
+  const { engine, player, tick, save, jumps, look, ray } = mouseShaft();
+  // Antes do encaixe a 90°, o raio já atinge a face superior do próprio apoio.
+  look(0, 230);
+  assert.ok(ray.direction.y < -0.9 && ray.direction.y > -1);
+  assert.deepEqual(engine.aimBreak, { x, y: y - 1, z });
+  assert.deepEqual(engine.aimPlace, { x, y, z });
+  engine.mouseAct(2);
+  tick(3);
+  assert.equal(jumps(), 1);
+  assert.equal(save.bag[dirt], 4);
+  tick(90);
+  assert.ok(player.grounded);
+  assert.equal(player.y, y + 1);
+  assert.equal(save.bag[dirt], 3);
+  assert.equal(jumps(), 1);
+});
+
+test("erguer a mira alcança o teto diretamente acima dos olhos e o clique o remove", () => {
+  const { engine, world, player, save, tick, look, ray } = mouseShaft();
+  assert.ok(world.placeCell(x, y + 2, z, dirt));
+  look(0, -600);
+  assert.deepEqual(ray.origin.toArray(), [player.x, player.y + 1.55, player.z]);
+  assert.ok(ray.direction.y > 0.999);
+  assert.deepEqual(engine.aimBreak, { x, y: y + 2, z });
+  assert.deepEqual(engine.aimPlace, { x, y: y + 1, z });
+  engine.mouseAct(0);
+  tick(60);
+  assert.ok(!world.solid(x, y + 2, z));
+  assert.equal(save.bag[dirt], 5);
+  assert.equal(player.y, y);
+});
+
+test("girar à direita e manter o botão de colocar estende a parede na direção da câmera", () => {
+  const { engine, world, save, tick, jumps, look, ray } = mouseShaft();
+  for (let i = 1; i <= 4; i++) world.breakCell(x + i, y + 1, z);
+  look(655, -74);
+  assert.ok(ray.direction.x > 0.999);
+  assert.deepEqual(engine.aimBreak, { x: x + 5, y: y + 1, z });
+  assert.deepEqual(engine.aimPlace, { x: x + 4, y: y + 1, z });
+  engine.holdPlace = true;
+  engine.mouseAct(2);
+  tick(3);
+  assert.equal(save.bag[dirt], 3);
+  for (let i = 0; i < 60 && save.bag[dirt] > 1; i++) tick();
+  engine.holdPlace = false;
+  tick(60);
+  assert.equal(save.bag[dirt], 1);
+  assert.equal(jumps(), 0);
+  for (let i = 2; i <= 4; i++) assert.equal(world.placed.get(cellKey(x + i, y + 1, z)), dirt);
+  assert.ok(!world.solid(x + 1, y + 1, z));
+});
+
+test("mirar no vazio perde o alvo anterior e não escolhe o chão à frente do herói", () => {
+  const { engine, world, save, tick, jumps, look, turn } = mouseShaft();
+  for (let i = 1; i <= 8; i++) world.breakCell(x + i, y + 1, z);
+  look(0, -74);
+  assert.deepEqual(engine.aimBreak, { x, y: y + 1, z: z - 1 });
+  // Mover e clicar no mesmo quadro não pode acertar a parede da mira anterior.
+  turn(655, 0);
+  engine.mouseAct(0);
+  tick();
+  assert.equal(engine.aimBreak, null);
+  assert.equal(engine.aimPlace, null);
+  assert.equal(engine.ghost.visible, false);
+  tick(60);
+  engine.mouseAct(2);
+  tick(60);
+  assert.ok(world.solid(x, y + 1, z - 1));
+  assert.equal(jumps(), 0);
+  assert.equal(save.bag[dirt], 4);
+});
+
+test("o salto alto não gasta um segundo bloco na lateral quando a mira se afasta no ar", () => {
+  const { engine, player, world, tick, jumps, look } = mouseShaft(10.6);
+  // Uma área livre permite que a mira raspe a borda do apoio no topo do salto.
+  for (let i = 1; i <= 3; i++) {
+    for (let h = y; h < y + 8; h++) world.breakCell(x, h, z - i);
+  }
+  look(0, 230);
+  assert.deepEqual(engine.aimBreak, { x, y: y - 1, z });
+  engine.holdPlace = true;
+  engine.mouseAct(2);
+  tick(240);
+  engine.holdPlace = false;
+  assert.equal(jumps(), 4);
+  assert.equal(player.y, y + 4);
+  for (let h = y; h < y + 4; h++) assert.equal(world.placed.get(cellKey(x, h, z)), dirt);
+});

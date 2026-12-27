@@ -299,6 +299,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
         const engine = new NascenteEngine(canvas, floats, map, save, setHud, visual);
         live = engine;
         engineRef.current = engine;
+        engine.mouseControls = deskRef.current;
         engine.onMouse = (on, asked) => {
           setHeld(on);
           if (!on && !asked && deskRef.current) openPanel("menu");
@@ -323,6 +324,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
   useEffect(() => {
     // Trocou de aparelho no meio do jogo: nada fica apertado do outro.
     engineRef.current?.letGo();
+    if (engineRef.current) engineRef.current.mouseControls = desk;
     if (!desk) engineRef.current?.releaseMouse();
   }, [desk]);
 
@@ -443,8 +445,8 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           </button>
           {desk ? (
             <div className="flex gap-1.5">
-              <DeskChip k="B" on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
-                Construir
+              <DeskChip k="Clique na roda" on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
+                {hud?.build ? "Combate" : "Construir"}
               </DeskChip>
               <DeskChip k="I" onClick={() => openPanel("mochila")}>
                 Mochila
@@ -502,6 +504,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
             </button>
           </div>
           )}
+          {desk && held && <span className="rounded-md bg-bg/75 px-2 py-1 text-xs text-fg">Segure a rodinha para soltar o cursor</span>}
           {hud?.build && !hud.hasPlot && (
             <button
               type="button"
@@ -510,25 +513,6 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
             >
               Fincar marco aqui
               {desk && <Key>T</Key>}
-            </button>
-          )}
-          {!desk && hud?.build && (
-            <button
-              type="button"
-              aria-label={hud.block === LAVA_BLOCK ? "Recolher lava" : hud.block === WATER_BLOCK ? "Recolher água" : "Quebrar"}
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                if (!engineRef.current) return;
-                engineRef.current.requestBreak();
-                engineRef.current.holdDig = true;
-              }}
-              onPointerUp={() => engineRef.current && (engineRef.current.holdDig = false)}
-              onPointerCancel={() => engineRef.current && (engineRef.current.holdDig = false)}
-              onContextMenu={(e) => e.preventDefault()}
-              onClick={(e) => e.detail === 0 && engineRef.current?.requestBreak()}
-              className="touch-none h-10 rounded-lg border border-line bg-bg px-3 text-xs text-fg"
-            >
-              {hud.block === LAVA_BLOCK ? "Recolher lava" : hud.block === WATER_BLOCK ? "Recolher água" : "Tirar bloco"}
             </button>
           )}
         </div>
@@ -557,7 +541,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
       {hud?.ail && !hud.dead && <p className="pointer-events-none absolute top-52 left-3 text-xs font-semibold text-accent sm:top-28">{hud.ail}</p>}
 
       {hud?.toast && (
-        <p className="pointer-events-none absolute top-64 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
+        <p style={desk && hud.build ? { top: 12, maxWidth: "min(20rem, 35vw)" } : undefined} className="pointer-events-none absolute top-64 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
           {hud.toast}
         </p>
       )}
@@ -602,7 +586,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           {hud.block !== LAVA_BLOCK && hud.block !== WATER_BLOCK && !hud.excavation.why && <progress aria-label="Escavação" max={1} value={hud.excavation.progress} />}
         </div>
       )}
-      {hud?.denied && !hud.toast && <p className="pointer-events-none absolute top-64 left-1/2 w-64 -translate-x-1/2 rounded-lg bg-bg/85 px-3 py-2 text-center text-sm text-fg">{hud.denied}</p>}
+      {hud?.denied && !hud.toast && <p style={desk && hud.build ? { top: 12, maxWidth: "min(20rem, 35vw)" } : undefined} className="pointer-events-none absolute top-64 left-1/2 w-64 -translate-x-1/2 rounded-lg bg-bg/85 px-3 py-2 text-center text-sm text-fg">{hud.denied}</p>}
 
       {hud && !hud.dead && panel === "none" && !sheet && !birth && (
         <>
@@ -612,7 +596,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
       )}
       {hud?.perf && panel === "none" && <p className={`pointer-events-none absolute bottom-1 z-10 rounded bg-bg/75 px-2 py-0.5 text-[0.6875rem] text-fg tabular-nums ${desk ? "right-2" : "left-1/2 -translate-x-1/2"}`}>{hud.perf}</p>}
 
-      {desk && <DeskHud hud={hud} held={held} quiet={panel !== "none" || sheet || birth || hud?.dead === true} />}
+      {desk && <DeskHud hud={hud} selectBlock={(i) => engineRef.current?.selectBlock(i)} held={held} quiet={panel !== "none" || sheet || birth || hud?.dead === true} />}
 
       {!desk && (
       <div className="touch-bar safe-b pointer-events-none absolute inset-x-0 bottom-0 z-20">
@@ -637,17 +621,20 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
                   const engine = engineRef.current;
                   if (!engine) return;
                   engine.unlock();
-                  if (hud?.build) engine.requestPlace();
+                  if (hud?.build) {
+                    engine.holdPlace = true;
+                    engine.requestPlace();
+                  }
                   else {
                     engine.beginAttack();
                     engine.holdWork = true;
                   }
                 },
                 () => {
-                  if (engineRef.current) {engineRef.current.holdWork = false;engineRef.current.releaseAttack();}
+                  if (engineRef.current) {engineRef.current.holdPlace = engineRef.current.holdWork = false;engineRef.current.releaseAttack();}
                 },
               )}
-              onPointerCancel={()=>{const e=engineRef.current;if(e){e.holdWork=false;e.releaseAttack(true);}}}
+              onPointerCancel={()=>{const e=engineRef.current;if(e){e.holdPlace=e.holdWork=false;e.releaseAttack(true);}}}
               className="flex size-full touch-none items-center justify-center rounded-full bg-accent text-bg active:scale-95"
             >
               {hud?.build ? (
@@ -694,7 +681,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
               <ArrowUp className="size-5" />
             </button>
           </Pad>
-          <Pad x={44} y={186} size={46}>
+          {!hud?.build && <Pad x={44} y={186} size={46}>
             <button
               type="button"
               aria-label={hud?.locked ? "Soltar o alvo" : "Travar no alvo"}
@@ -706,7 +693,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
             >
               <Crosshair className="size-5" />
             </button>
-          </Pad>
+          </Pad>}
           {hud?.food && !hud.build && (
             <Pad x={176} y={182} size={44}>
               <button
@@ -721,7 +708,42 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
               </button>
             </Pad>
           )}
-          {SLOTS.map((slot, i) => (
+          {hud?.build ? (
+            <div className="pointer-events-auto absolute right-3 bottom-[88px] grid w-[172px] grid-cols-2 gap-2">
+              <button
+                type="button"
+                {...hold(
+                  () => {
+                    const engine = engineRef.current;
+                    if (!engine) return;
+                    engine.requestBreak();
+                    engine.holdDig = true;
+                  },
+                  () => { if (engineRef.current) engineRef.current.holdDig = false; },
+                )}
+                className="col-span-2 flex h-11 touch-none items-center justify-center gap-2 rounded-xl border border-line bg-bg/95 text-sm text-fg active:bg-accent active:text-bg"
+              >
+                {hud.block === LAVA_BLOCK ? <><Flame size={18} /> Recolher lava</> :
+                 hud.block === WATER_BLOCK ? <><Waves size={18} /> Recolher água</> :
+                 <><Pickaxe size={17} /> Tirar bloco</>}
+              </button>
+              {hud.block !== WATER_BLOCK && hud.block !== LAVA_BLOCK && BLOCKS[hud.block].id !== "sementes" &&
+                (["down", "up"] as const).map((direction) => (
+                  <button
+                    type="button"
+                    key={direction}
+                    aria-label={direction === "down" ? "Cavar para baixo" : "Subir com bloco"}
+                    {...hold(
+                      () => engineRef.current?.pressVertical(direction, true),
+                      () => engineRef.current?.pressVertical(direction, false),
+                    )}
+                    className="flex h-12 touch-none items-center justify-center gap-1 rounded-xl border border-line bg-bg/95 text-sm font-semibold text-accent active:bg-accent active:text-bg"
+                  >
+                    {direction === "down" ? <><ArrowDown size={17} /> Cavar</> : <><ArrowUp size={17} /> Subir</>}
+                  </button>
+                ))}
+            </div>
+          ) : SLOTS.map((slot, i) => (
             <Pad key={i} {...slot}>
               <SkillButton slot={i} dom={doms[i]} skill={hud?.skills[i]} color={hud?.hue} onPress={() => engineRef.current?.requestSkill(i)} />
             </Pad>

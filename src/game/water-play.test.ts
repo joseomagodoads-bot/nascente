@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
-import { Scene } from "three";
+import { Object3D, PerspectiveCamera, Raycaster, Scene, Vector2 } from "three";
 
 // O motor usa enums e propriedades de construtor. Transformar os módulos do jogo
 // mantém a suíte executável pelo mesmo "node --test" usado nas regras puras.
@@ -52,7 +52,7 @@ function game(seed: number, x: number, z: number) {
   lava.update(x,z,0,0);
   flow.update(x, z, 0, 0);
   const target = { x, y, z };
-  const req = { brk: false };
+  const req = { brk: false, place: false };
   const setup = {
     world, save, player, works, build: true, flow, lava, req, block: WATER_BLOCK, holdDig: true,
     aimBreak: target, aimPlace: target, digWait: 0, dig: null, down: new Set<string>(),
@@ -60,6 +60,7 @@ function game(seed: number, x: number, z: number) {
   };
   const engine = Object.assign(Object.create(NascenteEngine.prototype), setup) as typeof setup & {
     stepDig(dt: number): void; doPlace(): void;
+    mouseAct(button: number): void; stepConstruction(dt: number): void;
   };
   const click = () => {
     req.brk = true;
@@ -69,41 +70,99 @@ function game(seed: number, x: number, z: number) {
   return { engine, click, y, flow, world, bag: save.bag, dispose() { lava.dispose(); flow.dispose(); works.dispose(); } };
 }
 
-test("recolher em um rio dá uma unidade por gesto, mesmo com o botão segurado", (t) => {
+test("recolher em um rio exige um balde vazio por gesto, mesmo com o botão segurado", (t) => {
   const g = game(339, 335, -116);
   t.after(g.dispose);
+  const { save } = g.engine;
   g.engine.aimBreak = { x: 334, y: WATER - 1, z: -116 };
+  g.click();
+  assert.equal(g.bag[WATER_BLOCK], 0);
+  give(save, "balde", 2);
   g.click();
   for (let i = 0; i < 120; i++) g.engine.stepDig(1 / 60);
   assert.equal(g.bag[WATER_BLOCK], 1);
+  assert.equal(countOf(save, "balde"), 1);
+  g.click();
   g.click();
   assert.equal(g.bag[WATER_BLOCK], 2);
+  assert.equal(countOf(save, "balde"), 0);
+  const reloaded = unpackSave(JSON.stringify(save), null)!;
+  assert.equal(countOf(reloaded, "b:agua"), 2);
+  assert.equal(countOf(reloaded, "balde"), 0);
+  give(save, "balde", 1);
   g.engine.player.x += 16;
   g.click();
   assert.equal(g.bag[WATER_BLOCK], 2, "nem o clique em uma mira antiga ultrapassa o alcance");
+  assert.equal(countOf(save, "balde"), 1);
+});
+
+test("segurar o botão direito enche só um balde e um novo clique na margem devolve o balde", (t) => {
+  const { engine, flow, dispose } = game(339, 335, -116);
+  t.after(dispose);
+  const { save, player } = engine;
+  give(save, "balde", 2);
+  player.x = 335.55;
+  const mouse = Object.assign(engine, {
+    mouseControls: true, holdDig: false, holdPlace: false, placeWait: 0, towerWait: 0,
+    camera: new PerspectiveCamera(70, 16 / 9, 0.05, 300), raycaster: new Raycaster(),
+    ndc: new Vector2(), ghost: new Object3D(), camYaw: Math.PI / 2, camPitch: 1,
+  });
+  let time = 0;
+  const holdRight = (filled: number) => {
+    mouse.holdPlace = true;
+    mouse.mouseAct(2);
+    for (let i = 0; i < 120; i++) {
+      mouse.stepConstruction(1 / 60);
+      mouse.req.place = mouse.req.brk = false;
+      flow.update(player.x, player.z, time += 1 / 60, 1 / 60);
+      assert.equal(countOf(save, "b:agua"), filled);
+      assert.equal(countOf(save, "balde"), 2 - filled);
+    }
+    mouse.holdPlace = false;
+  };
+  holdRight(1);
+  assert.deepEqual(mouse.aimBreak, { x: 334, y: WATER - 1, z: -116 });
+  mouse.camYaw = -Math.PI / 2;
+  mouse.camPitch = 0.5;
+  holdRight(0);
+  assert.equal(flow.source(336, WATER + 1, -116), "player");
 });
 
 test("a mochila só gasta água em lugar válido e só recupera a nascente uma vez", (t) => {
   const x = 607, z = 700;
   const { engine, click, flow, y, bag, dispose } = game(9, x, z);
   t.after(dispose);
+  const { save } = engine;
   bag[WATER_BLOCK] = 2;
+  give(save, "balde", STACK);
+  engine.doPlace();
+  assert.equal(bag[WATER_BLOCK], 2);
+  assert.equal(flow.source(x, y, z), null);
+  give(save, "balde", -STACK);
   engine.doPlace();
   engine.doPlace();
   assert.equal(bag[WATER_BLOCK], 1);
+  assert.equal(countOf(save, "balde"), 1);
   assert.equal(flow.source(x, y, z), "player");
   bag[WATER_BLOCK] = STACK;
   click();
   assert.equal(flow.source(x, y, z), "player");
+  assert.equal(countOf(save, "balde"), 1);
   bag[WATER_BLOCK] = 1;
+  give(save, "balde", -1);
+  click();
+  assert.equal(flow.source(x, y, z), "player", "sem balde, a nascente continua no lugar");
+  give(save, "balde", 2);
   click();
   click();
   assert.equal(bag[WATER_BLOCK], 2);
+  assert.equal(countOf(save, "balde"), 1);
   assert.equal(flow.source(x, y, z), null);
   engine.aimBreak = { x, y: y - 1, z };
   click();
   assert.equal(engine.dig, null);
   assert.equal(bag[WATER_BLOCK], 2);
+  assert.equal(countOf(save, "balde"), 1);
 });
 
 test("a cachoeira cobre os olhos e empurra sem catapultar o herói ou virar item", (t) => {
@@ -115,8 +174,10 @@ test("a cachoeira cobre os olhos e empurra sem catapultar o herói ou virar item
   flow.update(x, z, 2, 1.99);
   engine.aimBreak = { x, y: y + 1, z };
   assert.ok(flow.look(x, y + 1, z)?.fall);
+  give(engine.save, "balde", 1);
   click();
   assert.equal(bag[WATER_BLOCK], 0);
+  assert.equal(countOf(engine.save, "balde"), 1);
   const p = actor(x + 0.5, y, z + 0.5);
   let damage = 0;
   const swim = new Swimmer(world, p, { slide: noop, splash: noop, bubbles: noop, choke: n => damage += n }, flow);

@@ -12,6 +12,27 @@ Abra **Testar modelos 3D → Chefes**. Escolha pelo nome, arraste para girar, us
 
 Os 18 modelos em `src/game/bosses` têm esqueleto, texturas, repouso e ataque. Seraphel troca a máscara pelo véu na segunda fase. O jogo prepara as duas formas antes do confronto. O instante de impacto segue o tempo de cada golpe e de suas repetições.
 
+## Construção pelo mouse e baldes, versão 2.2.2
+
+No PC, clique na rodinha para construir em primeira pessoa. Gire a rodinha para escolher um bloco sólido, como terra. Saia da área protegida da fogueira e use a mira no centro da tela. O valor **Y** ao lado do bioma indica sua altura.
+
+| Ação | Mouse | Celular |
+| --- | --- | --- |
+| Entrar ou sair da construção | Clique na rodinha | Martelo no topo da tela |
+| Trocar material | Gire a rodinha | Toque no material |
+| Quebrar o bloco na mira | Botão esquerdo | **Tirar bloco** |
+| Colocar na face selecionada | Botão direito | Martelo |
+| Cavar sob os pés | Olhe para baixo e segure o esquerdo | **Cavar ↓** |
+| Subir colocando blocos | Olhe para baixo e segure o direito | **Subir ↑** |
+| Encher um balde | Selecione Água e clique com o direito na água | **Recolher água** |
+| Despejar | Clique com o direito em um lugar seco | Botão de ondas |
+
+A subida inclui o salto. Segure para repetir. O jogo só desconta o material quando o bloco entra no mundo. Se o teto estiver baixo, abra espaço antes de subir.
+
+Segure a rodinha para soltar o cursor e clicar na barra ou na mochila. Clique no cenário para voltar à mira. Os atalhos **B** para construção, **F** para descer e **R** para subir continuam disponíveis.
+
+Cada coleta de água exige um **balde vazio**. Faça um na bancada com três barras de ferro. Despejar a água ou usá-la em uma receita devolve o balde. A água que já estava na mochila continua disponível como balde cheio.
+
 ## Construção e Limiar Dourado, versão 2.2
 
 Abra **Blocos** no menu inicial ou acrescente `?materiais=1` ao endereço do jogo. No Atlas, procure **ferro** para ver a profundidade e a picareta exigida. Procure **fornalha** para ver a receita. O Atlas também fica na mochila.
@@ -56,7 +77,7 @@ Com as dependências instaladas, `node scripts/modelos.mjs` gera 41 arquivos GLB
 ## Como testar a atualização
 
 - **Oficina**. Abra Fabricar junto da bancada. Em **Bancada 3 × 3**, escolha um modelo e use **Preencher** ou monte o desenho. A grade aceita desenhos espelhados e deslocados e também misturas de ordem livre.
-- **Lava**. Faça um balde com três barras de ferro. No PC, pressione **B** e depois **L**. Clique na fonte e use o botão direito para despejar em um lugar seco. No celular, entre em **Construir**, selecione **Lava** e use **Recolher lava** e o botão de chama. O recipiente volta para a mochila. A água transforma a fonte despejada em obsidiana e o fluxo em basalto.
+- **Lava**. Faça um balde com três barras de ferro. No PC, clique na rodinha e gire até **Lava**. Clique com o botão direito na fonte para encher o balde e em um lugar seco para despejar. No celular, entre em **Construir**, selecione **Lava** e use **Recolher lava** e o botão de chama. O recipiente volta para a mochila. A água transforma a fonte despejada em obsidiana e o fluxo em basalto.
 - **Travessia**. Molhe um bloco de magma para formar um jato. Observe a diferença entre andar na lama e frear no gelo. A hora e a Lua aparecem no menu de pausa. No vulcão, afaste-se do gás amarelo antes que o gêiser entre em erupção.
 - **Sobrevivência**. Use a bigorna para fazer proteções e a mesa para encantá-las. O encanto Fogo mantém o alvo em chamas por 4, 8 ou 12 segundos, até entrar na água. O amuleto da alvorada ocupa o lugar do escudo. Em um golpe fatal, ele se desfaz e recupera 30% da vida. A habilidade de classe que evita a morte tem prioridade.
 - **Alforje**. Parte dos materiais recebidos com a pilha cheia vai para o alforje da mochila. Há espaço para 12 pilhas extras.
@@ -69,7 +90,7 @@ Abra **Configurações → Som → Testar som**. Cada toque alterna entre espada
 
 Fora da área protegida, entre em **Construir** e escolha **Fincar marco aqui**. Com dez blocos de madeira, olhe para um espaço livre no seu terreno e abra **Mochila → Fabricar → Casa e poções**. Monte a bancada à mão. Perto dela, monte outras estações e prepare kits de reparo. Cada kit recupera até 35% da durabilidade da ferramenta. A forja permite reciclar blocos de metal.
 
-Na construção, selecione **Água** com **U** no PC ou no primeiro espaço da barra no celular. Mire num rio, lago ou nascente. Um clique ou um toque em **Recolher água** leva uma unidade para a mochila. Mire em um espaço seco e use o botão direito ou o botão de ondas para criar uma nascente. Ao recolher uma nascente que você colocou, a correnteza escoa. Para desviar um rio, cave abaixo da linha da água. Feche o canal com blocos para secar o trecho que ficou sem entrada. Em uma queda, segure o pulo para subir e acompanhe o fôlego.
+Na construção, selecione **Água** com a rodinha no PC ou pelo ícone na barra no celular. Mire num rio, lago ou nascente. Um clique ou um toque em **Recolher água** enche um balde. Despejar a água ou usá-la em uma receita devolve o balde vazio. Mire em um espaço seco e use o botão direito ou o botão de ondas para criar uma nascente. Ao recolher uma nascente que você colocou, a correnteza escoa. Para desviar um rio, cave abaixo da linha da água. Feche o canal com blocos para secar o trecho que ficou sem entrada. Em uma queda, segure o pulo para subir e acompanhe o fôlego.
 
 O encantamento **Ressonância** segue o veio de minério pelas faces vizinhas. **Maré** ajuda a cavar debaixo d’água. No celular, segure **Tirar bloco** para escavar e use o martelo para colocar o bloco selecionado. Para escapar de criaturas, quebre a linha de visão e evite correr perto delas. Os arqueiros podem mudar de posição para encontrar um ângulo de tiro.
 
@@ -94,11 +115,11 @@ Abre em `http://127.0.0.1:8080`. No telefone, use o manche para andar e o botão
 
 Controles no celular: manche até a metade anda, cheio corre. Toque duplo no manche (ou Shift) rola na direção; sem direção, dá um salto para trás. Rolar e bater com arma gastam fôlego; dons e golpes de mago gastam mana. Segurar o botão de rolar com o manche apontado corre. A mira (ou R) trava a câmera na cria à frente, e deslizar o dedo troca de alvo; sem ninguém por perto, ela põe a câmera atrás do herói. Arrastar qualquer ponto da tela gira a câmera, até em cima dos botões, e para cima ela olha o céu. Sensibilidade e inversão ficam no menu.
 
-No PC os botões de toque somem e entram teclado e mouse: WASD anda, o mouse olha em volta, clique bate, Shift rola (segurar corre), Espaço pula (na água, segurar sobe), C segurado mergulha, 1 a 3 soltam os dons, 4 solta a ult, botão direito trava no alvo, roda aproxima a câmera, B constrói, Z come ou bebe para curar, N abre o mapa, M abre o menu e H esconde a lista de teclas. Quando a página não deixa prender o mouse, a câmera segue o cursor solto e continua girando na borda. Na construção, segurar o clique cava, o botão direito coloca e a roda ou as teclas 1 a 9 trocam de bloco. A tecla U seleciona Água, mesmo com a pilha vazia. O jogo descobre sozinho qual aparelho está em uso e muda na hora se você tocar na tela ou pegar o mouse; em Menu, Controles, dá para fixar um dos dois.
+No PC os botões de toque somem e entram teclado e mouse: WASD anda, o mouse olha em volta, clique bate, Shift rola (segurar corre), Espaço pula (na água, segurar sobe), C segurado mergulha, 1 a 3 soltam os dons, 4 solta a ult, botão direito trava no alvo, a roda ajusta a câmera em combate e troca o material na construção, o clique na roda entra e sai da construção, Z come ou bebe para curar, N abre o mapa, M abre o menu e H esconde a lista de teclas. Quando a página não deixa prender o mouse, a câmera segue o cursor solto e continua girando na borda. Na construção, segurar o clique cava, o botão direito coloca e a roda ou as teclas 1 a 9 trocam de bloco. A tecla U seleciona Água, mesmo com a pilha vazia. O jogo descobre sozinho qual aparelho está em uso e muda na hora se você tocar na tela ou pegar o mouse; em Menu, Controles, dá para fixar um dos dois.
 
 Mineração e forja: perto de um veio ou de uma árvore, o botão laranja (ou F) vira picareta ou machado, e segurar repete. A ferraria ao lado da fogueira (e a de Valdória) tem bancada, forja e bigorna para fazer ferramentas, fundir minério e forjar armas. A mochila abre no botão do topo (ou I), e C abre a fabricação perto de uma bancada.
 
-Construção: vale em qualquer lugar aberto do mundo. O martelo (ou B) entra no modo de construção; a mira no centro da tela escolhe o bloco. "Fincar marco aqui" abre um terreno, onde só o dono mexe. Fogueira, ferraria e terreno alheio não quebram; veios e árvores renascem. As regras ficam em `src/game/rules.ts`, sem depender da tela, para um servidor de multiplayer aplicar as mesmas.
+Construção: vale em qualquer lugar aberto do mundo. O martelo ou o clique na rodinha ativa a construção e a mira no centro da tela escolhe o bloco. "Fincar marco aqui" abre um terreno, onde só o dono mexe. Fogueira, ferraria e terreno alheio não quebram; veios e árvores renascem. As regras ficam em `src/game/rules.ts`, sem depender da tela, para um servidor de multiplayer aplicar as mesmas.
 
 ## Caminhos de Valdória
 
