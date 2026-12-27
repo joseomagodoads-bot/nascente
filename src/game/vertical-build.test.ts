@@ -70,7 +70,7 @@ function shaft(jumpV = 8.4) {
     dead: false,
   };
   const works = Object.assign(Object.create(Works.prototype), {
-    host: { world, save, player },
+    host: { world, save, player, say: noop, float: noop },
     gear: save.gear,
     publicStations: [],
   });
@@ -130,6 +130,7 @@ function shaft(jumpV = 8.4) {
       engine.takeWish();
       engine.movePlayer(1 / 60);
       engine.stepConstruction(1 / 60);
+      works.stepDrops(1 / 60);
       req.place = req.brk = req.jump = false;
       const cx = Math.floor(player.x),
         cz = Math.floor(player.z);
@@ -169,6 +170,101 @@ function mouseShaft(jumpV = 8.4) {
   }
   return { ...game, look, turn, camera, ray: raycaster.ray };
 }
+
+// Uma só mira aponta para quatro blocos, sem depender de renderização entre
+// os passos da física. As paredes ficam fora do alcance da coleta automática.
+function tunnel() {
+  const game = mouseShaft();
+  const { world, look } = game;
+  for (let i = 1; i <= 8; i++) {
+    world.breakCell(x, y + 1, z - i);
+    if (i >= 2 && i <= 5) assert.ok(world.placeCell(x, y + 1, z - i, dirt));
+  }
+  look(0, -74);
+  return game;
+}
+
+for (const input of ["mouse", "teclado", "toque"]) {
+  test(`segurar uma vez abre um túnel com ${input} e soltar cancela o bloco em andamento`, () => {
+    const { engine, world, save, tick } = tunnel();
+    if (input === "mouse") engine.beginMouseDig();
+    if (input === "teclado") engine.down.add("KeyX");
+    if (input === "toque") {
+      engine.mouseControls = false;
+      engine.pressDig(true);
+    }
+    for (let i = 0; i < 150 && engine.dig?.z !== z - 5; i++) tick();
+    assert.equal(engine.dig?.z, z - 5);
+    assert.ok(engine.dig.progress > 0);
+    for (let i = 2; i <= 4; i++) assert.ok(!world.solid(x, y + 1, z - i));
+    if (input === "mouse") engine.holdMain = false;
+    if (input === "teclado") engine.down.delete("KeyX");
+    if (input === "toque") engine.pressDig(false);
+    tick();
+    assert.equal(engine.dig, null);
+    tick(90);
+    assert.ok(world.solid(x, y + 1, z - 5));
+    assert.equal(save.bag[dirt], 4, "blocos distantes continuam no chão");
+    assert.equal(save.groundDrops?.reduce((n, item) => n + item.count, 0), 3);
+  });
+}
+
+test("arrastar a mira segurando reinicia a quebra no alvo novo e o cancelamento a interrompe", () => {
+  const { engine, world, tick, turn } = tunnel();
+  world.breakCell(x + 1, y + 1, z);
+  world.breakCell(x + 2, y + 1, z);
+  assert.ok(world.placeCell(x + 2, y + 1, z, dirt));
+  engine.beginMouseDig();
+  tick(4);
+  const progress = engine.dig.progress;
+  turn(655, 0);
+  tick();
+  assert.ok(world.solid(x, y + 1, z - 2));
+  assert.equal(engine.dig.x, x + 2);
+  assert.ok(engine.dig.progress < progress);
+  engine.resetConstruction();
+  tick(60);
+  assert.ok(world.solid(x + 2, y + 1, z));
+  assert.equal(engine.dig, null);
+});
+
+test("a mira vazia pode encontrar outro bloco sem novo toque e pointercancel não deixa golpe pendente", () => {
+  const { engine, world, tick, turn } = tunnel();
+  for (let i = 1; i <= 8; i++) world.breakCell(x + i, y + 1, z);
+  turn(655, 0);
+  engine.mouseControls = false;
+  engine.pressDig(true);
+  tick(12);
+  assert.equal(engine.aimBreak, null);
+  engine.camYaw = 0;
+  tick(3);
+  assert.equal(engine.dig?.z, z - 2);
+  engine.pressDig(false, true);
+  engine.pressDig(true);
+  engine.pressDig(false, true);
+  tick(90);
+  assert.equal(engine.dig, null);
+  assert.ok(world.solid(x, y + 1, z - 2));
+});
+
+test("sair da área negada com o botão pressionado permite quebrar imediatamente outro alvo", () => {
+  const { engine, world, save, tick, turn } = tunnel();
+  world.breakCell(x + 1, y + 1, z);
+  world.breakCell(x + 2, y + 1, z);
+  assert.ok(world.placeCell(x + 2, y + 1, z, dirt));
+  save.gear.plots.push({
+    id: "lote", owner: "outro", ownerName: "Lia", x, y, z: z - 9, r: 7, friends: [],
+  });
+  engine.beginMouseDig();
+  tick(2);
+  assert.equal(engine.dig, null);
+  turn(655, 0);
+  tick();
+  assert.equal(engine.dig?.x, x + 2);
+  tick(25);
+  assert.ok(!world.solid(x + 2, y + 1, z));
+  assert.ok(world.solid(x, y + 1, z - 2));
+});
 
 test("um toque curto cava só o piso e o próximo salto repõe um único bloco", () => {
   const { engine, player, world, save, tick, tap } = shaft();

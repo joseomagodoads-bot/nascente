@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GroundItems } from "@/game/ground-drops";
 import { CROWD_SHADOW } from "@/game/sculpt";
 import { BLOCKS } from "@/game/content";
 import { DEFS, M } from "@/game/blocks";
@@ -125,6 +126,8 @@ export class Works {
   private readonly stationMeshes: THREE.Group[] = [];
   private readonly markers: THREE.Group[] = [];
   private readonly falling: { g: THREE.Group; t: number; ax: number; az: number; duration: number; landed: boolean }[] = [];
+  private ground?: GroundItems;
+  private fullWarning = 0;
   private tick = 0;
   private seek = 0;
   private hitch = 0;
@@ -391,8 +394,6 @@ export class Works {
   }
 
   private need(t: Target): { hits: number; why: string } {
-    const item = t.kind === "vein" ? t.vein.ore : `b:${BLOCKS[t.drop].id}` as const;
-    if (countOf(this.host.save, item) >= STACK) return { hits: 1, why: "Pilha cheia. Abra espaço na mochila." };
     const tool=toolFor(t);
     if(this.gear.selectedTool!=="auto" && this.gear.selectedTool!==tool) return {hits:1,why:"Selecione "+TOOL_NAME[tool]+" na mochila."};
     if(t.kind==="tree"){
@@ -600,9 +601,9 @@ export class Works {
       this.spentVeins.set(id, Date.now() + def.back * 1000);
       this.gear.veins = [...this.spentVeins];
       chips(cx, t.y + 0.5, cz, def.color, 16);
-      this.gain(def.id, 1 + (Math.random() < 0.3 + this.harvestBonus() ? 1 : 0) + this.bounty(), cx, t.y + 1.1, cz);
+      this.drop(def.id, 1 + (Math.random() < 0.3 + this.harvestBonus() ? 1 : 0) + this.bounty(), cx, t.y + 1.1, cz);
       this.wear("picareta");
-      this.store("b:pedra", 2);
+      this.drop("b:pedra", 2, cx, t.y + 0.54, cz);
       this.host.gainXp(def.xp);
       this.target = null;
       this.look();
@@ -633,7 +634,7 @@ export class Works {
     this.target = null;
     if (!wood) {
       chips(cx, t.y + 0.6, cz, 0x9a948a, 22);
-      this.gain(`b:${BLOCKS[t.drop].id}`, 4 + Math.floor(Math.random() * 3), cx, t.y + 1.3, cz);
+      this.drop(`b:${BLOCKS[t.drop].id}`, 4 + Math.floor(Math.random() * 3), cx, t.y + 1.3, cz);
       return { metal: true, broke: true };
     }
     const away = Math.hypot(cx - player.x, cz - player.z) || 1;
@@ -643,10 +644,44 @@ export class Works {
     const duration=.6+Math.min(1.5,.06*tree.h+(tree.kind===3?.45:0));
     this.falling.push({ g, t: 0, ax: (cx - player.x) / away, az: (cz - player.z) / away, duration, landed:false });
     const logs=Math.max(1,Math.min(24,Math.ceil(trunkWeight(tree.h,tree.kind)*.55)));
-    this.gain(`b:${BLOCKS[t.drop].id}`, logs, cx, t.y + 1.3, cz);
-    this.store("b:madeira",1);
-    if (Math.random() < 0.4) this.gain("fruta", 1, cx, t.y + 1.8, cz);
+    this.drop(`b:${BLOCKS[t.drop].id}`, logs, cx, t.y + 1.3, cz);
+    this.drop("b:madeira", 1, cx, t.y + 0.58, cz);
+    if (Math.random() < 0.4) this.drop("fruta", 1, cx, t.y + 1.8, cz);
     return { metal: false, broke: true };
+  }
+
+  get drops() {
+    return this.ground ??= new GroundItems(this.host.save);
+  }
+
+  drop(id: ItemId, count: number, x: number, y: number, z: number) {
+    this.drops.spawn(id, count, x, y, z);
+  }
+
+  /** Só credita a parte que entrou na mochila ou no alforje. */
+  stepDrops(dt: number): number {
+    const { world, player, save } = this.host;
+    if (!save.groundDrops?.length) return 0;
+    let total = 0;
+    const lines: string[] = [];
+    this.fullWarning = Math.max(0, (this.fullWarning || 0) - dt);
+    let full = false;
+    this.drops.step(dt, world, player, (id, count) => {
+      const bag = give(save, id, count);
+      const reserve = bag < count ? stow(this.gear, id, count - bag) : 0;
+      const got = bag + reserve;
+      if (got < count) full = true;
+      if (got) {
+        total += got;
+        lines.push("+" + got + " " + itemDef(id).name + (reserve ? " · alforje" : ""));
+      }
+      return got;
+    });
+    if (full && !this.fullWarning) {
+      this.fullWarning = 3;
+      this.host.say("Mochila e alforje cheios. O restante ficou no chão.");
+    } else if (total) this.host.say(lines.length <= 2 ? lines.join("  ·  ") : "+" + total + " itens recolhidos");
+    return total;
   }
 
   /** Pilha principal primeiro. O alforje só recebe o excedente que ainda cabe. */
@@ -734,12 +769,6 @@ export class Works {
       if (material===M.FURNACE && this.host.save.burns?.some(b=>b.key===cellKey(x,y,z))) return {ok:false,why:"Recolha o lote em Fabricar antes de desmontar."};
       const plan = digPlan(this.gear, material, world.placed.get(cellKey(x, y, z)));
       if (plan.why) return { ok: false, why: plan.why };
-      const ore = DEFS[material]?.ore;
-      const drop = ore ?? `b:${BLOCKS[DEFS[material].drop].id}` as const;
-      // A devolução de obras é garantida, mesmo acima do limite de coleta.
-      if (!own && countOf(this.host.save, drop) >= STACK) {
-        return { ok: false, why: `Pilha de ${plan.name.toLowerCase()} cheia. Libere espaço na mochila.` };
-      }
     }
     if (act === "place" && world.placed.size >= MAX_PLACED) return { ok: false, why: `Você já ergueu ${MAX_PLACED} blocos, o limite do mundo.` };
     if (act === "dig" && !own && world.carved.size >= MAX_CARVED) return { ok: false, why: "Você já cavou o máximo que o mundo guarda." };

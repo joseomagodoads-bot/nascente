@@ -26,9 +26,11 @@ Choose **Testar modelos 3D → Chefes** to rotate, zoom in and preview attacks w
 
 ## V2.2.2 · Mouse building and buckets
 
-Click the mouse wheel to toggle first-person building. Scroll to choose a solid block, such as **Terra**. Left click breaks the block at the crosshair. Right click places a block against the selected face. Look down at your feet and hold left to dig straight down or hold right to jump and build a tower one block at a time. Hold the wheel to free the cursor for the inventory and item bar. Click the scene to resume aiming.
+Click the mouse wheel to toggle first-person building. Scroll to choose a solid block, such as **Terra**. Left click once to break one block. Hold the left mouse button or **X** to keep digging until you release it. The crosshair shows the material and progress for the current block. Right click places a block against the selected face. Look down at your feet and hold left to dig straight down or hold right to jump and build a tower one block at a time. Hold the wheel to free the cursor for the inventory and item bar. Click the scene to resume aiming.
 
-On touchscreens tap **Construir**, then choose a solid block. Use **Cavar** and **Colocar** to dig and place at the crosshair. Use **Cavar ↓** to dig straight down or **Subir ↑** to jump and place a block under your feet. Hold to repeat. The **Y** value beside the biome shows your elevation.
+On touchscreens tap **Construir**, then choose a solid block. Use **Cavar** and **Colocar** to dig and place at the crosshair. Hold **Cavar** to keep digging. Tap **Mais** for more actions. Use **Cavar ↓** to dig straight down or **Subir ↑** to jump and place a block under your feet. Hold to repeat. The **Y** value beside the biome shows your elevation.
+
+Walk over dropped blocks, logs and ores to collect them once they land. Overflow goes into the saddlebags. If those are full too, the remaining items stay on the ground across saves.
 
 Craft an iron bucket at the workbench with three iron bars. Scroll to **Água**. Right click water to fill one empty bucket and right click a dry spot to pour. Pouring water or using it in a recipe returns the bucket. Water carried over from earlier saves counts as filled buckets.
 

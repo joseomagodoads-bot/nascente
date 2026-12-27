@@ -59,7 +59,7 @@ export function digPlan(g: Gear, material: number, placed?: number): DigPlan {
   } else if (placed !== undefined) {
     // Desmontar a própria obra não gasta a ferramenta nem duplica materiais.
     seconds = Math.max(0.12, Math.min(0.55, 0.16 + (def.hard - 0.7) * 0.15));
-    label = "Recolher";
+    label = "Desmontar";
   } else if (selected !== "auto" && selected !== tool) {
     label = TOOL_NAME[selected];
     why = `Use ${TOOL_NAME[tool].toLowerCase()}${need ? " de nível " + need : ""} ou escolha o modo automático.`;

@@ -1,4 +1,4 @@
-import { Apple, ChevronLeft, ChevronRight, Droplet, Hammer, Heart, Mouse, Shield, Swords, Wind, type LucideIcon } from "lucide-react";
+import { Apple, ChevronLeft, ChevronRight, Droplet, Heart, Mouse, Shield, Swords, Wind, type LucideIcon } from "lucide-react";
 import type { NascenteEngine } from "@/game/engine";
 import "./play-hud.css";
 import { DESK_KEYS, BUILD_KEYS } from "@/game/desk-keys";
@@ -16,46 +16,48 @@ export function Key({ children }: { children: string }) {
 }
 
 /** Identifica o botão pelo próprio desenho, inclusive com o ponteiro preso. */
-function MouseHint({ button, label, action }: {
-  button: "left" | "right" | "middle" | "wheel";
-  label: string;
-  action: string;
-}) {
+function MouseHint({ button, children }: { button: "left" | "right" | "wheel"; children: string }) {
   return (
-    <div className="nv-click">
-      <svg width="18" height="25" viewBox="0 0 22 30" fill="none" aria-hidden="true" className="shrink-0 text-[#f2c988]">
+    <span className="nv-click">
+      <svg width="15" height="20" viewBox="0 0 22 30" fill="none" aria-hidden="true">
         {button === "left" && <path d="M2 13V10A9 9 0 0 1 10 1V13Z" fill="currentColor" />}
         {button === "right" && <path d="M20 13V10A9 9 0 0 0 12 1V13Z" fill="currentColor" />}
         <rect x="1.8" y="1" width="18.4" height="28" rx="9.2" stroke="#f2eee1" strokeWidth="1.4" />
         <path d="M11 1V13M2 13H20" stroke="#f2eee1" strokeWidth="1.2"/>
         {button === "wheel" ? <path d="m8 7 3-3 3 3m-6 9 3 3 3-3M11 5V18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/> :
-          <rect x="8.7" y="4" width="4.6" height="8" rx="2.3" fill={button === "middle" ? "currentColor" : "#15212c"} stroke="#15212c" />}
+          <rect x="8.7" y="4" width="4.6" height="8" rx="2.3" fill="#15212c" stroke="#15212c" />}
       </svg>
-      <span>
-        <small>{label}</small>
-        <strong>{action}</strong>
-      </span>
-    </div>
+      {children}
+    </span>
   );
 }
 
 function MouseGuide({ hud }: { hud: HudSnap }) {
   const liquid = hud.block === WATER_BLOCK || hud.block === LAVA_BLOCK;
-  const breaking = liquid ? "Recolher" : hud.atFeet ? "Cavar abaixo" : "Cavar";
+  const breaking = liquid ? "Recolher" : hud.atFeet ? "Segure para descer" : "Segure para cavar";
   const placing = liquid ? hud.facingLiquid ? "Encher balde" : "Despejar"
     : BLOCKS[hud.block].id === "sementes" ? "Plantar" : hud.atFeet ? "Subir um bloco" : "Colocar";
   return (
     <div className="nv-build-help" role="group" aria-label="Controles de construção">
-      <MouseHint button="left" label="Esquerdo" action={breaking} />
-      <MouseHint button="right" label="Direito" action={placing} />
-      <MouseHint button="wheel" label="Girar a roda" action="Trocar item" />
-      <MouseHint button="middle" label="Clicar na roda" action="Combate" />
-      <div className="nv-build-keys">
-        <span><b>F</b> Câmera</span>
-        <span className={hud.precisionStep ? "is-steady" : ""}><b>Shift</b> Borda</span>
-      </div>
+      <MouseHint button="left">{breaking}</MouseHint>
+      <MouseHint button="right">{placing}</MouseHint>
+      <MouseHint button="wheel">Trocar bloco</MouseHint>
     </div>
   );
+}
+
+/** A barra mede a quebra do alvo atual, independentemente dos avisos de coleta. */
+export function BuildTarget({ hud }: { hud: HudSnap }) {
+  const target = hud.excavation;
+  if (!target) return null;
+  const liquid = hud.block === WATER_BLOCK || hud.block === LAVA_BLOCK;
+  const working = !target.why && !liquid && target.progress > 0;
+  if (hud.denied && !working) return null;
+  return <div className="nv-build-target" data-active={working} data-blocked={!!target.why}>
+    <strong>{target.name}</strong>
+    <span>{target.why || target.tool}</span>
+    {working && <progress aria-label="Escavação" max={1} value={target.progress} />}
+  </div>;
 }
 
 export function KeyList({ rows }: { rows: [string[], string][] }) {
@@ -127,17 +129,17 @@ export function Vitals({ hud }: { hud: HudSnap }) {
   return <section className="nv-vitals" aria-label="Estado do personagem">
     <div className="nv-pools">
       <Gauge name="Vida" amount={hud.hp} max={hud.maxHp} color={hud.hp < .25 * hud.maxHp ? "#ff4545" : "#ff776c"} icon={Heart}/>
-      <Gauge name={hud.res.name} amount={hud.res.amount} max={hud.res.max} color={hud.res.color} icon={Droplet}/>
+      {!hud.build && <Gauge name={hud.res.name} amount={hud.res.amount} max={hud.res.max} color={hud.res.color} icon={Droplet}/>}
       <Gauge name="Fôlego" amount={Math.floor(hud.stamina * hud.stamMax)} max={hud.stamMax} color="#a3d688" icon={Wind}/>
     </div>
-    <div className="nv-vitals-foot">
+    {!hud.build && <div className="nv-vitals-foot">
       <span><Shield size={13}/> Defesa {hud.defense}%</span>
       {hud.shield > 0 && <span className="nv-shield">+{Math.ceil(hud.shield * hud.maxHp)} barreira</span>}
       <div className="nv-track nv-xp" role="meter" aria-label="Experiência" aria-valuenow={hud.xp} aria-valuemin={0} aria-valuemax={hud.xpNeed}>
         <i style={{ width: percentage(hud.xp,hud.xpNeed) + "%" }} />
       </div>
       <span>Nv. {hud.level} <small>{hud.xp}/{hud.xpNeed} XP</small></span>
-    </div>
+    </div>}
   </section>;
 }
 
@@ -156,13 +158,17 @@ export function DeskHud({ hud, held, engine, icons }: {
   return <>
     <aside className="nv-hintbox">
       {hints && <KeyList rows={hud.build ? BUILD_KEYS : DESK_KEYS} />}
-      <button type="button" onClick={() => setHints(!hints)}><Key>H</Key>{hints ? "Ocultar" : "Controles"}</button>
+      <button type="button" aria-expanded={hints} onClick={() => setHints(!hints)}><Key>H</Key>{hints ? "Ocultar" : "Controles"}</button>
     </aside>
     <div className="nv-dock">
-      {!held && <div className="nv-mouse"><Mouse size={14}/> Clique no cenário para controlar a câmera</div>}
-      {hud.build && <MouseGuide hud={hud} />}
-      <Vitals hud={hud} />
-      {hud.build ? <BlockBar hud={hud} engine={engine}/> : <SkillBar hud={hud} engine={engine} icons={icons}/>}
+      {hud.build ? <>
+        <BlockBar hud={hud} engine={engine}/>
+        <MouseGuide hud={hud}/>
+      </> : <>
+        {!held && <div className="nv-mouse"><Mouse size={14}/> Clique no cenário para controlar a câmera</div>}
+        <Vitals hud={hud} />
+        <SkillBar hud={hud} engine={engine} icons={icons}/>
+      </>}
     </div>
   </>;
 }
@@ -195,26 +201,31 @@ function SkillBar({ hud, engine, icons }: { hud: HudSnap; engine: NascenteEngine
 export function BlockBar({ hud, engine, touch = false }: { hud: HudSnap; engine: NascenteEngine; touch?: boolean }) {
   const { page, pages, visible } = hud.bar;
   const active = BLOCKS[hud.block];
+  const qty = hud.bag[hud.block] || 0;
   return <section className={"nv-quick" + (touch ? " nv-quick-touch" : "")} aria-label="Materiais de construção">
     <div className="nv-bar-title">
-      <Hammer size={13}/><strong>{active.name}</strong>
-      <span>{hud.bag[hud.block] || 0} un.</span>
-      {hud.precisionStep && <span className="is-steady">Passo seguro</span>}
-      {pages > 1 && <span className="nv-page">{touch ? "" : "PgUp / PgDn · "}{page+1}/{pages}</span>}
+      <div className="nv-selected-item" aria-live="polite">
+        <strong>{active.name}</strong>
+        <span data-empty={!qty}>{qty ? "× " + qty : "Sem estoque"}</span>
+      </div>
+      {hud.precisionStep && <span className="is-steady"><Shield size={13}/> Passo seguro</span>}
+      {pages > 1 && <div className="nv-page">
+        <button aria-label="Página anterior de blocos" title="Página anterior (PgUp)" type="button" onClick={() => engine.cycleBlocks(-1,true)}><ChevronLeft size={17}/></button>
+        <span>{page+1}/{pages}</span>
+        <button aria-label="Próxima página de blocos" title="Próxima página (PgDn)" type="button" onClick={() => engine.cycleBlocks(1,true)}><ChevronRight size={17}/></button>
+      </div>}
     </div>
     <div className="nv-blocks">
-      {pages > 1 && <button aria-label="Página anterior de blocos" type="button" className="nv-cycle" onClick={() => engine.cycleBlocks(-1,true)}><ChevronLeft size={18}/></button>}
       {visible.map((i,n) => {
         const block = BLOCKS[i];
-        const qty = hud.bag[i] ?? 0;
-        return <button type="button" key={n} aria-pressed={i===hud.block} title={block?.name || "Escolha um bloco na mochila"}
-          aria-label={block ? block.name + ", " + qty : "Espaço livre " + (n+1)}
-          disabled={!block} onClick={() => engine.selectBlock(i)}>
+        const count = hud.bag[i] ?? 0;
+        return <button type="button" key={n} aria-pressed={i === hud.block} title={block?.name || "Escolha um bloco na mochila"}
+          aria-label={block ? block.name + ", " + count : "Espaço livre " + (n+1)}
+          disabled={!block} data-empty={!count} onClick={() => engine.selectBlock(i)}>
           {!touch && <kbd>{n+1}</kbd>}
-          {block && <><BlockIcon block={i} className="nv-cube"/><b>{qty}</b></>}
+          {block && <><BlockIcon block={i} className="nv-cube"/><b>{count}</b></>}
         </button>;
       })}
-      {pages > 1 && <button aria-label="Próxima página de blocos" type="button" className="nv-cycle" onClick={() => engine.cycleBlocks(1,true)}><ChevronRight size={18}/></button>}
     </div>
   </section>;
 }

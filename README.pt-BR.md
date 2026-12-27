@@ -40,7 +40,7 @@ No PC, clique na rodinha para construir em primeira pessoa. Gire a rodinha para 
 | --- | --- | --- |
 | Entrar ou sair da construção | Clique na rodinha ou pressione **B** | Martelo no topo da tela |
 | Trocar material | Gire a rodinha ou use **1 a 9** | Toque no material |
-| Quebrar o bloco na mira | Botão esquerdo | **Cavar** |
+| Quebrar em sequência | Segure o botão esquerdo ou **X** | Segure **Cavar** |
 | Colocar na face selecionada | Botão direito | **Colocar** |
 | Cavar sob os pés | Mire nos pés e segure o esquerdo ou use **J** | **Cavar ↓** |
 | Subir colocando blocos | Mire nos pés e segure o direito ou use **R** | **Subir ↑** |
@@ -49,6 +49,10 @@ No PC, clique na rodinha para construir em primeira pessoa. Gire a rodinha para 
 | Parar na borda ao andar | Segure **Shift** | Segure **Borda** |
 | Encher um balde | Selecione Água e clique com o direito na água | **Recolher água** |
 | Despejar | Clique com o direito em um lugar seco | Botão de ondas |
+
+Um clique rápido quebra um bloco. Para abrir um túnel, mantenha o botão pressionado. A mira mostra o material e o progresso. Ao mudar de alvo, a quebra começa do zero no novo bloco. Solte para parar. No celular, toque em **Mais** para ver **Cavar ↓**, **Subir ↑** e **Copiar**.
+
+**Passe sobre os itens para recolher.** Os blocos soltos, a madeira das árvores e os minérios caem e ficam no chão. O que não couber na mochila vai para o alforje. Se os dois estiverem cheios, o restante fica no mundo, inclusive ao salvar e voltar.
 
 A subida inclui o salto. Segure para repetir. O jogo só desconta o material quando o bloco entra no mundo. Se o teto estiver baixo, abra espaço antes de subir.
 

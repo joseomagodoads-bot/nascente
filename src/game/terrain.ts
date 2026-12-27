@@ -97,7 +97,7 @@ export class Terrain {
   private tex: BlockTextures;
   private cancelAtlas: (() => void) | null = null;
   private readonly surface: SurfaceMaps;
-  private readonly albedo: { value: THREE.DataArrayTexture };
+  readonly albedo: { value: THREE.DataArrayTexture };
   private readonly relief: { value: THREE.DataArrayTexture };
   private readonly aniso: number;
   private readonly ultra = { value: 0 };

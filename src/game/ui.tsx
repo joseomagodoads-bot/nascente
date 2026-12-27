@@ -29,6 +29,7 @@ import {
   Ghost,
   Heart,
   Magnet,
+  Ellipsis,
   Minus,
   PawPrint,
   Send,
@@ -90,7 +91,7 @@ import { Birth } from "@/game/birth";
 import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
 import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
-import { BlockBar, Breath, DeskHud, Sight, Key, Vitals } from "@/game/desk-hud";
+import { BlockBar, Breath, BuildTarget, DeskHud, Sight, Key, Vitals } from "@/game/desk-hud";
 import { useDevice } from "@/game/device";
 import { loadPrefs, type Prefs } from "@/game/prefs";
 import { raceById } from "@/game/races";
@@ -409,11 +410,11 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
       <header className="safe-t pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 px-3 pt-3">
         <div className="nv-location min-w-0 flex-1">
           <p className="nv-region">
-            {hud?.biome ?? "…"}<span>{hud?.cls}</span>
+            {hud?.biome ?? "…"}<span>{hud?.build ? "Construção" : hud?.cls}</span>
           </p>
           <p className="nv-zone">{hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>
-          {!desk && hud && <Vitals hud={hud}/>}
-          {hud && hud.mech.max > 0 && (
+          {hud && (!desk || hud.build) && <Vitals hud={hud}/>}
+          {hud && !hud.build && hud.mech.max > 0 && (
             <p className="mt-1.5 flex items-center gap-1.5 text-xs text-fg/90">
               {hud.mech.name}
               <span className="flex gap-1" aria-label={`${hud.mech.now} de ${hud.mech.max}`}>
@@ -431,15 +432,15 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           </button>
           {desk ? (
             <div className="flex gap-1.5">
-              <DeskChip k="Clique na roda" on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
+              <DeskChip k={hud?.build ? "B" : "Clique na roda"} on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
                 {hud?.build ? "Combate" : "Construir"}
               </DeskChip>
               <DeskChip k="E" onClick={() => openPanel("mochila")}>
                 Mochila
               </DeskChip>
-              <DeskChip k="N" onClick={() => openPanel("map")}>
+              {!hud?.build && <DeskChip k="N" onClick={() => openPanel("map")}>
                 Mapa
-              </DeskChip>
+              </DeskChip>}
               <DeskChip k="M" onClick={() => openPanel("menu")}>
                 Menu
               </DeskChip>
@@ -490,8 +491,8 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
             </button>
           </div>
           )}
-          {desk && held && <span className="rounded-md bg-bg/75 px-2 py-1 text-xs text-fg">Segure a roda do mouse para soltar o cursor</span>}
-          {hud?.build && !hud.hasPlot && (
+          {desk && held && !hud?.build && <span className="rounded-md bg-bg/75 px-2 py-1 text-xs text-fg">Segure a roda do mouse para soltar o cursor</span>}
+          {hud?.build && !hud.hasPlot && !hud.refuge && (
             <button
               type="button"
               onClick={() => engineRef.current?.claimHere()}
@@ -565,13 +566,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           <progress aria-label="Travessia" max={1} value={hud.rift} />
         </div>
       )}
-      {hud?.build && !hud.rift && hud.excavation && !hud.denied && panel === "none" && !hud.toast && (
-        <div className="nv-dig">
-          <strong>{hud.excavation.name}</strong>
-          <span>{hud.excavation.why || hud.excavation.tool}</span>
-          {hud.block !== LAVA_BLOCK && hud.block !== WATER_BLOCK && !hud.excavation.why && <progress aria-label="Escavação" max={1} value={hud.excavation.progress} />}
-        </div>
-      )}
+      {hud?.build && !hud.rift && panel === "none" && !sheet && !birth && <BuildTarget hud={hud} />}
       {hud?.denied && !hud.toast && <p style={desk && hud.build ? { top: 12, maxWidth: "min(20rem, 35vw)" } : undefined} className="nv-feedback pointer-events-none absolute top-64 left-1/2 w-64 -translate-x-1/2 rounded-lg bg-bg/85 px-3 py-2 text-center text-sm text-fg">{hud.denied}</p>}
 
       {hud && !hud.dead && panel === "none" && !sheet && !birth && (
@@ -599,60 +594,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           />
 
           {hud?.build ? (
-            <div className="nv-touch-build">
-              {hud.block !== WATER_BLOCK && hud.block !== LAVA_BLOCK && BLOCKS[hud.block].id !== "sementes" && (
-                <div className="nv-vertical">
-                  {(["down", "up"] as const).map((direction) => (
-                    <button
-                      type="button"
-                      key={direction}
-                      aria-label={direction === "down" ? "Cavar para baixo" : "Subir com bloco"}
-                      {...hold(
-                        () => engineRef.current?.pressVertical(direction, true),
-                        () => engineRef.current?.pressVertical(direction, false),
-                      )}
-                    >
-                      {direction === "down" ? <><ArrowDown size={17} /> Cavar</> : <><ArrowUp size={17} /> Subir</>}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <button type="button" aria-label="Alternar câmera" {...press(() => engineRef.current?.toggleBuildView())}>
-                <Camera size={21}/>{hud.firstPerson ? "3ª pessoa" : "1ª pessoa"}
-              </button>
-              <button type="button" aria-label="Selecionar bloco da mira" {...press(() => engineRef.current?.pickBlock())}>
-                <Copy size={20}/>Copiar
-              </button>
-              <button type="button" aria-label={hud.swim ? "Mergulhar" : "Passo seguro"} aria-pressed={hud.precisionStep}
-                {...hold(() => {
-                    const engine = engineRef.current;
-                    if (!engine) return;
-                    if (hud.swim) engine.holdRun = true;
-                    else engine.pressSteady(true);
-                  }, () => {
-                    const engine = engineRef.current;
-                    if (engine) {engine.holdRun = false; engine.pressSteady(false);}
-                  })}>
-                {hud.swim ? <ArrowDown size={22}/> : <Footprints size={20}/>}{hud.swim ? "Descer" : "Borda"}
-              </button>
-              <button type="button" aria-label={hud.swim ? "Subir" : "Pular"} {...hold(() => engineRef.current?.pressJump(true), () => engineRef.current?.pressJump(false))}>
-                <ArrowUp size={22}/>{hud.swim ? "Subir" : "Pular"}
-              </button>
-              <button type="button" aria-label={hud.block === LAVA_BLOCK ? "Recolher lava" : hud.block === WATER_BLOCK ? "Recolher água" : "Cavar"}
-                {...hold(() => {
-                  const engine = engineRef.current;
-                  if (engine) {engine.requestBreak(); engine.holdDig = true;}
-                }, () => {if (engineRef.current) engineRef.current.holdDig = false;})}>
-                {hud.block === LAVA_BLOCK ? <Flame size={22}/> : hud.block === WATER_BLOCK ? <Waves size={22}/> : <Pickaxe size={22}/>}
-                {hud.block === LAVA_BLOCK || hud.block === WATER_BLOCK ? "Recolher" : "Cavar"}
-              </button>
-              <button type="button" className="nv-place"
-                aria-label={hud.block === LAVA_BLOCK ? "Despejar lava" : hud.block === WATER_BLOCK ? "Despejar água" : "Colocar bloco"}
-                {...hold(() => engineRef.current?.pressPlace(true), () => engineRef.current?.pressPlace(false))}>
-                {hud.block === LAVA_BLOCK ? <Flame size={24}/> : hud.block === WATER_BLOCK ? <Waves size={24}/> : <Hammer size={24}/>}
-                {hud.block === LAVA_BLOCK || hud.block === WATER_BLOCK ? "Despejar" : "Colocar"}
-              </button>
-            </div>
+            engineRef.current && <TouchBuilder hud={hud} engine={engineRef.current} />
           ) : <>
           {/* Botões em dois arcos em volta do golpe, ao alcance do polegar direito. */}
           <Pad x={46} y={46} size={68}>
@@ -937,6 +879,57 @@ function hold(down: () => void, up: () => void) {
       up();
     },
   };
+}
+
+/** As ações principais conservam a posição e a captura do dedo ao trocar a mira. */
+function TouchBuilder({ hud, engine }: { hud: HudSnap; engine: NascenteEngine }) {
+  const [more, setMore] = useState(false);
+  const liquid = hud.block === WATER_BLOCK || hud.block === LAVA_BLOCK;
+  const seeds = BLOCKS[hud.block].id === "sementes";
+  const fluid = hud.block === LAVA_BLOCK ? "lava" : "água";
+  const Bucket = hud.block === LAVA_BLOCK ? Flame : Waves;
+  return <div className="nv-touch-build">
+    {more && <div className="nv-vertical" id="nv-vertical">
+      {!liquid && !seeds && (["down", "up"] as const).map(direction => (
+        <button type="button" key={direction}
+          aria-label={direction === "down" ? "Cavar para baixo" : "Subir com bloco"}
+          {...hold(() => engine.pressVertical(direction, true), () => engine.pressVertical(direction, false))}>
+          {direction === "down" ? <><ArrowDown size={18}/> Cavar ↓</> : <><ArrowUp size={18}/> Subir ↑</>}
+        </button>
+      ))}
+      <button type="button" aria-label="Selecionar bloco da mira" {...press(() => engine.pickBlock())}>
+        <Copy size={18}/>Copiar
+      </button>
+    </div>}
+    <button type="button" aria-label="Alternar câmera" {...press(() => engine.toggleBuildView())}>
+      <Camera size={19}/>{hud.firstPerson ? "3ª pessoa" : "1ª pessoa"}
+    </button>
+    <button type="button" aria-label={hud.swim ? "Mergulhar" : "Passo seguro"} aria-pressed={hud.precisionStep}
+      {...hold(() => {
+        if (hud.swim) engine.holdRun = true;
+        else engine.pressSteady(true);
+      }, () => {engine.holdRun = false; engine.pressSteady(false);})}>
+      {hud.swim ? <ArrowDown size={19}/> : <Footprints size={19}/>}{hud.swim ? "Descer" : "Borda"}
+    </button>
+    <button type="button" aria-label="Mais ações de construção" aria-expanded={more}
+      aria-controls={more ? "nv-vertical" : undefined} {...press(() => setMore(v => !v))}>
+      {more ? <><X size={19}/> Fechar</> : <><Ellipsis size={19}/> Mais</>}
+    </button>
+    <button type="button" aria-label={hud.swim ? "Subir" : "Pular"}
+      {...hold(() => engine.pressJump(true), () => engine.pressJump(false))}>
+      <ArrowUp size={22}/>{hud.swim ? "Subir" : "Pular"}
+    </button>
+    <button type="button" className="nv-cavar" aria-label={liquid ? "Recolher " + fluid : "Cavar"}
+      aria-description={liquid ? undefined : "Segure para cavar em sequência"}
+      {...hold(() => engine.pressDig(true), () => engine.pressDig(false))}
+      onPointerCancel={() => engine.pressDig(false, true)}>
+      {liquid ? <><Bucket size={22}/> Recolher</> : <><Pickaxe size={22}/> Cavar</>}
+    </button>
+    <button type="button" className="nv-place" aria-label={liquid ? "Despejar " + fluid : seeds ? "Plantar" : "Colocar bloco"}
+      {...hold(() => engine.pressPlace(true), () => engine.pressPlace(false))}>
+      {liquid ? <><Bucket size={22}/> Despejar</> : <><Hammer size={22}/>{seeds ? "Plantar" : "Colocar"}</>}
+    </button>
+  </div>;
 }
 
 /** Recarga: a sombra gira até sumir. */

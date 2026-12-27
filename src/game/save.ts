@@ -5,6 +5,7 @@ import { CLASSES } from "@/game/classes";
 import type { Portal } from "@/game/portals";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION, rekey } from "@/game/world";
 import { readHomestead, type Crop, type Burn } from "@/game/homestead";
+import { readDrops, type GroundDrop } from "@/game/ground-drops";
 import { RELIQUARIES } from "@/game/structures";
 import { BLOCKS, blockIndex, mendSoul, type BlockId, type Soul } from "@/game/content";
 
@@ -40,6 +41,7 @@ export type Save = {
   yaw: number;
   cam: number;
   bag: number[];
+  groundDrops?: GroundDrop[];
   /** Índices da página personalizada, validados pelo motor ao entrar no mundo. */
   hotbar?: number[];
   placed: { k: number; t: number }[];
@@ -110,6 +112,7 @@ export function unpackSave(raw: string | null, edits: string | null): Save | nul
       }
     }
     const data = parsed as Save;
+    data.groundDrops = readDrops(data.groundDrops);
     if (data.vaults !== undefined) {
       data.vaults = Array.isArray(data.vaults)
         ? [...new Set(data.vaults.filter((id) => typeof id === "string" && Object.hasOwn(RELIQUARIES, id)))]
@@ -147,6 +150,7 @@ export function unpackSave(raw: string | null, edits: string | null): Save | nul
     if (data.map !== WORLD_VERSION) {
       // O mapa cresceu: a alma continua, as obras antigas voltam para a mochila.
       for (const p of data.placed ?? []) if (data.bag[p.t] !== undefined) data.bag[p.t] += 1;
+      data.groundDrops = [];
       data.crops = [];
       data.burns = [];
       data.placed = [];

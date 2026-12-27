@@ -47,6 +47,7 @@ import { raceById } from "@/game/races";
 import { Vfx } from "@/game/vfx";
 import { BREATH, Swimmer } from "@/game/swim";
 import { Pool, SURFACE } from "@/game/water";
+import { GroundView } from "@/game/ground-view";
 import { Crack } from "@/game/crack";
 import { Flow, MAX_SPRINGS } from "@/game/flow";
 import { sulfurPass, sulfurTick } from "@/game/geysers";
@@ -129,6 +130,9 @@ const LOOK_UP = -1.45;
 const LOOK_DOWN = 1.3;
 // Só o gesto do jogador ativa a mira nos pés. A câmera também sobe sozinha perto de paredes.
 const FEET_PITCH = 1.24;
+// Só um toque rápido pode terminar sozinho o primeiro bloco. Os seguintes
+// exigem o botão pressionado durante toda a quebra.
+const DIG_TAP_TIME = 0.12;
 type Vertical = "up" | "down";
 /** Radianos por pixel: atravessar um celular em pé vira cerca de 125°. */
 const LOOK_TURN = 0.0056;
@@ -160,6 +164,7 @@ export class NascenteEngine {
   private tower: (Cell & { block: number }) | null = null;
   private towerWait = 0;
   readonly works: Works;
+  private readonly groundView: GroundView;
   private readonly depths: GoldenDepths;
   private readonly fields: FarmView;
   private waitHarvest=false;
@@ -263,8 +268,9 @@ export class NascenteEngine {
   private jetWait = 0;
   private readonly crack: Crack;
   /** O progresso é uma fração. Mudanças no ambiente afetam só o que falta. */
-  private dig: Dig | null = null;
+  private dig: (Dig & { heldFor: number }) | null = null;
   private digWait = 0;
+  private digDenied: Cell | null = null;
   private readonly portals: Portals;
   /** Segundos dentro do portal. Negativo: acabou de chegar e precisa sair antes. */
   private rift = 0;
@@ -682,6 +688,7 @@ export class NascenteEngine {
       });
     }
 
+    this.groundView = new GroundView(this.scene, this.terrain.albedo);
     this.works = new Works({
       save,
       world: this.world,
@@ -755,6 +762,14 @@ export class NascenteEngine {
     this.onPointerDown = (e) => {
       this.audio.unlock();
       if (e.pointerType === "mouse") {
+        // O primeiro clique também conta quando o navegador troca a captura
+        // do cursor e não envia o mousedown correspondente.
+        if (this.build && e.button === 0 && !this.choosingWithMouse) {
+          if (!this.mouseHeld) this.grabMouse(true);
+          this.beginMouseDig();
+          e.preventDefault();
+          return;
+        }
         // Com o mouse preso, quem responde é `onMouseDown`.
         if (this.mouseHeld) return;
         if (this.choosingWithMouse && e.button !== 1) {
@@ -812,6 +827,10 @@ export class NascenteEngine {
       this.lookBy(dx, dy, LOOK_TURN, 44);
     };
     this.onPointerUp = (e) => {
+      if (this.build && e.pointerType === "mouse" && (e.button === 0 || e.type === "pointercancel")) {
+        this.holdMain = false;
+        if (e.type === "pointercancel") this.cancelDig();
+      }
       const f = this.fingers.get(e.pointerId);
       if (!f) return;
       this.fingers.delete(e.pointerId);
@@ -850,6 +869,11 @@ export class NascenteEngine {
           if (this.mouseHeld) this.releaseMouse();
           else this.onMouse?.(false, true);
         }, 450);
+        return;
+      }
+      if (this.build && e.button === 0) {
+        e.preventDefault();
+        this.beginMouseDig();
         return;
       }
       if (e.button === 0) this.holdMain = true;
@@ -1075,6 +1099,27 @@ export class NascenteEngine {
   requestBreak() {
     this.req.brk = true;
   }
+  private beginMouseDig() {
+    if (this.holdMain || this.paused || this.veiled || this.player.dead) return;
+    this.holdMain = true;
+    this.requestBreak();
+  }
+  pressDig(on: boolean, cancel = false) {
+    if (on && (!this.build || this.paused || this.veiled || this.player.dead)) return;
+    this.holdDig = on;
+    if (cancel) this.cancelDig();
+    else if (on) this.requestBreak();
+  }
+  private cancelDig() {
+    this.dig = null;
+    this.waitHarvest = false;
+    this.req.brk = false;
+    this.digDenied = null;
+    this.digWait = 0;
+  }
+  private get digHeld() {
+    return this.verticalHeld === "down" || this.holdDig || this.holdMain || this.held("KeyX");
+  }
   requestBuild() {
     this.req.build = true;
   }
@@ -1090,10 +1135,9 @@ export class NascenteEngine {
   private resetConstruction() {
     this.verticalTap = this.verticalHeld = null;
     this.tower = null;
-    this.dig = null;
-    this.waitHarvest = false;
-    this.holdPlace = this.holdDig = false;
-    this.req.place = this.req.brk = false;
+    this.cancelDig();
+    this.holdPlace = this.holdDig = this.holdMain = false;
+    this.req.place = false;
     this.towerWait = 0;
     this.placeWait = 0;
   }
@@ -1317,6 +1361,7 @@ export class NascenteEngine {
     if (window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
     this.blockOutline.geometry.dispose();
     this.blockOutline.material.dispose();
+    this.groundView.dispose();
     this.works.dispose();
     this.depths.dispose();
     this.fields.dispose();
@@ -1537,7 +1582,7 @@ export class NascenteEngine {
     }
     if ((this.edge("KeyB") || this.req.build) && !this.player.dead) {
       this.setBuild(!this.build);
-      this.say(this.build ? (this.mouseControls ? (this.solidSelected ? "Mire nos pés para cavar ou subir" : "Gire a roda para trocar de item") : "Construção · Segure para repetir") : "Combate");
+      this.say(this.build ? "Passe sobre os itens para recolher" : "Combate");
       this.pushHud(true);
     }
     if (this.build && this.edge("KeyF")) this.toggleBuildView();
@@ -1612,6 +1657,7 @@ export class NascenteEngine {
       this.movePlayer(dt);
       this.heatContact(dt);
       if (this.build) this.stepConstruction(dt);
+      if (this.works.stepDrops(dt)) this.audio.loot();
       this.stepRift(dt);
       this.combat.sweep(dt);
     }
@@ -2275,7 +2321,6 @@ export class NascenteEngine {
     const hit = this.works.strike(t);
     if (!hit) return;
     this.audio.chip(hit.metal);
-    if (hit.broke) this.audio.loot();
     this.shake = Math.max(this.shake, hit.broke ? 0.12 : 0.05);
   }
 
@@ -2776,10 +2821,11 @@ export class NascenteEngine {
       this.tower = null;
       this.req.brk = true;
     }
-    // Um quadro pode simular vários passos de física, inclusive a troca de piso.
+    // O bloco da frente pode ter desaparecido no passo anterior, antes de
+    // desenhar outro quadro. Refaça o raio para mouse, teclado e toque.
     if (this.lookingDown) this.aimBelow();
-    else if (this.mouseBuild && this.eyeView && (this.req.place || this.req.brk || this.holdMain || this.holdPlace)) {
-      this.buildView();
+    else if (this.req.brk || this.digHeld || (this.mouseBuild && this.eyeView && (this.req.place || this.holdPlace))) {
+      if (this.eyeView) this.buildView();
       this.aim();
     }
     if (this.mouseBuild && this.req.place && this.facingLiquid) {
@@ -2952,8 +2998,13 @@ export class NascenteEngine {
       }
       return;
     }
-    const hold = this.verticalHeld === "down" || this.holdDig || this.holdMain || this.held("KeyX");
+    const hold = this.digHeld;
     const cell = this.aimBreak;
+    const denied = this.digDenied;
+    if (denied && (!hold || !cell || denied.x !== cell.x || denied.y !== cell.y || denied.z !== cell.z)) {
+      this.digDenied = null;
+      this.digWait = 0;
+    }
     if(!hold)this.waitHarvest=false;
     if(this.waitHarvest)return;
     if(cell && (this.req.brk || hold) && this.save.crops?.length){
@@ -2968,21 +3019,27 @@ export class NascenteEngine {
       }
     }
     const d = this.dig;
-    if (d && !sameDig(d, cell, this.world.cell(d.x, d.y, d.z), this.world.placed.get(cellKey(d.x, d.y, d.z)), this.save.gear)) this.dig = null;
+    if (d && ((!hold && d.heldFor >= DIG_TAP_TIME) ||
+        !sameDig(d, cell, this.world.cell(d.x, d.y, d.z), this.world.placed.get(cellKey(d.x, d.y, d.z)), this.save.gear))) {
+      this.dig = null;
+    }
     if (!this.dig && (this.req.brk || (hold && this.digWait <= 0)) && cell) {
       const p = this.player;
       const law = this.works.may("dig", cell.x, cell.y, cell.z);
       if (!law.ok) {
+        this.digDenied = cell;
         this.digWait = 0.9;
         return this.refuse(law.why);
       }
+      this.digDenied = null;
       if (p.poseT <= 0 && !this.lookingDown) p.yaw = Math.atan2(p.x - cell.x - 0.5, p.z - cell.z - 0.5);
       const { x, y, z } = cell;
       const plan = this.works.planAt(x,y,z);
-      this.dig = { x, y, z, plan, progress: 0, beat: 0 };
+      this.dig = { x, y, z, plan, progress: 0, beat: 0, heldFor: this.req.brk ? 0 : DIG_TAP_TIME };
     }
     const now = this.dig;
     if (!now) return;
+    if (hold) now.heldFor += dt;
     // Com a cabeça na água ou os pés no ar, o braço rende menos.
     const player = this.player;
     const airborne = this.swim.afloat
@@ -3005,8 +3062,6 @@ export class NascenteEngine {
 
   private finishDig(x: number, y: number, z: number, m: number) {
     this.dig = null;
-    // A mira só acha o próximo bloco no quadro seguinte.
-    this.digWait = 0.07;
     const law = this.works.may("dig", x, y, z);
     if (!law.ok) return this.refuse(law.why);
     const ore = DEFS[m]?.ore;
@@ -3016,44 +3071,40 @@ export class NascenteEngine {
       const tree=this.world.treeOf(x,y,z);
       if(tree){
         const hit=this.works.strike({kind:"tree",id:tree.id,drop:DEFS[m].drop,x,y,z},true);
-        if(hit?.broke){this.audio.chip(false);this.audio.loot();this.shake=Math.max(this.shake,.14);}
+        if(hit?.broke){this.audio.chip(false);this.shake=Math.max(this.shake,.14);}
         return;
       }
     }
     const got = this.world.breakCell(x, y, z);
     if (got === null) return;
     this.audio.block(MATTER[m], 1);
-    if(!own && m===M.GRASS && Math.random()<.4) this.works.gain("b:sementes",1,x+.5,y+1,z+.5);
+    if(!own && m===M.GRASS && Math.random()<.4) this.works.drop("b:sementes", 1, x + .5, y + .55, z + .5);
     if (ore) {
       const def = ORES[ore];
       const g = this.save.gear;
-      let total = 0;
-      const collect = () => {
+      const extract = (a: number, b: number, c: number) => {
         const n = 1 + (Math.random() < this.works.harvestBonus() ? 1 : 0) + this.works.bounty();
-        total += this.works.store(ore, n);
+        this.works.drop(ore, n, a + 0.5, b + 0.35, c + 0.5);
         this.works.wearFor(m, own);
       };
-      collect();
+      extract(x, y, z);
       const seam = followSeam({ x, y, z }, g.charms.picareta.ressonancia ?? 0, (a, b, c) => {
-        if (!toolLeft(g, "picareta") || countOf(this.save, ore) >= STACK) return false;
+        if (!toolLeft(g, "picareta")) return false;
         if (this.world.cell(a, b, c) !== m || this.world.placed.has(cellKey(a, b, c))) return false;
         if (!this.works.may("dig", a, b, c).ok || this.world.breakCell(a, b, c) === null) return false;
-        collect();
+        extract(a, b, c);
         this.terrain.touch(a, c);
         this.bursts.emit(a + 0.5, b + 0.5, c + 0.5, { n: 5, color: def.color, size: 0.1, speed: 1.6, up: 1.9, life: 0.45, spread: 0.3, fall: 8 });
         return true;
       });
       // As colunas só assentam depois da extração, para não partir o mesmo bloco duas vezes.
       for (let i = 1; i < seam.length; i++) this.settle(seam[i].x, seam[i].y, seam[i].z);
-      this.floatAt(x + 0.5, y + 0.9, z + 0.5, `+${total} ${def.name}${seam.length > 1 ? " · Ressonância" : ""}`, "#ffe2a8");
+      if (seam.length > 1) this.floatAt(x + 0.5, y + 0.9, z + 0.5, "Ressonância", "#ffe2a8");
       this.gainXp(Math.ceil(def.xp / 2) * seam.length);
       this.bursts.emit(x + 0.5, y + 0.5, z + 0.5, { n: 14, color: def.color, size: 0.13, speed: 2.8, up: 2.4, life: 0.6, spread: 0.3, fall: 8 });
-      this.audio.loot();
     } else {
       this.works.wearFor(m, own);
-      // Desmontar uma obra sempre devolve o bloco, inclusive com a pilha cheia.
-      if (own) this.save.bag[got] = (this.save.bag[got] ?? 0) + 1;
-      else this.works.store(`b:${BLOCKS[got].id}`, 1);
+      this.works.drop(`b:${BLOCKS[got].id}`, 1, x + 0.5, y + 0.35, z + 0.5);
     }
     this.bursts.emit(x + 0.5, y + 0.5, z + 0.5, { n: 9, color, size: 0.12, speed: 2, up: 1.6, life: 0.5, spread: 0.45, fall: 8 });
     this.terrain.touch(x, z);
@@ -3345,6 +3396,7 @@ export class NascenteEngine {
     this.denied = law && !law.ok ? law.why : "";
     this.blockOutline.material.color.setHex(this.denied ? 0xff6a4d : 0xfff3c9);
     this.works.draw(dt, this.t, this.build);
+    this.groundView.draw(this.works.drops, p);
     if (this.ghost.visible && this.aimPlace) {
       if (!this.atFeet && !this.facingLiquid && (this.occupiedByHero(this.aimPlace) || !this.save.bag[this.block])) this.ghost.visible = false;
       (this.ghost.material as THREE.MeshBasicMaterial).color.set(this.denied ? 0xe04a38 : (BLOCKS[this.block]?.color ?? 0xf3ead7));

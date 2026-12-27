@@ -24,9 +24,10 @@ registerHooks({
 const { World, cellKey } = await import("./world.ts");
 const { Works } = await import("./works.ts");
 const { Horde } = await import("./horde.ts");
-const { freshSave } = await import("./save.ts");
+const { GroundItems, readDrops } = await import("./ground-drops.ts");
+const { freshSave, unpackSave } = await import("./save.ts");
 const { blockIndex, rollSoul } = await import("./content.ts");
-const { countOf, give, STACK } = await import("./gear.ts");
+const { countOf, give, STACK, RESERVE_CAP, stow } = await import("./gear.ts");
 const { M } = await import("./blocks.ts");
 
 function field() {
@@ -65,25 +66,108 @@ test("a primeira bancada é montada à mão no terreno e libera a mesa de encant
   assert.equal(countOf(save, "b:estante"), 0);
 });
 
-test("pilha cheia impede extrair bloco natural ou minério e permite recolher obra", (t) => {
+test("pilhas cheias permitem extrair terreno, obra e minério com ferramenta adequada", (t) => {
   const { works, save, world } = field();
   t.after(() => works.dispose());
   const [x, y, z] = [520, 63, 530];
   give(save, "b:terra", STACK);
-  assert.equal(works.may("dig", x, y, z).ok, false);
-  give(save, "b:terra", -1);
   assert.ok(works.may("dig", x, y, z).ok);
-  give(save, "b:terra", 1);
   assert.notEqual(world.breakCell(x, y, z), null);
   assert.ok(world.placeCell(x, y, z, blockIndex("terra")));
   assert.ok(works.may("dig", x, y, z).ok);
   world.placed.delete(cellKey(x, y, z));
   t.mock.method(world, "cell", () => M.IRON);
-  save.gear.tools.picareta = 2;
   give(save, "ferro", STACK);
   assert.equal(works.may("dig", x, y, z).ok, false);
-  give(save, "ferro", -1);
+  save.gear.tools.picareta = 2;
   assert.ok(works.may("dig", x, y, z).ok);
+});
+
+test("o item cai, fica parado no piso, volta a cair sem apoio e só entra na mochila ao se aproximar", (t) => {
+  const { works, save, world, player } = field();
+  t.after(() => works.dispose());
+  let floor = 64;
+  t.mock.method(world, "solid", (_x: number, y: number) => y < floor);
+  const before = countOf(save, "b:madeira");
+  works.drop("b:madeira", 3, 525.5, 66.35, 530.5);
+  const piece = save.groundDrops![0];
+  for (let i = 0; i < 60; i++) assert.equal(works.stepDrops(1/60), 0);
+  assert.equal(piece.y, floor);
+  assert.equal(piece.vy, undefined);
+  const rest = { ...piece };
+  for (let i = 0; i < 60; i++) works.stepDrops(1/60);
+  assert.deepEqual(piece, rest);
+  floor--;
+  world.changes++;
+  for (let i = 0; i < 60; i++) works.stepDrops(1/60);
+  assert.equal(piece.y, floor);
+  assert.equal(countOf(save, "b:madeira"), before);
+  player.x = piece.x;
+  assert.equal(works.stepDrops(1/60), 0);
+  player.y = floor;
+  assert.equal(works.stepDrops(1/60), 3);
+  assert.equal(works.stepDrops(1/60), 0);
+  assert.deepEqual(save.groundDrops, []);
+  assert.equal(countOf(save, "b:madeira"), before + 3);
+});
+
+test("coleta parcial usa o alforje e mantém no mundo o excedente até liberar espaço", (t) => {
+  const { works, save, world, player } = field();
+  t.after(() => works.dispose());
+  t.mock.method(world, "solid", (_x: number, y: number) => y < 64);
+  give(save, "b:terra", STACK);
+  stow(save.gear, "b:terra", STACK * RESERVE_CAP - 1);
+  works.drop("b:terra", 4, player.x, player.y + .35, player.z);
+  for (let i = 0; i < 120; i++) works.stepDrops(1/60);
+  assert.equal(save.gear.reserve.at(-1)?.n, STACK);
+  assert.equal(save.groundDrops![0].count, 3);
+  give(save, "b:terra", -3);
+  for (let i = 0; i < 60; i++) works.stepDrops(1/60);
+  assert.equal(countOf(save, "b:terra"), STACK);
+  assert.deepEqual(save.groundDrops, []);
+});
+
+test("salvar durante a queda e depois de juntar duas pilhas no subsolo conserva todos os itens", (t) => {
+  const { works, save } = field();
+  t.after(() => works.dispose());
+  const floor = { solid: (_x: number, y: number) => y < -4, changes: 0 };
+  const player = { x: 3, y: -4, z: 0.5 };
+  const take = () => { throw new Error("Coleta indevida"); };
+  works.drop("ferro", 1, .5, 16.35, .5);
+  works.drop("ferro", 2, .5, 17.35, .5);
+  for (let i = 0; i < 30; i++) works.drops.step(1/60, floor, player, take);
+  const loaded = unpackSave(JSON.stringify(save), null)!;
+  assert.equal(loaded.groundDrops?.length, 2);
+  assert.equal(loaded.groundDrops![0].vy, save.groundDrops![0].vy);
+  const items = new GroundItems(loaded);
+  for (let i = 0; i < 160; i++) items.step(1/60, floor, player, take);
+  const saved = unpackSave(JSON.stringify(loaded), null)!;
+  assert.equal(saved.groundDrops?.length, 1);
+  assert.equal(saved.groundDrops![0].y, -4);
+  assert.equal(saved.groundDrops![0].count, 3);
+  assert.equal(saved.groundDrops![0].vy, undefined);
+  assert.deepEqual(readDrops([null, { ...saved.groundDrops![0], count: -3 }, { ...saved.groundDrops![0], id: "?" }]), []);
+  assert.deepEqual(readDrops(undefined), []);
+});
+
+test("não recolhe através de obstáculo ou com o jogador morto", (t) => {
+  const { works, save } = field();
+  t.after(() => works.dispose());
+  const player = { x: .5, y: 0, z: .5, dead: false };
+  const floor = { solid: (x: number, y: number, z: number) => y < 0 || (x === 1 && z === 0), changes: 0 };
+  save.groundDrops = [{ id: "ferro", count: 1, x: 1.28, y: 0, z: 1.08, yaw: 0, wait: 0 }];
+  // Em diagonal, a mão atravessa a quina do bloco entre o jogador e o minério.
+  let count = 0;
+  const take = () => ++count;
+  works.drops.step(1/60, floor, player, take);
+  assert.equal(count, 0);
+  player.x = player.z = 1.5;
+  player.dead = true;
+  works.drops.step(1/60, floor, player, take);
+  assert.equal(count, 0);
+  player.dead = false;
+  works.drops.step(1/60, floor, player, take);
+  assert.equal(count, 1);
 });
 
 test("a criatura inicial da caverna também respeita o terreno e a iluminação", (t) => {
