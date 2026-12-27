@@ -10,7 +10,7 @@ Choose **Testar modelos 3D → Chefes** to rotate, zoom in and preview attacks w
 
 Click the mouse wheel to toggle first-person building. Scroll to choose a solid block, such as **Terra**. Left click breaks the block at the crosshair. Right click places a block against the selected face. Look down at your feet and hold left to dig straight down or hold right to jump and build a tower one block at a time. Hold the wheel to free the cursor for the inventory and item bar. Click the scene to resume aiming.
 
-On touchscreens tap **Construir**, then **Cavar** to dig straight down or **Subir** to jump and place a block under your feet. Hold to repeat. The **Y** value beside the biome shows your elevation.
+On touchscreens tap **Construir**, then choose a solid block. Use **Cavar** and **Colocar** to dig and place at the crosshair. Use **Cavar ↓** to dig straight down or **Subir ↑** to jump and place a block under your feet. Hold to repeat. The **Y** value beside the biome shows your elevation.
 
 Craft an iron bucket at the workbench with three iron bars. Scroll to **Água**. Right click water to fill one empty bucket and right click a dry spot to pour. Pouring water or using it in a recipe returns the bucket. Water carried over from earlier saves counts as filled buckets.
 
@@ -56,7 +56,7 @@ Run `node scripts/modelos.mjs` to export the 41 characters as GLB files in `Pers
 
 1. Choose **Escolher semente** (or **Novo mundo** if you have a save), enter `42`, select **Criar personagem**, customize your hero and choose **Nascer**.
 2. Press `V` near Lia to accept her letter. Walk forward and slightly right to the lit arch. Choose **Castelo de Valdória**. Follow the golden marker to Dário and deliver the letter for two loaves and one tonic. The reward is granted once and the letter stays with you if the supplies do not fit.
-3. Open your inventory with `I`. Bread restores 40% of maximum health and tonic restores 60% of maximum stamina. Consumables share a six-second cooldown. Visit the fair, bastion and sanctuary to trade materials.
+3. Open your inventory with `E` or `I`. Bread restores 40% of maximum health and tonic restores 60% of maximum stamina. Consumables share a six-second cooldown. Visit the fair, bastion and sanctuary to trade materials.
 4. Open the map with `N` to return to **Fogueira**. From the campfire, open `M` → **Caçadas** for the regional challenges. Start with **Besouro de Casca**. Defeat a hunt boss to earn its relic. The **Badalo Oco** unlocks damage-free training against the Marble Sacristan.
 5. Select **Salvar e voltar aos mundos** in the menu to switch worlds. Creating another character in a new world archives the current playthrough, even when reusing the same seed. **Meus mundos** lists local archives.
 
@@ -92,7 +92,7 @@ Hunts use the same hero, class abilities, inventory, XP, map and save as explora
 - **Tool wear and charms.** Tools wear out and are repaired with their own metal. An enchanting table adds speed, sturdiness or extra ore to tools, and damage, attack speed or life steal to weapons. Higher levels need bookshelves around the table.
 - **Your own portals.** Close an obsidian frame around a gap 2 to 21 blocks wide and 3 to 21 tall. Stand in it for 1.5 seconds. Matching colors identify two-way links. A single portal leads to the campfire.
 - **Safe light.** Monsters do not spawn near lanterns and other light blocks you place.
-- **Living scenery.** Day and night, clouds, fog, light that goes around walls, and water you can swim and dive in. Springs pour down cliffs and cave ceilings, currents push you, and holding jump climbs a waterfall. You can also carry water and pour it anywhere. The moon goes through its phases, and full moon nights are brighter.
+- **Living scenery.** Day and night, clouds, fog, light that goes around walls, and water you can swim and dive in. Springs pour down cliffs and cave ceilings, currents push you, and holding jump climbs a waterfall. You can also carry water in buckets and pour it on dry ground. The moon goes through its phases, and full moon nights are brighter.
 - **Adapts to the device.** Touch or keyboard controls are detected automatically, and four quality levels adjust themselves to the frame rate.
 
 ## Screenshots
@@ -148,17 +148,23 @@ The installer is written to `desktop/saida/`. On Linux this step needs Wine.
 | `Z` | Eat or drink to heal |
 | `1` `2` `3` | Use gifts |
 | `4` | Ultimate |
-| `F` | Attack or harvest the targeted resource |
+| `F` | Attack or harvest in combat, switch cameras while building |
 | `V` | Talk to a resident or activate a gate |
-| Middle click or `B` | Toggle build mode |
-| Hold middle button | Free cursor |
-| `I` | Inventory |
+| Middle click or `B` | Enter or leave build mode |
+| Hold the mouse wheel | Free the cursor to use the inventory and item bar |
+| `E` or `I` | Open or close the inventory |
 | `N` | Map |
 | `M` | Menu |
-| `H` | Hide the key list |
-| Mouse wheel | Select material in build mode, zoom in combat |
+| `H` | Show or hide controls for the current mode |
+| Mouse wheel | Select a material in build mode or zoom in combat |
 
-In build mode, hold left click to dig, right click places a block, and the wheel or `1` to `9` change the block. The bar includes water and lava even with empty buckets. With water selected, right click on a river or spring to fill an empty bucket.
+Building starts in first person. Press `F` to switch cameras and hold `Shift` to stop at ledges while walking. Aim at a face and hold left click to dig or right click to place blocks. With a solid block selected, look straight down and hold right click to jump and build under your feet. You can also hold `J` to dig straight down or `R` to build straight up.
+
+Scroll or press `1` to `9` to select a material. Use Page Up and Page Down to switch pages. Hold `Ctrl` and click the wheel to select the block at the crosshair if you have it. Select a material in the inventory to pin it to the first page. Pins persist when stacks run out.
+
+The bar includes water and lava even when you have none. Each collection requires an empty bucket. Select water with `U` or lava with `L`, then right click a source to fill the bucket. Right click a dry spot to pour.
+
+Select an item in the inventory to equip it. All classes can wear four armor pieces and an amulet. Your class determines the weapons you can wield and whether a shield can replace your amulet. Changing class returns incompatible equipment to the inventory. The pack holds 48 weapons and up to 400 units per material stack, with another 24 overflow stacks.
 
 ### Touch
 
@@ -171,6 +177,9 @@ In build mode, hold left click to dig, right click places a block, and the wheel
 | Orange button | Tap to attack, hold and release to charge, or hold to harvest a resource |
 | Crosshair button | Lock on, or center the camera |
 | Hammer button | Build mode |
+| Camera button | Switch views while building |
+| **Copiar** | Select the block at the crosshair if you carry it |
+| Hold **Borda** | Stop at the edge while walking |
 
 Sensitivity, inverted look, control type and graphics quality are in the menu.
 

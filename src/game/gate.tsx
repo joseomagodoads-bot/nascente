@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Box, BookOpen, ChevronLeft, Compass, Copy, Dices, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
 import { gameAudio } from "./audio";
 import { classById } from "./classes";
-import { DESK_KEYS } from "./desk-keys";
+import { BUILD_KEYS, DESK_KEYS } from "./desk-keys";
 import { KeyList } from "./desk-hud";
 import { useDevice } from "./device";
 import { applyOptions, Options } from "./options";
@@ -53,8 +53,10 @@ export function Guide({ desk }: { desk: boolean }) {
     <p>{desk ? "Clique para atacar. Segure e solte para um golpe pesado. Use Shift para rolar e o botão direito para travar a mira." :
       "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque duas vezes no manche para rolar."} Esquive no instante do golpe para contra-atacar.</p>
     <h3><MapPinned /> Coleta e construção</h3>
-    <p>Chegue perto de árvores ou veios e segure o ataque. Na ferraria da fogueira, use a bancada para fabricar ferramentas. {desk ? "Clique na rodinha do mouse para entrar ou sair da construção. Gire a rodinha para trocar de item. O botão esquerdo quebra o bloco na mira e o direito coloca outro na face escolhida." : "Toque em Construir, mire e segure Tirar bloco para cavar. O martelo coloca o bloco selecionado."}</p>
-    <p>Com um bloco sólido selecionado, {desk ? "olhe para os pés. Segure o botão esquerdo para cavar ou o direito para subir" : "toque em Cavar para escavar sob os pés ou em Subir para ganhar altura"}. A cada salto, um bloco fica sob seus pés. {desk ? "Para clicar na mochila ou na barra, mantenha a rodinha pressionada até o cursor aparecer. Clique no cenário para voltar à mira." : "Segure para repetir."}</p>
+    <p>Chegue perto de árvores ou veios e segure o ataque. Na ferraria da fogueira, use a bancada para fabricar ferramentas. A fogueira é protegida. Caminhe até uma área livre para começar a obra.</p>
+    <p>{desk ? "Clique na rodinha do mouse ou pressione B para entrar ou sair da construção. Gire a rodinha ou use as teclas de 1 a 9 para escolher o material. PgUp e PgDn trocam de página. Segure Ctrl e clique na rodinha para selecionar o bloco da mira se ele estiver na mochila." : "Toque no martelo para construir. Escolha um material na barra e arraste no cenário para mirar."}</p>
+    <p>{desk ? "O botão esquerdo cava e o direito coloca um bloco na face marcada. Com um bloco sólido selecionado, olhe para os pés e segure o botão esquerdo para cavar para baixo ou o direito para subir. O salto é automático. Você também pode segurar J para cavar sob os pés ou R para subir." : "Mire em uma face e toque em Cavar ou Colocar. Com um bloco sólido selecionado, use Cavar ↓ para escavar sob os pés ou Subir ↑ para saltar e colocar um bloco. Segure para repetir."}</p>
+    <p>{desk ? "Use F para alternar a câmera. Segure Shift para andar devagar e parar na borda. Segure a rodinha para soltar o cursor e clicar na barra ou na mochila. Clique no cenário para voltar à mira." : "Toque na câmera para alternar a visão. Segure Borda para andar devagar e parar na beirada. Use Copiar para selecionar o bloco da mira se você já o tiver na mochila."}</p>
     <p>A mira livre segue a altura da câmera. Para acertar um alvo voando, olhe para cima. Desative a trava para escolher um ângulo livre.</p>
     <p>Em Mochila, fixe a pá, o machado ou a picareta. O modo automático troca de ferramenta conforme o alvo. Na construção, a barra de quebra mostra a duração do trabalho.</p>
     <h3><Flame /> Fornalha e plantação</h3>
@@ -67,12 +69,13 @@ export function Guide({ desk }: { desk: boolean }) {
     <p>Na bancada, use três barras de ferro para fazer um balde. {desk ? "Gire a rodinha até Lava. Use o botão direito na fonte para encher o balde e em um lugar seco para despejar." : "Em Construir, selecione Lava. Toque em Recolher lava na fonte e na chama para despejar."} O balde volta vazio. Ao tocar a água, uma fonte despejada vira obsidiana e a corrente vira basalto.</p>
     <p>Procure lava nas encostas do vulcão. Se o gás amarelo começar a subir pelas cinzas, afaste-se. O enxofre causa náusea e o jato pode lançar você para cima. A água sobre um bloco de magma também gera um impulso.</p>
     <h3><BookOpen /> Oficina e defesa</h3>
+    <p>{desk ? "Pressione E ou I para abrir a mochila." : "Toque na mochila ao lado do mapa."} Escolha uma arma ou uma peça e use Equipar. O cadeado indica incompatibilidade com a classe. Para mudar a barra rápida, escolha um bloco e toque numa posição de 1 a 9.</p>
     <p>Em Fabricar, abra Bancada 3 × 3. Escolha um modelo e use Preencher ou posicione os ingredientes. Só a fabricação consome material. Use a bigorna para produzir proteção. Na mochila, vista as peças ou equipe o amuleto no lugar do escudo para sobreviver a um golpe fatal.</p>
     <p>Se faltar espaço em uma pilha, confira o alforje. As infusões usam frascos de vidro e água. Beber devolve o frasco. Abra a pausa para ver a hora e a fase da Lua.</p>
     <p>Na mesa de encantamentos, Fogo incendeia o alvo por quatro segundos a cada nível. A água apaga as chamas. Para minerar debaixo d’água, apoie os pés no fundo e encante a picareta com Maré.</p>
     <h3><Compass /> Arcos de obsidiana</h3>
     <p>Feche uma moldura vertical com um vão de 2 a 21 blocos de largura e 3 a 21 de altura. Deixe a saída livre e seca. Dois arcos da mesma cor formam um par. Fique dentro do arco por 1,5 segundo. Um arco sozinho leva à fogueira.</p>
-    {desk && <><h3>Teclas</h3><KeyList rows={DESK_KEYS} /></>}
+    {desk && <><h3>Teclas</h3><KeyList rows={DESK_KEYS} /><h3>Construção</h3><KeyList rows={BUILD_KEYS} /></>}
   </div>;
 }
 

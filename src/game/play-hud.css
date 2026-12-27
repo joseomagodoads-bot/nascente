@@ -1,0 +1,194 @@
+/* O cenário ocupa o centro. A moldura de latão acompanha mochila e equipamentos. */
+.nv-run {
+  --ink: #101411ed;
+  --metal: #c39c60;
+  --trim: #c9ad744f;
+  --gold: #f2c988;
+  --paper: #fff5df;
+}
+.nv-region,.nv-zone { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.nv-region {font:600 21px/1.2 var(--font-display);color:var(--paper)}
+.nv-region span {font:500 13px var(--font-sans); margin-left:10px; color:var(--gold)}
+.nv-zone {color:#fff5e1;font-size:13px}
+.nv-run[data-device=desk] .nv-location {max-width:30%}
+.nv-run .nv-nav button:not([aria-label="Abrir o mapa"]) {background-color:var(--ink);color:var(--paper);border:1px solid var(--trim);border-radius:7px}
+.nv-run .nv-nav button:hover {border-color:var(--metal)}
+.nv-run[data-mode=build] .nv-nav button:is(:first-child,[aria-label="Sair da construção"]):not([aria-label="Abrir o mapa"]) {color:var(--gold);border-color:var(--metal)}
+.nv-nav kbd,.nv-hintbox kbd,.nv-actionbar kbd {
+  font:600 11px/18px var(--font-sans); background:#ffffff0b; color:var(--gold); border:1px solid var(--trim);
+  border-radius:4px; min-width:19px; padding:0 4px; text-align:center;
+}
+.nv-dock, .nv-hintbox, .nv-quick-touch {position:absolute;z-index:20;color:var(--paper);font-variant-numeric:tabular-nums}
+.nv-dock {bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:grid;gap:4px;width:min(580px,calc(100% - 220px));pointer-events:none}
+.nv-hintbox {bottom:16px;left:14px}
+.nv-hintbox button,.nv-hintbox ul,.nv-build-help,.nv-mouse {
+  display:flex;align-items:center;gap:7px;background:var(--ink);border:1px solid var(--trim);border-radius:7px;
+  font-size:12px;padding:6px 10px;
+}
+.nv-hintbox ul {align-items:flex-start;padding:12px;margin-bottom:4px;max-height:calc(100dvh - 92px);overflow:auto;flex-wrap:wrap;column-gap:15px}
+.nv-hintbox:has(ul){z-index:23}
+.nv-mouse {justify-self:center;padding:4px 12px}
+.nv-dock .nv-build-help {display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:0;padding:4px 0;line-height:1.15}
+.nv-click,.nv-build-keys {display:flex;align-items:center;justify-content:center;gap:6px}
+.nv-build-help>div+div {border-left:1px solid var(--trim)}
+.nv-click span,.nv-build-keys {display:flex;flex-direction:column;gap:1px}
+.nv-click small {font-size:11px;color:#dfcfb5}
+.nv-click strong {font-weight:600}
+.nv-build-keys {align-items:flex-start;padding:0 12px;font-size:11px}
+@media(max-width:600px) {
+  .nv-dock .nv-build-help {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .nv-build-help .nv-build-keys {display:none}
+  .nv-click {gap:3px}
+}
+@media(max-width:450px) {
+  .nv-click svg {display:none}
+  .nv-click {text-align:center}
+}
+.nv-mouse {gap:6px;color:var(--gold)}
+.nv-build-help b,.nv-quick strong,.nv-bar-title svg,.nv-vitals-foot svg,.nv-actionbar svg {color:var(--gold);font-weight:600}
+.nv-build-help .is-steady,.is-steady b,.nv-quick .is-steady {color:#a3d688}
+.nv-vitals,.nv-actionbar,.nv-quick {
+  border:1px solid var(--metal); background:var(--ink); border-radius:8px;
+  box-shadow:0 2px 6px #0005, inset 0 0 0 2px #090d0b69;
+  font-variant-numeric:tabular-nums;
+}
+.nv-vitals {padding:7px 11px 5px;font-size:12px}
+.nv-pools {display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:14px}
+.nv-gauge>div:first-child,.nv-vitals-foot,.nv-vitals-foot span {display:flex;align-items:center;gap:5px;line-height:1.1}
+.nv-gauge strong {margin-left:auto;font-weight:600;font-size:13px}
+.nv-vitals small {font-size:.92em;color:#e6dcca;font-weight:400;margin-left:1px}
+.nv-track {height:6px;border-radius:2px;overflow:hidden;background:#373831;margin-top:4px}
+.nv-track i {display:block;height:100%;transition:width .12s}
+.nv-gauge:first-child .nv-track {height:7px;display:flex;position:relative}
+.nv-gauge:first-child .nv-track:after {content:"";position:absolute;inset:0;background:repeating-linear-gradient(to right,transparent 0 calc(10% - 1px),#14161098 calc(10% - 1px) 10%)}
+.nv-vitals-foot {margin-top:6px;font-size:11px;gap:10px;color:var(--gold);font-weight:500}
+.nv-vitals-foot .nv-shield {color:#bceaff}
+.nv-xp {height:3px;flex:1;margin:0}
+.nv-xp i {background:var(--gold)}
+.nv-actionbar {display:flex;gap:4px;padding:4px;align-items:stretch;min-width:0}
+.nv-actionbar>*,.nv-blocks button {
+  flex:1;min-width:0;position:relative;overflow:hidden;
+  border:1px solid var(--trim);border-radius:5px;background:#232822;
+  display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;
+  padding:4px 6px;pointer-events:auto;
+}
+.nv-actionbar .nv-weapon-slot {flex:1.24;pointer-events:none;background:transparent;border:none}
+.nv-actionbar span {position:relative;display:flex;justify-content:space-between;align-items:center;width:100%;font-size:11px;height:20px}
+.nv-weapon-slot span {justify-content:flex-start;gap:4px;color:var(--gold)}
+.nv-weapon-slot .nv-durability {position:absolute;top:5px;right:5px;color:#9ed38e;width:auto}
+.nv-actionbar strong {font-size:12px;line-height:1.45;font-weight:500;overflow:hidden;white-space:nowrap;width:100%;text-overflow:ellipsis;text-align:center;position:relative}
+.nv-weapon-slot strong {text-align:left}
+.nv-actionbar em {font-style:normal;font-weight:600}
+.nv-actionbar .nv-ult {border-color:var(--metal)}
+.nv-actionbar button:not(:disabled):hover,.nv-blocks button:enabled:hover {border-color:var(--gold);background:#46402f}
+.nv-actionbar .nv-cd {position:absolute;bottom:0;left:0;right:0;background:#0006}
+.nv-actionbar button:disabled strong {color:#c3bcaa}
+.nv-quick {padding:4px 6px 6px;min-width:0}
+.nv-bar-title,.nv-blocks {display:flex;align-items:center;gap:4px}
+.nv-bar-title {gap:8px;font-size:12px;line-height:18px;padding:0 4px 4px}
+.nv-bar-title strong {font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nv-bar-title span {white-space:nowrap}
+.nv-page {margin-left:auto;color:#d9cdba;font-size:11px}
+.nv-blocks button {height:55px;padding:0;background:#242820;touch-action:manipulation}
+.nv-blocks button[aria-pressed=true] {border:2px solid #ffda90;background:#514129;box-shadow:inset 0 0 0 2px #14130f}
+.nv-blocks button:disabled {background:#161a16}
+.nv-blocks kbd,.nv-blocks b {position:absolute;line-height:1.2;font-size:12px;color:var(--gold);font-weight:600;text-shadow:0 1px 3px black, 1px 1px 1px black}
+.nv-blocks kbd {top:2px;left:4px}
+.nv-blocks b {bottom:1px;right:3px;color:#fff;padding:0 2px;background:#0d0d0b9e;border-radius:3px}
+.nv-cube {width:36px;height:36px;object-fit:contain}
+.nv-blocks .nv-cycle {flex:0 0 29px;color:var(--gold)}
+.nv-run[data-device=desk] .nv-feedback {top:28%;width:max-content;max-width:min(460px,70vw)}
+.nv-run[data-device=desk] .nv-dig {top:calc(50% + 27px)}
+.nv-run[data-device=desk] .nv-claim {height:34px}
+.nv-run[data-device=desk] .nv-relics {bottom:76px;max-width:calc(50% - 308px)}
+.nv-run[data-device=touch] .nv-location {width:min(340px,calc(100% - 130px));max-width:340px}
+.nv-run[data-device=touch] .nv-region {font-size:17px}
+.nv-run[data-device=touch] .nv-zone {font-size:11px}
+.nv-run[data-device=touch] .nv-nav {gap:5px}
+.nv-run[data-device=touch] .nv-touch-nav {display:grid;grid-template-columns:repeat(2,44px);gap:4px}
+.nv-run[data-device=touch] .nv-touch-nav button:nth-last-child(1) {grid-column:2}
+.nv-run[data-device=touch] .nv-claim {height:36px;font-size:12px;padding:0 7px}
+.nv-run[data-device=touch] .nv-vitals {max-width:302px;font-size:11px;padding:6px 8px;margin-top:5px;color:var(--paper)}
+.nv-run[data-device=touch] .nv-pools {display:flex;flex-direction:column;gap:4px}
+.nv-run[data-device=touch] .nv-gauge {position:relative;display:grid;grid-template-columns:1fr;align-items:center;height:14px}
+.nv-run[data-device=touch] .nv-gauge>div:first-child {gap:3px}
+.nv-run[data-device=touch] .nv-gauge strong {font-size:11px}
+.nv-run[data-device=touch] .nv-gauge .nv-track {position:absolute;left:62px;right:54px;margin:0;height:6px}
+.nv-run[data-device=touch] .nv-vitals-foot {gap:5px;font-size:10px;margin-top:4px}
+.nv-run[data-device=touch] .nv-vitals-foot small {display:none}
+.nv-touch-build {position:absolute;right:10px;bottom:0;display:grid;grid-template-columns:repeat(3,56px);gap:6px}
+.nv-touch-build button {pointer-events:auto;touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:1px solid var(--metal);background:var(--ink);border-radius:9px;height:55px;font-size:11px}
+.nv-touch-build .nv-vertical {grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.nv-touch-build .nv-vertical button {flex-direction:row;gap:4px;height:42px}
+.nv-touch-build:has(.nv-vertical) {row-gap:4px}
+.nv-touch-build:has(.nv-vertical)>button {height:47px}
+.nv-touch-build button.nv-place {background:var(--gold);color:#161a16;font-weight:600}
+.nv-touch-build button:is(:active,[aria-pressed=true]) {background:#3b492d;color:#f5ffcb}
+.nv-touch-build button>* {pointer-events:none}
+.nv-quick-touch {left:50%;transform:translateX(-50%);bottom:calc(154px + max(12px,env(safe-area-inset-bottom)));width:min(540px,calc(100% - 16px));padding:4px}
+.nv-quick-touch .nv-blocks {gap:2px}
+.nv-quick-touch .nv-blocks button {height:45px}
+.nv-quick-touch .nv-cube {width:30px;height:30px}
+.nv-quick-touch .nv-blocks .nv-cycle {flex-basis:26px}
+.nv-run[data-device=touch] .nv-feedback {top:31%;width:max-content;max-width:76vw}
+@media(max-width:800px) {
+  .nv-dock {width:min(560px,calc(100% - 20px))}
+  .nv-hintbox {bottom:216px;left:10px}
+  .nv-hintbox:has(ul){bottom:12px;max-width:calc(100% - 20px)}
+  .nv-run[data-device=desk] .nv-nav>div {max-width:48vw;flex-wrap:wrap;justify-content:flex-end}
+  .nv-run[data-device=desk] .nv-region {font-size:16px}
+}
+@media(max-width:560px) {
+  .nv-dock .nv-build-help,.nv-click small {font-size:10px}
+  .nv-dock .nv-pools {gap:7px;grid-template-columns:1fr 1fr 1fr}
+  .nv-dock .nv-gauge {font-size:10px}
+  .nv-dock .nv-gauge strong {font-size:11px}
+  .nv-dock small,.nv-dock .nv-durability,.nv-actionbar em,.nv-blocks kbd {display:none}
+  .nv-actionbar>* {padding:3px}
+  .nv-blocks {gap:2px}
+  .nv-cube {width:26px;height:26px}
+}
+@media(orientation:landscape) and (max-height:540px) {
+  .nv-run[data-device=touch] .nv-nav,.nv-run[data-device=touch] .nv-touch-nav {display:flex;flex-direction:row-reverse;align-items:flex-start}
+  .nv-run[data-device=touch] .nv-claim {position:absolute;top:66px;right:12px}
+  .nv-run[data-device=touch] .nv-location {max-width:min(35vw,274px)}
+  .nv-run[data-device=touch] .nv-zone {display:none}
+  .nv-run[data-device=touch] .nv-quick-touch {bottom:max(8px,env(safe-area-inset-bottom));left:144px;right:198px;width:auto;transform:none}
+  .nv-run[data-device=touch] .nv-quick-touch .nv-blocks {overflow-x:auto;scrollbar-width:none}
+  .nv-run[data-device=touch] .nv-quick-touch .nv-blocks button {min-width:35px}
+  .nv-run[data-device=touch] .nv-quick-touch .nv-blocks .nv-cycle {min-width:27px}
+  .nv-run[data-device=touch] .nv-feedback {top:29%;max-width:47vw}
+  .nv-run[data-device=touch] .nv-dig {width:max-content;max-width:45vw;top:auto;bottom:calc(50% + 18px)}
+  .nv-run[data-device=touch] .nv-relics {top:115px;bottom:auto;max-width:150px}
+  .nv-run[data-device=touch] .nv-vitals {margin-top:3px}
+}
+@media(max-height:560px) {
+  .nv-dock {bottom:6px}
+  .nv-dock .nv-gauge>div:first-child {font-size:11px}
+  .nv-dock .nv-vitals {padding:4px 8px}
+  .nv-dock .nv-vitals-foot {margin-top:3px}
+  .nv-dock .nv-blocks button {height:40px}
+  .nv-dock .nv-cube {height:27px;width:27px}
+  .nv-run[data-device=desk] .nv-dig {top:auto;bottom:calc(50% + 12px)}
+  .nv-hintbox ul {font-size:10px;column-gap:5px}
+}
+@media(max-width:359px) {
+  .nv-touch-build {grid-template-columns:repeat(3,50px);gap:4px;right:5px}
+  .nv-touch-build button {font-size:10px}
+  .nv-run[data-device=touch] .nv-gauge span {display:none}
+  .nv-run[data-device=touch] .nv-gauge .nv-track {left:19px}
+}
+@media(min-width:810px) {
+  .nv-dock {width:min(660px,calc(100% - 240px))}
+  .nv-actionbar>* {justify-content:flex-start;gap:5px}
+  .nv-actionbar strong {line-height:1.15;white-space:normal;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+}
+.nv-actionbar .nv-weapon-slot>span:first-child {justify-content:flex-start;gap:5px}
+.nv-weapon-slot .nv-durability {width:auto;color:#b7db9f}
+.nv-run[data-mode=build] .nv-nav button.nv-claim {background:var(--ink);color:var(--gold);border-color:var(--trim)}
+@media(max-width:470px) {
+  .nv-run[data-device=touch] .nv-nav {gap:5px;max-width:100px}
+  .nv-run[data-device=touch] .nv-claim {text-wrap:balance;line-height:1.1;text-align:center}
+  .nv-run[data-device=touch] .nv-location {width:calc(100% - 115px)}
+  .nv-run[data-device=touch] .nv-region span {font-size:11px}
+}

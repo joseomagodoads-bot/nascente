@@ -90,9 +90,9 @@ export function itemDef(id: ItemId): ItemDef {
   return ITEMS.find((i) => i.id === id) ?? ITEMS[0];
 }
 
-export const STACK = 200;
-export const WEAPON_CAP = 24;
-export const RESERVE_CAP = 12;
+export const STACK = 400;
+export const WEAPON_CAP = 48;
+export const RESERVE_CAP = 24;
 
 export function itemLimit(id: ItemId) {
   return armorFor(id) || id === "amuleto" ? 1 : STACK;
@@ -257,7 +257,17 @@ export const EDGE: Record<Metal, Edge> = {
 
 export const WEAPON_METALS = Object.keys(EDGE) as Metal[];
 
-export type Weapon = { id: number; wear?: number; family: Family; metal: Metal; quality: number; plus: number; charm?: { id: ArmCharm; level: number } };
+export type Weapon = {
+  id: number;
+  wear?: number;
+  family: Family;
+  /** Armas de ofício antigas não registravam qual instrumento foi forjado. */
+  specialty?: ClassWeapon;
+  metal: Metal;
+  quality: number;
+  plus: number;
+  charm?: { id: ArmCharm; level: number };
+};
 /** `thirst` é a parte do dano que volta como vida. */
 export type Arm = { dmg: number; speed: number; color: number; glow: number; perk: Perk; thirst: number; ignite: number };
 
@@ -280,7 +290,7 @@ export function weaponStats(w: Weapon): Arm {
 
 /** `held` é a arma da classe de quem olha: na mão certa, a peça leva o nome dela. */
 export function weaponName(w: Weapon, held: ClassWeapon): string {
-  const name = ARMS[held].family === w.family ? ARMS[held].name : FAMILY_NAME[w.family];
+  const name = w.specialty ? ARMS[w.specialty].name : ARMS[held].family === w.family ? ARMS[held].name : FAMILY_NAME[w.family];
   return `${name} de ${metalName(w.metal).toLowerCase()}${w.plus ? ` +${w.plus}` : ""}`;
 }
 
@@ -548,6 +558,9 @@ export function readGear(raw: Partial<Gear> | undefined): Gear {
     const quality = Number.isInteger(w.quality) && QUALITY[w.quality] ? w.quality : 1;
     const plus = Number.isInteger(w.plus) ? Math.min(PLUS_MAX, Math.max(0, w.plus)) : 0;
     const item: Weapon = { id, family: w.family, metal: w.metal, quality, plus };
+    if (w.family === "oficio" && w.specialty && Object.hasOwn(ARMS, w.specialty) && ARMS[w.specialty].family === "oficio") {
+      item.specialty = w.specialty;
+    }
     if (Number.isSafeInteger(w.wear) && w.wear! > 0) item.wear = Math.min(weaponLife(item), w.wear!);
     const charm = w.charm;
     if (charm && CHARMS[charm.id]?.on === "arma" && Number.isInteger(charm.level) && charm.level > 0) {

@@ -350,6 +350,12 @@ export type HudSnap = {
   res: { name: string; color: string; value: number; amount: number; max: number };
   /** Escudo como fração da vida máxima. */
   shield: number;
+  defense: number;
+  weaponName: string;
+  weaponLife: number | null;
+  precisionStep: boolean;
+  firstPerson: boolean;
+  bar: { visible: number[]; page: number; pages: number };
   /** Cargas da mecânica da classe. `max` 0 não mostra nada. */
   mech: { name: string; now: number; max: number };
   skills: HudSkill[];

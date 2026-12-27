@@ -38,6 +38,8 @@ export type Save = {
   yaw: number;
   cam: number;
   bag: number[];
+  /** Índices da página personalizada, validados pelo motor ao entrar no mundo. */
+  hotbar?: number[];
   placed: { k: number; t: number }[];
   carved: number[];
   crops?: Crop[];

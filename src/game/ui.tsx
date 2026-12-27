@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import {
   Apple,
+  Camera,
+  Footprints,
+  Copy,
   Anvil,
   ArrowUp,
   Axe,
@@ -75,13 +78,11 @@ import {
   BLOCKS,
   LAVA_BLOCK,
   WATER_BLOCK,
-  shelf,
   type HudSnap,
   type Soul,
   SKILL_MUL,
   skillRankIndex,
 } from "@/game/content";
-import { BlockIcon } from "@/game/block-icon";
 import { BagPanel } from "@/game/bag-ui";
 import { CastViewer } from "./cast-viewer";
 import { displaySoul, prepareHD, presetNumber } from "./hd-model";
@@ -89,7 +90,7 @@ import { Birth } from "@/game/birth";
 import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
 import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
-import { Breath, DeskHud, Sight, Key } from "@/game/desk-hud";
+import { BlockBar, Breath, DeskHud, Sight, Key, Vitals } from "@/game/desk-hud";
 import { useDevice } from "@/game/device";
 import { loadPrefs, type Prefs } from "@/game/prefs";
 import { raceById } from "@/game/races";
@@ -110,7 +111,7 @@ type Phase = "gate" | "models" | "birth" | "choose" | "world";
 
 /** Painéis que pausam o jogo e soltam o mouse. */
 type Panel = "none" | "visit" | "menu" | "map" | "mochila" | "fabricar";
-const PANEL_KEYS: Record<string, Panel> = { KeyV: "visit", KeyM: "menu", KeyN: "map", KeyI: "mochila", Tab: "mochila", KeyC: "fabricar" };
+const PANEL_KEYS: Record<string, Panel> = { KeyV: "visit", KeyM: "menu", KeyN: "map", KeyE: "mochila", KeyI: "mochila", Tab: "mochila", KeyC: "fabricar" };
 
 export function NascenteApp() {
   const [phase, setPhase] = useState<Phase>("gate");
@@ -331,7 +332,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!engineRef.current || fail || birth || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      if(e.code!=="Escape" && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement))return;
+      if(e.code!=="Escape" && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement))return;
       if (e.code === "Tab" && (panel !== "none" || sheet)) return;
       const bag = panel === "mochila" || panel === "fabricar";
       // Na água o C afunda, não abre a bancada.
@@ -340,7 +341,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
       if (!want) return;
       if (want === "visit" && panel !== "visit" && (panel !== "none" || !engineRef.current?.nearby())) return;
       e.preventDefault();
-      // A mochila abre por duas teclas, e as duas fecham.
+      // Tab abre a mochila. Dentro dela, Tab navega entre os botões.
       const same = panel === want || (bag && (want === "mochila" || want === "fabricar"));
       if (!same && want === "fabricar" && !near.current) return;
       if (!same && want !== "menu" && (sheet || dead.current)) return;
@@ -398,7 +399,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
   );
 
   return (
-    <div className="game-lock nv-run absolute inset-0">
+    <div className="game-lock nv-run absolute inset-0" data-mode={hud?.build ? "build" : "fight"} data-device={desk ? "desk" : "touch"}>
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none" />
       <div ref={floatRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
       <div className={`pointer-events-none absolute inset-0 ${vignette} ${hud && hud.hurt > 0 ? "hurt-flash" : ""}`} />
@@ -406,27 +407,12 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
       <div className="hud-scrim pointer-events-none absolute inset-x-0 top-0 h-36" />
 
       <header className="safe-t pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 px-3 pt-3">
-        <div className="min-w-0 flex-1 sm:max-w-[34%]">
-          <div className="relative h-2.5 overflow-hidden rounded-full bg-line" role="meter" aria-label="Vida" aria-valuenow={Math.round(hud?.hp ?? 0)}>
-            <div
-              className="h-full bg-danger"
-              style={{ width: hud ? `${Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100))}%` : "0%" }}
-            />
-            {hud && hud.shield > 0 && <div className="absolute inset-y-0 left-0 border-r-2 border-fg bg-fg/45" style={{ width: `${hud.shield * 100}%` }} />}
-          </div>
-          <Pool name={hud?.res.name ?? "Mana"} now={hud?.res.amount ?? 0} max={hud?.res.max ?? 100} color={hud?.res.color ?? "var(--color-line)"} />
-          <Pool name="Fôlego" now={Math.floor((hud?.stamina ?? 1) * (hud?.stamMax ?? 100))} max={hud?.stamMax ?? 100} color="var(--color-stamina)" />
-          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-line" role="meter" aria-label="Experiência" aria-valuenow={hud?.xp ?? 0}>
-            <div
-              className="h-full bg-accent"
-              style={{ width: hud ? `${Math.max(0, Math.min(100, (hud.xp / hud.xpNeed) * 100))}%` : "0%" }}
-            />
-          </div>
-          <p className="mt-2 truncate font-display text-lg leading-none text-fg">
-            {hud?.biome ?? "…"}
-            <span className="ml-2 font-sans text-xs text-muted">nv {hud?.level ?? 1}</span>
+        <div className="nv-location min-w-0 flex-1">
+          <p className="nv-region">
+            {hud?.biome ?? "…"}<span>{hud?.cls}</span>
           </p>
-          <p className="truncate text-xs text-fg/80">{hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>
+          <p className="nv-zone">{hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>
+          {!desk && hud && <Vitals hud={hud}/>}
           {hud && hud.mech.max > 0 && (
             <p className="mt-1.5 flex items-center gap-1.5 text-xs text-fg/90">
               {hud.mech.name}
@@ -439,7 +425,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           )}
           {hud?.buff && <p className="mt-1 text-xs text-accent">{hud.buff}</p>}
         </div>
-        <div className="flex flex-col items-end gap-2 [&_button]:pointer-events-auto [@media(max-height:440px)]:flex-row-reverse [@media(max-height:440px)]:items-start">
+        <div className="nv-nav flex flex-col items-end gap-2 [&_button]:pointer-events-auto [@media(max-height:440px)]:flex-row-reverse [@media(max-height:440px)]:items-start">
           <button type="button" aria-label="Abrir o mapa" onClick={() => openPanel("map")}>
             <canvas ref={mapRef} width={168} height={168} className="h-16 w-16 rounded-lg border border-line sm:h-28 sm:w-28" />
           </button>
@@ -448,7 +434,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
               <DeskChip k="Clique na roda" on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
                 {hud?.build ? "Combate" : "Construir"}
               </DeskChip>
-              <DeskChip k="I" onClick={() => openPanel("mochila")}>
+              <DeskChip k="E" onClick={() => openPanel("mochila")}>
                 Mochila
               </DeskChip>
               <DeskChip k="N" onClick={() => openPanel("map")}>
@@ -468,7 +454,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
               </button>
             </div>
           ) : (
-          <div className="flex gap-2">
+          <div className="nv-touch-nav flex gap-2">
             <button
               type="button"
               aria-label="Mochila"
@@ -483,7 +469,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
               onClick={() => engineRef.current?.requestBuild()}
               className={`flex size-11 items-center justify-center rounded-lg border ${hud?.build ? "border-accent text-accent" : "border-line text-fg"} bg-bg`}
             >
-              <Hammer className="size-5" />
+              {hud?.build ? <Swords className="size-5" /> : <Hammer className="size-5" />}
             </button>
             <button
               type="button"
@@ -504,12 +490,12 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
             </button>
           </div>
           )}
-          {desk && held && <span className="rounded-md bg-bg/75 px-2 py-1 text-xs text-fg">Segure a rodinha para soltar o cursor</span>}
+          {desk && held && <span className="rounded-md bg-bg/75 px-2 py-1 text-xs text-fg">Segure a roda do mouse para soltar o cursor</span>}
           {hud?.build && !hud.hasPlot && (
             <button
               type="button"
               onClick={() => engineRef.current?.claimHere()}
-              className="flex h-11 items-center gap-2 rounded-lg bg-accent px-3 text-sm font-semibold text-bg"
+              className="nv-claim flex h-11 items-center gap-2 rounded-lg bg-accent px-3 text-sm font-semibold text-bg"
             >
               Fincar marco aqui
               {desk && <Key>T</Key>}
@@ -532,7 +518,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           {(hud.warning || hud.counter || hud.charge>0) && <div className={`pointer-events-none absolute top-[13.5rem] left-1/2 z-10 w-max max-w-[94%] -translate-x-1/2 rounded-lg border px-3 py-1.5 text-center text-xs font-semibold sm:top-24 ${hud.flash?"border-white bg-amber-200 text-black":"border-line bg-bg/90 text-[#ffd28f]"}`}>
             {hud.warning}{hud.counter?" · Estocar!":hud.charge>0?` · Pesado ${Math.round(hud.charge*100)}%`:""}
           </div>}
-          {hud.build&&<div className="absolute bottom-60 left-3 z-20 flex max-w-[85%] flex-wrap gap-1">
+          {hud.build&&<div className="nv-relics absolute bottom-60 left-3 z-20 flex max-w-[85%] flex-wrap gap-1">
             {save.victories?.filter(b=>["gelo","pantano","vulcao","deserto"].includes(b)).map(b=><button key={b} className="rounded-lg border border-line bg-bg/90 p-2 text-xs text-fg" onClick={()=>engineRef.current?.useRelic(b)}>{hunts[b].reward}</button>)}
           </div>}
         </>
@@ -541,7 +527,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
       {hud?.ail && !hud.dead && <p className="pointer-events-none absolute top-52 left-3 text-xs font-semibold text-accent sm:top-28">{hud.ail}</p>}
 
       {hud?.toast && (
-        <p style={desk && hud.build ? { top: 12, maxWidth: "min(20rem, 35vw)" } : undefined} className="pointer-events-none absolute top-64 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
+        <p style={desk && hud.build ? { top: 12, maxWidth: "min(20rem, 35vw)" } : undefined} className="nv-feedback pointer-events-none absolute top-64 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
           {hud.toast}
         </p>
       )}
@@ -586,7 +572,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
           {hud.block !== LAVA_BLOCK && hud.block !== WATER_BLOCK && !hud.excavation.why && <progress aria-label="Escavação" max={1} value={hud.excavation.progress} />}
         </div>
       )}
-      {hud?.denied && !hud.toast && <p style={desk && hud.build ? { top: 12, maxWidth: "min(20rem, 35vw)" } : undefined} className="pointer-events-none absolute top-64 left-1/2 w-64 -translate-x-1/2 rounded-lg bg-bg/85 px-3 py-2 text-center text-sm text-fg">{hud.denied}</p>}
+      {hud?.denied && !hud.toast && <p style={desk && hud.build ? { top: 12, maxWidth: "min(20rem, 35vw)" } : undefined} className="nv-feedback pointer-events-none absolute top-64 left-1/2 w-64 -translate-x-1/2 rounded-lg bg-bg/85 px-3 py-2 text-center text-sm text-fg">{hud.denied}</p>}
 
       {hud && !hud.dead && panel === "none" && !sheet && !birth && (
         <>
@@ -596,9 +582,10 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
       )}
       {hud?.perf && panel === "none" && <p className={`pointer-events-none absolute bottom-1 z-10 rounded bg-bg/75 px-2 py-0.5 text-[0.6875rem] text-fg tabular-nums ${desk ? "right-2" : "left-1/2 -translate-x-1/2"}`}>{hud.perf}</p>}
 
-      {desk && <DeskHud hud={hud} selectBlock={(i) => engineRef.current?.selectBlock(i)} held={held} quiet={panel !== "none" || sheet || birth || hud?.dead === true} />}
+      {desk && panel === "none" && !sheet && !birth && hud && !hud.dead && engineRef.current &&
+        <DeskHud hud={hud} held={held} engine={engineRef.current} icons={doms.map(iconOf)} />}
 
-      {!desk && (
+      {!desk && panel === "none" && !sheet && !birth && !hud?.dead && (
       <div className="touch-bar safe-b pointer-events-none absolute inset-x-0 bottom-0 z-20">
         <div className="relative h-44" {...look}>
           <Stick
@@ -608,38 +595,86 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
               engine.stick.x = x;
               engine.stick.y = y;
             }}
-            onRoll={(x, y) => engineRef.current?.requestDodge(x, y)}
+            onRoll={(x, y) => { if (!hud?.build) engineRef.current?.requestDodge(x, y); }}
           />
 
+          {hud?.build ? (
+            <div className="nv-touch-build">
+              {hud.block !== WATER_BLOCK && hud.block !== LAVA_BLOCK && BLOCKS[hud.block].id !== "sementes" && (
+                <div className="nv-vertical">
+                  {(["down", "up"] as const).map((direction) => (
+                    <button
+                      type="button"
+                      key={direction}
+                      aria-label={direction === "down" ? "Cavar para baixo" : "Subir com bloco"}
+                      {...hold(
+                        () => engineRef.current?.pressVertical(direction, true),
+                        () => engineRef.current?.pressVertical(direction, false),
+                      )}
+                    >
+                      {direction === "down" ? <><ArrowDown size={17} /> Cavar</> : <><ArrowUp size={17} /> Subir</>}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button type="button" aria-label="Alternar câmera" {...press(() => engineRef.current?.toggleBuildView())}>
+                <Camera size={21}/>{hud.firstPerson ? "3ª pessoa" : "1ª pessoa"}
+              </button>
+              <button type="button" aria-label="Selecionar bloco da mira" {...press(() => engineRef.current?.pickBlock())}>
+                <Copy size={20}/>Copiar
+              </button>
+              <button type="button" aria-label={hud.swim ? "Mergulhar" : "Passo seguro"} aria-pressed={hud.precisionStep}
+                {...hold(() => {
+                    const engine = engineRef.current;
+                    if (!engine) return;
+                    if (hud.swim) engine.holdRun = true;
+                    else engine.pressSteady(true);
+                  }, () => {
+                    const engine = engineRef.current;
+                    if (engine) {engine.holdRun = false; engine.pressSteady(false);}
+                  })}>
+                {hud.swim ? <ArrowDown size={22}/> : <Footprints size={20}/>}{hud.swim ? "Descer" : "Borda"}
+              </button>
+              <button type="button" aria-label={hud.swim ? "Subir" : "Pular"} {...hold(() => engineRef.current?.pressJump(true), () => engineRef.current?.pressJump(false))}>
+                <ArrowUp size={22}/>{hud.swim ? "Subir" : "Pular"}
+              </button>
+              <button type="button" aria-label={hud.block === LAVA_BLOCK ? "Recolher lava" : hud.block === WATER_BLOCK ? "Recolher água" : "Cavar"}
+                {...hold(() => {
+                  const engine = engineRef.current;
+                  if (engine) {engine.requestBreak(); engine.holdDig = true;}
+                }, () => {if (engineRef.current) engineRef.current.holdDig = false;})}>
+                {hud.block === LAVA_BLOCK ? <Flame size={22}/> : hud.block === WATER_BLOCK ? <Waves size={22}/> : <Pickaxe size={22}/>}
+                {hud.block === LAVA_BLOCK || hud.block === WATER_BLOCK ? "Recolher" : "Cavar"}
+              </button>
+              <button type="button" className="nv-place"
+                aria-label={hud.block === LAVA_BLOCK ? "Despejar lava" : hud.block === WATER_BLOCK ? "Despejar água" : "Colocar bloco"}
+                {...hold(() => engineRef.current?.pressPlace(true), () => engineRef.current?.pressPlace(false))}>
+                {hud.block === LAVA_BLOCK ? <Flame size={24}/> : hud.block === WATER_BLOCK ? <Waves size={24}/> : <Hammer size={24}/>}
+                {hud.block === LAVA_BLOCK || hud.block === WATER_BLOCK ? "Despejar" : "Colocar"}
+              </button>
+            </div>
+          ) : <>
           {/* Botões em dois arcos em volta do golpe, ao alcance do polegar direito. */}
           <Pad x={46} y={46} size={68}>
             <button
               type="button"
-              aria-label={hud?.build ? hud.block === LAVA_BLOCK ? "Despejar lava" : hud.block === WATER_BLOCK ? "Despejar água" : "Colocar bloco" : hud?.work ? `Colher ${hud.work.name}. Segurar repete` : "Atacar"}
+              aria-label={hud?.work ? `Colher ${hud.work.name}. Segurar repete` : "Atacar"}
               {...hold(
                 () => {
                   const engine = engineRef.current;
                   if (!engine) return;
                   engine.unlock();
-                  if (hud?.build) {
-                    engine.holdPlace = true;
-                    engine.requestPlace();
-                  }
-                  else {
-                    engine.beginAttack();
-                    engine.holdWork = true;
-                  }
+                  engine.beginAttack();
+                  engine.holdWork = true;
                 },
                 () => {
-                  if (engineRef.current) {engineRef.current.holdPlace = engineRef.current.holdWork = false;engineRef.current.releaseAttack();}
+                  if (engineRef.current) {engineRef.current.holdWork = false;engineRef.current.releaseAttack();}
                 },
               )}
-              onPointerCancel={()=>{const e=engineRef.current;if(e){e.holdPlace=e.holdWork=false;e.releaseAttack(true);}}}
+              onPointerCancel={()=>{const e=engineRef.current;if(e){e.holdWork=false;e.releaseAttack(true);}}}
               className="flex size-full touch-none items-center justify-center rounded-full bg-accent text-bg active:scale-95"
             >
-              {hud?.build ? (
-                hud.block === LAVA_BLOCK ? <Flame className="size-7" /> : hud.block === WATER_BLOCK ? <Waves className="size-7" /> : <Hammer className="size-7" />
-              ) : hud?.work?.tool === "picareta" ? (
+              {hud?.work?.tool === "picareta" ? (
                 <Pickaxe className="size-7" />
               ) : hud?.work ? (
                 <Axe className="size-7" />
@@ -681,7 +716,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
               <ArrowUp className="size-5" />
             </button>
           </Pad>
-          {!hud?.build && <Pad x={44} y={186} size={46}>
+          <Pad x={44} y={186} size={46}>
             <button
               type="button"
               aria-label={hud?.locked ? "Soltar o alvo" : "Travar no alvo"}
@@ -693,7 +728,7 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
             >
               <Crosshair className="size-5" />
             </button>
-          </Pad>}
+          </Pad>
           {hud?.food && !hud.build && (
             <Pad x={176} y={182} size={44}>
               <button
@@ -708,69 +743,18 @@ function World({ save, useClassModel, onWorlds }: { save: Save; useClassModel: b
               </button>
             </Pad>
           )}
-          {hud?.build ? (
-            <div className="pointer-events-auto absolute right-3 bottom-[88px] grid w-[172px] grid-cols-2 gap-2">
-              <button
-                type="button"
-                {...hold(
-                  () => {
-                    const engine = engineRef.current;
-                    if (!engine) return;
-                    engine.requestBreak();
-                    engine.holdDig = true;
-                  },
-                  () => { if (engineRef.current) engineRef.current.holdDig = false; },
-                )}
-                className="col-span-2 flex h-11 touch-none items-center justify-center gap-2 rounded-xl border border-line bg-bg/95 text-sm text-fg active:bg-accent active:text-bg"
-              >
-                {hud.block === LAVA_BLOCK ? <><Flame size={18} /> Recolher lava</> :
-                 hud.block === WATER_BLOCK ? <><Waves size={18} /> Recolher água</> :
-                 <><Pickaxe size={17} /> Tirar bloco</>}
-              </button>
-              {hud.block !== WATER_BLOCK && hud.block !== LAVA_BLOCK && BLOCKS[hud.block].id !== "sementes" &&
-                (["down", "up"] as const).map((direction) => (
-                  <button
-                    type="button"
-                    key={direction}
-                    aria-label={direction === "down" ? "Cavar para baixo" : "Subir com bloco"}
-                    {...hold(
-                      () => engineRef.current?.pressVertical(direction, true),
-                      () => engineRef.current?.pressVertical(direction, false),
-                    )}
-                    className="flex h-12 touch-none items-center justify-center gap-1 rounded-xl border border-line bg-bg/95 text-sm font-semibold text-accent active:bg-accent active:text-bg"
-                  >
-                    {direction === "down" ? <><ArrowDown size={17} /> Cavar</> : <><ArrowUp size={17} /> Subir</>}
-                  </button>
-                ))}
-            </div>
-          ) : SLOTS.map((slot, i) => (
+          {SLOTS.map((slot, i) => (
             <Pad key={i} {...slot}>
               <SkillButton slot={i} dom={doms[i]} skill={hud?.skills[i]} color={hud?.hue} onPress={() => engineRef.current?.requestSkill(i)} />
             </Pad>
           ))}
+          </>}
         </div>
       </div>
       )}
 
-      {!desk && hud?.build && (
-        <div className="absolute top-48 right-2 left-2 flex gap-1 overflow-x-auto sm:justify-center [@media(max-height:440px)]:top-28 [@media(max-height:440px)]:right-60 [@media(max-height:440px)]:justify-start">
-          {[WATER_BLOCK, LAVA_BLOCK, ...shelf(hud.bag, hud.block).filter((i) => i !== WATER_BLOCK && i !== LAVA_BLOCK)].map((i) => (
-            <button
-              key={BLOCKS[i].id}
-              type="button"
-              aria-pressed={hud.block === i}
-              onClick={() => engineRef.current?.selectBlock(i)}
-              className={`flex h-11 shrink-0 items-center gap-2 rounded-lg border px-2 text-xs ${
-                hud.block === i ? "border-accent text-fg" : "border-line text-muted"
-              } bg-bg`}
-            >
-              {i === LAVA_BLOCK ? <Flame className="size-6 text-orange-400" /> : i === WATER_BLOCK ? <Waves className="size-6 text-sky-300" /> : <BlockIcon block={i} className="size-6" />}
-              {BLOCKS[i].name}
-              <span>{hud.bag[i] ?? 0}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      {!desk && hud?.build && panel === "none" && !sheet && !birth && !hud.dead && engineRef.current &&
+        <BlockBar hud={hud} engine={engineRef.current} touch />}
 
       {(panel === "mochila" || panel === "fabricar") && engineRef.current && <BagPanel key={panel} engine={engineRef.current} start={panel} onClose={closePanel} />}
 
@@ -851,26 +835,6 @@ function Pad({ x, y, size, children }: { x: number; y: number; size: number; chi
   return (
     <div className="pointer-events-auto absolute" style={{ right: x - size / 2, bottom: y - size / 2, width: size, height: size }}>
       {children}
-    </div>
-  );
-}
-
-/** Barra que cresce com o total: cavaleiro tem fôlego comprido, mago tem mana comprida. */
-function Pool({ name, now, max, color }: { name: string; now: number; max: number; color: string }) {
-  return (
-    <div className="mt-1.5 flex items-center gap-1.5">
-      <div
-        className="h-2 overflow-hidden rounded-full bg-line"
-        style={{ width: `${Math.min(84, 22 + (max / 250) * 62)}%` }}
-        role="meter"
-        aria-label={name}
-        aria-valuenow={now}
-        aria-valuemin={0}
-        aria-valuemax={max}
-      >
-        <div className="h-full transition-[width] duration-100" style={{ width: `${Math.min(100, (now / max) * 100)}%`, background: color }} />
-      </div>
-      <span className="text-[0.6875rem] leading-none text-fg tabular-nums">{now}</span>
     </div>
   );
 }

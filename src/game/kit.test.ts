@@ -25,7 +25,7 @@ const { Works } = await import("./works.ts");
 const { freshSave } = await import("./save.ts");
 const { rollSoul } = await import("./content.ts");
 const { armorFor, ARMOR, guardPercent, weaponLife } = await import("./kit.ts");
-const { countOf, give, ITEMS, pay, readGear, RECIPES, STACK } = await import("./gear.ts");
+const { countOf, give, ITEMS, pay, readGear, RECIPES, RESERVE_CAP, STACK, WEAPON_CAP } = await import("./gear.ts");
 
 function shop() {
   const player = { x: 520.5, y: 64, z: 530.5, yaw: 0 };
@@ -236,10 +236,41 @@ test("alforje divide o espólio, aceita retiradas parciais e não duplica em cli
   assert.equal(countOf(save, "ferro"), 0);
   assert.deepEqual(save.gear.reserve.map(e => e.n), [STACK, STACK, STACK - 83]);
   assert.deepEqual(readGear(save.gear).reserve, save.gear.reserve);
-  assert.equal(works.store("cobre", STACK * 100), STACK * 10);
-  assert.equal(save.gear.reserve.length, 12);
+  const freeStacks = 1 + RESERVE_CAP - save.gear.reserve.length;
+  assert.equal(works.store("cobre", STACK * 100), STACK * freeStacks);
+  assert.equal(save.gear.reserve.length, RESERVE_CAP);
   assert.ok(!works.deposit("cobre").ok);
   assert.equal(countOf(save, "cobre"), STACK);
+});
+
+test("a forja aceita 48 armas, não cobra pela 49ª e reutiliza a vaga sem repetir o número da arma", t => {
+  const { works, save } = shop();
+  t.after(() => works.dispose());
+  give(save, "barra_ferro", STACK);
+  give(save, "b:madeira", STACK);
+  for (let n = 0; n < WEAPON_CAP; n++) assert.ok(works.craft("arma_ferro").ok);
+  assert.equal(save.gear.weapons.length, 48);
+  const iron = countOf(save, "barra_ferro");
+  const wood = countOf(save, "b:madeira");
+  assert.ok(!works.craft("arma_ferro").ok);
+  assert.equal(countOf(save, "barra_ferro"), iron);
+  assert.equal(countOf(save, "b:madeira"), wood);
+  assert.ok(works.melt(save.gear.weapons.at(-1)!.id).ok);
+  assert.ok(works.craft("arma_ferro").ok);
+  assert.equal(save.gear.weapons.at(-1)?.id, 49);
+  assert.equal(new Set(save.gear.weapons.map(w => w.id)).size, WEAPON_CAP);
+});
+
+test("armaduras e amuleto continuam únicos e não podem ser empilhados no alforje", t => {
+  const { works, save } = shop();
+  t.after(() => works.dispose());
+  for (const id of ["amuleto", "elmo_cobre", "peitoral_ferro", "escudo_mitril"] as const) {
+    assert.equal(works.store(id, STACK), 1);
+    assert.equal(works.store(id, 1), 0);
+    assert.ok(!works.deposit(id).ok);
+    assert.equal(countOf(save, id), 1);
+  }
+  assert.deepEqual(save.gear.reserve, []);
 });
 
 test("prêmios dependem do bioma, da caverna, do chefe e da arma da sorte", async () => {

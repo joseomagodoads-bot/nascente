@@ -8,8 +8,6 @@ import {
   BLOCKS,
   biomeDrop,
   blockIndex,
-  shelf,
-  shelfPage,
   WATER_BLOCK,
   LAVA_BLOCK,
   xpNeed,
@@ -17,7 +15,9 @@ import {
   type Soul,
 } from "@/game/content";
 import { createAudio, type AudioBus } from "@/game/audio";
-import { itemDef, countOf, give, STACK, toolLeft, type Arm, type ItemId } from "@/game/gear";
+import { adjacentSlot, bindSlot, buildBar, carefulStep, quickSlots, repeatable, SLOT_COUNT } from "@/game/hotbar";
+import { guardPercent, weaponLife } from "@/game/kit";
+import { ARMS, weaponName, itemDef, countOf, give, STACK, toolLeft, type Arm, type ItemId } from "@/game/gear";
 import { GoldenDepths, FarmView, lostInVoid } from "@/game/depths-view";
 import { growth, harvest, plant } from "@/game/homestead";
 import { digRate, followSeam, sameDig, type Dig } from "@/game/mining";
@@ -290,6 +290,8 @@ export class NascenteEngine {
   private strafe = 0;
   private readonly keys = new Set<string>();
   private readonly down = new Set<string>();
+  // Um toque rápido pode começar e terminar entre dois quadros.
+  private readonly pressed = new Set<string>();
   private readonly prev = new Set<string>();
   private probe: Set<string> | null = null;
   private readonly req = { attack: false, skill: -1, jump: false, place: false, brk: false, build: false, dodge: false, lock: false };
@@ -305,6 +307,10 @@ export class NascenteEngine {
   private readonly ring: THREE.Mesh;
   private readonly reach: THREE.Mesh;
   private readonly ghost: THREE.Mesh;
+  private readonly blockOutline = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(1.012, 1.012, 1.012)),
+    new THREE.LineBasicMaterial({ color: 0xfff3c9, transparent: true, opacity: .98, depthWrite: false }),
+  );
   private readonly flame: THREE.Mesh;
   /** Monstros, bosses e tudo que eles fazem. */
   private readonly horde: Horde;
@@ -339,6 +345,8 @@ export class NascenteEngine {
   /** Contagem de obras no último save. */
   private kept = -1;
   private block = 0;
+  private firstPerson = true;
+  private holdSteady = false;
   private aimPlace: Cell | null = null;
   private aimBreak: Cell | null = null;
   private nextId = 1;
@@ -452,6 +460,8 @@ export class NascenteEngine {
     this.floatRoot = floatRoot;
     this.mapCanvas = mapCanvas;
     this.save = save;
+    save.hotbar = quickSlots(save.bag, save.hotbar);
+    this.block = save.hotbar.find(i => i >= 0 && save.bag[i] > 0) ?? 0;
     this.onHud = onHud;
     this.world = new World(save.seed, save.landmarks === true);
     this.depths=new GoldenDepths(this.scene,this.world);
@@ -597,7 +607,8 @@ export class NascenteEngine {
       new THREE.MeshBasicMaterial({ color: 0xf3ead7, transparent: true, opacity: 0.32, depthWrite: false }),
     );
     this.ghost.visible = false;
-    this.scene.add(this.ghost);
+    this.blockOutline.visible = false;
+    this.scene.add(this.ghost, this.blockOutline);
 
     this.combat = new Combat({
       portalShot: (shot, dt) => {
@@ -706,18 +717,21 @@ export class NascenteEngine {
     this.rehearsal = new Rehearsal(this.scene, [defOf("lobo").look, defOf("fantasma").look]);
 
     this.onKeyDown = (e) => {
-      if (this.paused || this.veiled) return;
-      if (this.build && (e.code === "KeyF" || e.code === "KeyR")) {
-        if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) this.pressVertical(e.code === "KeyF" ? "down" : "up", true);
+      if (this.paused || this.veiled || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented ||
+          e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      if (this.build && (e.code === "KeyJ" || e.code === "KeyR")) {
+        if (!e.repeat) this.pressVertical(e.code === "KeyJ" ? "down" : "up", true);
         return;
       }
-      if (e.code === "KeyF" && !e.repeat) this.beginAttack();
+      if (!e.repeat) this.pressed.add(e.code);
+      if (e.code === "KeyF" && !e.repeat && !this.build) this.beginAttack();
+      if (this.build && (e.code === "PageUp" || e.code === "PageDown")) e.preventDefault();
       if (e.code === "Space" || e.code.startsWith("Arrow") || e.code === "KeyB") e.preventDefault();
       this.keys.add(e.code);
     };
     this.onKeyUp = (e) => {
       this.keys.delete(e.code);
-      if (e.code === "KeyF" || e.code === "KeyR") this.pressVertical(e.code === "KeyF" ? "down" : "up", false);
+      if (e.code === "KeyJ" || e.code === "KeyR") this.pressVertical(e.code === "KeyJ" ? "down" : "up", false);
       if (e.code === "KeyF") this.releaseAttack();
     };
     this.onBlur = () => {
@@ -725,6 +739,14 @@ export class NascenteEngine {
       this.resetIntent();
       this.keys.clear();
       this.resetConstruction();
+      this.prev.clear();
+      this.down.clear();
+      this.pressed.clear();
+      this.holdSteady = false;
+      this.req.build = this.req.brk = this.req.place = this.req.jump = this.req.lock = false;
+      this.req.skill = -1;
+      this.fingers.clear();
+      this.dragging = false;
       this.holdRun = this.holdWork = this.holdDig = this.holdMain = this.holdJump = false;
       this.mouseEdge = 0;
       this.stick.x = this.stick.y = 0;
@@ -815,6 +837,10 @@ export class NascenteEngine {
       if (e.button === 1) {
         e.preventDefault();
         this.cancelWheelClick();
+        if (this.build && e.ctrlKey) {
+          this.pickBlock();
+          return;
+        }
         this.wheelTimer = window.setTimeout(() => {
           this.wheelTimer = null;
           this.holdMain = this.holdPlace = this.mouseFree = false;
@@ -863,13 +889,10 @@ export class NascenteEngine {
       this.mouseEdge = 0;
     };
     this.onWheel = (e) => {
-      if (this.paused || this.veiled || e.ctrlKey || e.deltaY === 0) return;
+      if (this.paused || this.veiled || this.player.dead || e.ctrlKey || !e.deltaY) return;
       e.preventDefault();
       const turn = Math.sign(e.deltaY);
-      if (this.build) {
-        const row = shelf(this.save.bag, this.block);
-        this.selectBlock(row[(row.indexOf(this.block) + turn + row.length) % row.length]);
-      }
+      if (this.build) this.cycleBlocks(turn, e.shiftKey);
       else this.camDist = Math.min(8, Math.max(3.4, this.camDist + turn * 0.22));
     };
     this.onContext = (e) => e.preventDefault();
@@ -970,7 +993,7 @@ export class NascenteEngine {
   /** Gira a câmera; com alvo travado, um deslize maior que `flick` troca de alvo. */
   private lookBy(dx: number, dy: number, rate: number, flick: number) {
     const tilt = dy * rate * this.prefs.look * (rate === MOUSE_TURN ? 0.85 : 0.68) * (this.prefs.invertY ? -1 : 1);
-    if (this.mouseBuild) {
+    if (this.mouseBuild && this.eyeView) {
       // Sem atraso entre mover o mouse e clicar, mesmo em uma máquina lenta.
       this.camYaw -= dx * rate * this.prefs.look;
       this.camPitch = THREE.MathUtils.clamp(this.camPitch + tilt * 1.8, -Math.PI / 2, LOOK_DOWN);
@@ -1073,17 +1096,90 @@ export class NascenteEngine {
     this.towerWait = 0;
     this.placeWait = 0;
   }
-  equipBlock(i:number) {
-    if(i<0||i>=BLOCKS.length)return;
-    this.selectBlock(i);
-    this.build=true;
-    this.dig=null;
-    this.lock=-1;
+
+  pressPlace(on: boolean) {
+    this.holdPlace = on;
+    if (on) this.requestPlace();
+  }
+
+  pressSteady(on: boolean) {
+    this.holdSteady = on;
+  }
+
+  private steadyStep() {
+    return this.build && !this.swim.afloat && (this.holdSteady || this.held("ShiftLeft") || this.held("ShiftRight"));
+  }
+
+  private setBuild(on: boolean) {
+    this.resetIntent();
+    this.resetConstruction();
+    this.holdWork = false;
+    this.recenter = false;
     this.owedYaw = this.owedPitch = 0;
+    this.player.striking = false;
+    this.dig = this.aimBreak = this.aimPlace = null;
+    this.holdPlace = this.holdDig = this.holdMain = this.holdSteady = false;
+    this.denied = "";
+    this.lock = -1;
+    this.build = on;
+    this.camSnap = true;
+    if (on) this.camPitch = Math.max(0.48, this.camPitch);
+    else if (this.camPitch >= FEET_PITCH || this.camPitch < LOOK_UP) this.camPitch = CAM_PITCH;
+  }
+
+  toggleBuildView() {
+    if (!this.build) return;
+    this.resetConstruction();
+    this.firstPerson = !this.firstPerson;
+    this.owedYaw = this.owedPitch = 0;
+    this.dig = this.aimBreak = this.aimPlace = null;
+    this.camSnap = true;
+    this.say(this.firstPerson ? "Câmera em primeira pessoa" : "Câmera em terceira pessoa");
+  }
+
+  equipBlock(i: number) {
+    if (!Number.isInteger(i) || !BLOCKS[i]) return;
+    this.setBuild(true);
+    this.selectBlock(i);
     this.pushHud(true);
   }
+
+  quickSlots() {
+    const saved = this.save.hotbar;
+    if (saved && !saved.includes(-1)) return saved;
+    return this.save.hotbar = quickSlots(this.save.bag, saved);
+  }
+
+  pinBlock(i: number, position: number): Done {
+    if (!Number.isInteger(position) || position < 0 || position >= SLOT_COUNT ||
+        !Number.isInteger(i) || !BLOCKS[i] || !this.save.bag[i]) return { ok: false, text: "Escolha um material da mochila." };
+    this.save.hotbar = bindSlot(this.quickSlots(), i, position);
+    this.pushHud(true);
+    if (!this.persist()) return { ok: false, text: "Atalho alterado nesta sessão. Falha ao salvar." };
+    return { ok: true, text: BLOCKS[i].name + " na posição " + (position + 1) + "." };
+  }
+
+  private buildBar() {
+    return buildBar(this.save.bag, this.block, this.quickSlots());
+  }
+
+  cycleBlocks(turn: number, byPage = false) {
+    this.selectBlock(adjacentSlot(this.buildBar().all, this.block, turn, byPage));
+  }
+
+  pickBlock() {
+    if (!this.build || !this.aimBreak) return;
+    const { x, y, z } = this.aimBreak;
+    const i = this.world.dropAt(x, y, z);
+    if (!this.world.solid(x, y, z) || !BLOCKS[i] || !this.save.bag[i]) {
+      this.say("Você não tem esse bloco na mochila.");
+      return;
+    }
+    this.selectBlock(i);
+  }
+
   selectBlock(i: number) {
-    if (i >= 0 && i < BLOCKS.length && i !== this.block) {
+    if (Number.isInteger(i) && BLOCKS[i] && i !== this.block) {
       this.resetConstruction();
       this.block = i;
     }
@@ -1174,6 +1270,7 @@ export class NascenteEngine {
     this.resetConstruction();
     this.build = false;
     this.save.soul = soul;
+    this.works.reconcileLoadout();
     this.save.level = 1;
     this.save.xp = 0;
     this.player.level = 1;
@@ -1217,6 +1314,8 @@ export class NascenteEngine {
     this.canvas.removeEventListener("contextmenu", this.onContext);
     this.ro.disconnect();
     if (window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
+    this.blockOutline.geometry.dispose();
+    this.blockOutline.material.dispose();
     this.works.dispose();
     this.depths.dispose();
     this.fields.dispose();
@@ -1402,6 +1501,8 @@ export class NascenteEngine {
     this.down.clear();
     const src = this.probe ?? this.keys;
     for (const k of src) this.down.add(k);
+    if (!this.probe) for (const k of this.pressed) this.down.add(k);
+    this.pressed.clear();
   }
 
   private edge(code: string) {
@@ -1423,19 +1524,30 @@ export class NascenteEngine {
       this.camYaw += 1.7 * dt;
       this.camFree = 0.35;
     }
-    if (this.held("KeyE")) {
+    if (this.held("KeyY")) {
       this.camYaw -= 1.7 * dt;
       this.camFree = 0.35;
     }
-    if (!this.build && this.edge("KeyF") && this.probe) this.req.attack = true;
+    if ((this.edge("KeyB") || this.req.build) && !this.player.dead) {
+      this.setBuild(!this.build);
+      this.say(this.build ? (this.mouseControls ? (this.solidSelected ? "Mire nos pés para cavar ou subir" : "Gire a roda para trocar de item") : "Construção · Segure para repetir") : "Combate");
+      this.pushHud(true);
+    }
+    if (this.build && this.edge("KeyF")) this.toggleBuildView();
+    else if (this.edge("KeyF") && this.probe) this.req.attack = true;
+    if (this.build && this.edge("PageUp")) this.cycleBlocks(-1, true);
+    if (this.build && this.edge("PageDown")) this.cycleBlocks(1, true);
     for (let i = 0; i < 9; i++) {
       if (!this.edge(`Digit${i + 1}`)) continue;
-      if (this.build) this.selectBlock(shelfPage(this.save.bag, this.block)[i] ?? this.block);
+      if (this.build) {
+        const id = this.buildBar().visible[i];
+        if (id >= 0) this.selectBlock(id);
+        else this.say("Espaço livre. Abra a mochila com E para escolher um bloco.");
+      }
       else if (i < 4) this.req.skill = i;
     }
-    if (this.edge("Space")) this.req.jump = true;
-    if (this.edge("ShiftLeft") || this.edge("ShiftRight")) this.req.dodge = true;
-    if (this.edge("KeyB")) this.req.build = true;
+    if (this.edge("Space") || (this.build && this.player.grounded && !this.swim.afloat && (this.held("Space") || this.holdJump))) this.req.jump = true;
+    if (!this.build && (this.edge("ShiftLeft") || this.edge("ShiftRight"))) this.req.dodge = true;
     if (this.build && this.edge("KeyL")) this.selectBlock(LAVA_BLOCK);
     if (this.build && this.edge("KeyU")) this.selectBlock(WATER_BLOCK);
     if (this.edge("KeyX")) this.req.brk = true;
@@ -1452,19 +1564,6 @@ export class NascenteEngine {
     if (!this.build && (this.holdWork || this.holdMain || this.held("KeyF")) && this.player.poseT <= 0 && this.workInView()) this.req.attack = true;
 
     if (this.build && this.edge("KeyT") && !this.works.mine()) this.claimHere();
-
-    if (this.req.build) {
-      if (this.build && (this.camPitch >= FEET_PITCH || this.camPitch < LOOK_UP)) this.camPitch = CAM_PITCH;
-      this.resetIntent();
-      this.resetConstruction();
-      this.holdMain = this.holdWork = false;
-      this.owedYaw = this.owedPitch = 0;
-      this.lock = -1;
-      this.recenter = false;
-      this.player.striking = false;
-      this.build = !this.build;
-      this.say(this.build ? (this.mouseControls ? (this.solidSelected ? "Mire nos pés para cavar ou subir" : "Gire a roda para trocar de item") : "Construção · Segure para repetir") : "Combate");
-    }
 
     const p = this.player;
     for (let i = 0; i < 4; i++) p.skillCd[i] = Math.max(0, p.skillCd[i] - dt);
@@ -1769,7 +1868,8 @@ export class NascenteEngine {
       const ground = p.grounded ? this.world.cell(Math.floor(p.x), Math.floor(p.y - 0.05), Math.floor(p.z)) : M.AIR;
       const floor = footing(ground);
       let max = floor.speed * RUN_SPEED * race.spd * this.combat.speed * (1 - Math.min(0.45, this.swim.sub * 0.4)) * this.horde.drag();
-      if (this.sprinting) max *= SPRINT;
+      if (this.steadyStep()) max *= .32;
+      else if (this.sprinting) max *= SPRINT;
       // Travado no alvo, recuar e andar de lado é mais lento que avançar.
       else if (foe) max *= 0.74 + Math.max(0, inp.y) * 0.2 - Math.max(0, -inp.y) * 0.12;
       if (p.poseT > 0) max *= p.poseT < CANCEL_AT || this.combat.casting ? this.moving : 0.55;
@@ -1799,9 +1899,15 @@ export class NascenteEngine {
         mx += p.lungeX * go;
         mz += p.lungeZ * go;
       }
+      if (p.grounded && this.steadyStep()) {
+        const y = Math.floor(p.y - .05);
+        const safe = carefulStep(p.x, p.z, mx, mz, (x, z) => this.world.solid(Math.floor(x), y, Math.floor(z)));
+        mx = safe.dx;
+        mz = safe.dz;
+      }
       this.slide(p, mx, mz, HERO_R);
       // Correr de lado faz a câmera acompanhar a curva, de leve.
-      if (!this.mouseBuild && this.prefs.follow && !foe && this.camFree <= 0 && !this.dragging && p.poseT <= 0) this.camYaw -= inp.x * 0.5 * dt * pace;
+      if (!this.build && this.prefs.follow && !foe && this.camFree <= 0 && !this.dragging && p.poseT <= 0) this.camYaw -= inp.x * 0.5 * dt * pace;
       if (p.poseT > 0.82 && inp.len > 0.3 && !this.combat.casting) p.poseT = 0;
     }
     if (Math.abs(p.pushX) + Math.abs(p.pushZ) > 0.05) {
@@ -1883,7 +1989,7 @@ export class NascenteEngine {
   /** Segurar o botão de rolar com o manche apontado: dispara, gastando fôlego. */
   private updateSprint(dt: number, push: number) {
     const p = this.player;
-    const held = this.holdRun || this.held("ShiftLeft") || this.held("ShiftRight");
+    const held = !this.build && (this.holdRun || this.held("ShiftLeft") || this.held("ShiftRight"));
     if (!held) {
       this.runT = 0;
       this.winded = false;
@@ -2592,7 +2698,11 @@ export class NascenteEngine {
   }
 
   private get solidSelected() {
-    return this.block !== WATER_BLOCK && this.block !== LAVA_BLOCK && BLOCKS[this.block].id !== "sementes";
+    return repeatable(this.block);
+  }
+
+  private get eyeView() {
+    return this.build && this.firstPerson !== false && !this.player.dead;
   }
 
   private get mouseBuild() {
@@ -2655,7 +2765,7 @@ export class NascenteEngine {
     }
     // Um quadro pode simular vários passos de física, inclusive a troca de piso.
     if (this.lookingDown) this.aimBelow();
-    else if (this.mouseBuild && (this.req.place || this.req.brk || this.holdMain || this.holdPlace)) {
+    else if (this.mouseBuild && this.eyeView && (this.req.place || this.req.brk || this.holdMain || this.holdPlace)) {
       this.buildView();
       this.aim();
     }
@@ -2672,7 +2782,7 @@ export class NascenteEngine {
       this.stepTower();
       return;
     }
-    if (this.req.place || (this.mouseBuild && p.grounded && !below && this.holdPlace && this.solidSelected && this.placeWait <= 0)) {
+    if (this.req.place || (p.grounded && !below && (this.holdPlace || this.held("KeyG")) && this.solidSelected && this.save.bag[this.block] > 0 && this.placeWait <= 0 && this.aimPlace)) {
       this.placeWait = this.req.place ? 0.32 : 0.2;
       this.doPlace();
     }
@@ -2715,14 +2825,16 @@ export class NascenteEngine {
     } else if (p.vy <= 0) this.tower = null;
   }
 
-  private doPlace(cell: Cell | null = this.aimPlace) {
-    if(this.block===blockIndex("sementes"))return this.sow();
-    if (!cell) return;
+  private occupiedByHero(cell: Cell) {
     const p = this.player;
-    const px = Math.floor(p.x);
-    const pz = Math.floor(p.z);
-    const py = Math.floor(p.y);
-    if (cell.x === px && cell.z === pz && (cell.y === py || cell.y === py + 1)) return this.refuse("Dê um passo para trás.");
+    return cell.x === Math.floor(p.x) && cell.z === Math.floor(p.z) &&
+      cell.y >= Math.floor(p.y) && cell.y <= Math.floor(p.y + 1.85);
+  }
+
+  private doPlace(cell: Cell | null = this.aimPlace) {
+    if (this.block === blockIndex("sementes")) return this.sow();
+    if (!cell) return this.refuse("Mire na face de um bloco próximo.");
+    if (this.occupiedByHero(cell)) return this.refuse("Dê um passo para trás.");
     const law = this.works.may(this.block === WATER_BLOCK || this.block === LAVA_BLOCK ? "water" : "place", cell.x, cell.y, cell.z);
     if (!law.ok) return this.refuse(law.why);
     if(this.save.crops?.some(row=>row.key===cellKey(cell.x,cell.y-1,cell.z)))return this.refuse("Colha o trigo antes de construir aqui.");
@@ -2928,9 +3040,7 @@ export class NascenteEngine {
       this.works.wearFor(m, own);
       // Desmontar uma obra sempre devolve o bloco, inclusive com a pilha cheia.
       if (own) this.save.bag[got] = (this.save.bag[got] ?? 0) + 1;
-      else if (!give(this.save, `b:${BLOCKS[got].id}`, 1)) {
-        this.floatAt(x + 0.5, y + 0.9, z + 0.5, "Pilha cheia", "#ffe2a8");
-      }
+      else this.works.store(`b:${BLOCKS[got].id}`, 1);
     }
     this.bursts.emit(x + 0.5, y + 0.5, z + 0.5, { n: 9, color, size: 0.12, speed: 2, up: 1.6, life: 0.5, spread: 0.45, fall: 8 });
     this.terrain.touch(x, z);
@@ -3207,14 +3317,23 @@ export class NascenteEngine {
     }
 
     this.runFlow(dt, x, y, z);
-    if (this.build && !p.dead) this.aim();
-    else this.ghost.visible = false;
+    this.blockOutline.visible = false;
+    if (this.build && !p.dead) {
+      this.aim();
+      const target = this.aimBreak;
+      if (target) {
+        this.blockOutline.position.set(target.x + .5, target.y + .5, target.z + .5);
+        this.blockOutline.visible = true;
+      }
+    } else this.ghost.visible = false;
     if (this.dig) this.crack.show(this.dig.x, this.dig.y, this.dig.z, this.dig.progress);
     else this.crack.hide();
     const law = this.build && this.aimPlace ? this.works.may(this.block === WATER_BLOCK || this.block === LAVA_BLOCK ? "water" : "place", this.aimPlace.x, this.aimPlace.y, this.aimPlace.z) : null;
     this.denied = law && !law.ok ? law.why : "";
+    this.blockOutline.material.color.setHex(this.denied ? 0xff6a4d : 0xfff3c9);
     this.works.draw(dt, this.t, this.build);
     if (this.ghost.visible && this.aimPlace) {
+      if (!this.atFeet && !this.facingLiquid && (this.occupiedByHero(this.aimPlace) || !this.save.bag[this.block])) this.ghost.visible = false;
       (this.ghost.material as THREE.MeshBasicMaterial).color.set(this.denied ? 0xe04a38 : (BLOCKS[this.block]?.color ?? 0xf3ead7));
     }
 
@@ -3338,7 +3457,7 @@ export class NascenteEngine {
     this.focus.z += (z - this.focus.z) * ease(14);
     this.focus.y += (y + 1.5 * p.visual - this.focus.y) * ease(8);
 
-    if (this.mouseBuild) {
+    if (this.eyeView) {
       this.lockMark.visible = this.hero.group.visible = false;
       this.lockBlend = 0;
       this.shake = Math.max(0, this.shake - dt * 1.4);
@@ -3481,12 +3600,12 @@ export class NascenteEngine {
     }
     this.lockTilt = 0;
     // Correr recentraliza a câmera só fora de um golpe.
-    if (!this.mouseBuild && this.prefs.follow && this.camPitch < ORBIT_LOW && this.camFree <= 0 && !this.dragging && this.planar > 2 && p.poseT <= 0) this.camPitch += (0.05 - this.camPitch) * ease(2.4);
+    if (!this.build && this.prefs.follow && this.camPitch < ORBIT_LOW && this.camFree <= 0 && !this.dragging && this.planar > 2 && p.poseT <= 0) this.camPitch += (0.05 - this.camPitch) * ease(2.4);
     // O toque chega aos trancos; a câmera consome o que deve em poucos quadros.
     const k = ease(30);
     this.camYaw += this.owedYaw * k;
     this.owedYaw *= 1 - k;
-    this.camPitch = Math.min(LOOK_DOWN, Math.max(this.mouseBuild ? -Math.PI / 2 : LOOK_UP, this.camPitch + this.owedPitch * k));
+    this.camPitch = Math.min(LOOK_DOWN, Math.max(this.eyeView ? -Math.PI / 2 : LOOK_UP, this.camPitch + this.owedPitch * k));
     this.owedPitch *= 1 - k;
   }
 
@@ -3654,15 +3773,15 @@ export class NascenteEngine {
     this.raycaster.setFromCamera(this.ndc, this.camera);
     const o = this.raycaster.ray.origin;
     const d = this.raycaster.ray.direction;
-    const dist = this.mouseBuild ? 0 : Math.min(this.camReal, o.distanceTo(this.focus));
-    const hit = traceBlock(o, d, this.mouseBuild ? 0 : Math.max(0.5, dist - 0.4), dist + 7,
+    const dist = this.eyeView ? 0 : Math.min(this.camReal, o.distanceTo(this.focus));
+    const hit = traceBlock(o, d, this.eyeView ? 0 : Math.max(0.5, dist - 0.4), dist + 7,
       (x,y,z) => y >= MIN_Y && y < MAX_Y && this.world.solid(x,y,z),
       this.block === WATER_BLOCK ? (x,y,z) => this.world.waterSurface(x,y,z) ?? this.flow.surfaceAt(x,y,z)
         : this.block === LAVA_BLOCK ? (x,y,z) => this.lava.surfaceAt(x,y,z) : undefined);
     this.aimBreak = hit?.hit ?? null;
     const face = hit?.face;
     this.aimPlace = face && this.world.inBounds(face.x, face.y, face.z) ? face : null;
-    if (!this.mouseBuild && !this.aimPlace && Math.abs(d.y)<.25) {
+    if (!this.eyeView && !this.aimPlace && Math.abs(d.y)<.25) {
       const fx = -Math.sin(this.player.yaw);
       const fz = -Math.cos(this.player.yaw);
       const x = Math.floor(this.player.x + fx * 2.1);
@@ -3671,7 +3790,7 @@ export class NascenteEngine {
       if (!this.world.solid(x, y, z)) this.aimPlace = { x, y, z };
       else if (!this.world.solid(x, y + 1, z)) this.aimPlace = { x, y: y + 1, z };
     }
-    if (!this.mouseBuild && !this.aimBreak && Math.abs(d.y)<.25) {
+    if (!this.eyeView && !this.aimBreak && Math.abs(d.y)<.25) {
       // Mira no horizonte: vale o bloco logo à frente dos pés.
       const x = Math.floor(this.player.x - Math.sin(this.player.yaw) * 1.4);
       const z = Math.floor(this.player.z - Math.cos(this.player.yaw) * 1.4);
@@ -4046,7 +4165,15 @@ export class NascenteEngine {
       cost: this.combat.costOf(i),
       paid: this.combat.again(i) || this.combat.canPay(i),
     }));
+    const equipped = this.works.equipped();
+    const { visible, page, pages } = this.buildBar();
     this.onHud({
+      bar: { visible, page, pages },
+      firstPerson: this.firstPerson,
+      precisionStep: this.steadyStep(),
+      weaponName: equipped ? weaponName(equipped, this.works.held()) : ARMS[this.works.held()].name,
+      weaponLife: equipped ? 1 - (equipped.wear ?? 0) / weaponLife(equipped) : null,
+      defense: guardPercent(this.save.gear),
       refuge:refuge(p,CAMP),hunt:duel?({training:"Treino",lesson:"Duelo",boss:"Caçada",rival:"Revanche"})[duel.mode]:"",
       warning,flash:!!hunter && hunter.signal>0,
       charge:this.chargeStart===null?0:Math.min(1,(this.t-this.chargeStart)/0.38),rollCd:p.rollCd,counter:this.precision>this.t,

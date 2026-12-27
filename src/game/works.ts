@@ -3,6 +3,7 @@ import { CROWD_SHADOW } from "@/game/sculpt";
 import { BLOCKS } from "@/game/content";
 import { DEFS, M } from "@/game/blocks";
 import type { Weapon as ClassWeapon } from "@/game/classes";
+import { acceptsShield, acceptsWeapon } from "@/game/loadout";
 import {
   ARMS,
   canPay,
@@ -47,6 +48,7 @@ import {
   type StationKind,
   type ToolCharm,
   type ToolKind,
+  type Weapon,
 } from "@/game/gear";
 import {
   armorFor, BREWS, BREW_WAIT, guardHit, guardPercent, INFUSIONS, isBrew, RUNES,
@@ -130,6 +132,7 @@ export class Works {
 
   constructor(private readonly host: WorksHost) {
     this.gear = host.save.gear;
+    this.reconcileLoadout();
     const rockMat = new THREE.MeshLambertMaterial({ color: 0x7b766f, flatShading: true });
     this.rock = this.instanced(veinRockGeo(), rockMat);
     const oreGeo = veinOreGeo();
@@ -451,6 +454,22 @@ export class Works {
     return guardHit(this.gear, damage, (name) => this.host.say(`${name} sem durabilidade. Repare na mochila.`));
   }
 
+  canShield(): boolean {
+    return acceptsShield(this.held());
+  }
+
+  /** A durabilidade é validada à parte para o painel indicar quando reparar. */
+  canEquipWeapon(w: Weapon): boolean {
+    return acceptsWeapon(this.held(), w);
+  }
+
+  /** Ao carregar ou renascer, libere só os espaços inválidos. As peças,
+   * encantos e desgastes continuam na mochila até o jogador escolhê-los. */
+  reconcileLoadout() {
+    if (!this.equipped()) this.gear.equipped = -1;
+    if (!this.canShield()) delete this.gear.kit.worn.escudo;
+  }
+
   dress(id: ArmorId): Done {
     const a = armorFor(id);
     const { kit } = this.gear;
@@ -459,6 +478,7 @@ export class Works {
       delete kit.worn[a.slot];
       return done("Peça guardada.");
     }
+    if (a.slot === "escudo" && !this.canShield()) return fail("Esta classe usa amuleto no lugar do escudo.");
     if (!strength(this.gear, a)) return fail("Conserte a peça antes de usar.");
     if (a.slot === "escudo") kit.amulet = false;
     kit.worn[a.slot] = id;
@@ -470,7 +490,7 @@ export class Works {
     const kit = this.gear.kit;
     kit.amulet = !kit.amulet;
     if (kit.amulet) delete kit.worn.escudo;
-    return done(kit.amulet ? "Amuleto na mão livre." : "Amuleto guardado.");
+    return done(kit.amulet ? "Amuleto equipado." : "Amuleto guardado.");
   }
 
   revive(): boolean {
@@ -963,6 +983,7 @@ export class Works {
       const made = makeBatch(save, r, times);
       if (!made) return fail("O lote não cabe ou falta material.");
       const a = armorFor(m.id);
+      if (a?.slot === "escudo" && !this.canShield()) return done(`${a.name} na mochila. Esta classe usa amuleto.`);
       if (a && !this.gear.kit.worn[a.slot] && !(a.slot === "escudo" && this.gear.kit.amulet)) return this.dress(a.id);
       if (r.id.startsWith("fundir_") || r.id === "assar_pao") this.host.gainXp(times);
       return done(`${itemDef(m.id).name} ×${made} na mochila.`);
@@ -984,11 +1005,12 @@ export class Works {
       return done(`${TOOL_NAME[m.tool]} de nível ${m.level} pronta.`);
     }
     if (m.kind === "station") return done(`${STATION_NAME[m.station]} montada.`);
-    const w = { id: this.gear.nextWeapon++, family: this.family(), metal: m.metal, quality: qualityOf(score), plus: 0 };
+    const w: Weapon = { id: this.gear.nextWeapon++, family: this.family(), metal: m.metal, quality: qualityOf(score), plus: 0 };
+    if (w.family === "oficio") w.specialty = this.held();
     this.gear.weapons.push(w);
     const held = this.equipped();
     if (!held || weaponStats(w).dmg > weaponStats(held).dmg) this.gear.equipped = w.id;
-    return done(`Pronto: ${weaponName(w, this.held())}.`);
+    return done(`${weaponName(w, this.held())} ${this.gear.equipped === w.id ? "em uso" : "na mochila"}.`);
   }
 
   held(): ClassWeapon {
@@ -1001,7 +1023,7 @@ export class Works {
 
   equipped() {
     const w = this.gear.weapons.find((q) => q.id === this.gear.equipped);
-    return w && w.family === this.family() ? w : null;
+    return w && this.canEquipWeapon(w) && (w.wear ?? 0) < weaponLife(w) ? w : null;
   }
 
   arm(): Arm | null {
@@ -1010,12 +1032,16 @@ export class Works {
   }
 
   equip(id: number): Done {
+    if (id === -1 || id === this.gear.equipped) {
+      this.gear.equipped = -1;
+      return done(`${ARMS[this.held()].name} de classe em uso.`);
+    }
     const w = this.gear.weapons.find((q) => q.id === id);
     if (!w) return fail("Arma não encontrada.");
+    if (!this.canEquipWeapon(w)) return fail(`Arma incompatível. Esta classe usa ${ARMS[this.held()].name.toLowerCase()}.`);
     if ((w.wear ?? 0) >= weaponLife(w)) return fail("Repare a arma antes de equipar.");
-    if (w.family !== this.family()) return fail("Sua classe não luta com esta arma.");
-    this.gear.equipped = this.gear.equipped === id ? -1 : id;
-    return done(this.gear.equipped === id ? `${weaponName(w, this.held())} na mão.` : "Arma guardada.");
+    this.gear.equipped = id;
+    return done(`${weaponName(w, this.held())} em uso.`);
   }
 
   reinforce(id: number): Done {

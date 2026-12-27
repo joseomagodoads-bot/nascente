@@ -1,7 +1,10 @@
-import { DESK_KEYS } from "@/game/desk-keys";
+import { Apple, ChevronLeft, ChevronRight, Droplet, Hammer, Heart, Mouse, Shield, Swords, Wind, type LucideIcon } from "lucide-react";
+import type { NascenteEngine } from "@/game/engine";
+import "./play-hud.css";
+import { DESK_KEYS, BUILD_KEYS } from "@/game/desk-keys";
 import { useEffect, useState } from "react";
 import { BlockIcon } from "@/game/block-icon";
-import { BLOCKS, LAVA_BLOCK, WATER_BLOCK, shelfPage, type HudSnap } from "@/game/content";
+import { BLOCKS, LAVA_BLOCK, WATER_BLOCK, type HudSnap } from "@/game/content";
 
 /** Tecla desenhada, para ler o atalho sem abrir o menu. */
 export function Key({ children }: { children: string }) {
@@ -19,8 +22,8 @@ function MouseHint({ button, label, action }: {
   action: string;
 }) {
   return (
-    <div className="flex items-center gap-2 px-3 py-2">
-      <svg width="21" height="29" viewBox="0 0 22 30" fill="none" aria-hidden="true" className="shrink-0 text-[#f5c278]">
+    <div className="nv-click">
+      <svg width="18" height="25" viewBox="0 0 22 30" fill="none" aria-hidden="true" className="shrink-0 text-[#f2c988]">
         {button === "left" && <path d="M2 13V10A9 9 0 0 1 10 1V13Z" fill="currentColor" />}
         {button === "right" && <path d="M20 13V10A9 9 0 0 0 12 1V13Z" fill="currentColor" />}
         <rect x="1.8" y="1" width="18.4" height="28" rx="9.2" stroke="#f2eee1" strokeWidth="1.4" />
@@ -28,9 +31,9 @@ function MouseHint({ button, label, action }: {
         {button === "wheel" ? <path d="m8 7 3-3 3 3m-6 9 3 3 3-3M11 5V18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/> :
           <rect x="8.7" y="4" width="4.6" height="8" rx="2.3" fill={button === "middle" ? "currentColor" : "#15212c"} stroke="#15212c" />}
       </svg>
-      <span className="flex flex-col text-left leading-tight">
-        <span className="text-[11px] text-[#cebfa9]">{label}</span>
-        <strong className="text-[13px] font-semibold text-[#fff6e0]">{action}</strong>
+      <span>
+        <small>{label}</small>
+        <strong>{action}</strong>
       </span>
     </div>
   );
@@ -38,15 +41,19 @@ function MouseHint({ button, label, action }: {
 
 function MouseGuide({ hud }: { hud: HudSnap }) {
   const liquid = hud.block === WATER_BLOCK || hud.block === LAVA_BLOCK;
-  const breaking = liquid ? "Recolher" : hud.atFeet ? "Cavar abaixo" : "Quebrar";
+  const breaking = liquid ? "Recolher" : hud.atFeet ? "Cavar abaixo" : "Cavar";
   const placing = liquid ? hud.facingLiquid ? "Encher balde" : "Despejar"
     : BLOCKS[hud.block].id === "sementes" ? "Plantar" : hud.atFeet ? "Subir um bloco" : "Colocar";
   return (
-    <div className="grid grid-cols-2 divide-x divide-[#c4a675]/25 whitespace-nowrap rounded-xl border border-[#a88853]/60 bg-[#08131dec] sm:grid-cols-4">
+    <div className="nv-build-help" role="group" aria-label="Controles de construção">
       <MouseHint button="left" label="Esquerdo" action={breaking} />
       <MouseHint button="right" label="Direito" action={placing} />
       <MouseHint button="wheel" label="Girar a roda" action="Trocar item" />
-      <MouseHint button="middle" label="Clicar na roda" action="Sair do modo" />
+      <MouseHint button="middle" label="Clicar na roda" action="Combate" />
+      <div className="nv-build-keys">
+        <span><b>F</b> Câmera</span>
+        <span className={hud.precisionStep ? "is-steady" : ""}><b>Shift</b> Borda</span>
+      </div>
     </div>
   );
 }
@@ -102,134 +109,112 @@ export function Breath({ value }: { value: number }) {
   );
 }
 
-/** Rodapé do PC: dons com tecla e recarga, ou a fileira de blocos na construção. */
-export function DeskHud({
-  hud,
-  held,
-  selectBlock,
-  quiet,
-}: {
-  hud: HudSnap | null;
-  held: boolean;
-  selectBlock: (i: number) => void;
-  quiet: boolean;
-}) {
-  const [hints, setHints] = useState<boolean | null>(null);
+const percentage = (n: number, max: number) => Math.max(0, Math.min(100, 100 * n / Math.max(1, max)));
 
+function Gauge({ name, amount, max, color, icon: Icon }: {
+  name: string; amount: number; max: number; color: string; icon: LucideIcon;
+}) {
+  return <div className="nv-gauge" role="meter" aria-label={name} aria-valuenow={Math.ceil(amount)} aria-valuemin={0} aria-valuemax={max}>
+    <div><Icon size={14} color={color} fill={Icon === Heart ? color : "none"}/><span>{name}</span>
+      <strong>{Math.ceil(amount)}<small>/{max}</small></strong>
+    </div>
+    <div className="nv-track"><i style={{ width: percentage(amount, max) + "%", backgroundColor: color }} /></div>
+  </div>;
+}
+
+/** Os mesmos valores em ambos os aparelhos. Defesa é redução de dano, barreira é temporária. */
+export function Vitals({ hud }: { hud: HudSnap }) {
+  return <section className="nv-vitals" aria-label="Estado do personagem">
+    <div className="nv-pools">
+      <Gauge name="Vida" amount={hud.hp} max={hud.maxHp} color={hud.hp < .25 * hud.maxHp ? "#ff4545" : "#ff776c"} icon={Heart}/>
+      <Gauge name={hud.res.name} amount={hud.res.amount} max={hud.res.max} color={hud.res.color} icon={Droplet}/>
+      <Gauge name="Fôlego" amount={Math.floor(hud.stamina * hud.stamMax)} max={hud.stamMax} color="#a3d688" icon={Wind}/>
+    </div>
+    <div className="nv-vitals-foot">
+      <span><Shield size={13}/> Defesa {hud.defense}%</span>
+      {hud.shield > 0 && <span className="nv-shield">+{Math.ceil(hud.shield * hud.maxHp)} barreira</span>}
+      <div className="nv-track nv-xp" role="meter" aria-label="Experiência" aria-valuenow={hud.xp} aria-valuemin={0} aria-valuemax={hud.xpNeed}>
+        <i style={{ width: percentage(hud.xp,hud.xpNeed) + "%" }} />
+      </div>
+      <span>Nv. {hud.level} <small>{hud.xp}/{hud.xpNeed} XP</small></span>
+    </div>
+  </section>;
+}
+
+export function DeskHud({ hud, held, engine, icons }: {
+  hud: HudSnap; held: boolean; engine: NascenteEngine; icons: LucideIcon[];
+}) {
+  const [hints, setHints] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setHints((v) => v ?? false), 12_000);
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "KeyH" && !e.repeat) setHints((v) => !v);
+      if (e.code === "KeyH" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) setHints(v => !v);
     };
     window.addEventListener("keydown", onKey);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  if (!hud || quiet) return null;
-  return (
-    <>
-      {!hud.build && <div className="pointer-events-none absolute bottom-4 left-4 z-20 rounded-lg bg-bg/75 px-3 py-2.5">
-        {hints === null ? (
-          <>
-            <KeyList rows={DESK_KEYS.slice(0, 4)} />
-            <p className="mt-2 flex items-center gap-2 text-xs text-muted"><Key>H</Key> Todas as teclas</p>
-          </>
-        ) : hints ? (
-          <>
-            <KeyList rows={DESK_KEYS} />
-            <p className="mt-2 flex items-center gap-2 text-xs text-muted">
-              <Key>H</Key> Esconder
-            </p>
-          </>
-        ) : (
-          <p className="flex items-center gap-2 text-xs text-fg">
-            <Key>H</Key> Teclas
-          </p>
-        )}
-      </div>}
-
-      <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-3">
-        {!held && (
-          <p className="rounded-lg bg-bg/85 px-3 py-1.5 text-sm text-fg">
-            Clique na tela para olhar com o mouse
-          </p>
-        )}
-        {hud.build ? (
-          <>
-            <MouseGuide hud={hud} />
-            <BlockBar hud={hud} selectBlock={selectBlock} />
-          </>
-        ) : <SkillBar hud={hud} />}
-      </div>
-    </>
-  );
+  return <>
+    <aside className="nv-hintbox">
+      {hints && <KeyList rows={hud.build ? BUILD_KEYS : DESK_KEYS} />}
+      <button type="button" onClick={() => setHints(!hints)}><Key>H</Key>{hints ? "Ocultar" : "Controles"}</button>
+    </aside>
+    <div className="nv-dock">
+      {!held && <div className="nv-mouse"><Mouse size={14}/> Clique no cenário para controlar a câmera</div>}
+      {hud.build && <MouseGuide hud={hud} />}
+      <Vitals hud={hud} />
+      {hud.build ? <BlockBar hud={hud} engine={engine}/> : <SkillBar hud={hud} engine={engine} icons={icons}/>}
+    </div>
+  </>;
 }
 
-function SkillBar({ hud }: { hud: HudSnap }) {
-  return (
-    <ul className="flex gap-2" aria-label="Dons">
-      {hud.skills.map((s, i) => {
-        const left = s.maxCd > 0 ? Math.min(1, s.cd / s.maxCd) : 0;
-        const ready = s.cd <= 0.05;
-        const free = ready && s.paid;
-        return (
-          <li
-            key={`${i}-${s.name}`}
-            className={`relative flex h-16 w-24 flex-col justify-end overflow-hidden rounded-lg border bg-bg/85 px-2 pb-1.5 ${s.ult || s.again ? "border-accent" : "border-line"}`}
-          >
-            <span
-              className="absolute inset-x-0 bottom-0 bg-fg/15"
-              style={{ height: `${left * 100}%` }}
-            />
-            <span className="absolute top-1.5 left-1.5">
-              <Key>{String(i + 1)}</Key>
-            </span>
-            <span className="absolute top-1.5 right-2 font-display text-sm text-accent">
-              {ready ? s.rank : Math.ceil(s.cd)}
-            </span>
-            <span className="relative text-[0.6875rem] leading-tight" style={{ color: s.again ? "var(--color-accent)" : s.paid ? hud.res.color : "var(--color-danger)" }}>
-              {s.again ? "de novo" : s.cost}
-            </span>
-            <span className={`relative truncate text-xs ${free ? "text-fg" : "text-muted"}`}>
-              {s.name}
-            </span>
-          </li>
-        );
+function SkillBar({ hud, engine, icons }: { hud: HudSnap; engine: NascenteEngine; icons: LucideIcon[] }) {
+  return <div className="nv-actionbar" role="group" aria-label="Combate">
+    <div className="nv-weapon-slot">
+      <span><Swords size={15}/> Ataque</span>
+      <strong title={hud.weaponName}>{hud.weaponName}</strong>
+      {hud.weaponLife !== null && <span className="nv-durability" aria-label="Durabilidade da arma">{Math.ceil(hud.weaponLife * 100)}%</span>}
+    </div>
+    {hud.skills.map((s,i) => {
+      const Icon = icons[i];
+      const ready = s.cd <= .05;
+      return <button key={i} type="button" title={s.name + " · " + s.rank} className={s.ult ? "nv-ult" : ""}
+        disabled={!ready || !s.paid} onClick={() => engine.requestSkill(i)}>
+        <i className="nv-cd" style={{height: percentage(s.cd,s.maxCd) + "%"}}/>
+        <span><kbd>{i + 1}</kbd><Icon size={16}/><em style={{color: ready && !s.paid ? "#ff917d" : hud.res.color}}>{!ready ? Math.ceil(s.cd)+"s" : s.again ? "↻" : s.cost}</em></span>
+        <strong>{s.name}</strong>
+      </button>;
+    })}
+    {hud.food && <button type="button" title={hud.food.name} disabled={hud.food.left > 0} onClick={() => engine.snack()}>
+      <i className="nv-cd" style={{height: hud.food.wait * 100 + "%"}}/>
+      <span><kbd>Z</kbd><Apple size={15}/>{hud.food.left ? hud.food.left+"s" : hud.food.n}</span>
+      <strong>{hud.food.name}</strong>
+    </button>}
+  </div>;
+}
+
+export function BlockBar({ hud, engine, touch = false }: { hud: HudSnap; engine: NascenteEngine; touch?: boolean }) {
+  const { page, pages, visible } = hud.bar;
+  const active = BLOCKS[hud.block];
+  return <section className={"nv-quick" + (touch ? " nv-quick-touch" : "")} aria-label="Materiais de construção">
+    <div className="nv-bar-title">
+      <Hammer size={13}/><strong>{active.name}</strong>
+      <span>{hud.bag[hud.block] || 0} un.</span>
+      {hud.precisionStep && <span className="is-steady">Passo seguro</span>}
+      {pages > 1 && <span className="nv-page">{touch ? "" : "PgUp / PgDn · "}{page+1}/{pages}</span>}
+    </div>
+    <div className="nv-blocks">
+      {pages > 1 && <button aria-label="Página anterior de blocos" type="button" className="nv-cycle" onClick={() => engine.cycleBlocks(-1,true)}><ChevronLeft size={18}/></button>}
+      {visible.map((i,n) => {
+        const block = BLOCKS[i];
+        const qty = hud.bag[i] ?? 0;
+        return <button type="button" key={n} aria-pressed={i===hud.block} title={block?.name || "Escolha um bloco na mochila"}
+          aria-label={block ? block.name + ", " + qty : "Espaço livre " + (n+1)}
+          disabled={!block} onClick={() => engine.selectBlock(i)}>
+          {!touch && <kbd>{n+1}</kbd>}
+          {block && <><BlockIcon block={i} className="nv-cube"/><b>{qty}</b></>}
+        </button>;
       })}
-      {hud.food && (
-        <li className="relative flex h-16 w-20 flex-col justify-end overflow-hidden rounded-lg border border-line bg-bg/85 px-2 pb-1.5">
-          <span className="absolute inset-x-0 bottom-0 bg-fg/15" style={{ height: `${hud.food.wait * 100}%` }} />
-          <span className="absolute top-1.5 left-1.5">
-            <Key>Z</Key>
-          </span>
-          <span className="absolute top-1.5 right-2 font-display text-sm text-accent">{hud.food.left > 0 ? hud.food.left : hud.food.n}</span>
-          <span className="relative truncate text-xs text-fg">{hud.food.name}</span>
-        </li>
-      )}
-    </ul>
-  );
-}
-
-function BlockBar({ hud, selectBlock }: { hud: HudSnap; selectBlock: (i: number) => void }) {
-  return (
-    <ul className="flex max-w-[96vw] gap-1.5" aria-label="Blocos">
-      {shelfPage(hud.bag, hud.block).map((i) => (
-        <li key={BLOCKS[i].id} className="min-w-0">
-          <button type="button" aria-pressed={hud.block === i} aria-label={BLOCKS[i].name}
-            title={BLOCKS[i].name} onClick={() => selectBlock(i)}
-            className={`pointer-events-auto relative flex h-[68px] w-[72px] max-w-full flex-col items-center justify-end gap-0.5 rounded-lg border pb-1.5 text-fg hover:border-accent ${hud.block === i ? "-translate-y-1 border-[#ffd38a] bg-[#372818f5] ring-1 ring-[#ffd38a]" : "border-line bg-bg/90"}`}
-          >
-            <span className="absolute top-1 right-1.5 text-xs tabular-nums">{hud.bag[i] ?? 0}</span>
-            <BlockIcon block={i} className="size-8" />
-            <span className="w-full truncate px-1 text-center text-[0.6875rem] leading-tight">
-              {BLOCKS[i].name}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
+      {pages > 1 && <button aria-label="Próxima página de blocos" type="button" className="nv-cycle" onClick={() => engine.cycleBlocks(1,true)}><ChevronRight size={18}/></button>}
+    </div>
+  </section>;
 }

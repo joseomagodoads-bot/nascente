@@ -8,6 +8,7 @@ registerHooks({
   },
 });
 const { rollSoul } = await import("./content.ts");
+const { countOf, give, stow } = await import("./gear.ts");
 const { SAVE_KEY, EDITS_KEY, freshSave, loadSave, writeSave } = await import("./save.ts");
 const { worldShelf, switchWorld } = await import("./seed.ts");
 
@@ -39,6 +40,51 @@ function memory() {
   };
 }
 const start = () => freshSave(17, rollSoul(), 8, 8, 8);
+
+test("a mochila antiga cresce até 400 por pilha, 24 pilhas extras e 48 armas sem perder itens ao reabrir", () => {
+  const storage = memory();
+  const old = start();
+  old.gear.reserve = Array.from({ length: 12 }, () => ({ id: "prata", n: 200 }));
+  old.gear.weapons = Array.from({ length: 24 }, (_, i) => ({
+    id: i + 1, metal: "ferro", family: "espada", quality: 2, plus: 1, wear: i + 1,
+  }));
+  old.gear.equipped = 24;
+  old.gear.items.ferro = 200;
+  old.bag[0] = 200;
+  storage.data.set(SAVE_KEY, JSON.stringify(old));
+  const save = loadSave()!;
+  assert.deepEqual(save.gear.reserve, old.gear.reserve);
+  assert.deepEqual(save.gear.weapons, old.gear.weapons);
+  assert.equal(save.gear.equipped, 24);
+  assert.equal(give(save, "ferro", 201), 200);
+  assert.equal(give(save, "b:terra", 201), 200);
+  assert.equal(stow(save.gear, "prata", 8_000), 24 * 400 - 12 * 200);
+  assert.equal(stow(save.gear, "ferro", 1), 0);
+  for (let i = 0; i < 24; i++) save.gear.weapons.push({ ...old.gear.weapons[i], id: save.gear.nextWeapon++ });
+  save.gear.equipped = 48;
+  assert.ok(writeSave(save, false));
+  const reloaded = loadSave()!;
+  assert.equal(countOf(reloaded, "ferro"), 400);
+  assert.equal(countOf(reloaded, "b:terra"), 400);
+  assert.equal(reloaded.gear.reserve.length, 24);
+  assert.deepEqual(reloaded.gear.reserve, save.gear.reserve);
+  assert.deepEqual(reloaded.gear.weapons, save.gear.weapons);
+  assert.equal(reloaded.gear.equipped, 48);
+  assert.equal(reloaded.gear.nextWeapon, 49);
+});
+
+test("atalhos de materiais mantêm as posições vazias e a ordem ao reabrir o mundo", () => {
+  memory();
+  const save = start();
+  save.hotbar = [2, -1, 0, -1, -1, 1, -1, -1, -1];
+  assert.ok(writeSave(save));
+  const restored = loadSave()!;
+  assert.deepEqual(restored.hotbar, save.hotbar);
+  restored.hotbar![0] = 1;
+  restored.hotbar![5] = 2;
+  assert.ok(writeSave(restored, false));
+  assert.deepEqual(loadSave()!.hotbar, restored.hotbar);
+});
 
 test("sem espaço na segunda escrita, obras e mochila voltam juntas e é possível tentar de novo", () => {
   for (const mainFirst of [false, true]) {
