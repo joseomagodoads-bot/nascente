@@ -68,7 +68,7 @@ Referências técnicas consultadas para trabalhar com regiões de terreno e o te
 
 Em **Criar personagem**, escolha a **Classe** e depois a **Raça**. A classe sugere uma aparência inicial. Quando você escolhe uma raça, ela fica selecionada nas próximas trocas de classe. Experimente o **Cavaleiro da Morte** em duas raças. A cabeça e as proporções acompanham a raça enquanto a arma e os golpes continuam sendo os do cavaleiro.
 
-As 600 combinações usam peças 3D modulares. A criação e a partida usam a mesma combinação em HD. O personagem aparece assim que a malha e a textura estão prontas. Se o carregamento falhar, escolha **Tentar novamente**. Em **Aparência**, ajuste corpo, altura, porte, marcas e cores. O corte de cabelo e a barba fazem parte da cabeça de origem. Arraste para girar o personagem e use **Ver rosto** para aproximar.
+As 600 combinações usam peças 3D modulares. A criação e a partida usam a mesma combinação em HD. O personagem aparece assim que a malha e a textura estão prontas. Se o carregamento falhar, escolha **Tentar novamente**. Em **Aparência**, ajuste cabelo, barba, adorno de cabeça, capa, corpo, altura, porte, marcas e cores. Cada classe tem um conjunto 3D só dela, cada raça tem a própria anatomia no corpo inteiro, e penteados, crinas, barbas e capas são modelados à parte. As peças nascem em `scripts/forja` (Blender em Python) e ficam em `src/game/regalia`. Arraste para girar o personagem e use **Ver rosto** para aproximar.
 
 O comando `node scripts/test-elenco.mjs` verifica os personagens e o carregamento dos modelos sem abrir uma janela gráfica. A edição offline inclui 42 modelos de base, entre eles os 11 moradores e a Celestial, além dos 18 modelos dos chefes.
 

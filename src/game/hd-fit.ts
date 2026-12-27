@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { dimsOf, type Soulful } from "./hero-body";
+import { dimsOf, type Dims, type Soulful } from "./hero-body";
 import { DYES } from "./looks";
 import { raceById } from "./races";
 import { ROSTER } from "./roster";
@@ -16,53 +16,15 @@ export function fitBody(source: THREE.BufferGeometry, id: number, soul: Soulful,
   const a = dimsOf(preset), b = dimsOf(soul);
   const mesh = assembled === source ? source.clone() : assembled;
   const { position, normal, skinIndex, skinWeight, uv } = mesh.attributes;
-  const depth = Math.sqrt(b.bulk / a.bulk);
-  const hip = a.thigh + a.shin + a.sole;
-  const targetHip = b.thigh + b.shin + b.sole;
-  const legScale = b.thigh / a.thigh;
-  const smooth = THREE.MathUtils.smoothstep;
+  const scale = bodyScaler(a, b);
   const adapted = mesh.userData.adapted as Uint8Array | undefined;
   delete mesh.userData.adapted;
+  const arrays = [position.array, normal.array, skinIndex.array, skinWeight.array] as const;
   for (let i = 0; i < position.count; i++) {
     // O rosto já vem da raça alvo com a altura de cabeça correta.
     // Capacetes adaptados em assembleBody também já estão na junta final.
     if (uv.getX(i)>1.5 || adapted?.[i]) continue;
-    const bone0 = skinIndex.getX(i);
-
-    const py = position.getY(i);
-    const y = py - hip;
-    const width = THREE.MathUtils.lerp(b.hipX / a.hipX, b.shoulderX / a.shoulderX, smooth(y, 0, a.shoulderY));
-    let sx = 0, sz = 0, shift = 0;
-    for (let j = 0; j < 4; j++) {
-      const weight = skinWeight.getComponent(i, j);
-      if (!weight) continue;
-      const bone = skinIndex.getComponent(i, j);
-      const arm = bone >= 5 && bone <= 12;
-      const leg = bone >= 13 && bone <= 18;
-      const face = bone === 3 || bone === 4 || bone >= 29;
-      const extremity = (arm && (bone-5)%4 >= 2) || (leg && (bone-13)%3 === 2);
-      const side = (arm ? bone <= 8 : bone <= 15) ? 1 : -1;
-      const scale = face || extremity ? 1 : depth;
-      if (arm || leg) {
-        const old = arm ? a.shoulderX : a.hipX;
-        const current = arm ? b.shoulderX : b.hipX;
-        shift += weight * side * (current - old * scale);
-        sx += weight * scale;
-      } else {
-        sx += weight * (face ? 1 : THREE.MathUtils.lerp(width, 1, smooth(y, .39, .51)));
-      }
-      sz += weight * scale;
-    }
-    // Estende o fêmur e a canela, mantendo a sola e o pivô do pé.
-    // Mãos, dedos e mangas não podem encolher com a perna.
-    const before = Math.min(hip, Math.max(a.sole, py));
-    const stretch = bone0 >= 5 && bone0 <= 12 ? targetHip - hip : (before-a.sole)*(legScale-1);
-    position.setY(i, py + stretch);
-    if (py > a.sole && py < hip && !(bone0 >= 5 && bone0 <= 12)) normal.setY(i, normal.getY(i)/legScale);
-    position.setX(i, position.getX(i)*sx + shift);
-    position.setZ(i, position.getZ(i)*sz);
-    normal.setX(i, normal.getX(i)/sx);
-    normal.setZ(i, normal.getZ(i)/sz);
+    scale(...arrays, i);
   }
   mesh.normalizeNormals();
   mesh.computeBoundingBox();
@@ -87,4 +49,55 @@ export function pigments(id: number, soul?: Soulful) {
     if (paint?.mix) pigment(dye,paint.main,paint.mix);
   }
   return { skin, hair, eyes, dye };
+}
+
+type Numbers = { [i: number]: number };
+
+/** Leva um vértice do corpo `a` para o corpo `b`, no lugar. A roupa da prancha
+ * e as peças modeladas passam pela mesma conta, então nunca se separam. */
+export function bodyScaler(a: Dims, b: Dims) {
+  const depth = Math.sqrt(b.bulk / a.bulk);
+  const hip = a.thigh + a.shin + a.sole;
+  const targetHip = b.thigh + b.shin + b.sole;
+  const legScale = b.thigh / a.thigh;
+  const smooth = THREE.MathUtils.smoothstep;
+  return (position: Numbers, normal: Numbers, joints: Numbers, weights: Numbers, i: number) => {
+    const p = i * 3, q = i * 4;
+    const bone0 = joints[q];
+    const py = position[p + 1];
+    const y = py - hip;
+    const width = THREE.MathUtils.lerp(b.hipX / a.hipX, b.shoulderX / a.shoulderX, smooth(y, 0, a.shoulderY));
+    let sx = 0, sz = 0, shift = 0;
+    for (let j = 0; j < 4; j++) {
+      const weight = weights[q + j];
+      if (!weight) continue;
+      const bone = joints[q + j];
+      const arm = bone >= 5 && bone <= 12;
+      const leg = bone >= 13 && bone <= 18;
+      const face = bone === 3 || bone === 4 || bone >= 29;
+      const extremity = (arm && (bone-5)%4 >= 2) || (leg && (bone-13)%3 === 2);
+      const side = (arm ? bone <= 8 : bone <= 15) ? 1 : -1;
+      const scale = face || extremity ? 1 : depth;
+      if (arm || leg) {
+        const old = arm ? a.shoulderX : a.hipX;
+        const current = arm ? b.shoulderX : b.hipX;
+        shift += weight * side * (current - old * scale);
+        sx += weight * scale;
+      } else {
+        sx += weight * (face ? 1 : THREE.MathUtils.lerp(width, 1, smooth(y, .39, .51)));
+      }
+      sz += weight * scale;
+    }
+    // Estende o fêmur e a canela, mantendo a sola e o pivô do pé.
+    // Mãos, dedos e mangas não podem encolher com a perna.
+    const armed = bone0 >= 5 && bone0 <= 12;
+    const before = Math.min(hip, Math.max(a.sole, py));
+    const stretch = armed ? targetHip - hip : (before-a.sole)*(legScale-1);
+    position[p + 1] = py + stretch;
+    if (py > a.sole && py < hip && !armed) normal[p + 1] /= legScale;
+    position[p] = position[p]*sx + shift;
+    position[p + 2] *= sz;
+    normal[p] /= sx;
+    normal[p + 2] /= sz;
+  };
 }

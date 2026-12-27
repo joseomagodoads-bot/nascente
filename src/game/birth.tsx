@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Dices, Play, Swords, ScanFace, Scan } from "lucide-react";
 import { CLASSES, classById, domsOf, type ClassDef } from "@/game/classes";
 import { rollSoul, type Soul } from "@/game/content";
-import { BULKS, CAPES, DYES, FRAMES, MARKS, MARK_COLORS, TALLS, fitLook, lookSizes, rollLook, type Look } from "@/game/looks";
+import { nativeBeard } from "@/game/regalia";
+import { BEARDS, BULKS, CAPES, DYES, FRAMES, HAIR_STYLES, HEADS, MANE_STYLES, MARKS, MARK_COLORS, TALLS, fitLook, lookSizes, rollLook, type Look } from "@/game/looks";
 import { RACES, raceById } from "@/game/races";
 import { ROSTER } from "@/game/roster";
 import { selectClass, selectRace } from "./identity";
@@ -279,17 +280,23 @@ function Looks({ soul, onLook, onFace }: { soul: Soul; onLook: (l: Look) => void
     onLook({ ...look, [k]: ((v % n[k]) + n[k]) % n[k] });
   };
   const mane = { hair: "Cabelo", leaf: "Folhagem", feather: "Penacho", fin: "Crista", spikes: "Espinhos", none: "" }[b.mane];
+  // A capa que veio com a classe é a dela; as outras trocam essa peça.
+  const worn = ROSTER.find((r) => r.cls === soul.cls)?.look.cape;
+  const capes = CAPES.map((name, i) => (i === worn ? "Da classe" : name));
   const words: [keyof Look, string, readonly string[], boolean][] = [
+    ["hair", b.mane === "hair" ? "Penteado" : mane, b.mane === "hair" ? HAIR_STYLES : MANE_STYLES, true],
+    ["beard", "Barba", nativeBeard(soul) ? ["Natural", ...BEARDS.slice(1)] : BEARDS, true],
+    ["head", "Cabeça", HEADS, true],
     ["mark", "Marca", MARKS, true],
     ["frame", "Corpo", FRAMES, false],
     ["tall", "Altura", TALLS, false],
     ["bulk", "Porte", BULKS, false],
-    ["cape", "Capa", CAPES, false],
+    ["cape", "Capa", capes, false],
     ["dye", "Tinta da roupa", DYES.map((d) => d.name), false],
   ];
   const colors: [keyof Look, string, number[], boolean][] = [
     ["skin", "Pele", b.skins, false],
-    ["hairColor", mane, b.hairs, true],
+    ["hairColor", b.mane === "hair" ? "Cabelo" : `Cor: ${mane.toLowerCase()}`, b.hairs, true],
     ["eyes", "Olhos", b.eyes, true],
     ["markColor", "Cor da marca", MARK_COLORS, true],
   ];
@@ -300,8 +307,7 @@ function Looks({ soul, onLook, onFace }: { soul: Soul; onLook: (l: Look) => void
         onClick={() => {
           onFace(false);
           const rolled = rollLook(soul.race);
-          const { tall, bulk, frame, skin, eyes, hairColor, dye, mark, markColor, cape } = rolled;
-          onLook({ ...look, tall, bulk, frame, skin, eyes, hairColor, dye, mark, markColor, cape });
+          onLook(rolled);
         }}
         className="mb-1 flex h-11 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg active:scale-[0.99]"
       >

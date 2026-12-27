@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { dimsOf, type Soulful } from "./hero-body";
 import { ROSTER } from "./roster";
-import { raceById } from "./races";
+import { raceById, type RaceId } from "./races";
 
 /** Identidade da roupa e identidade anatômica são independentes. Todos os
  * arquivos de herói têm o mesmo rig de 32 juntas. Não há ID "genérico". */
@@ -22,7 +22,7 @@ export function raceMesh(soul: Soulful) {
 
 // A superfície de cada peça vem do NHD2. Partes diferentes podem ter a
 // mesma textura, portanto separamos primeiro por articulação, não por cor.
-const BODY = 1, FACE = 2, HAT = 4, CAPE = 8, TAIL = 16, WING = 32, NECK = 64;
+const BODY = 1, FACE = 2, HAT = 4, CAPE = 8, TAIL = 16, WING = 32, NECK = 64, LOOSE = 128;
 const partitions = new WeakMap<THREE.BufferGeometry, Uint8Array>();
 
 // Acessórios destacáveis das pranchas. Não confundir a máscara do Forjado,
@@ -39,7 +39,7 @@ function headpiece(id: number, roughness: number) {
 
 /** A gola e o alto da capa dependem de mais de uma junta. Desmontar por
  * componente conectado conserva a costura inteira mesmo nas animações. */
-function partition(g: THREE.BufferGeometry, id: number) {
+export function partition(g: THREE.BufferGeometry, id: number) {
   const hit = partitions.get(g);
   if (hit) return hit;
   const bones = g.attributes.skinIndex.array;
@@ -72,9 +72,43 @@ function partition(g: THREE.BufferGeometry, id: number) {
     else if (f & BODY) parts[i] = f & (FACE | HAT) ? NECK : BODY;
     else parts[i] = f & FACE ? FACE : f;
   }
+  // O estandarte liso das costas dá lugar à capa e às asas modeladas.
+  if (id === 1 || id === 9) {
+    const xyz = g.attributes.position.array;
+    const near = new Float32Array(n).fill(-1);
+    for (let i = 0; i < n; i++) near[root(i)] = Math.max(near[root(i)], xyz[i*3+2]);
+    for (let i = 0; i < n; i++) if (bones[4*i] === 2 && near[root(i)] < -.145) parts[i] = LOOSE;
+  }
   partitions.set(g, parts);
   return parts;
 }
+
+/** Elmos fechados só servem em crânios sem chifre, bico ou focinho. */
+export function hatFits(id: RaceId) {
+  const race = raceById(id).body;
+  return race.horns === "none" && (race.face === "human" || race.face === "tusk" || race.face === "skull");
+}
+
+/** Tira da malha original a placa bege que ficava solta atrás do Guerreiro e do Lanceiro. */
+export function dropLoose(g: THREE.BufferGeometry, id: number) {
+  if (id !== 1 && id !== 9) return;
+  const parts = partition(g, id), index = g.index!.array;
+  const kept: number[] = [];
+  for (let j = 0; j < index.length; j += 3)
+    if (parts[index[j]] !== LOOSE) kept.push(index[j], index[j+1], index[j+2]);
+  g.setIndex(new THREE.BufferAttribute(new (index.constructor as Uint32ArrayConstructor)(kept), 1));
+}
+
+/** O penteado da prancha só serve quando é exatamente o que a pessoa escolheu.
+ * Nos outros casos entra o cabelo modelado à parte (regalia.ts). */
+export function ownHair(soul: Soulful) {
+  const donor = ROSTER[raceMesh(soul) - 1];
+  return donor.cls !== soul.cls || donor.look.hair !== soul.look.hair || donor.look.head !== soul.look.head;
+}
+
+/** Bico, focinho e juba de bicho usam o mesmo material do cabelo: nesses rostos ele fica. */
+export const furry = (id: RaceId) => ["wolf", "cat", "bull", "beak"].includes(raceById(id).body.face);
+const HAIR = 159;
 
 type Piece = {
   geo: THREE.BufferGeometry;
@@ -91,21 +125,19 @@ export function assembleBody(base: THREE.BufferGeometry, donor: THREE.BufferGeom
   const preset = ROSTER[id-1];
   const different = id !== raceId;
   const replaceCape = preset.look.cape !== soul.look.cape;
-  if (!different && !replaceCape) return base;
+  const bareHead = ownHair(soul);
+  if (!different && !replaceCape && !bareHead) return base;
 
-  const race = raceById(soul.race).body;
   // As peças fechadas de cabeça só servem no crânio correspondente.
   // Uma testa com galhadas, orelhas felinas ou um bico fica livre.
-  const hatFits = race.horns === "none" && race.face !== "goblin" &&
-    (race.face === "human" || race.face === "tusk" || race.face === "skull");
-  const ownHat = hatFits && [2,3,4,5,6,7,8,10,13,14,15,16,18,19,20,25,26,27,29,30].includes(id);
+  const ownHat = hatFits(soul.race) && soul.look.head === 1 && [2,3,4,5,6,7,8,10,13,14,15,16,18,19,20,25,26,27,29,30].includes(id);
   const pieces: Piece[] = [{
     geo: base, part: partition(base, id), id,
-    mask: BODY | (different ? 0 : NECK) | (replaceCape ? 0 : CAPE) | (different ? (ownHat ? HAT : 0) : FACE | HAT | TAIL | WING),
+    mask: BODY | (different ? 0 : NECK) | (replaceCape ? 0 : CAPE) | (ownHat ? HAT : 0) | (different ? 0 : FACE | TAIL | WING),
   }];
   if (different) {
-    // A calota dos Renascidos e o capuz do Felinar fecham a nuca.
-    const intrinsic = [4,7,20,27].includes(raceId) && !ownHat;
+    // O capuz faz parte do rosto do Felinar e do Licano sombrio.
+    const intrinsic = [7,27].includes(raceId);
     pieces.push({
       geo: donor, part: partition(donor, raceId), id: raceId,
       mask: NECK | FACE | WING | TAIL | (intrinsic ? HAT : 0),
@@ -113,11 +145,16 @@ export function assembleBody(base: THREE.BufferGeometry, donor: THREE.BufferGeom
   }
 
   let count = 0, faces = 0;
-  for (const {geo, part, mask} of pieces) {
-    for (let i = 0; i < part.length; i++) if (part[i] & mask) count++;
+  const shorn = bareHead && !furry(soul.race);
+  const keeps = pieces.map(({geo, part, mask}) => {
+    const surface = geo.attributes.hdSurface.array;
+    const keep = new Uint8Array(part.length);
+    for (let i = 0; i < part.length; i++)
+      if (part[i] & mask && !(shorn && part[i] & (FACE|NECK) && surface[i*3] === HAIR)) { keep[i] = 1; count++; }
     const idx = geo.index!.array;
-    for (let j = 0; j < idx.length; j += 3) if (part[idx[j]] & mask) faces++;
-  }
+    for (let j = 0; j < idx.length; j += 3) if (keep[idx[j]] && keep[idx[j+1]] && keep[idx[j+2]]) faces++;
+    return keep;
+  });
   const mesh = new THREE.BufferGeometry();
   const index = count >= 65535 ? new Uint32Array(faces*3) : new Uint16Array(faces*3);
   const attrs = Object.entries(base.attributes).map(([key, attr]) => {
@@ -129,13 +166,14 @@ export function assembleBody(base: THREE.BufferGeometry, donor: THREE.BufferGeom
   const target = dimsOf(soul);
   const adapted = new Uint8Array(count);
   let first = 0, cursor = 0;
-  for (const {geo, part, mask, id: sourceId} of pieces) {
+  for (const [n, {geo, part, id: sourceId}] of pieces.entries()) {
+    const keep = keeps[n];
     const original = ROSTER[sourceId-1];
     const source = dimsOf(original);
     const foreign = sourceId !== id;
     const remap = new Int32Array(part.length).fill(-1);
     let end = first;
-    for (let j = 0; j < part.length; j++) if (part[j] & mask) remap[j] = end++;
+    for (let j = 0; j < part.length; j++) if (keep[j]) remap[j] = end++;
     for (const {key, array, size} of attrs) {
       const src = geo.attributes[key].array;
       for (let j = 0; j < remap.length; j++) {
@@ -146,7 +184,7 @@ export function assembleBody(base: THREE.BufferGeometry, donor: THREE.BufferGeom
     }
     const idx = geo.index!.array;
     for (let j = 0; j < idx.length; j += 3) {
-      if (remap[idx[j]] < 0) continue;
+      if (!keep[idx[j]] || !keep[idx[j+1]] || !keep[idx[j+2]]) continue;
       index[cursor++] = remap[idx[j]];
       index[cursor++] = remap[idx[j+1]];
       index[cursor++] = remap[idx[j+2]];
