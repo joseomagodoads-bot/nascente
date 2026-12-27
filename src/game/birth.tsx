@@ -105,9 +105,10 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
             setSoul(tab === "elenco" || tab === "classe" ? { ...rolled, ...next, look: { ...next.look } } : rolled);
             focusHead(false);
           }}
-          className="absolute right-3 bottom-3 flex h-12 items-center gap-2 rounded-full border border-line bg-bg/85 px-4 text-sm font-medium text-fg active:scale-95"
+          className="absolute right-3 bottom-3 flex size-12 items-center justify-center gap-2 rounded-full border border-line bg-bg/85 text-sm font-medium text-fg active:scale-95 lg:w-auto lg:px-4"
         >
-          <Dices className="size-5 text-accent" /> {tab === "elenco" || tab === "classe" ? "Sortear elenco" : "Sortear"}
+          <Dices className="size-5 text-accent" />
+          <span className="sr-only lg:not-sr-only">{tab === "elenco" || tab === "classe" ? "Sortear elenco" : "Sortear"}</span>
         </button>
       </div>
 

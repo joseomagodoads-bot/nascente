@@ -18,6 +18,7 @@ try {
     export {Hero} from "@/game/hero";
     export {ROSTER} from "@/game/roster";
     export {Stage} from "@/game/stage";
+    export {Vfx} from "@/game/vfx";
     export {TravelersView} from "@/game/travelers-view";
     export {PEOPLE} from "@/game/crossroads";
     export {prepareHD,hasHD,displaySoul,presetNumber} from "@/game/hd-model";
@@ -80,6 +81,7 @@ try {
     poseMonster,
     MONSTERS,
     Stage,
+    Vfx,
     ROSTER,
     TravelersView,
     PEOPLE,
@@ -96,7 +98,9 @@ try {
   const stage = Object.assign(Object.create(Stage.prototype), {
     hero: null,
     scene: new Scene(),
-    camera: new PerspectiveCamera(),
+    camera: new PerspectiveCamera(30, 1, 0.05, 60),
+    t: 0,
+    vfx: new Vfx(new Scene()),
     near: 0,
     rigidParts: [],
     empty: new Object3D(),
@@ -160,6 +164,13 @@ try {
     assert.equal(world.mesh.geometry, g);
     assert.notEqual(world.mesh.skeleton, h.mesh.skeleton);
     assert.equal(decodeCount, count);
+    const checkGrip = (pose) => {
+      if (world.weapon.grip2 === null) return;
+      const grip = world.armR.localToWorld(new Vector3(0, world.weapon.grip2, 0));
+      const palm = world.armL.getWorldPosition(new Vector3());
+      assert(palm.distanceTo(grip) < 0.002, `mão de apoio fora do cabo em ${p.cls} (${pose})`);
+    };
+    checkGrip("guarda");
     for (const u of [0, 0.28, 0.66, 0.99]) {
       world.pose({
         t: 2 * u,
@@ -172,15 +183,40 @@ try {
         rollU: 0,
       });
       world.group.updateMatrixWorld(true);
+      checkGrip(u);
       for (let j = 0; j < g.attributes.position.count; j += 37)
         assert(Number.isFinite(world.mesh.getVertexPosition(j, new Vector3()).length()));
     }
     assert.equal(world.mesh.geometry, g);
-    if (i === 0) {
-      world.armor({ worn: { peitoral: "peitoral_mitril", escudo: "escudo_ferro" } });
+    {
+      const gearShader = {
+        uniforms: {},
+        vertexShader: ShaderLib.standard.vertexShader,
+        fragmentShader: ShaderLib.standard.fragmentShader,
+      };
+      world.mesh.material.onBeforeCompile(gearShader);
+      world.armor({ worn: {
+        elmo: "elmo_ferro", peitoral: "peitoral_mitril", grevas: "grevas_ferro",
+        botas: "botas_cobre", escudo: "escudo_ferro",
+      } });
       const armor = world.mesh.getObjectByName("Armadura");
       assert.equal(armor.skeleton, world.mesh.skeleton);
       assert.notEqual(armor.material, world.mesh.material);
+      const finishes = ["hdHelm", "hdBreast", "hdGreaves", "hdBoots"];
+      for (const name of finishes) {
+        assert.equal(gearShader.uniforms[name].value.w, 1);
+        assert.equal(sh.uniforms[name].value.w, 0, "Peça vazou para a seleção em " + p.cls);
+      }
+      const { position, skinIndex } = armor.geometry.attributes;
+      const eyeHeight = -world.mesh.skeleton.boneInverses[4].elements[13];
+      let brow = Infinity;
+      for (let j = 0; j < position.count; j++) {
+        if (skinIndex.getX(j) === 3) brow = Math.min(brow, position.getY(j));
+      }
+      assert(Number.isFinite(brow) && brow > eyeHeight + .015, "Aro do elmo sobre os olhos em " + p.cls);
+      world.armor({ worn: {} });
+      assert(!world.mesh.getObjectByName("Armadura"));
+      for (const name of finishes) assert.equal(gearShader.uniforms[name].value.w, 0);
     }
     // A mesma classe deve conservar a aparência detalhada após mudar
     // as proporções e os pigmentos sem contaminar o modelo original.
@@ -203,8 +239,40 @@ try {
     assert.equal(stage.hero.mesh.geometry, g);
     assert.deepEqual(g.attributes.position.array, baseline);
     world.dispose();
+    const { camera, hero } = stage;
+    const point = new Vector3();
+    assert(Math.abs(stage.yaw) < 0.5, "Nova classe de frente: " + p.cls);
+    assert.equal(stage.vfx.live.length, 0, "Efeito herdado: " + p.cls);
     stage.face(true);
+    stage.zoom = 1;
+    stage.step(1 / 60);
+    camera.updateMatrixWorld();
+    hero.bones.lids.getWorldPosition(point).project(camera);
+    assert(Math.abs(point.x) < 0.15 && Math.abs(point.y) < 0.25, "Olhos fora do retrato: " + p.cls);
     stage.face(false);
+    stage.zoom = 0;
+    stage.grab = { id: 1, x: 0 };
+    for (const aspect of [0.6, 1.3]) {
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+      for (const angle of [0.19, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+        stage.yaw = angle;
+        stage.step(1 / 60);
+        camera.updateMatrixWorld();
+        let edge = 0;
+        hero.group.traverseVisible((part) => {
+          if (!part.isMesh) return;
+          const stride = part.isSkinnedMesh ? 17 : 1;
+          for (let k = 0; k < part.geometry.attributes.position.count; k += stride) {
+            part.getVertexPosition(k, point).applyMatrix4(part.matrixWorld).project(camera);
+            edge = Math.max(edge, Math.abs(point.x), Math.abs(point.y));
+          }
+        });
+        assert(edge < 1, `Corte em ${p.cls}, proporção ${aspect}, giro ${angle}: ${edge}`);
+      }
+    }
+    stage.vfx.after(hero, 0xffffff);
+    assert(stage.vfx.live.length);
   }
   const scene = new Scene(),
     residents = new TravelersView(scene);
@@ -290,6 +358,7 @@ try {
   );
   assert.equal(globalThis.oldBodies, 1);
   stage.hero.dispose();
+  stage.vfx.dispose();
   console.log(
     "OK: 30 heróis, 11 moradores e Celestial sem corpo provisório. Troca rápida, falha, repetição, retomada em cache, armadura e personalização verificadas.",
   );

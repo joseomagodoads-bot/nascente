@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import * as zlib from "node:zlib";
 
 const require = createRequire(import.meta.url);
-export function packCast(script) {
+export function packCast(script, parts) {
   const entries = [];
   const models = /data:application\/octet-stream;base64,(TkhE[A-Za-z0-9+/]+=*)/g;
   const code = script.replace(models, (original, encoded) => {
@@ -34,13 +34,23 @@ export function packCast(script) {
   const decoder = readFileSync(join(directory, "umd/index.js"), "utf8");
   // Check the exact browser decoder against the archive before publishing.
   if (!raw.equals(require("fzstd").decompress(compressed))) throw Error("Archive mismatch");
+  // Whole base64 quanta can be joined without changing a single compressed
+  // byte. Only the repository distribution needs separate classic scripts.
+  const archive = compressed.toString("base64");
+  const chunk = 8500000;
+  if (parts) {
+    for (let start = 0; start < archive.length; start += chunk)
+      parts.push(archive.slice(start, start + chunk));
+  }
+  const encoded = parts ? 'globalThis.nascenteCast.join("")' : JSON.stringify(archive);
   return `/* fzstd
 ${licence}
 */
 ${decoder}
 {
   const unpack = () => {
-    const bytes = Uint8Array.from(atob("${compressed.toString("base64")}"), c => c.charCodeAt(0));
+    const bytes = Uint8Array.from(atob(${encoded}), c => c.charCodeAt(0));
+    ${parts ? "delete globalThis.nascenteCast;" : ""}
     const raw = self.fzstd.decompress(bytes);
     const lengths = ${JSON.stringify(entries.map(b => b.length))};
     let offset = ${app.length}, index = 0;

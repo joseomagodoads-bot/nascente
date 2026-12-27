@@ -46,6 +46,10 @@ type StanceDef = {
   run: Key;
   /** Quanto cada braço balança na corrida. */
   swing: [number, number];
+  /** Inclinação lateral da arma em guarda, em radianos. */
+  cant?: number;
+  /** Rotação do cabo na palma para mostrar a face da lâmina. */
+  twist?: number;
 };
 
 const STANCES: Record<Stance, StanceDef> = {
@@ -55,13 +59,16 @@ const STANCES: Record<Stance, StanceDef> = {
     swing: [0.45, 0.12],
   },
   heavy: {
-    idle: { r: [0.6, 0.55, -0.1, 1.3], l: [0.6, 0, 0.1, 1.2], s: [0.12, -0.25, 0], g: [0.36, -0.28], p: 0.06, b: 4, c: 3 },
-    run: { r: [0.6, 0.55, -0.1, 1.4], l: [0.5, 0, 0.1, 1.2], s: [0.14, -0.2, 0], b: 4.15, c: 3 },
+    idle: { r: [0.55, 0.49, -0.07, 1.42], l: [0.6, 0, 0.1, 1.2], s: [0.12, -0.25, 0], g: [0.36, -0.28], p: 0.06, b: 2.59, c: 3 },
+    run: { r: [0.38, 0.57, -0.13, 1.4], l: [0.5, 0, 0.1, 1.2], s: [0.14, -0.2, 0], b: 2.43, c: 3 },
+    cant: 0.98,
+    twist: 1.15,
     swing: [0.1, 0.1],
   },
   katana: {
-    idle: { r: [0.62, 0, 0.18, 0.85], l: [0.6, 0, -0.1, 0.9], s: [0.1, -0.22, 0], g: [0.42, -0.34], b: 2.15, c: 2.2 },
-    run: { r: [-0.35, 0, -0.35, 0.55], l: [0.2, 0, 0.2, 1.1], s: [0.18, -0.35, 0], b: 5, c: 2 },
+    idle: { r: [0.59, 0.71, -0.07, 1.1], l: [0.6, 0, -0.1, 0.9], s: [0.1, -0.22, 0], g: [0.42, -0.34], b: 1.94, c: 2.2 },
+    run: { r: [0.39, 0.55, -0.03, 1.23], l: [0.2, 0, 0.2, 1.1], s: [0.18, -0.35, 0], b: 1.5, c: 2 },
+    cant: 0.97,
     swing: [0.08, 0.7],
   },
   low: {
@@ -75,8 +82,8 @@ const STANCES: Record<Stance, StanceDef> = {
     swing: [0.85, 0.85],
   },
   pole: {
-    idle: { r: [0.0, 0.3, -0.25, 1.2], l: [0.9, 0, 0.1, 0.6], s: [0.1, -0.35, 0], g: [0.42, -0.32], b: 1.75, c: 1.7 },
-    run: { r: [-0.1, 0.25, -0.3, 1], l: [0.5, 0, 0.2, 0.9], s: [0.12, -0.25, 0], b: 1.72, c: 1.7 },
+    idle: { r: [-0.11, 0.54, -0.29, 1.22], l: [0.9, 0, 0.1, 0.6], s: [0.1, -0.35, 0], g: [0.42, -0.32], b: 2.34, c: 1.7 },
+    run: { r: [-0.13, 0.49, -0.25, 1.28], l: [0.5, 0, 0.2, 0.9], s: [0.12, -0.25, 0], b: 2.22, c: 1.7 },
     swing: [0.1, 0.5],
   },
   fence: {
@@ -110,8 +117,10 @@ const STANCES: Record<Stance, StanceDef> = {
     swing: [0.15, 0.1],
   },
   scythe: {
-    idle: { r: [0.55, 0.5, -0.2, 1.1], l: [0.5, 0, 0.0, 0.8], s: [0.12, -0.2, 0], g: [0.32, -0.24], b: 3.45, c: 3 },
-    run: { r: [-0.25, 0, -0.4, 0.6], l: [0.2, 0, 0.2, 1], s: [0.2, -0.45, 0], b: 4.9, c: 3 },
+    idle: { r: [0.67, 0.26, -0.07, 1.41], l: [0.5, 0, 0.0, 0.8], s: [0.12, -0.2, 0], g: [0.32, -0.24], b: 2.45, c: 3 },
+    run: { r: [0.58, 0.34, -0.07, 1.35], l: [0.2, 0, 0.2, 1], s: [0.2, -0.45, 0], b: 2.29, c: 3 },
+    cant: 0.88,
+    twist: 1.34,
     swing: [0.08, 0.6],
   },
   casual: {
@@ -186,6 +195,7 @@ export class Hero {
   private armL = new THREE.Group();
   private float: THREE.Mesh | null = null;
   private shield: THREE.Mesh | null = null;
+  private net: THREE.Mesh | null = null;
   private readonly protection: ArmorView;
   private releaseHD?: () => void;
   private arrow: THREE.Mesh | null = null;
@@ -312,7 +322,7 @@ export class Hero {
     this.rootR.position.y = this.rootL.position.y = w.root;
     if (cls.off === "shield" || cls.off === "tower") this.shield = part(w.off!, bones.spine);
     else if (cls.off === "tome" || cls.off === "orb" || cls.off === "skull") this.float = part(w.off!, bones.spine);
-    else if (cls.off === "net") part(w.off!, bones.wristL).position.y = -0.05;
+    else if (cls.off === "net") this.net = part(w.off!, bones.spine);
     if (cls.weapon === "whip") {
       this.lash = new Lash(this.steel);
       this.group.add(this.lash.mesh);
@@ -353,6 +363,7 @@ export class Hero {
     for (const g of [this.armR, this.armL]) for (const o of g.children) if (o instanceof THREE.Mesh || o instanceof THREE.Line) o.visible = !tool;
     if (this.arrow) this.arrow.visible = !tool;
     if (this.shield) this.shield.visible = !tool;
+    if (this.net) this.net.visible = !tool;
     if (this.float) this.float.visible = !tool;
     if (this.lash) this.lash.mesh.visible = !tool;
     if (tool) this.armR.add(tool);
@@ -599,7 +610,6 @@ export class Hero {
     b.elbowL.rotation.x = -c[CH.le];
     b.fingersR.rotation.z = -1.55 * (1 - c[CH.or]) * -1;
     b.fingersL.rotation.z = -1.55 * (1 - c[CH.ol]) * (this.float ? 0.45 : 1);
-    this.armR.rotation.x = c[CH.rx] + c[CH.re] + Math.PI - c[CH.b] - c[CH.sx];
     this.armL.rotation.x = c[CH.lx] + c[CH.le] + Math.PI - c[CH.c] - c[CH.sx];
 
     // O quadril desce o que as pernas encurtam: o pé (ou o joelho) de apoio fica no chão.
@@ -624,6 +634,15 @@ export class Hero {
     // Duas mãos na arma.
     const wantIk = this.two && !this.tool && !bare && c[CH.free] < 0.5 && !m.dead && m.roll === "none" ? 1 : 0;
     this.ik += (wantIk - this.ik) * (this.fresh ? 1 : 1 - Math.exp(-m.dt * 16));
+    // A guarda inclina a arma no plano do peito. No golpe prevalece a
+    // trajetória da animação, inclusive para a ponta que desenha o rastro.
+    const guard = this.tool ? 0 : this.ik * (m.clip ? 1 - smooth(u, 0, 0.2) + smooth(u, 0.77, 1) : 1);
+    this.armR.rotation.set(
+      c[CH.rx] + c[CH.re] + Math.PI - c[CH.b] - c[CH.sx],
+      (this.stance.twist ?? 0) * guard,
+      (this.stance.cant ?? 0) * guard,
+      "XZY",
+    );
     if (this.ik > 0.02) this.reachGrip(this.ik);
 
     this.dress(m, run);
@@ -644,8 +663,19 @@ export class Hero {
     }
     v1.set(0, this.weapon.grip2!, 0).applyMatrix4(m1).sub(b.shoulderL.position);
     const up = d.upper;
-    const lo = d.fore + 0.045;
-    const dist = clamp(v1.length(), 0.12, (up + lo) * 0.995);
+    // O centro da palma fica à frente do punho. Mesma distância usada
+    // pelo encaixe da arma, incluindo esse desvio no cálculo do cotovelo.
+    const fore = d.fore - this.armL.position.y;
+    const lo = Math.hypot(fore, this.armL.position.z);
+    const reach = (up + lo) * 0.995;
+    const distance = v1.length();
+    const dist = clamp(distance, 0.12, reach);
+    // Uma estocada longa pode afastar o cabo do corpo inteiro. A mão
+    // de apoio se abre e volta à postura até que possa pegá-lo de novo.
+    const release = smooth(Math.abs(distance - dist), 0, 0.21);
+    if (!this.net) b.fingersL.rotation.z *= 1 - 0.7 * release;
+    weight *= 1 - release;
+    if (!weight) return;
     v1.normalize();
     const bend = Math.PI - Math.acos(clamp((up * up + lo * lo - dist * dist) / (2 * up * lo), -1, 1));
     // Braço em repouso com esse cotovelo, e o plano em que ele dobra.
@@ -653,13 +683,13 @@ export class Hero {
     v3.set(0, v2.z, -v2.y).multiplyScalar(-1);
     if (v3.z > 0) v3.negate();
     m1.makeBasis(v4.crossVectors(v2, v3), v2, v3);
-    const pole = new THREE.Vector3(0.75, -0.8, -0.25);
+    const pole = v4.set(0.75, -0.8, -0.25);
     pole.addScaledVector(v1, -pole.dot(v1)).normalize();
-    m2.makeBasis(new THREE.Vector3().crossVectors(v1, pole), v1, pole);
+    m2.makeBasis(v2.crossVectors(v1, pole), v1, pole);
     q1.setFromRotationMatrix(m2.multiply(m1.transpose()));
     b.shoulderL.quaternion.slerp(q1, weight);
-    b.elbowL.rotation.x += (-bend - b.elbowL.rotation.x) * weight;
-    b.fingersL.rotation.z = -1.55;
+    b.elbowL.rotation.x += (Math.atan2(this.armL.position.z, fore) - bend - b.elbowL.rotation.x) * weight;
+    b.fingersL.rotation.z += (-1.55 - b.fingersL.rotation.z) * weight;
   }
 
   /** Capa, cabelo, cauda, asas e pálpebras: seguem o corpo com atraso. */
@@ -724,13 +754,20 @@ export class Hero {
   private offhand(m: HeroMotion) {
     const b = this.bones;
     const c = this.cur;
-    if (this.shield) {
+    if (this.shield || this.net) {
       m1.identity();
       for (const o of [b.shoulderL, b.elbowL, b.wristL]) {
         o.updateMatrix();
         m1.multiply(o.matrix);
       }
       v1.set(0, -0.048, 0.004).applyMatrix4(m1);
+    }
+    if (this.net) {
+      // Os pesos pendem da mão mesmo com o tridente erguido.
+      this.net.position.copy(v1);
+      this.net.rotation.set(-c[CH.sx] - 0.14, 0, 0.22);
+    }
+    if (this.shield) {
       const front = smooth(c[CH.lx] + c[CH.le] * 0.35, 0.35, 1.25);
       const yaw = 0.76 * (1 - front) + 0.16;
       this.shield.rotation.set(-0.1 - c[CH.sx] * 0.42, yaw, 0);

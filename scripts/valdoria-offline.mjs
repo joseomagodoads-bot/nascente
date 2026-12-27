@@ -51,7 +51,7 @@ for (let start = 0; start < bosses.length; start += 9) {
     prelude += "<script>" + source + "</script>";
   }
 }
-const check = split
+let check = split
   ? `
 if (globalThis.nascenteBosses?.length !== ${bosses.length}) {
   document.body.innerHTML = '<main style="padding:8vw;color:#efe2c0;background:#07131f;min-height:100vh;font:18px/1.5 system-ui"><h1>Nascente</h1><p>Faltam os arquivos dos chefes. Extraia o ZIP completo e mantenha a pasta offline ao lado de Nascente.html.</p><a style="color:#f6c475" href="https://github.com/joseomagodoads-bot/nascente/archive/refs/heads/main.zip">Baixar o jogo completo</a></main>';
@@ -79,7 +79,21 @@ if (process.argv.includes("--compact")) {
   if (!cursor) throw new Error("No embedded HD models found");
   js = parts.join("") + js.slice(cursor);
   const { packCast } = await import("./pack-cast.mjs");
-  js = packCast(js);
+  const cast = [];
+  js = packCast(js, split ? cast : undefined);
+  for (const [index, data] of cast.entries()) {
+    const file = "offline/elenco-" + (index + 1) + ".js";
+    await writeFile(path(file), `globalThis.nascenteCast ??= [];\nglobalThis.nascenteCast[${index}] = "${data}";\n`);
+    prelude += '<script src="' + file + '"></script>';
+  }
+  if (split) {
+    const lengths = JSON.stringify(cast.map((data) => data.length));
+    check += `
+if (!${lengths}.every((size, i) => globalThis.nascenteCast?.[i]?.length === size)) {
+  document.body.innerHTML = '<main style="padding:8vw;color:#efe2c0;background:#07131f;min-height:100vh;font:18px/1.5 system-ui"><h1>Nascente</h1><p>Faltam os arquivos do elenco. Mantenha a pasta offline completa junto de Nascente.html.</p></main>';
+  throw Error("Missing offline character data");
+}`;
+  }
 }
 const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">

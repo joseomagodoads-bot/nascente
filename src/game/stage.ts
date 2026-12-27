@@ -1,11 +1,49 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { domsOf, type Dom } from "@/game/classes";
-import { classById } from "@/game/classes";
+import { classById, domsOf, type Dom } from "@/game/classes";
 import type { Soul } from "@/game/content";
 import { prepareHD, presetNumber } from "./hd-model";
 import { Hero } from "@/game/hero";
 import { Vfx } from "@/game/vfx";
+
+const point = new THREE.Vector3();
+const eye = new THREE.Vector3();
+
+// Guardar os vértices extremos de cada junta só na troca de modelo. Medir
+// esses pontos já articulados custa bem menos que varrer a pele a cada giro.
+function outline(mesh: THREE.Mesh) {
+  const { position, skinIndex } = mesh.geometry.attributes;
+  // O chicote tem poucos pontos e muda de forma a cada quadro.
+  if (!skinIndex && !mesh.frustumCulled)
+    return { mesh, indices: Array.from({ length: position.count }, (_, i) => i) };
+  const indices: number[] = [];
+  const limits: number[] = [];
+  function record(j: number, value: number, i: number) {
+    if (value < (limits[j] ?? Infinity)) {
+      limits[j] = value;
+      indices[j] = i;
+    }
+    if (value > (limits[j + 1] ?? -Infinity)) {
+      limits[j + 1] = value;
+      indices[j + 1] = i;
+    }
+  }
+  for (let i = 0; i < position.count; i++) {
+    const offset = skinIndex ? 6 * skinIndex.getX(i) : 0;
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    record(offset, x, i);
+    record(offset + 2, y, i);
+    record(offset + 4, z, i);
+    if (!skinIndex) {
+      // Diagonais para as quinas de livros, martelos e escudos.
+      record(6, x + y + z, i);
+      record(8, x + y - z, i);
+      record(10, x - y + z, i);
+      record(12, x - y - z, i);
+    }
+  }
+  return { mesh, indices: indices.filter(Number.isInteger) };
+}
 
 /** Palco da tela de nascimento: o herói de perto, girando no dedo e mostrando os dons. */
 export class Stage {
@@ -25,8 +63,7 @@ export class Stage {
   private queue: Dom[] = [];
   private zoom = 0;
   private near = 0;
-  private modelTop = 0;
-  private readonly bounds = new THREE.Box3();
+  private outlines: ReturnType<typeof outline>[] = [];
   private readonly rigidParts: THREE.Mesh[] = [];
   private z = 0;
   private y = 0;
@@ -106,15 +143,26 @@ export class Stage {
     const h = this.canvas.clientHeight || 1;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
+    this.camera.position.z = 0;
     this.camera.updateProjectionMatrix();
   }
 
   set(soul: Soul, detail?: (state: "loading"|"ready"|"base"|"failed") => void) {
     const same = this.soul && this.soul.race === soul.race && this.soul.cls === soul.cls && JSON.stringify(this.soul.look) === JSON.stringify(soul.look);
-    if (same && this.hero) return;
+    if (same && this.hero) {
+      this.soul = soul;
+      return;
+    }
+    if (this.soul?.cls !== soul.cls || this.soul.race !== soul.race) {
+      // A guarda lateral da duelista já aponta o florete à direita.
+      this.yaw = soul.cls === "duelista" ? -0.04 : 0.19;
+      this.grab = null;
+    }
     this.cancel?.();
+    this.vfx.clearPreview();
     this.hero?.dispose();
     this.hero = null;
+    this.outlines = [];
     this.rigidParts.length = 0;
     this.soul = soul;
     this.show = null;
@@ -133,17 +181,9 @@ export class Stage {
     next.group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.receiveShadow = true;
-      if (o === next.mesh || !o.frustumCulled) return;
-      o.geometry.computeBoundingBox();
-      this.rigidParts.push(o);
+      this.outlines.push(outline(o));
+      if (o.frustumCulled) this.rigidParts.push(o);
     });
-    this.modelTop = next.mesh.geometry.boundingBox!.max.y * next.height;
-    for (const child of next.mesh.children) {
-      if (child instanceof THREE.SkinnedMesh && child.name === "Insígnias") {
-        child.geometry.computeBoundingBox();
-        this.modelTop = Math.max(this.modelTop, child.geometry.boundingBox!.max.y * next.height);
-      }
-    }
     this.zoom = this.near;
     this.camera.position.z = 0;
     this.scene.add(next.group);
@@ -155,6 +195,7 @@ export class Stage {
 
   /** De perto para rosto e cabelo; de longe para o resto. */
   face(on: boolean) {
+    if (on && !this.near) this.vfx.clearPreview();
     this.near = on ? 1 : 0;
     // A arma na mão taparia o rosto.
     this.hero?.hold(on ? this.empty : null);
@@ -237,32 +278,50 @@ export class Stage {
     this.vfx.update(dt);
 
     this.zoom += (this.near - this.zoom) * (1 - Math.exp(-dt * 7));
-    const tall = hero.height;
-    const aspect = this.camera.aspect;
-    const d = hero.dims;
-    const eye = (d.thigh + d.shin + d.sole + d.headY + 0.1 * d.headR) * tall;
-    // Um chifre ou a ponta de um cajado não deve sair da tela ao girar.
-    // Medir as caixas das peças rígidas evita percorrer a pele animada a cada quadro.
-    let high = Math.max(eye + 0.2 * tall, this.modelTop);
-    if (!this.show && !this.near) {
-      for (const part of this.rigidParts) {
-        if (!part.visible || !part.geometry.boundingBox) continue;
-        part.updateWorldMatrix(true, false);
-        this.bounds.copy(part.geometry.boundingBox).applyMatrix4(part.matrixWorld);
-        high = Math.max(high, this.bounds.max.y + Math.max(0, this.bounds.max.z) * 0.14);
+    this.frame(hero, dt);
+  }
+
+  private frame(hero: Hero, dt: number) {
+    hero.group.updateMatrixWorld(true);
+    const { aspect, fov } = this.camera;
+    const fy = 1 / (Math.tan(THREE.MathUtils.degToRad(fov / 2)) * 0.86);
+    const fx = fy / aspect;
+    const tilt = 0.055, c = Math.cos(tilt), s = Math.sin(tilt);
+    const p = point;
+    eye.setFromMatrixPosition(hero.bones.lids.matrixWorld);
+    const head = hero.height * hero.dims.headR;
+    const faceX = eye.x, faceY = c * eye.y - s * eye.z - head * 0.025;
+    let portrait = s * eye.y + c * eye.z + head * 0.98;
+    let right = -Infinity, left = -Infinity, top = -Infinity, bottom = -Infinity;
+    for (const { mesh, indices } of this.outlines) {
+      if (!mesh.visible) continue;
+      for (const i of indices) {
+        mesh.getVertexPosition(i, p).applyMatrix4(mesh.matrixWorld);
+        const y = c * p.y - s * p.z;
+        const z = s * p.y + c * p.z;
+        // Os quatro planos laterais da câmera levam em conta a profundidade
+        // da arma. Uma ponta na direção do observador ocupa mais espaço.
+        right = Math.max(right, z + p.x * fx);
+        left = Math.max(left, z - p.x * fx);
+        top = Math.max(top, z + y * fy);
+        bottom = Math.max(bottom, z - y * fy);
+        if (mesh === hero.mesh && hero.mesh.skeleton.bones[mesh.geometry.attributes.skinIndex.getX(i)] === hero.bones.head) {
+          // No retrato, incluir chifres, orelhas e focinho. Cabelos compridos
+          // abaixo do ombro não devem afastar a câmera do rosto.
+          portrait = Math.max(portrait, z + Math.max(Math.abs(p.x - faceX) * fx, (y - faceY) * fy));
+        }
       }
     }
-    high = Math.min(high, 2.57 * tall);
-    const full = Math.max(2.29, 1.69 / aspect) * high + (this.show ? 0.9 : 0);
-    const portrait = Math.max(0.81, 0.81 / aspect) * d.headR * tall;
-    const dist = full + (portrait - full) * this.zoom;
-    const look = high * 0.54 + (eye - 0.084 * tall - high * 0.54) * this.zoom;
+    const full = Math.max(top + bottom, right + left) * 0.5;
+    const x = THREE.MathUtils.clamp(hero.group.position.x, (right - full) / fx, (full - left) / fx);
+    const y = (top - bottom) * 0.5 / fy;
+    const targetX = THREE.MathUtils.lerp(x, faceX, this.zoom);
+    const targetY = THREE.MathUtils.lerp(y, faceY, this.zoom);
+    const dist = THREE.MathUtils.lerp(full + (this.show ? 0.6 : 0), portrait, this.zoom);
     const cam = this.camera.position;
-    const k = 1 - Math.exp(-dt * 8);
-    cam.x = 0;
-    cam.y += (look + 0.25 - cam.y) * (cam.z ? k : 1);
-    cam.z += (dist - cam.z) * (cam.z ? k : 1);
-    this.camera.lookAt(0, cam.y - 0.25 * (1 - this.zoom * 0.6), 0);
+    const k = cam.z && !this.grab ? 1 - Math.exp(-dt * (this.show ? 6 : 12)) : 1;
+    cam.lerp(p.set(targetX, c * targetY + s * dist, c * dist - s * targetY), k);
+    this.camera.rotation.x = -tilt;
   }
 
   dispose() {
@@ -277,6 +336,7 @@ export class Stage {
     this.vfx.dispose();
     this.hero?.dispose();
     this.rigidParts.length = 0;
+    this.outlines = [];
     this.floor.geometry.dispose();
     this.floor.material.dispose();
     this.scene.traverse(o => { if (o instanceof THREE.DirectionalLight) o.shadow.dispose(); });

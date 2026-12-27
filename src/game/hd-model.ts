@@ -3,7 +3,8 @@ import { gunzipSync } from "three/addons/libs/fflate.module.js";
 
 import { ROSTER } from "./roster";
 import { classMesh as presetNumber, fitBody, pigments } from "./hd-fit";
-import type { Soulful } from "./hero-body";
+import { dimsOf, type Soulful } from "./hero-body";
+import { prepareFinish, finishVertex } from "./hd-armor";
 
 const models: Record<string, string> =
   typeof window === "undefined"
@@ -303,7 +304,9 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
     material.color.set(0x282333);
     material.emissive.set(spectral).multiplyScalar(0.28);
   }
+  const finish = prepareFinish(material, soul && dimsOf(soul));
   material.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, finish);
     sh.uniforms.hdFlash = base.tint.flash;
     sh.uniforms.hdSkin = { value: colors.skin };
     sh.uniforms.hdHair = { value: colors.hair };
@@ -313,14 +316,15 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
     sh.vertexShader = sh.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec3 hdSurface; varying vec3 vFinish; varying vec3 vHDPos;",
+        "#include <common>\nattribute vec3 hdSurface; varying vec4 vArmor; uniform vec4 hdHelm, hdBreast, hdGreaves, hdBoots; uniform vec3 hdFit; varying vec3 vFinish; varying vec3 vHDPos;",
       )
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinish = hdSurface; vHDPos = position;");
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFinish = hdSurface; vHDPos = position;" + finishVertex);
     sh.fragmentShader = sh.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
         varying vec3 vFinish;
+        varying vec4 vArmor;
         varying vec3 vHDPos;
         uniform vec3 hdFlash;
         uniform float hdFade;
@@ -352,6 +356,10 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
         float targetLight = dot(hdPigment.rgb,vec3(.2126,.7152,.0722));
         vec3 painted = hdPigment.rgb * hdLuma / (.17 + .54*targetLight);
         diffuseColor.rgb=mix(diffuseColor.rgb,painted,tintStrength);
+        float forged = smoothstep(.08,.96,vArmor.a);
+        // A luminância local mantém o relevo de cada rebite e bordado.
+        vec3 enamel = vArmor.rgb/max(.01,vArmor.a) * (.075 + 1.34*hdLuma);
+        diffuseColor.rgb = mix(diffuseColor.rgb,enamel,forged*.71);
         // O relevo acompanha a malha em repouso. O filtro reduz o ruído em distância.
         vec2 plane=vec2(vHDPos.x+.35*vHDPos.z,vHDPos.y-.29*vHDPos.z);
         float hdScale=max(length(dFdx(vHDPos)),length(dFdy(vHDPos)));
@@ -370,9 +378,9 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
       )
       .replace(
         "#include <roughnessmap_fragment>",
-        "float roughnessFactor=clamp(vFinish.x + .075*(.5-hdLuma) + .085*hdMicro,.17,.94);",
+        "float roughnessFactor=clamp(vFinish.x + .075*(.5-hdLuma) + .085*hdMicro,.17,.94); roughnessFactor=mix(roughnessFactor,.39,forged*.8);",
       )
-      .replace("#include <metalnessmap_fragment>", "float metalnessFactor=vFinish.y;")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor=vFinish.y; metalnessFactor=mix(metalnessFactor,.58,forged);")
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>

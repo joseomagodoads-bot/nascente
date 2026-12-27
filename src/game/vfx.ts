@@ -374,8 +374,24 @@ export class Vfx {
     if (ownLight) scene.add(this.light);
   }
 
+  /** Uma nova escolha no palco encerra inclusive os vultos do herói anterior. */
+  clearPreview() {
+    for (const l of this.live) {
+      l.mesh.removeFromParent();
+      l.end?.();
+    }
+    this.live.length = 0;
+    this.bursts.clear();
+    this.light.intensity = 0;
+    for (const g of this.ghosts) {
+      g.mat.dispose();
+      g.mesh.skeleton.dispose();
+    }
+    this.ghosts.length = 0;
+  }
+
   dispose() {
-    for (const l of this.live) l.mesh.removeFromParent();
+    this.clearPreview();
     for (const m of this.pool) m.material.dispose();
     for (const g of this.shapes.values()) g.dispose();
     for (const s of this.shots) {
@@ -383,15 +399,10 @@ export class Vfx {
       s.glow.material.dispose();
     }
     for (const s of this.solids) s.mat.dispose();
-    for (const g of this.ghosts) {
-      g.mat.dispose();
-      g.mesh.skeleton.dispose();
-    }
     this.spikesGeo?.dispose();
     this.tex.dispose();
     this.bursts.dispose();
     this.light.removeFromParent();
-    this.live = [];
   }
 
   /** Um efeito de cada família em cena, para o ensaio da abertura. */

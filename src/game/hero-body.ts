@@ -170,7 +170,6 @@ function sculptParts(s: Soulful, d: Dims, rest: Record<BoneId, Vec3>, regaliaOnl
     if (race.wings !== "none") wings(c);
     extras(c);
   } else {
-    if (race.tail === "bird") tail(c);
     if (cls.id === "guerreiro") wings(c);
     if (cls.outfit.extra === "sheath" || (cls.id === "bardo" && cls.outfit.extra === "scrolls")) extras(c);
   }
