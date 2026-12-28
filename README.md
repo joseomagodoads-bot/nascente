@@ -6,6 +6,14 @@ In **new worlds**, follow the sky rays north from the campfire. The arch is 35 b
 
 The developer test edition has its own save with flight, five wing colors, dynamic wind, diving and an upper atmosphere. The regular campaign, offline HTML and standard installer leave this character disabled. Host developer builds privately. The public source allows independent local builds.
 
+## Mundo Invertido · the Upside Down
+
+- **Way in.** Fall through the Golden Threshold, below the last cave layer. You arrive at the dead campfire of the same Valdória, a very long time later.
+- **Ruins.** The terrain matches your world. The village, the landmarks and your own builds stand half broken, and the living Valdória hangs upside down in the sky. The original world is untouched, and nothing can be built or gathered down there.
+- **The fake player.** A notice says that someone joined the game. From afar it is a person walking among the houses. Up close it is a body that the Titereiro moves with strings. Roll when the warning shows, or die. The next puppet wears the look of the hero it killed. Sometimes it simply vanishes.
+- **Fio do Titereiro.** Beating the Titereiro grants a thread, up to three. Each one prevents a death in either world, except the one in the puppet scene.
+- **Way out.** Stand still by the campfire and choose **Reacender a fogueira** (V on a computer). Falling through the threshold again or dying also brings you back. Death takes no items.
+
 ## V2.4 · Three seals and ten lairs
 
 Ask Elsa in the castle, Ivo at the bastion and Sira at the sanctuary for clues. Follow the architecture to each hidden room. Press **V** or tap **Examinar relicário**. Each seal grants supplies once per world. All three grant four solar lanterns.
@@ -46,7 +54,7 @@ At the camp workbench, use two stone and two wood to make a stone pickaxe. Mine 
 
 Craft a furnace with eight stone and one wood, place it on open ground and use **Fabricar → Fundir** nearby. Collect completed batches before moving it. Plant wheat on tilled soil near water for the shortest growing time. The furnace and crops keep time while the game is closed.
 
-The last cave layer opens onto a golden reflection of the landscape. There is no floor under the openings. Falling through kills the hero.
+The last cave layer opens onto a golden reflection of the landscape. There is no floor under the openings. Falling through leads to the Upside Down.
 
 ## Character creation · 30 classes and 20 races
 

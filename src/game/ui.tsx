@@ -159,6 +159,8 @@ export function NascenteApp() {
     };
   }, [phase]);
 
+  const [trip, setTrip] = useState({ n: 0, inward: false });
+
   function enter(save: Save) {
     saveRef.current = save;
     setPhase("world");
@@ -182,7 +184,7 @@ export function NascenteApp() {
 
   function born(soul: Soul) {
     if (same && existing) {
-      activate({ ...existing, soul, level: 1, xp: 0, hp: 9999, x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z, yaw: 0, cam: 0 }, true);
+      activate({ ...existing, soul, level: 1, xp: 0, hp: 9999, x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z, yaw: 0, cam: 0, under: undefined }, true);
       return;
     }
     const n = parseSeed(seed);
@@ -226,7 +228,9 @@ export function NascenteApp() {
           onBack={() => setPhase("gate")}
         />
       ) : (
-        <World save={saveRef.current!} onWorlds={() => {
+        <World key={trip.n} save={saveRef.current!} arrival={trip.n ? trip.inward ? "down" : "up" : null}
+          onCross={(inward) => setTrip((t) => ({ n: t.n + 1, inward }))} onWorlds={() => {
+          setTrip({ n: 0, inward: false });
           setShelf(worldShelf());
           setSeed(randomSeed());
           setError("");
@@ -237,7 +241,57 @@ export function NascenteApp() {
   );
 }
 
-function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
+type Arrival = "down" | "up" | null;
+
+/** O falso bate-papo, o aviso da cena e a fogueira apagada. */
+function UnderHud({ under, dead, desk, onRelight }: { under: NonNullable<HudSnap["under"]>; dead: boolean; desk: boolean; onRelight: () => void }) {
+  return (
+    <>
+      <ul className="nv-feed" aria-live="polite">
+        {under.feed.map(({ id, text, kind }) => <li key={id} data-kind={kind}>{text}</li>)}
+      </ul>
+      {!dead && under.omen && (
+        <div key={under.omen} role="alert" className="nv-omen" data-omen={under.omen}>
+          {under.omen === "olhe" ? "Isso não é um jogador." : <>Role!{desk && <Key>Shift</Key>}</>}
+        </div>
+      )}
+      {!dead && under.near && !under.omen && (
+        <button type="button" onClick={onRelight}
+          className="absolute bottom-60 left-1/2 z-20 flex h-12 -translate-x-1/2 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold whitespace-nowrap text-bg sm:bottom-40">
+          <Flame className="size-5" />
+          Reacender a fogueira
+          {desk && <Key>V</Key>}
+        </button>
+      )}
+      {!dead && under.fire > 0 && (
+        <div className="nv-dig">
+          <strong>Reacendendo a fogueira</strong>
+          <span>Fique parado para voltar</span>
+          <progress aria-label="Fogueira" max={1} value={under.fire} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A tela fecha num mundo e abre no outro. */
+function Crossing({ leaving, down, ready }: { leaving: boolean; down: boolean; ready: boolean }) {
+  return (
+    <div className="nv-crossing" data-step={leaving ? "fecha" : ready ? "abre" : "espera"}>
+      <p>{down ? "O mundo vira do avesso" : "A fogueira chama você de volta"}</p>
+    </div>
+  );
+}
+
+function World({ save, arrival, onCross, onWorlds }: {
+  save: Save;
+  /** Chegou agora do outro mundo: a tela abre do escuro em que a travessia terminou. */
+  arrival: Arrival;
+  onCross: (inward: boolean) => void;
+  onWorlds: () => void;
+}) {
+  const crossRef = useRef(onCross);
+  crossRef.current = onCross;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<HTMLCanvasElement>(null);
@@ -300,6 +354,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
         live = engine;
         engineRef.current = engine;
         engine.onCraft = () => openPanel("fabricar");
+        engine.onCross = (inward) => crossRef.current(inward);
         engine.mouseControls = deskRef.current;
         engine.onMouse = (on, asked) => {
           setHeld(on);
@@ -337,6 +392,10 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       const bag = panel === "mochila" || panel === "fabricar";
       // Na água o C afunda, não abre a bancada.
       if (e.code === "KeyC" && engineRef.current?.swimming) return;
+      if (e.code === "KeyV" && panel === "none" && engineRef.current?.below) {
+        engineRef.current.relight();
+        return;
+      }
       const want = e.code === "Escape" ? (panel === "none" ? "menu" : panel) : PANEL_KEYS[e.code];
       if (!want) return;
       if (want === "visit" && panel !== "visit" && (panel !== "none" || !engineRef.current?.nearby())) return;
@@ -381,7 +440,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
 
   const doms = domsOf(save.soul.cls, save.soul.dom);
   const biome = BIOMES.find((b) => b.id === hud?.biomeId);
-  const vignette =
+  const vignette = hud?.under ? "vignette-under" :
     hud?.biomeId === "trevas"
       ? "vignette-trevas"
       : hud?.biomeId === "sagrado"
@@ -400,7 +459,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
 
   return (
     <div className="game-lock nv-run absolute inset-0" data-mode={hud?.build ? "build" : "fight"} data-device={desk ? "desk" : "touch"}>
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none" />
+      <canvas ref={canvasRef} className={`absolute inset-0 h-full w-full touch-none ${hud?.turning ? "nv-turning" : ""}`} />
       <div ref={floatRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
       <div className={`pointer-events-none absolute inset-0 ${vignette} ${hud && hud.hurt > 0 ? "hurt-flash" : ""}`} />
 
@@ -706,12 +765,17 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       {hud?.dead && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-bg/70 px-6">
           <div className="max-w-sm text-center">
-            <p className="font-display text-3xl text-fg">Caiu</p>
+            <p className="font-display text-3xl text-fg">{hud.under ? "Puf." : "Caiu"}</p>
             <p className="mt-2 text-sm leading-relaxed text-muted">{hud.deadText}</p>
-            <p className="mt-3 text-xs text-accent">O sangue dessa cria subiu. Ela pode voltar mais alta.</p>
+            <p className="mt-3 text-xs text-accent">{hud.under ? "Você acorda na fogueira, com tudo o que levava." : "O sangue dessa cria subiu. Ela pode voltar mais alta."}</p>
           </div>
         </div>
       )}
+
+      {hud?.under && !hud.turning && panel === "none" && !sheet && !birth && (
+        <UnderHud under={hud.under} dead={hud.dead} desk={desk} onRelight={() => engineRef.current?.relight()} />
+      )}
+      {(hud?.turning || arrival) && <Crossing leaving={!!hud?.turning} down={hud?.turning ? hud.inward : arrival === "down"} ready={!!hud} />}
 
       {panel === "menu" && (
         <Menu
@@ -1190,6 +1254,13 @@ function Menu({
             <p>O Arco do Vento fica 35 blocos ao norte da fogueira, na altura Y 105. Siga as arraias celestes até as outras ilhas.</p>
           </div>
         </>}
+        {isDeveloper(save.soul) && engine && !hud?.hunt && <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold text-fg">Teste do Mundo Invertido</h3>
+          <button type="button" className="nv-line" onClick={() => { onClose(); engine.testUnder("atravessar"); }}>
+            {hud?.under ? "Voltar ao mundo vivo" : "Ir ao Mundo Invertido"}
+          </button>
+          {hud?.under && <button type="button" className="nv-line" onClick={() => { onClose(); engine.testUnder("fantoche"); }}>Chamar o fantoche agora</button>}
+        </section>}
         {hud?.build && engine && <section className="nv-building-options">
           <h3>Construção</h3>
           <button type="button" className="nv-line" onClick={() => { onClose(); engine.toggleBuildView(); }}>

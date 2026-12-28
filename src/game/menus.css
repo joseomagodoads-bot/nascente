@@ -344,3 +344,25 @@
 .nv-wing-help {font-size:.9rem;line-height:1.4;display:grid;gap:.5rem;color:var(--color-fg)}
 .nv-wing-help p:last-child {color:#8cdacc}
 .nv-flight-readout {font-variant-numeric:tabular-nums}
+
+/* Mundo Invertido */
+.vignette-under {background:radial-gradient(ellipse at center,transparent 42%,#0d090cb8 100%)}
+.nv-feed {position:absolute;left:max(.75rem,env(safe-area-inset-left));top:20.5rem;z-index:15;display:grid;gap:3px;justify-items:start;pointer-events:none;max-width:min(19rem,64vw);font-size:.85rem;line-height:1.3}
+.nv-feed li {padding:3px 9px;border-radius:4px;background:#0a0809b8;color:#f3e3a0;animation:nv-line-in .18s ease-out}
+.nv-feed [data-kind=dica] {color:#d9d2cc}
+.nv-omen {position:absolute;top:56%;left:50%;z-index:25;transform:translateX(-50%);width:max-content;max-width:90vw;display:flex;align-items:center;gap:.6rem;pointer-events:none;font-family:var(--font-display);font-size:clamp(1.5rem,6vw,2.6rem);text-align:center;color:#f7ece8;text-shadow:0 0 14px #000,0 2px 3px #000}
+.nv-omen[data-omen=role] {color:#ff6a56;font-size:clamp(2.4rem,11vw,4.6rem);animation:nv-omen .22s ease-out}
+.nv-turning {animation:nv-turn 1.7s cubic-bezier(.6,0,.9,.5) forwards}
+.nv-crossing {position:absolute;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:#080608;color:#e8ddd6;font-family:var(--font-display);font-size:clamp(1.2rem,4.5vw,1.9rem);text-align:center;padding:1.5rem}
+.nv-crossing[data-step=fecha] {animation:nv-close 1.5s ease-in both}
+.nv-crossing[data-step=abre] {pointer-events:none;animation:nv-close 1.6s ease-in .5s reverse both}
+@keyframes nv-line-in {from {opacity:0;transform:translateX(-10px)}}
+@keyframes nv-omen {from {opacity:0;transform:translateX(-50%) scale(1.5)}}
+@keyframes nv-turn {to {transform:rotate(180deg) scale(1.35)}}
+@keyframes nv-close {from {opacity:0;visibility:hidden} to {opacity:1;visibility:visible}}
+@media(orientation:landscape) and (max-height:480px) {
+  .nv-feed {top:9.5rem;font-size:.78rem}
+}
+@media(prefers-reduced-motion:reduce) {
+  .nv-turning {animation:none}
+}

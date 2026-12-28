@@ -56,6 +56,14 @@ export const AIR: Record<BiomeId, Air> = {
   },
 };
 
+/** O ar do Mundo Invertido, igual em todo bioma: cinza que sobe e nenhuma hora do dia. */
+export const UNDER_AIR: Air = {
+  fog: 0x4d464c, zenith: 0x1c1820, near: 3, far: 104, sun: 0xc4b2b0, sunPower: 2.5,
+  hemiSky: 0xa89eac, hemiGround: 0x5e524e, hemiPower: 2.3, cover: 0.62, mote: 0xcfc6c0, drift: [0.06, 0.42, 0.03], moteSize: 0.055, moteAlpha: 0.75,
+};
+/** Sol parado no meio da manhã: sombra comprida o bastante para se ver, sem poente. */
+const UNDER_HOUR = 9.4;
+
 export type SkyUniforms = {
   uTime: { value: number };
   uSunDir: { value: THREE.Vector3 };
@@ -139,6 +147,8 @@ export class Atmosphere {
   };
   /** Hora do dia, 0 a 24. */
   hour = DAWN;
+  /** Mundo Invertido: o relógio não anda e o bioma não muda o ar. */
+  gloom = false;
   /** Dias já passados. A lua dá a volta em 8. */
   day = 0;
   private readonly hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
@@ -292,7 +302,8 @@ export class Atmosphere {
 
   /** Mistura para o ar do bioma. `snap` pula a transição (nascer, renascer). */
   update(dt: number, t: number, id: BiomeId, camera: THREE.Vector3, x: number, y: number, z: number, snap = false, depth = 0, sight = 1e3, sunk = false) {
-    const air = AIR[id];
+    if (this.gloom) id = "pantano";
+    const air = this.gloom ? UNDER_AIR : AIR[id];
     const k = snap || !this.started ? 1 : 1 - Math.exp(-dt * 0.8);
     this.started = true;
     const mix = (c: THREE.Color, hex: number) => c.lerp(this.tmp.set(hex), k);
@@ -313,9 +324,12 @@ export class Atmosphere {
     sky.uCover.value += (air.cover - sky.uCover.value) * k;
     sky.uTime.value = t;
 
-    const clock = advanceSky(this.day, this.hour, dt);
-    this.day = clock.day;
-    this.hour = clock.hour;
+    if (this.gloom) this.hour = UNDER_HOUR;
+    else {
+      const clock = advanceSky(this.day, this.hour, dt);
+      this.day = clock.day;
+      this.hour = clock.hour;
+    }
     const phase = moonIndex(this.day, this.hour) / 8;
     const full = moonlight(this.day, this.hour);
     sky.uFirmament.value.x += ((id === "trevas" ? 1 : 0) - sky.uFirmament.value.x) * k;

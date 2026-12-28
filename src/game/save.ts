@@ -7,6 +7,7 @@ import type { Portal } from "@/game/portals";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION, rekey } from "@/game/world";
 import { readHomestead, type Crop, type Burn } from "@/game/homestead";
 import { readDrops, type GroundDrop } from "@/game/ground-drops";
+import { readUnder, type Under } from "@/game/under";
 import { RELIQUARIES } from "@/game/structures";
 import { BLOCKS, blockIndex, mendSoul, type BlockId, type Soul } from "@/game/content";
 
@@ -44,6 +45,8 @@ export type Save = {
   /** Apenas mapas novos geram as ilhas. Uma obra alta antiga não deve ser atravessada. */
   skyIslands?: boolean;
   inFlight?: boolean;
+  /** Mundo Invertido: se está lá e o que já aconteceu. */
+  under?: Under;
   plumage?: number;
   victories?: BiomeId[];
   lessons?: Partial<Record<BiomeId, number>>;
@@ -141,6 +144,7 @@ export function unpackSave(raw: string | null, edits: string | null): Save | nul
     }
     const data = parsed as Save;
     data.groundDrops = readDrops(data.groundDrops);
+    if (data.under !== undefined) data.under = readUnder(data.under);
     if (data.vaults !== undefined) {
       data.vaults = Array.isArray(data.vaults)
         ? [...new Set(data.vaults.filter((id) => typeof id === "string" && Object.hasOwn(RELIQUARIES, id)))]

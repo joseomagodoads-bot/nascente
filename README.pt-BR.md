@@ -6,6 +6,14 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Mundo Invertido
+
+- **Entrada.** Caia pelo vão do Limiar Dourado, abaixo da última camada de cavernas. Você chega à fogueira apagada da mesma Valdória, muito tempo depois.
+- **Ruínas.** O relevo é o do seu mundo. A vila, os pontos do mapa e as suas construções aparecem meio quebrados, e a Valdória viva fica de cabeça para baixo no céu. O mundo original não muda, e nada se constrói nem se colhe lá embaixo.
+- **O falso jogador.** Um aviso diz que alguém entrou na partida. De longe é uma pessoa andando pelas casas. De perto é o corpo que o Titereiro controla por fios. Role quando o aviso aparecer, ou morra. O próximo fantoche usa a aparência de quem ele matou. Às vezes ele apenas some.
+- **Fio do Titereiro.** Vencer o Titereiro rende um fio, até o limite de três. Cada fio evita uma morte em qualquer um dos mundos, menos a da cena do fantoche.
+- **Saída.** Fique parado ao lado da fogueira e escolha **Reacender a fogueira** (V no computador). Cair no vão outra vez ou morrer também traz de volta. A morte não tira itens.
+
 ## Ilhas de Valdória
 
 Nos **mundos novos**, siga as arraias celestes ao norte da fogueira. O centro do arco fica a 35 blocos. As asas no mapa marcam o Arco do Vento (Y 105), o Jardim Suspenso (Y 120) e o Farol da Aurora (Y 129). Aproxime o mapa para ver a altura de cada piso. Na campanha, leve blocos para construir a subida e uma ponte de volta. As ilhas podem ser mineradas e modificadas. Mundos antigos mantêm a geração original para preservar as obras.
@@ -64,7 +72,7 @@ Abra **Blocos** no menu inicial ou acrescente `?materiais=1` ao endereço do jog
 3. **Corte uma árvore.** Compare um tronco fino com um tronco de seção 2 × 2. A altura, a espessura, a dureza e o machado alteram o tempo até a queda. Serre os troncos para obter tábuas.
 4. **Acenda a fornalha.** Na bancada, use oito pedras e uma madeira. Selecione a fornalha na mochila e coloque-a em terreno livre fora da área protegida. Toque ou clique nela de perto e abra **Fundir**, escolha uma receita e recolha o lote quando ficar pronto. Recolha o conteúdo antes de desmontar a fornalha.
 5. **Plante trigo.** Selecione sementes e plante sobre terra ou grama. Sem água, o trigo amadurece em 120 segundos na terra comum e em 60 segundos na terra arada. Com água próxima no plantio, a terra arada leva 36 segundos. Mantenha o dedo ou o botão esquerdo pressionado na base do trigo dourado para receber dois trigos e duas sementes. Asse três trigos com um carvão para obter dois pães. Tanto o cultivo como a fornalha continuam contando o tempo com a partida fechada.
-6. **Explore em segurança.** As 12 camadas de cavernas chegam a Y −224. O Limiar Dourado reflete o relevo e exibe uma floresta ao fundo. O reflexo não tem colisão. Cair pelo vão mata o personagem.
+6. **Explore em segurança.** As 12 camadas de cavernas chegam a Y −224. O Limiar Dourado reflete o relevo e exibe uma floresta ao fundo. O reflexo não tem colisão. Cair pelo vão leva ao Mundo Invertido.
 
 O catálogo tem 20 minérios e oito níveis de ferramentas. Os índices do inventário antigo foram mantidos. O jogo dá três sementes e três blocos de terra arada ao criar um mundo ou abrir pela primeira vez uma mochila anterior a esta versão.
 

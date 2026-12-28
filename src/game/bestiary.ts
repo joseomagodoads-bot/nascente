@@ -368,6 +368,10 @@ for (const biome of regions) {
       {a:"gente", c:d.color, b:d.accent, g:d.accent}, ["corteD"], []);
   }
 }
+/* Só no Mundo Invertido. Não entra em SPAWNS: quem o traz é a cena do fantoche. */
+sp("trevas", "titereiro", "Titereiro", "O corpo é emprestado. Os fios são dele.", "sombra", [210, 15, 4.3, 2.6, 60, 70, 1],
+  { a: "titereiro", c: 0x2b2630, b: 0x4a1e2a, g: 0xe8dcff }, ["corteD", "corteE", "estocada"],
+  [snare("Fio no Tornozelo"), leap("Queda do Teto", 2.3, 1.6), volley("Agulhas", 5, 0.6), flurry("Quatro Mãos")]);
 export const MONSTERS: Record<string, MonsterDef> = Object.fromEntries(list.map((m) => [m.kind, m]));
 export const MONSTER_KINDS: string[] = list.map((m) => m.kind);
 

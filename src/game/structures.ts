@@ -187,6 +187,14 @@ const STYLES: HouseStyle[] = [
   { wall: M.BRICK, beam: M.COBBLE, roof: M.ROOFRED, foot: M.COBBLE },
 ];
 
+export const HUT_R = 7;
+/** Casa solta da vila que só existe no Mundo Invertido. A porta olha para a fogueira. */
+export function ruinedHouse(door: number, rnd: () => number): Blueprint {
+  const b = new Blueprint(HUT_R, -1, 20, M.COBBLE);
+  house(b, 0, 0, 4 + Math.floor(rnd() * 2), 3 + Math.floor(rnd() * 2), rnd() < 0.35 ? 2 : 1, STYLES[Math.floor(rnd() * STYLES.length)], door, rnd);
+  return b;
+}
+
 export const CITY_WALL = 94;
 
 /** Pés de cada relicário, em blocos locais. A interação usa a mesma posição que a planta. */

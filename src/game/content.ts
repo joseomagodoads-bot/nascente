@@ -323,7 +323,15 @@ export type HudTarget = {
   skills: number;
 };
 
+/** Linha do falso bate-papo do Mundo Invertido. */
+export type FeedLine = { id: number; text: string; kind: "entrou" | "saiu" | "dica" };
+
 export type HudSnap = {
+  /** Só existe no Mundo Invertido. `omen` é o aviso da cena; `fire`, quanto a fogueira já pegou. */
+  under: { omen: "" | "olhe" | "role"; feed: FeedLine[]; fire: number; near: boolean } | null;
+  /** Travessia entre os mundos, 0 a 1, e para que lado. */
+  turning: number;
+  inward: boolean;
   flying?: boolean;
   flightStats?: { y: number; speed: number; state: string };
   refuge: boolean;

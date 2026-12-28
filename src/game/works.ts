@@ -196,6 +196,8 @@ export class Works {
 
   step(dt: number, calm: boolean) {
     this.hitch = Math.max(0, this.hitch - dt);
+    // Nas ruínas não há o que colher, e o relógio dos veios do mundo vivo fica quieto.
+    if (this.host.world.ruined) return;
     this.seek -= dt;
     this.tick -= dt;
     if (this.tick <= 0) {
@@ -253,7 +255,7 @@ export class Works {
     const { world, player } = this.host;
     // Grutas ficam embaixo dos veios de fora: conta também a altura.
     const far = (v: Vein) => Math.hypot(v.x - player.x, v.y - player.y, v.z - player.z);
-    this.near = world
+    this.near = world.ruined ? [] : world
       .veinsNear(player.x, player.z, SIGHT, player.y)
       .filter((v) => !this.spentVeins.has(v.id))
       .sort((a, b) => far(a) - far(b))
@@ -761,6 +763,7 @@ export class Works {
     const p = this.host.player;
     const x = Math.floor(p.x);
     const z = Math.floor(p.z);
+    if (this.host.world.ruined) return "A mesma terra, muito tempo depois";
     const place = this.host.world.guard(x, z, p.y);
     if (place) return `${place} · obras bloqueadas`;
     const plot = plotAt(this.gear.plots, x, z);
@@ -915,6 +918,7 @@ export class Works {
   private showPlots() {
     for (const m of this.markers) dropGroup(m);
     this.markers.length = 0;
+    if (this.host.world.ruined) return;
     for (const p of this.gear.plots) {
       const m = makeMarker(p.owner === this.gear.me ? 0xd06a32 : 0x4a6fa8);
       m.position.set(p.x + 0.5, p.y, p.z + 0.5);
@@ -926,6 +930,7 @@ export class Works {
   /* ----------------------------- estações ---------------------------- */
 
   stations(): Station[] {
+    if (this.host.world.ruined) return [];
     return [...this.publicStations, ...this.gear.stations];
   }
 
