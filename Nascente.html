@@ -7,7 +7,7 @@ if (globalThis.nascenteBosses?.length !== 18) {
   document.body.innerHTML = '<main style="padding:8vw;color:#efe2c0;background:#07131f;min-height:100vh;font:18px/1.5 system-ui"><h1>Nascente</h1><p>Faltam os arquivos dos chefes. Extraia o ZIP completo e mantenha a pasta offline ao lado de Nascente.html.</p><a style="color:#f6c475" href="https://github.com/joseomagodoads-bot/nascente/archive/refs/heads/main.zip">Baixar o jogo completo</a></main>';
   throw Error("Missing offline boss data");
 }
-if (![8500000,8500000,8500000,4564232].every((size, i) => globalThis.nascenteCast?.[i]?.length === size)) {
+if (![8500000,8500000,8500000,4488464].every((size, i) => globalThis.nascenteCast?.[i]?.length === size)) {
   document.body.innerHTML = '<main style="padding:8vw;color:#efe2c0;background:#07131f;min-height:100vh;font:18px/1.5 system-ui"><h1>Nascente</h1><p>Faltam os arquivos do elenco. Mantenha a pasta offline completa junto de Nascente.html.</p></main>';
   throw Error("Missing offline character data");
 }
@@ -41,7 +41,7 @@ SOFTWARE.
     delete globalThis.nascenteCast;
     const raw = self.fzstd.decompress(bytes);
     const lengths = [1304080,1322676,1142199,1170776,1254929,1083740,1386366,1065299,1465903,995325,1613619,1077946,984468,1181301,1785482,1239004,1349702,1834625,1129622,1152592,1251027,1244675,1241332,1299991,1526916,1052148,1641983,963698,1059852,1175894,1804267,534388,515295,492536,436572,518716,555060,490973,541994,478776,496578,2162901];
-    let offset = 18672035, index = 0;
+    let offset = 18471765, index = 0;
     const source = new TextDecoder().decode(raw.subarray(0, offset));
     return source.replace(/__VALDORIA_MODEL__/g, () => {
       const start = offset;

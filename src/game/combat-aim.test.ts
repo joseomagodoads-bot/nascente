@@ -358,10 +358,11 @@ test("voo e técnica suprema usam o maior enquadramento sem somar o afastamento"
   });
   camera.aspect=16/9;
   engine.placeCamera(1/60,512,107,565);
-  assert.ok(Math.abs(engine.camFar-8.1)<1e-6);
+  // A lente dos domínios abre 5 blocos, mais que o espaço das asas nas duas orientações.
+  assert.ok(Math.abs(engine.camFar-10.1)<1e-6);
   assert.equal(camera.fov,62);
   camera.aspect=9/16;
   engine.placeCamera(1/60,512,107,565);
-  assert.ok(Math.abs(engine.camFar-9.4)<1e-6);
+  assert.ok(Math.abs(engine.camFar-10.1)<1e-6);
   assert.ok(camera.matrixWorld.elements.every(Number.isFinite));
 });

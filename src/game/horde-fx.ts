@@ -221,7 +221,6 @@ export class HordeFx {
   reset() {
     this.begin();
     this.boss.reset();
-    this.show?.clear();
     this.spikeList.fill(null);
     this.pillarList.fill(null);
     this.spikes.count = this.pillars.count = this.shots.count = this.halos.count = this.marks.count = 0;
@@ -358,7 +357,6 @@ export class HordeFx {
 
   dispose() {
     this.boss.dispose();
-    this.show?.dispose();
     this.bursts.dispose();
     for (const it of [this.marks, this.spikes, this.pillars, this.shots, this.halos, this.wall]) {
       it.removeFromParent();

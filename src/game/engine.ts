@@ -3902,7 +3902,7 @@ export class NascenteEngine {
     const tall = foe ? foe.crown * foe.scale : 0;
     const wingRoom = flight ? (this.camera.aspect < .9 ? 3.5 : 1.15) + .8 * fast : 0;
     const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9)
-      + (p.dead ? 1.2 : this.rival >= 0 ? 1.45 : 0) + Math.max(wingRoom, this.spectacle.lens.want * 3);
+      + (p.dead ? 1.2 : this.rival >= 0 ? 1.45 : 0) + Math.max(wingRoom, this.spectacle.lens.want * 5);
     this.camFar += (far - this.camFar) * ease(3);
     this.camSlope += ((flight ? 0 : this.slopeAhead(x, y, z)) - this.camSlope) * ease(2.2);
 
@@ -3961,7 +3961,7 @@ export class NascenteEngine {
     }
     // Ult gigante: o olhar sobe para mostrar o colosso, sem perder o herói de vista.
     this.awe += (this.spectacle.lens.want - this.awe) * ease(2.6);
-    this.look.y += this.awe * 2.9;
+    this.look.y += this.awe * 3.5;
     if (this.shake > 0) {
       const s = this.prefs.steady ? 0 : this.shake * 0.5;
       this.camera.position.x += Math.sin(this.t * 71) * s * 0.4;
@@ -3971,7 +3971,7 @@ export class NascenteEngine {
     // Um único enquadramento para o impulso e a técnica, sem somar os dois zooms.
     this.punch = Math.max(this.punch * Math.exp(-dt * 7), this.spectacle.takeKick());
     const wind = this.prefs.steady ? 0 : Math.max(fast * 14, orbit * 11);
-    const fov = this.baseFov + this.prefs.fov + Math.max(wind, this.awe * 9)
+    const fov = this.baseFov + this.prefs.fov + Math.max(wind, this.awe * 14)
       + (this.sprinting && !this.prefs.steady ? 5 : 0) - this.punch * 9;
     if (Math.abs(fov - this.camera.fov) > 0.02) {
       this.camera.fov += (fov - this.camera.fov) * ease(5);

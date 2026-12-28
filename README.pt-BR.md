@@ -10,7 +10,7 @@
 
 Nos **mundos novos**, siga as arraias celestes ao norte da fogueira. O centro do arco fica a 35 blocos. As asas no mapa marcam o Arco do Vento (Y 105), o Jardim Suspenso (Y 120) e o Farol da Aurora (Y 129). Aproxime o mapa para ver a altura de cada piso. Na campanha, leve blocos para construir a subida e uma ponte de volta. As ilhas podem ser mineradas e modificadas. Mundos antigos mantêm a geração original para preservar as obras.
 
-A edição de testes do desenvolvedor tem uma partida separada com voo, cinco cores de asas, som de vento, mergulho e passagem pela alta atmosfera. A campanha, o HTML offline e o instalador padrão não oferecem esse personagem. A compilação de testes exige hospedagem privada. O código-fonte público permite criar cópias locais independentes.
+A edição de testes do desenvolvedor tem uma partida separada com voo, cinco cores de asas, som de vento, mergulho e passagem pela alta atmosfera. A campanha, o HTML offline e o instalador padrão não oferecem esse personagem. `npm run offline -- --compact --parts --owner` gera a edição de testes em `privado/`, que o git ignora. A compilação de testes exige hospedagem privada. O código-fonte público permite criar cópias locais independentes.
 
 ## Versão 2.4 · Três selos e dez covis
 

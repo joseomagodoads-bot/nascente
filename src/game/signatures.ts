@@ -1,6 +1,4 @@
 import * as THREE from "three";
-import { RITES } from "@/game/rites/index";
-import { Stage, Wardrobe } from "@/game/rites/stage";
 import { CLASSES, type Act, type ClassId } from "@/game/classes";
 import type { GiantKind } from "@/game/giants";
 import type { Hero } from "@/game/hero";
@@ -73,11 +71,36 @@ function rise(c: Scene, kind: GiantKind, o: { d?: number; size?: number; h?: num
     yaw: c.yaw + (o.face === false ? 0 : Math.PI), flap: o.flap ? Math.sin(t * 7.5) * o.flap : 0,
   }), { dur: o.dur ?? 1.7, d: o.delay, ghost: o.ghost });
 }
+/** Figura que despenca do céu e chega em `t`. */
+function drop(c: Scene, kind: GiantKind, size: number, o: { pitch?: number; hold?: number; spin?: number; off?: number } = {}) {
+  const total = c.t + (o.hold ?? 0.55);
+  c.s.giants.show(kind, c.pal, (_u, t) => {
+    const u = Math.min(1, t / c.t), fall = u ** 3;
+    return { x: c.cx - c.fx * 3 * c.k * (1 - fall), y: c.cy + (o.off ?? 0) * c.k + 13 * c.k * (1 - fall), z: c.cz - c.fz * 3 * c.k * (1 - fall), size: size * c.k * (0.7 + 0.3 * u), yaw: c.yaw, pitch: (o.pitch ?? 0) * (1 - fall * 0.4), roll: (o.spin ?? 0) * (1 - u) };
+  }, { dur: total, ghost: 0.15 });
+  c.s.floor(Floor.Seal, c.cx, c.cy, c.cz, c.r, c.pal, c.t + 0.2);
+  for (let i = 0; i < 3; i++) c.s.halo(c.cx, c.cy + (9 - i * 2.8) * c.k, c.cz, (3.4 - i * 0.7) * c.k, c.pal, c.t * 0.8, i * c.t * 0.22);
+}
+/** Explosão grande com tudo: miolo, elemento e o quadro de impacto. */
+function finale(c: Scene, r = c.r, k = 1.6) {
+  c.s.blast(c.cx, c.cy, c.cz, r, c.pal, { k });
+  c.s.flourish(c.el, c.cx, c.cy, c.cz, r, c.pal, 0.04);
+  c.s.halo(c.cx, c.cy + 0.8, c.cz, r * 1.6, c.pal, 0.6);
+  c.s.halo(c.cx, c.cy + 1.4, c.cz, r * 1.3, c.pal, 0.75, 0.08, 0.25);
+  c.s.impact(V(c.cx, c.cy, c.cz), c.pal);
+}
 /** Riscos de lâmina que se cruzam numa área. */
 function lattice(c: Scene, n: number, r: number, gap: number, h = 1.2) {
   for (let i = 0; i < n; i++) {
     const a = i * 2.4 + c.yaw, off = r * 0.35 * ((i % 3) - 1);
     c.s.swoosh(c.cx + Math.sin(a) * off, c.cy + h, c.cz + Math.cos(a) * off, c.pal, { r: r * 1.6, w: r * 0.16, sweep: 1.7, yaw: a, tilt: (i % 2 ? 1 : -1) * (0.45 + (i % 4) * 0.22), dur: 0.32, d: i * gap, hue: i % 3 ? c.pal.main : c.pal.hot });
+  }
+}
+/** Coroa de lâminas em pé em volta de um ponto. */
+function crown(c: Scene, n: number, r: number, size: number, dur: number, lean = 0.12) {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU, sx = Math.sin(a), cz = Math.cos(a);
+    c.s.blade(c.x + sx * r, c.y, c.z + cz * r, i % 2 ? c.pal.main : c.pal.bright, size * c.k, dur, { d: i * 0.028, dir: V(-sx * lean, -1, -cz * lean) });
   }
 }
 /** Trajeto que sobe em volta de quem conjura e se lança para a frente. */
@@ -89,6 +112,142 @@ function coil(c: Scene, r: number, h: number, reach: number) {
 }
 
 type Cue = (c: Scene) => void;
+/** Cor do chão rachando em volta de quem chama: abre toda invocação grande. */
+function gate(c: Scene, r: number, k = 1.5) {
+  c.cx = c.x; c.cz = c.z;
+  finale(c, r, k);
+  c.s.column(c.x, c.y, c.z, 0.9 * c.k, 13 * c.k, c.pal, 1);
+}
+
+/**
+ * O que cada ult soma ao desenho das próprias mecânicas (`ultimates.ts`), presa
+ * ao golpe da ficha pela posição dele na lista. `land` é a queda do meteoro.
+ */
+const ULTS: Record<string, Record<string, Cue>> = {
+  gueU: {
+    0: (c) => { const p = ahead(c, 3.2); c.s.blade(p.x, c.y, p.z, c.pal.bright, 7 * c.k, 2.2, { fly: 0.12 }); gate(c, c.r * 0.9, 2); crown(c, 10, c.r * c.k, 2.2, 1.9); },
+    "4>0": (c) => { finale(c, c.r, 2.4); crown({ ...c, x: c.cx, z: c.cz }, 14, c.r * 0.8, 3, 1.4, -0.3); },
+  },
+  berU: {
+    1: (c) => {
+      gate(c, c.r * 0.75, 2);
+      for (let i = 0; i < 4; i++) c.s.halo(c.x, c.y + 0.5 + i * 0.35, c.z, c.r * (0.8 + i * 0.3), c.pal, 0.6, i * 0.09, i * 0.1);
+      for (let i = -1; i <= 1; i++) c.s.swoosh(c.x, c.y + 1.4 + i * 0.35, c.z, c.pal, { r: 4.6 * c.k, w: 0.8 * c.k, sweep: 2.6, yaw: c.yaw, tilt: 0.6 + i * 0.08, dur: 0.45, d: 0.12 });
+    },
+  },
+  palU: { 1: (c) => { gate(c, 3.4 * c.k, 1); c.s.helix(c.x, c.y, c.z, 1.6 * c.k, 5 * c.k, c.pal, { dur: 1.3 }); } },
+  cavU: {
+    0: (c) => {
+      gate(c, c.r * 0.85, 1.8);
+      for (let i = 0; i < 12; i++) { const a = i * 0.7; c.s.blade(c.x + Math.sin(a) * c.r * 0.8, c.y, c.z + Math.cos(a) * c.r * 0.8, c.pal.main, 1.9 * c.k, 2.4, { d: 0.08 + i * 0.04, dir: V(Math.sin(a * 3) * 0.3, -1, Math.cos(a * 5) * 0.3) }); }
+    },
+    3: (c) => { for (let i = 0; i < 4; i++) { const p = ahead(c, -7, (i - 1.5) * 3); c.s.floor(Floor.Ink, p.x, c.y, p.z, 2 * c.k, c.pal, 1.6); c.s.smoke(p.x, c.y, p.z, 1.6 * c.k, c.pal.ink, 6, { up: 2 }); } },
+  },
+  samU: {
+    1: (c) => lattice(c, 16, Math.max(4 * c.k, c.r * 0.55), 0.075),
+    "1>0": (c) => { lattice(c, 7, c.r, 0.012, 1.3); finale(c, c.r * 0.9, 2); c.s.flakes(c.cx, c.cy, c.cz, c.r, [0xffb0c8, 0xff5a8a, 0xffffff], 40, { up: 2.6, dur: 2, size: 0.15, out: 3 }); },
+  },
+  ninU: {
+    1: (c) => { gate(c, 3 * c.k, 1.4); for (let i = 0; i < 6; i++) { const a = i * 1.047; c.s.smoke(c.x + Math.sin(a) * 3 * c.k, c.y, c.z + Math.cos(a) * 3 * c.k, 1.4 * c.k, c.pal.ink, 6, { d: i * 0.05, up: 1.6 }); } },
+    "0>0": (c) => { lattice(c, 18, c.r * 0.9, 0.018, 1.4); finale(c, c.r * 0.9, 2.4); },
+  },
+  ladU: {
+    0: (c) => { c.s.floor(Floor.Ink, c.x, c.y, c.z, 3 * c.k, c.pal, 1.2); c.s.smoke(c.x, c.y, c.z, 1.8 * c.k, c.pal.ink, 14, { up: 1.5 }); },
+    "1>1": (c) => { const p = ahead(c, 1.6); c.cx = p.x; c.cz = p.z; c.s.impact(V(c.cx, c.cy, c.cz), c.pal, 0.1); lattice(c, 7, c.r * 1.2, 0.02, 1.15); c.s.spikes(c.cx, c.cy + 1.1, c.cz, c.pal, { n: 40, r: 7 * c.k, w: 0.13, dur: 0.5, dir: V(c.fx, 0.1, c.fz), spread: 0.5 }); c.s.blast(c.cx, c.cy, c.cz, 5 * c.k, c.pal, { k: 2 }); c.s.halo(c.cx, c.cy + 1.1, c.cz, 6 * c.k, c.pal, 0.5, 0.03, 0.7); },
+  },
+  monU: { "0>0": (c) => drop(c, "mao", 6.2, { pitch: 1.35, off: 0.9, hold: 0.8 }), land: (c) => { finale(c, c.r * 1.05, 2.6); c.s.helix(c.cx, c.cy, c.cz, c.r * 0.7, 6 * c.k, c.pal, { dur: 1, turns: 1.8 }); }, 1: (c) => gate(c, 3.4 * c.k, 1) },
+  lanU: {
+    3: (c) => drop(c, "lanca", 4.4, { off: 0.2, hold: 1 }),
+    land: (c) => { finale(c, c.r * 1.05, 2.6); c.s.column(c.cx, c.cy, c.cz, 1.4 * c.k, 13 * c.k, c.pal, 1); },
+  },
+  dueU: {
+    1: (c) => { c.s.spikes(c.x, c.y + 1.2, c.z, c.pal, { n: 26, r: 7 * c.k, w: 0.05, dur: 0.6, dir: V(c.fx, 0, c.fz), spread: 0.18 }); gate(c, 3 * c.k, 1); },
+    "1>0": (c) => { lattice(c, 9, c.r, 0.02); finale(c, c.r, 2.2); c.s.flakes(c.cx, c.cy, c.cz, c.r, [0xff4a6a, 0xc81e44], 40, { up: 2, dur: 2, size: 0.15, out: 2.8 }); },
+  },
+  glaU: { 2: (c) => { crown(c, 18, c.r * c.k + (1 - c.k), 3.4, 2.4, -0.22); c.cx = c.x; c.cz = c.z; finale(c, c.r * 0.7, 1.8); for (let i = 0; i < 3; i++) c.s.halo(c.x, c.y + 1 + i, c.z, c.r * 1.15, c.pal, 0.9, i * 0.1); } },
+  arqU: {
+    0: (c) => {
+      c.s.spikes(c.x + c.fx * 0.4, c.y + 1.4, c.z + c.fz * 0.4, c.pal, { n: 24, r: 15 * c.k, w: 0.13, dur: 0.7, dir: V(c.fx * 0.35, 1, c.fz * 0.35), spread: 0.07 });
+      gate(c, 3 * c.k, 1);
+    },
+    1: (c) => { for (let i = 0; i < 4; i++) c.s.halo(c.cx, c.cy + (9 - i * 0.7) * c.k, c.cz, (c.r - i * 1.2) * c.k, c.pal, 1.6, i * 0.08); c.s.floor(Floor.Seal, c.cx, c.cy, c.cz, c.r, c.pal, c.t + 0.4); },
+    "0>0": (c) => drop(c, "lanca", 5.4, { off: 0.4, hold: 1 }),
+    land: (c) => { finale(c, c.r, 2.8); c.s.column(c.cx, c.cy, c.cz, 1.5 * c.k, 14 * c.k, c.pal, 1); },
+  },
+  pisU: { "2>1": (c) => { c.s.spikes(c.cx, c.cy + 1.2, c.cz, c.pal, { n: 70, r: 11 * c.k, w: 0.12, dur: 0.55, up: -0.05, gap: 0.6 }); finale(c, c.r, 2.2); } },
+  engU: { 0: (c) => { c.s.floor(Floor.Seal, c.cx, c.cy, c.cz, c.r * 1.2, c.pal, 1.5); finale(c, c.r, 2); c.s.rocks(c.cx, c.cy, c.cz, c.pal, { n: 22, r: c.r, size: 0.24, lift: 4, dur: 1.8 }); } },
+  domU: { 0: (c) => { gate(c, c.r * 0.8, 1.6); for (let i = 0; i < 4; i++) c.s.halo(c.x, c.y + 0.5, c.z, c.r * (0.8 + i * 0.5), c.pal, 0.7, i * 0.12); } },
+  pirU: { 1: (c) => { gate(c, 3 * c.k, 1.2); c.s.floor(Floor.Seal, c.cx, c.cy, c.cz, c.r, c.pal, 2.4); } },
+  criU: {
+    1: (c) => {
+      gate(c, c.r * 0.7, 1.8);
+      for (let i = 0; i < 11; i++) { const a = c.yaw + i * 0.571 + 0.3, k = c.r * (0.8 + (i % 2) * 0.3); if (Math.cos(a - c.yaw - Math.PI) < -0.72) continue; c.s.crystal(c.x + Math.sin(a) * k, c.y - 0.3, c.z + Math.cos(a) * k, i % 2 ? c.pal.main : c.pal.bright, 0.7 * c.k, (3.4 + (i % 3) * 1.6) * c.k, 6, { d: 0.05 + i * 0.03, lean: V(Math.sin(a) * 0.22, 1, Math.cos(a) * 0.22) }); }
+    },
+    "0>0": (c) => { finale(c, c.r, 2.8); for (let i = 0; i < 3; i++) c.s.halo(c.cx, c.cy + 0.6 + i, c.cz, c.r * (1 + i * 0.3), c.pal, 0.7, i * 0.06); c.s.rocks(c.cx, c.cy, c.cz, c.pal, { n: 40, r: c.r, size: 0.3, lift: 5, dur: 1.6 }); },
+  },
+  eleU: { 1: (c) => { gate(c, c.r, 2); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU, k = c.r * (0.6 + (i % 2) * 0.5); c.s.thunder(c.x + Math.sin(a) * k, c.y, c.z + Math.cos(a) * k, c.pal, { d: i * 0.06, w: 0.16, h: 14 * c.k }); } } },
+  arcU: {
+    2: (c) => { for (let i = 0; i < 4; i++) { const p = ahead(c, 1.4 + i * 1.7); c.s.floor(Floor.Seal, p.x, c.y + 1.4, p.z, (2.1 - i * 0.35) * c.k, c.pal, c.t + 0.3, i * 0.06, -c.yaw, true); } c.s.blast(c.x, c.y, c.z, 3 * c.k, c.pal, { k: 1 }); },
+    "1>0": (c) => { finale(c, c.r, 3); c.s.column(c.cx, c.cy, c.cz, 2 * c.k, 18 * c.k, c.pal, 1.2); for (let i = 0; i < 4; i++) c.s.halo(c.cx, c.cy + 2.5, c.cz, c.r * (0.7 + i * 0.4), c.pal, 0.9, i * 0.07, (i - 1.5) * 0.4); },
+  },
+  necU: { 1: (c) => { gate(c, 4.6 * c.k, 1.8); c.s.helix(c.x, c.y, c.z, 1.6 * c.k, 6 * c.k, c.pal, { turns: 3, dur: 1.6, n: 4, end: 2 }); } },
+  bruU: {
+    1: (c) => {
+      const p = { x: c.cx + c.fx * 4 * c.k, z: c.cz + c.fz * 4 * c.k };
+      c.s.floor(Floor.Seal, p.x, c.cy + 5 * c.k, p.z, 5.4 * c.k, c.pal, 2.6, 0, -c.yaw, true); c.s.puff(Puff.Hole, p.x, c.cy + 5 * c.k, p.z, c.pal.main, { s1: 6 * c.k, dur: 2.5, d: 0.1 });
+      finale(c, c.r * 0.9, 1.6); c.s.rocks(c.cx, c.cy, c.cz, c.pal, { n: 20, r: c.r, size: 0.22, lift: 4.5, dur: 2.2 });
+    },
+  },
+  hemU: {
+    1: (c) => gate(c, c.r * 0.9, 1.6),
+    3: (c) => { c.cx = c.x; c.cz = c.z; c.s.spikes(c.x, c.y + 0.8, c.z, c.pal, { n: 60, r: 11 * c.k, w: 0.12, dur: 0.45, up: 0, mode: 1 }); c.s.wait(0.28, () => finale(c, 5 * c.k, 2)); },
+    "0>0": (c) => { finale(c, c.r, 2.8); crown({ ...c, x: c.cx, z: c.cz }, 16, c.r * 0.7, 3.4, 1.2, -0.4); },
+  },
+  druU: {
+    1: (c) => {
+      gate(c, c.r * 0.8, 1.8);
+      for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.3; c.s.crystal(c.x + Math.sin(a) * c.r * 0.95, c.y - 0.3, c.z + Math.cos(a) * c.r * 0.95, i % 2 ? 0x5c7a34 : c.pal.main, 0.4 * c.k, (3 + (i % 3) * 1.2) * c.k, 2.4, { d: i * 0.04, lean: V(-Math.sin(a) * 0.5, 1, -Math.cos(a) * 0.5) }); }
+    },
+  },
+  xamU: {
+    ...Object.fromEntries([0, 1, 2].map((i): [string, Cue] => [String(i), (c) => { c.s.blast(c.x, c.y, c.z, (2.4 + i * 0.7) * c.k, c.pal, { k: 0.8 }); c.s.halo(c.x, c.y + 0.4, c.z, (5 + i * 1.6) * c.k, c.pal, 0.6); c.s.halo(c.x, c.y + 1, c.z, (4 + i * 1.6) * c.k, c.pal, 0.6, 0.08); }])),
+    3: (c) => gate(c, c.r * 1.1, 2.2),
+  },
+  sacU: {
+    1: (c) => { gate(c, 3.6 * c.k, 1.2); c.s.helix(c.x, c.y, c.z, 1.6 * c.k, 5 * c.k, c.pal, { dur: 1.3 }); },
+    4: (c) => { c.cx = c.x; c.cz = c.z; finale(c, c.r * 0.85, 2.2); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; c.s.column(c.x + Math.sin(a) * c.r * 0.85, c.y, c.z + Math.cos(a) * c.r * 0.85, 0.55 * c.k, 11 * c.k, c.pal, 0.9, 0.08 + i * 0.05); } },
+  },
+  barU: {
+    ...Object.fromEntries([1, 2, 3, 4, 5].map((i): [string, Cue] => [String(i), (c) => {
+      c.cx = c.x; c.cz = c.z;
+      for (let k = 0; k < 3; k++) c.s.halo(c.x, c.y + 0.4 + k * 0.55, c.z, c.r * (0.8 + k * 0.25), c.pal, 0.55, k * 0.05, (i % 2 ? 1 : -1) * 0.14 * k, 0.45 * c.k);
+      if (i < 5) c.s.blast(c.x, c.y, c.z, c.r * 0.65, c.pal, { k: 0.7, rock: false });
+      else { finale(c, c.r, 2); [0xff9ad0, 0xffd06a, 0x7ae0d0, 0xb48aff].forEach((h, k) => c.s.spikes(c.x, c.y, c.z, palette(h), { n: 18, r: c.r * 1.5, w: 0.2, dur: 0.8, d: k * 0.05, up: 0.25 })); }
+    }])),
+    "6>0": (c) => { finale(c, c.r, 2.6); [0xff9ad0, 0xffd06a, 0x7ae0d0, 0xb48aff].forEach((h, k) => c.s.column(c.cx + Math.sin(k * 1.57) * 4 * c.k, c.cy, c.cz + Math.cos(k * 1.57) * 4 * c.k, 1 * c.k, 13 * c.k, palette(h), 1, k * 0.06)); },
+  },
+  ceiU: {
+    1: (c) => { c.s.floor(Floor.Ink, c.x, c.y, c.z, c.r, c.pal, 3); gate(c, 3.4 * c.k, 1.2); },
+    "2>0": (c) => {
+      c.cx = c.x; c.cz = c.z;
+      for (let i = 0; i < 4; i++) c.s.swoosh(c.x, c.y + 1.2 + i * 0.4, c.z, c.pal, { r: c.r * (1.1 - i * 0.14), w: c.r * 0.26, sweep: 5.6, yaw: c.yaw, tilt: 0.06 * (i - 1), dur: 0.6, d: 0.03 + i * 0.05, hue: i % 2 ? c.pal.alt : c.pal.main });
+      finale(c, c.r * 0.6, 2);
+    },
+  },
+  runU: {
+    2: (c) => { gate(c, 4 * c.k, 1.4); crown(c, 12, 3.4 * c.k, 2.4, 1.5); },
+    "1>0": (c) => { c.s.floor(Floor.Seal, c.cx, c.cy, c.cz, c.r, c.pal, c.t + 0.2); for (let i = 0; i < 4; i++) c.s.halo(c.cx, c.cy + 10 - i * 2.4, c.cz, 4.4 - i * 0.7, c.pal, c.t, i * 0.12); c.s.wait(c.t * 0.55, () => c.s.blade(c.cx, c.cy, c.cz, c.pal.hot, 13 * c.k, 2.2, { fly: c.t * 0.45, dir: V(c.fx * 0.18, -1, c.fz * 0.18) })); },
+    land: (c) => { finale(c, c.r, 2.8); crown(c, 12, c.r * 0.7, 2.8, 1.4, -0.35); },
+  },
+  alqU: {
+    0: (c) => { gate(c, 3.6 * c.k, 1.4); [0x9ae04a, 0xff8a3a, 0x9ae4ff].forEach((h, i) => c.s.helix(c.x, c.y, c.z, (1.2 + i * 0.4) * c.k, 6 * c.k, palette(h), { n: 2, dur: 1.3, d: i * 0.08, turns: 2, spin: i % 2 ? -1 : 1 })); },
+  },
+  croU: {
+    1: (c) => { c.cx = c.x; c.cz = c.z; c.s.impact(V(c.x, c.y, c.z), c.pal, 0.12); for (let i = 0; i < 5; i++) c.s.halo(c.x, c.y + 0.6 + i * 0.3, c.z, (4 + i * 2.2) * c.k, c.pal, 1, i * 0.09, (i - 2) * 0.12); c.s.rocks(c.x, c.y, c.z, c.pal, { n: 26, r: 6 * c.k, size: 0.16, lift: 3, dur: 3.4 }); },
+    "2>0": (c) => { finale(c, c.r, 2.8); c.s.spikes(c.cx, c.cy, c.cz, c.pal, { n: 60, r: 13 * c.k, w: 0.13, dur: 0.7, up: 0.1 }); for (let i = 0; i < 4; i++) c.s.halo(c.cx, c.cy + 1, c.cz, c.r * (0.7 + i * 0.35), c.pal, 0.8, i * 0.07, i * 0.3); },
+  },
+};
+export const ultCues = ULTS;
 
 /** Dons comuns que pedem mais que o desenho do tipo de golpe. */
 const DOMS: Record<string, Record<string, Cue>> = {
@@ -103,19 +262,6 @@ const DOMS: Record<string, Record<string, Cue>> = {
   cro1: { 0: (c) => { c.s.floor(Floor.Seal, c.cx, c.cy, c.cz, c.r, c.pal, 2); c.s.rocks(c.cx, c.cy, c.cz, c.pal, { n: 12, r: c.r * 0.8, size: 0.12, lift: 2, dur: Math.min(5, c.t) }); } },
 };
 
-/** Na vitrine a ult inteira passa em miniatura, sem ninguém para acertar. */
-const closet = new Wardrobe();
-function preview(s: Spectacle, cls: ClassId, pal: Pal, c: Scene) {
-  const rite = RITES[cls];
-  if (!rite) return;
-  const nil = () => {};
-  const at = ahead(c, 7);
-  const stage = new Stage(cls, rite, closet, s.scene, pal, { hero: c, fx: s, floor: () => c.y, area: () => 0, aim: () => null, drag: nil, shake: nil, freeze: nil, sound: nil, mend: nil }, { x: at.x, y: c.y, z: at.z });
-  stage.root.scale.setScalar(0.4);
-  let last = 0;
-  s.play(9, (t) => { stage.step(t - last); last = t; }, () => stage.end());
-}
-
 /** Desenho por tipo de golpe, igual para todas as classes; o elemento dá a diferença. */
 export function perform(s: Spectacle, a: Act, o: { x: number; y: number; z: number; cx: number; cy: number; cz: number; r: number; yaw: number; hue: number; hero: Hero; solo?: boolean; t?: number }) {
   const from = ORIGIN.get(a);
@@ -127,14 +273,11 @@ export function perform(s: Spectacle, a: Act, o: { x: number; y: number; z: numb
   const c: Scene = { s, hero: o.hero, pal, el, x: o.x, y: o.y, z: o.z, cx: o.cx, cy: o.cy, cz: o.cz, fx, fz, rx: -fz, rz: fx, yaw: o.yaw, r: o.r, t: o.t ?? a.t ?? 1, k: o.solo ? 0.42 : 1 };
   const big = from?.ult ?? false;
   if (big && !o.solo) s.dim(0.62, 0.7, pal, V(c.cx, c.cy, c.cz));
-  // Na ult quem desenha é só o rito dela: nenhum efeito comum entra por cima.
-  if (a.k === "rite") {
-    if (o.solo && cls) preview(s, cls, pal, c);
-    return;
+  const cue = from && (ULTS[from.dom]?.[from.path] ?? DOMS[from.dom]?.[from.path]);
+  if (cue) {
+    cue(c);
+    if (big) return;
   }
-  if (big && !from?.path.includes(">")) return;
-  const cue = from && DOMS[from.dom]?.[from.path];
-  if (cue) cue(c);
   const { x, y, z, cx, cy, cz } = c;
   const r = c.r;
   switch (a.k) {
@@ -314,9 +457,15 @@ export function landed(s: Spectacle, a: Act, o: { cx: number; cy: number; cz: nu
   const from = ORIGIN.get(a);
   const pal = palette(a.hue ?? o.hue, from && !a.hue ? STYLE[from.cls][1] : undefined);
   const el = element(a, from?.cls);
+  const fx = -Math.sin(o.yaw), fz = -Math.cos(o.yaw);
+  const c: Scene = { s, hero: o.hero, pal, el, x: o.cx, y: o.cy, z: o.cz, cx: o.cx, cy: o.cy, cz: o.cz, fx, fz, rx: -fz, rz: fx, yaw: o.yaw, r: o.r, t: 1, k: 1 };
   if (from?.ult) s.dim(0.66, 0.5, pal, V(o.cx, o.cy, o.cz));
-  s.blast(o.cx, o.cy, o.cz, o.r, pal, { k: 0.9 });
-  s.flourish(el, o.cx, o.cy, o.cz, o.r * 0.9, pal, 0.04);
+  const cue = from && ULTS[from.dom]?.land;
+  if (cue) cue(c);
+  else {
+    s.blast(o.cx, o.cy, o.cz, o.r, pal, { k: 0.9 });
+    s.flourish(el, o.cx, o.cy, o.cz, o.r * 0.9, pal, 0.04);
+  }
 }
 
 /** Preparação: a energia que se junta antes do golpe sair. */
@@ -325,6 +474,7 @@ export function windup(s: Spectacle, cls: ClassId, ult: boolean, dur: number, x:
   const pal = palette(hue, STYLE[cls][1]);
   if (ult) {
     s.dim(0.66, dur + 0.25, pal, V(x, y, z));
+    s.charge(x, y, z, 3.2, pal, dur * 0.55);
   } else {
     s.dim(0.36, dur + 0.15, pal, V(x, y, z));
     s.charge(x, y, z, 1.7, pal, Math.min(0.5, dur * 0.5));

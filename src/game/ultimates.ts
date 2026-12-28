@@ -4,8 +4,6 @@ import type { Core, Hit, Src } from "@/game/arts";
 import type { Motif, Orb } from "@/game/domains";
 import type { Mob } from "@/game/horde";
 import { MOST, type Crowd } from "@/game/legions";
-import { RITES } from "@/game/rites/index";
-import { Stage, Wardrobe } from "@/game/rites/stage";
 import { STYLE, originOf } from "@/game/signatures";
 import { Floor, Puff, palette, type El, type Pal, type Spectacle } from "@/game/spectacle";
 import { HIT_AT, type Blow, type Titan } from "@/game/titans";
@@ -16,7 +14,7 @@ import { HIT_AT, type Blow, type Titan } from "@/game/titans";
  * é sempre o `strike` de `combat.ts`. As figuras são de `titans.ts`,
  * `legions.ts` e `domains.ts`.
  */
-export const ULT_KINDS = new Set<Act["k"]>(["rite", "host", "titan", "domain", "arsenal", "orb", "hydra", "storm"]);
+export const ULT_KINDS = new Set<Act["k"]>(["host", "titan", "domain", "arsenal", "orb", "hydra", "storm"]);
 
 type Point = { x: number; y: number; z: number };
 type Bearer = { a: Act; src: Src; pal: Pal; el: El };
@@ -71,8 +69,6 @@ export class Ultimates {
   private stars: Star[] = [];
   private worms: Worm[] = [];
   private storms: Storm[] = [];
-  private stages: Stage[] = [];
-  private readonly closet = new Wardrobe();
 
   private readonly c: Core;
 
@@ -86,22 +82,13 @@ export class Ultimates {
   /** Deixa prontos os corpos que a ult desta classe chama: montar na hora travaria o quadro. */
   prepare(acts: Act[]) {
     for (const a of acts) {
-      const cls = originOf(a)?.cls, rite = a.k === "rite" && cls ? RITES[cls] : undefined;
-      if (rite) for (const [name, make] of Object.entries(rite.parts)) this.closet.geo(cls!, name, make);
       if (a.titan) this.show.titans.prepare(a.titan);
       if (a.troop || a.arm) this.show.legions.prepare(a.troop ?? null, a.arm ?? null);
       if (a.then) this.prepare(a.then);
     }
   }
 
-  dispose() {
-    this.clear();
-    this.closet.dispose();
-  }
-
   clear() {
-    for (const s of this.stages) s.end();
-    this.stages = [];
     for (const o of [...this.armies, ...this.arsenals]) o.crowd.end();
     for (const g of this.giants) g.body.end();
     for (const s of this.stars) s.orb.end();
@@ -127,27 +114,6 @@ export class Ultimates {
     const c = { x: cx, y: cy, z: cz };
     const s = this.show;
     switch (a.k) {
-      case "rite": {
-        const rite = from && RITES[from.cls];
-        if (!rite) break;
-        const { h } = this.c, at = this.aimOf(on, c);
-        // Sem ninguém por perto o palco se abre a uma distância que cabe na tela.
-        const gap = Math.hypot(at.x - x, at.z - z) || 1, far = Math.max(gap, rite.reach ?? 5.5);
-        const spot = { x: x + ((at.x - x) / gap) * far, z: z + ((at.z - z) / gap) * far };
-        const live = this.nearest(at.x, at.z, 3) ? at : { ...spot, y: h.floor(spot.x, spot.z, y + 1) };
-        const stage = new Stage(from.cls, rite, this.closet, s.scene, pal, {
-          hero: h.p, fx: s, floor: (fx1, fz1, fy1) => h.floor(fx1, fz1, fy1), freeze: (q) => h.freezeFrame(q), shake: (q) => h.shake(q), sound: () => h.audio.hit(), mend: (q) => this.c.mend((h.p.maxHp ?? 0) * q),
-          area: (ax, az, r, m, o) => this.area(on, ax, az, r, m * (a.m ?? 1), { ...o, t: o.stT }),
-          aim: () => { const m = h.mobs.find((q) => q.alive && q.team === "wild" && q.id === src.target) ?? this.nearest(live.x, live.z, 9); return m && Math.hypot(m.x - h.p.x, m.z - h.p.z) < 20 ? { x: m.x, y: h.floor(m.x, m.z, Math.min(m.y, h.p.y + 2)), z: m.z } : null; },
-          drag: (dx1, dz1, r, move) => { for (const m of this.inside(dx1, dz1, r)) { const [mx, mz] = move(m.x - dx1, m.z - dz1), q = 1 - m.poise * 0.8; h.pushMob(m, mx * q, mz * q); } },
-          grip: (gx, gz) => { const m = h.mobs.find((q) => q.alive && q.team === "wild" && q.id === src.target) ?? this.nearest(gx, gz, 3.5); if (m && Math.hypot(m.x - gx, m.z - gz) < 7) m.grip = { x: gx, z: gz, t: 0.2 }; },
-        }, live);
-        // Contra um boss alto o palco cresce junto, para a ult nunca parecer menor que ele.
-        const foe = this.nearest(live.x, live.z, 3), tall = foe ? foe.crown * foe.scale : 0;
-        stage.root.scale.setScalar(Math.min(1.5, Math.max(1, tall / 4.2)));
-        this.stages.push(stage);
-        break;
-      }
       case "host": {
         const n = Math.min(MOST, Math.max(10, Math.round((a.n ?? 24) * (0.55 + s.density * 0.45))));
         const crowd = s.legions.troop(a.troop ?? "esqueleto", pal, n);
@@ -283,7 +249,6 @@ export class Ultimates {
   }
 
   step(dt: number) {
-    if (this.stages.length) this.stages = this.stages.filter((s) => { const live = s.step(dt); if (!live) s.end(); return live; });
     if (this.armies.length) this.armies = this.armies.filter((o) => this.march(o, dt));
     if (this.giants.length) this.giants = this.giants.filter((o) => this.tower(o, dt));
     if (this.realms.length) this.realms = this.realms.filter((o) => this.rule(o, dt));
