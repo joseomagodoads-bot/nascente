@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { gunzipSync } from "three/addons/libs/fflate.module.js";
 import { bossEffects } from "./boss-effects";
+import { readBytes } from "./bytes";
 import { BOSS_BY_KIND } from "./bestiary";
 import { MONSTERS } from "./hunts/rules";
 
@@ -80,9 +81,7 @@ function freeScene(scene: THREE.Object3D) {
 async function decode(spec: Spec) {
   const url = urls["./bosses/" + spec.file + ".glb.gz"];
   if (!url) throw Error("Arquivo de chefe ausente: " + spec.file);
-  const response = await fetch(url);
-  if (!response.ok) throw Error("Falha ao carregar " + spec.name);
-  const data = new Uint8Array(await response.arrayBuffer());
+  const data = await readBytes(url, spec.name);
   // O servidor pode já ter removido a compressão HTTP.
   const glb = data[0] === 31 && data[1] === 139 ? gunzipSync(data) : data;
   const gltf = await new GLTFLoader().parseAsync(glb.buffer as ArrayBuffer, "");
