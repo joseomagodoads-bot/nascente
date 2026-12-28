@@ -89,22 +89,6 @@ export class Sculpt {
     }
   }
 
-  /** Malha pronta, com normal, cor e superfície dadas ponto a ponto. */
-  raw(pos: number[], idx: number[], at: (v: number, out: { n: Vec3; c: THREE.Color; surf: Surf }) => void, off: Vec3 = [0, 0, 0]) {
-    const base = this.size;
-    const o: { n: Vec3; c: THREE.Color; surf: Surf } = { n: [0, 1, 0], c: new THREE.Color(), surf: [0.5, 0, 0, 0] };
-    for (let i = 0; i < pos.length / 3; i++) {
-      at(i, o);
-      this.pos.push(pos[i * 3] + off[0], pos[i * 3 + 1] + off[1], pos[i * 3 + 2] + off[2]);
-      this.norm.push(...o.n);
-      this.col.push(o.c.r, o.c.g, o.c.b);
-      this.surf.push(...o.surf);
-      this.si.push(0, 0, 0, 0);
-      this.sw.push(1, 0, 0, 0);
-    }
-    for (const i of idx) this.idx.push(base + i);
-  }
-
   ball(pos: Vec3, r: Vec3 | number, paint: Paint, surf: Surf, w: Weights = 0, rot: Vec3 = [0, 0, 0], low = false) {
     this.add(low ? lowSphere : sphere, mat4(pos, rot, r), paint, surf, w);
   }

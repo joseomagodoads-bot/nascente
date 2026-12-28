@@ -196,7 +196,6 @@ export class Combat {
 
   dispose() {
     this.clear();
-    this.ults.dispose();
   }
 
   // ---- números que o motor consulta
