@@ -1,5 +1,11 @@
 # Nascente — Paths of Valdória
 
+## Sky islands
+
+In **new worlds**, follow the sky rays north from the campfire. The arch is 35 blocks away. Wing markers on the map show the Arch of Wind (Y 105), Hanging Garden (Y 120) and Aurora Lighthouse (Y 129). Zoom in to read the landing heights. Bring blocks to build a way up and a bridge back. Mining and building changes persist. Older worlds keep their original terrain to preserve existing builds.
+
+The developer test edition has its own save with flight, five wing colors, dynamic wind, diving and an upper atmosphere. The regular campaign, offline HTML and standard installer leave this character disabled. Host developer builds privately. The public source allows independent local builds.
+
 ## V2.4 · Three seals and ten lairs
 
 Ask Elsa in the castle, Ivo at the bastion and Sira at the sanctuary for clues. Follow the architecture to each hidden room. Press **V** or tap **Examinar relicário**. Each seal grants supplies once per world. All three grant four solar lanterns.

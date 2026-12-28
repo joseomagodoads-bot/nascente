@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks, stripTypeScriptTypes } from "node:module";
+import { test } from "node:test";
+import { Mesh, Scene, SkinnedMesh, Vector3 } from "three";
+
+const base = new URL("./", import.meta.url);
+registerHooks({
+  resolve(spec, context, next) {
+    if (spec.endsWith("?url&inline") || spec.endsWith("?worker&inline"))
+      return { shortCircuit: true, url: "data:text/javascript,export default null" };
+    if (spec.startsWith("@/")) return next(new URL(`../${spec.slice(2)}.ts`, base).href, context);
+    if (context.parentURL?.startsWith(base.href) && /^\.\.?\/[^.]+$/.test(spec)) spec += ".ts";
+    return next(spec, context);
+  },
+  load(url, context, next) {
+    if (!url.startsWith(base.href) || !url.endsWith(".ts")) return next(url, context);
+    const source = stripTypeScriptTypes(readFileSync(new URL(url), "utf8"), {
+      mode: "transform",
+      sourceUrl: url,
+    });
+    return { shortCircuit: true, format: "module", source };
+  },
+});
+
+// Exercita a compilação do desenvolvedor somente neste processo de teste.
+Object.defineProperty(globalThis, "__NASCENTE_OWNER__", { value:true, configurable:true });
+const { Hero } = await import("./hero.ts");
+const { developerSoul } = await import("./developer.ts");
+
+test("as asas pertencem apenas a ???, abrem em voo, batem e recolhem após o pouso", () => {
+  const common = developerSoul();
+  delete common.developer;
+  const knight = new Hero(common);
+  assert.equal(knight.group.getObjectByName("Asas e coroa de ???"), undefined);
+  const owner = new Hero(developerSoul());
+  const mesh = owner.group.getObjectByName("Asas e coroa de ???");
+  assert.ok(mesh instanceof SkinnedMesh);
+  assert.equal(mesh.geometry.groups.length, 0);
+  assert.ok(mesh.geometry.index!.count / 3 < 11000);
+  const point = new Vector3();
+  const span = (t: number, flying: boolean) => {
+    owner.pose({ t, dt: .5, phase: 0, speed: 0, grounded: !flying, flying, vy: 0, roll: "none", rollU: 0 });
+    owner.group.updateMatrixWorld(true);
+    let left = 0, right = 0, top = 0;
+    for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+      mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld);
+      left = Math.min(left, point.x);
+      right = Math.max(right, point.x);
+      top = Math.max(top, point.y);
+    }
+    assert.ok(Number.isFinite(top + right - left));
+    return { width: right - left, top };
+  };
+  const idle = span(0, false);
+  const rise = span(1.6, true);
+  const fall = span(2.3, true);
+  assert.ok(rise.width > idle.width * 1.65);
+  assert.ok(rise.top - fall.top > .25);
+  assert.ok(Math.abs(span(4, false).width - idle.width) < .15);
+  let removed = 0;
+  mesh.geometry.addEventListener("dispose", () => removed++);
+  mesh.material.addEventListener("dispose", () => removed++);
+  mesh.skeleton.computeBoneTexture();
+  owner.dispose();
+  assert.equal(removed, 2);
+  assert.equal(mesh.skeleton.boneTexture, null);
+  assert.equal(owner.group.getObjectByName("Asa esquerda"), undefined);
+  assert.equal(owner.group.getObjectByName("Órbita"), undefined);
+  knight.dispose();
+});
+
+test("o rastro prende a ponta à pena, guarda a curva no mundo e apaga em pouso, teleporte ou câmera oculta", () => {
+  const owner = new Hero(developerSoul());
+  const scene = new Scene();
+  scene.add(owner.group);
+  const f = { active: true, launch: false, land: false, impact: 0, vy: 0, bank: 0,
+    altitude: .5, low: false, steady: false, speed: 12, boost: 0, dive: 0 };
+  const dt = 1 / 30;
+  let t = 0;
+  const tick = () => {
+    t += dt;
+    owner.pose({ t, dt, phase: 0, speed: f.speed, grounded: !f.active, flying: f.active,
+      vy: f.vy, roll: "none", rollU: 0 });
+    owner.group.updateMatrixWorld(true);
+    owner.flightFX(scene, dt, f);
+  };
+  const position = owner.group.position;
+  position.set(300, 17, 502);
+  f.launch = true;
+  tick();
+  const wake = scene.getObjectByName("Esteiras e ondas de pressão");
+  assert.ok(wake instanceof Mesh);
+  assert.ok(wake.visible && wake.geometry.drawRange.count > 0);
+  assert.ok(wake.material.forceSinglePass);
+  assert.equal(wake.parent, scene);
+  assert.equal(wake.material.depthWrite, false);
+  f.launch = false;
+  const pos = wake.geometry.getAttribute("position");
+  const light = wake.geometry.getAttribute("lightData");
+  for (let i = 0; i < 32; i++) {
+    position.z += f.speed * dt;
+    tick();
+  }
+  const tip = owner.group.getObjectByName("Asa direita · 1")!;
+  const source = new Vector3(-1.17, -1.17 * .138, -1.17 * .09).applyMatrix4(tip.matrixWorld);
+  const knot = (index: number) => new Vector3().fromBufferAttribute(pos, index * 2);
+  assert.ok(source.distanceTo(knot(0)) < .001);
+  assert.equal(light.getZ(0), 0);
+  const old = knot(0);
+  owner.group.rotation.y = .9;
+  position.x += .45;
+  tick();
+  assert.ok(old.distanceTo(knot(1)) < .001);
+  assert.ok(knot(0).distanceTo(old) > .2);
+  f.boost = 1;
+  f.dive = 1;
+  f.bank = .8;
+  f.speed = 38;
+  for (let i = 0; i < 15; i++) {
+    position.x += f.speed * dt;
+    tick();
+  }
+  assert.ok(light.getZ(0) > .95);
+  for (const name of ["position", "direction", "lightData"]) {
+    assert.ok(wake.geometry.attributes[name].array.every(Number.isFinite));
+  }
+  assert.ok(wake.geometry.drawRange.count <= wake.geometry.getIndex().count);
+  assert.equal(wake.geometry.getAttribute("position"), pos);
+  position.z += 450;
+  f.boost = f.dive = f.bank = 0;
+  tick();
+  assert.equal(wake.visible, false);
+  position.y -= .3;
+  tick();
+  assert.equal(wake.visible, true);
+  owner.group.visible = false;
+  tick();
+  assert.equal(wake.visible, false);
+  owner.group.visible = true;
+  f.active = false;
+  f.land = true;
+  f.impact = 1;
+  f.speed = 0;
+  tick();
+  assert.ok(wake.visible);
+  f.land = false;
+  for (let i = 0; i < 24; i++) tick();
+  assert.equal(wake.visible, false);
+  assert.equal(wake.geometry.drawRange.count, 0);
+  let releases = 0;
+  wake.geometry.addEventListener("dispose", () => ++releases);
+  wake.material.addEventListener("dispose", () => ++releases);
+  owner.dispose();
+  assert.equal(releases, 2);
+  assert.equal(scene.children.length, 0);
+});
+
+test("perfil econômico reduz a esteira e movimento reduzido silencia ondas e linhas", () => {
+  const scene = new Scene();
+  const owner = new Hero(developerSoul());
+  const f = { active: true, launch: false, land: false, impact: 0, vy: 0, bank: 0,
+    altitude: .5, low: false, steady: true, speed: 32, boost: 1, dive: 0 };
+  const dt = 1 / 60;
+  let t = 0;
+  const simulate = () => {
+    for (let i = 0; i < 42; i++) {
+      t += dt;
+      owner.group.position.z += f.speed * dt;
+      owner.pose({ t, dt, phase: 0, speed: f.speed, grounded: false, flying: true, vy: 0, roll: "none", rollU: 0 });
+      owner.group.updateMatrixWorld(true);
+      owner.flightFX(scene, dt, f);
+    }
+  };
+  simulate();
+  assert.equal(scene.children.length, 0);
+  f.steady = false;
+  simulate();
+  const mesh = scene.children[0];
+  assert.ok(mesh instanceof Mesh);
+  const full = mesh.geometry.drawRange.count;
+  f.low = true;
+  simulate();
+  assert.ok(mesh.geometry.drawRange.count > 0 && mesh.geometry.drawRange.count < .55 * full);
+  f.steady = true;
+  simulate();
+  assert.equal(mesh.visible, false);
+  owner.dispose();
+});
+
+test("voo vertical alinha a cabeça com a subida e o mergulho e volta à postura em pé", () => {
+  const actor = new Hero(developerSoul());
+  const scene = new Scene();
+  scene.add(actor.group);
+  const a = new Vector3(), b = new Vector3();
+  const aim = (vy: number) => {
+    const f = { active: true, launch: false, land: false, impact: 0, vy, bank: 0,
+      altitude: .5, low: false, steady: false, speed: Math.abs(vy), boost: vy ? 1 : 0, dive: vy < 0 ? 1 : 0 };
+    const dt = 1 / 30;
+    for (let i = 0; i < 21; i++) {
+      actor.group.position.y += vy * dt;
+      actor.pose({ t: i * dt, dt, phase: 0, speed: 0, grounded: false, flying: true, vy, roll: "none", rollU: 0 });
+      actor.group.updateMatrixWorld(true);
+      actor.flightFX(scene, dt, f);
+    }
+    return actor.bones.head.getWorldPosition(a).y - actor.bones.ankleR.getWorldPosition(b).y;
+  };
+  assert.ok(aim(32) > 1);
+  assert.ok(aim(-50) < -1);
+  assert.ok(aim(0) > 1);
+  actor.dispose();
+});
+
+test("as cinco cores mudam na mesma esteira e uma cor antiga volta à Aurora", async () => {
+  const {Flight, PLUMAGE}=await import("./flight.ts");
+  const owner=new Hero(developerSoul()), scene=new Scene();
+  scene.add(owner.group);
+  const air=new Flight();
+  air.takeoff();
+  const shades=new Set();
+  let wake:Mesh|undefined;
+  for(const id of [0,1,2,3,4,-1,9]) {
+    air.frame.plumage=id;
+    owner.flightFX(scene,1/30,air.frame);
+    air.consumed();
+    const now=scene.getObjectByName("Esteiras e ondas de pressão");
+    assert.ok(now instanceof Mesh);
+    if(wake) assert.equal(wake,now);
+    wake=now;
+    const v=now.material.uniforms.uPlume.value;
+    assert.equal(v.w, id>0 && id<PLUMAGE.length ? 1 : 0);
+    shades.add(v.toArray().join(","));
+  }
+  assert.equal(shades.size,5);
+  owner.dispose();
+});

@@ -1,3 +1,4 @@
+import { SKY_ISLANDS, skyPlan, islandHere } from "@/game/sky-islands";
 import { BIOMES, type BiomeId } from "@/game/content";
 import { DEFS, M, ORES, ORE_BLOCK, PLACED, type Rgb, type VeinOre } from "@/game/blocks";
 import { clamp, fbm, h32, hash01, ridge, rng, smooth, step01 } from "@/game/noise";
@@ -272,6 +273,7 @@ export class World {
   readonly seed: number;
   /** Só mapas novos recebem marcos regionais. As obras nos mapas anteriores ficam intactas. */
   readonly useLandmarks: boolean;
+  readonly useSky: boolean;
   readonly placed = new Map<number, number>();
   readonly carved = new Set<number>();
   private readonly wetCells = new Set<number>();
@@ -335,7 +337,8 @@ export class World {
   private pVz = VOLCANO.z;
   private readonly pW = new Float32Array(7);
 
-  constructor(seed: number, useLandmarks = false) {
+  constructor(seed: number, useLandmarks = false, useSky = false) {
+    this.useSky = useSky;
     this.seed = seed;
     this.useLandmarks = useLandmarks;
     this.lairY = this.lairs.map((l) => {
@@ -1723,6 +1726,10 @@ export class World {
       stamp(this.sitePlan(s), s.x, s.y, s.z);
     }
 
+    if (this.useSky) for (const s of SKY_ISLANDS) {
+      if (s.x+s.r<x0 || s.x-s.r>=x0+CHUNK || s.z+s.r<z0 || s.z-s.r>=z0+CHUNK) continue;
+      stamp(skyPlan(s),s.x,s.y,s.z);
+    }
     this.overlay(cx, cz, vox, 0);
     const c: Chunk = { cx, cz, vox, col, bio, low: 0, high: 0, lights: [] };
     this.survey(c);
@@ -1933,6 +1940,7 @@ export class World {
   guard(x: number, z: number, y?: number): string | null {
     // As fundações são protegidas, mas a cidade não bloqueia a mina inteira.
     if (y !== undefined && y < 36) return null;
+    if (this.useSky && y !== undefined && y>=95 && islandHere({x,y,z})) return null;
     const site = this.placeAt(x, z);
     if (site) return site.name;
     if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < 14) return "Fogueira";

@@ -91,7 +91,9 @@ import { gameAudio } from "@/game/audio";
 import { Gate, Guide } from "@/game/gate";
 import { Options } from "@/game/options";
 import { parseSeed, randomSeed, switchWorld, worldShelf, type Archive } from "@/game/seed";
-import { freshSave, type Save } from "@/game/save";
+import { PLUMAGE, safePlumage } from "./flight";
+import { DEV_NAME, OWNER_EDITION, isDeveloper } from "./developer";
+import { freshSave, loadDeveloperWorld, type Save } from "@/game/save";
 import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
@@ -195,6 +197,16 @@ export function NascenteApp() {
           {shelf ? (
             <Gate
               existing={shelf.save}
+              onDeveloper={OWNER_EDITION ? () => {
+                try {
+                  const world = loadDeveloperWorld(existing?.seed ?? parseSeed(seed) ?? 860304646);
+                  setError("");
+                  enter(world);
+                } catch (error) {
+                  return error instanceof DOMException ? "Sem acesso ao armazenamento local." :
+                    error instanceof Error ? error.message : "Não foi possível abrir o mundo privado.";
+                }
+              } : undefined}
               copies={shelf.copies}
               seed={seed}
               onSeed={setSeed}
@@ -397,9 +409,11 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       <header className="safe-t pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 px-3 pt-3">
         <div className="nv-location min-w-0 flex-1">
           <p className="nv-region">
-            {hud?.biome ?? "…"}<span>{hud?.build ? "Construção" : hud?.cls}</span>
+            {hud?.flightStats && !hud.build ? <>
+              {hud.flightStats.state}<span className="nv-flight-readout">Y {hud.flightStats.y} · {hud.flightStats.speed} m/s</span>
+            </> : <>{hud?.biome ?? "…"}<span>{hud?.build ? "Construção" : hud?.cls}</span></>}
           </p>
-          <p className="nv-zone">{hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>
+          <p className="nv-zone">{hud?.flying && !hud.build ? hud.biome : hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>
           {hud && (!desk || hud.build) && <Vitals hud={hud}/>}
           {hud && !hud.build && hud.mech.max > 0 && (
             <p className="mt-1.5 flex items-center gap-1.5 text-xs text-fg/90">
@@ -593,7 +607,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
               onPointerCancel={()=>{const e=engineRef.current;if(e){e.holdWork=false;e.releaseAttack(true);}}}
               className="flex size-full touch-none items-center justify-center rounded-full bg-accent text-bg active:scale-95"
             >
-              {hud?.work?.tool === "picareta" ? (
+              {hud?.work && isDeveloper(save.soul) ? <Hand className="size-7" /> : hud?.work?.tool === "picareta" ? (
                 <Pickaxe className="size-7" />
               ) : hud?.work ? (
                 <Axe className="size-7" />
@@ -605,27 +619,28 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
           <Pad x={129} y={42} size={50}>
             <button
               type="button"
-              aria-label={hud?.swim ? "Mergulhar. Um toque dá um arranco" : "Rolar. Segurar corre"}
+              aria-label={hud?.flying ? "Descer e pousar" : hud?.swim ? "Mergulhar. Um toque dá um arranco" : "Rolar. Segurar corre"}
               {...hold(
                 () => {
                   const engine = engineRef.current;
                   if (!engine) return;
+                  if (engine.flying) { engine.pressDescent(true); return; }
                   engine.requestDodge();
                   engine.holdRun = true;
                 },
                 () => {
-                  if (engineRef.current) engineRef.current.holdRun = false;
+                  if (engineRef.current) { engineRef.current.pressDescent(false); engineRef.current.holdRun = false; }
                 },
               )}
               className="flex size-full touch-none items-center justify-center rounded-full border border-line bg-bg/85 text-fg active:scale-95"
             >
-              {hud?.swim ? <ArrowDown className="size-6" /> : hud?.rollCd ? hud.rollCd.toFixed(1) : <RotateCw className="size-6" />}
+              {hud?.flying || hud?.swim ? <ArrowDown className="size-6" /> : hud?.rollCd ? hud.rollCd.toFixed(1) : <RotateCw className="size-6" />}
             </button>
           </Pad>
           <Pad x={180} y={52} size={46}>
             <button
               type="button"
-              aria-label={hud?.swim ? "Subir. Na superfície, saltar" : "Pular"}
+              aria-label={hud?.swim ? "Subir. Na superfície, saltar" : hud?.flying ? "Subir em voo" : isDeveloper(save.soul) ? "Pular. Segure para voar" : "Pular"}
               {...hold(
                 () => engineRef.current?.pressJump(true),
                 () => engineRef.current?.pressJump(false),
@@ -862,11 +877,12 @@ function hold(down: () => void, up: () => void) {
 /** O próprio cenário recebe a construção. Aqui só ficam movimentos. */
 function TouchBuilder({ hud, engine }: { hud: HudSnap; engine: NascenteEngine }) {
   return <div className="nv-touch-build">
-    {hud.swim && <button type="button" aria-label="Mergulhar"
-      {...hold(() => { engine.holdRun = true; }, () => { engine.holdRun = false; })}>
+    {(hud.swim || hud.flying) && <button type="button" aria-label={hud.flying ? "Descer e pousar" : "Mergulhar"}
+      {...hold(() => { if (engine.flying) engine.pressDescent(true); else engine.holdRun = true; },
+        () => { engine.pressDescent(false); engine.holdRun = false; })}>
       <ArrowDown size={23} />
     </button>}
-    <button type="button" aria-label={hud.swim ? "Nadar" : "Pular"}
+    <button type="button" aria-label={hud.swim ? "Nadar" : hud.flying ? "Subir em voo" : isDeveloper(engine.save.soul) ? "Pular. Segure para voar" : "Pular"}
       {...hold(() => engine.pressJump(true), () => engine.pressJump(false))}>
       <ArrowUp size={25}/>
     </button>
@@ -1053,7 +1069,7 @@ function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose
       <div className="sheet-scroll w-full max-w-md flex-1 self-center overflow-y-auto rounded-lg border border-line bg-bg px-4 py-4">
         <p className="text-xs tracking-widest text-accent uppercase">Sua alma</p>
         <h2 className="mt-1 font-display text-2xl text-fg">
-          {cls.name}, {race.name}
+          {isDeveloper(save.soul) ? DEV_NAME : cls.name}, {race.name}
         </h2>
         <p className="mt-1 text-sm leading-snug text-muted">{cls.blurb}</p>
         <p className="mt-2 text-sm leading-snug text-fg">
@@ -1125,6 +1141,7 @@ function Menu({
   onReborn: () => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const [plume,setPlume] = useState(()=>safePlumage(save.plumage));
   const pause = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = pause.current!;
@@ -1145,7 +1162,7 @@ function Menu({
         <header>
           <div>
             <p className="nv-caption">Jogo pausado · {hud?.biome}</p>
-            <h2>{cls.name} <small> Nv. {save.level}</small></h2>
+            <h2>{isDeveloper(save.soul) ? DEV_NAME + " · Desenvolvedor" : cls.name} <small> Nv. {save.level}</small></h2>
             {hud?.clockLabel && <p className="mt-1 text-sm text-muted">{hud.clockLabel}</p>}
           </div>
           <button type="button" className="nv-icon" aria-label="Fechar" onClick={onClose}><X /></button>
@@ -1157,6 +1174,22 @@ function Menu({
         <div key={page} className="nv-inner">
         {page === "soul" && <>
         <p className="text-sm text-muted">{race.name} · {save.kills} abates · {save.deaths} quedas</p>
+        {isDeveloper(save.soul) && <>
+          <section className="nv-feathers" aria-label="Cor das asas">
+            <h3>Cor das asas <span>{PLUMAGE[plume].name}</span></h3>
+            <div>{PLUMAGE.map(({name,color},i) => <button key={name} type="button" aria-label={name}
+              aria-pressed={plume === i} title={name} onClick={() => {
+                save.plumage = i;
+                setPlume(i);
+                if (engine) setFailed(!engine.persist());
+              }}><i style={{backgroundColor:"#"+color.toString(16).padStart(6,"0")}}/></button>)}</div>
+          </section>
+          <div className="nv-wing-help">
+            <p>{desk ? "Segure Espaço para subir e Shift para mergulhar. Mantenha W para ganhar velocidade." : "Segure ↑ para subir e ↓ para mergulhar. Leve o manche ao máximo para acelerar."}</p>
+            <p>Solte para pairar. Em velocidade, olhe para cima ou para baixo para mudar de altitude. Na construção, o voo fica mais lento.</p>
+            <p>O Arco do Vento fica 35 blocos ao norte da fogueira, na altura Y 105. Siga as arraias celestes até as outras ilhas.</p>
+          </div>
+        </>}
         {hud?.build && engine && <section className="nv-building-options">
           <h3>Construção</h3>
           <button type="button" className="nv-line" onClick={() => { onClose(); engine.toggleBuildView(); }}>
@@ -1206,7 +1239,7 @@ function Menu({
           </ul>
         </section>
 
-        {confirm ? (
+        {!isDeveloper(save.soul) && (confirm ? (
           <div className="rounded-lg border border-line px-3 py-3">
             <p className="text-sm text-fg">Renascer zera o nível. Você sorteia ou escolhe a alma nova. O mundo e o sangue ficam.</p>
             <div className="mt-3 flex gap-2">
@@ -1223,7 +1256,7 @@ function Menu({
             <RotateCcw className="size-4" />
             Renascer alma
           </button>
-        )}
+        ))}
         {shell() && (
           <button
             type="button"

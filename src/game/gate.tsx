@@ -13,10 +13,13 @@ import type { Save } from "./save";
 import { parseSeed, randomSeed, type Archive } from "./seed";
 import { SeedMap } from "./seed-map";
 import { shell } from "./shell";
+import { DEV_NAME, developerSoul } from "./developer";
+import { Stage } from "./stage";
 import { Wordmark } from "./wordmark";
 
-type Screen = "materials" | "new" | "library" | "same" | "options" | "guide" | Archive;
+type Screen = "developer" | "materials" | "new" | "library" | "same" | "options" | "guide" | Archive;
 type Props = {
+  onDeveloper?: () => string | void;
   existing: Save | null; copies: Archive[]; seed: string;
   onSeed: (seed: string) => void; onRestore: (copy: Archive) => void;
   onBorn: (keep: boolean) => void; onContinue: () => void;
@@ -78,7 +81,39 @@ export function Guide({ desk }: { desk: boolean }) {
   </div>;
 }
 
-export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
+function PrivateHero({ enter, desk }: { enter: () => string | void; desk: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [preview, setPreview] = useState<"loading"|"ready"|"failed">("loading");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!canvas.current) return;
+    let stage: Stage | undefined;
+    try {
+      stage = new Stage(canvas.current);
+      stage.set(developerSoul(), state => setPreview(state === "base" ? "failed" : state));
+    } catch { setPreview("failed"); }
+    return () => stage?.dispose();
+  }, []);
+  return <div className="nv-private-hero">
+    <div className="nv-wing-portrait">
+      <canvas ref={canvas} aria-label="Personagem alado. Arraste para girar." />
+      {preview !== "ready" && <p className="nv-sub" role="status">{preview === "loading" ? "Preparando as asas…" : "Prévia 3D indisponível neste navegador."}</p>}
+    </div>
+    <section>
+      <p className="nv-caption">Desenvolvedor · Asas da Aurora</p>
+      <p>{desk ? "Segure Espaço para subir, W para acelerar e Shift para mergulhar. Solte para pairar." :
+        "Segure ↑ para subir e ↓ para mergulhar. Avance para acelerar. Solte para pairar."}</p>
+      <p>Um golpe derrota até chefes. Quebre blocos à mão e construa nas ilhas do céu.</p>
+      <p className="nv-sub">Progresso separado neste aparelho.</p>
+      {error && <p role="alert">{error}</p>}
+      <button type="button" className="nv-primary" data-sound="confirm" onClick={() => { const msg = enter(); if (msg) setError(msg); }}>
+        <span>Jogar com {DEV_NAME}</span>
+      </button>
+    </section>
+  </div>;
+}
+
+export function Gate({ onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
   const [screen, show] = useState<Screen | null>(null);
   useEffect(()=>{
     if(new URLSearchParams(location.search).get("materiais")==="1"){
@@ -141,7 +176,7 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
     }
   }
 
-  const titles = { materials:"Atlas de materiais", new: "Novo mundo", library: "Meus mundos", same: "Nova alma", guide: "Como jogar", options: "Configurações" };
+  const titles = { developer: DEV_NAME, materials:"Atlas de materiais", new: "Novo mundo", library: "Meus mundos", same: "Nova alma", guide: "Como jogar", options: "Configurações" };
   return <main className={"nv-gate" + (prefs.steady ? " nv-steady" : "")}>
     <div className="nv-scenery" aria-hidden />
     <div className="nv-embers" aria-hidden>
@@ -152,6 +187,12 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
       } as CSSProperties}/>)}
     </div>
     <div className="nv-tools">
+      {onDeveloper && <button type="button" className="nv-owner" aria-label="??? · Desenvolvedor" onClick={() => show("developer")}>
+        <svg viewBox="0 0 28 24" width="26" height="23" fill="currentColor" aria-hidden>
+          <path d="M1 2Q3 10 11 13L14 19 17 13Q25 10 27 2L17 7 14 13 11 7Z"/>
+          <path d="M3 11Q5 17 12 18L9 14ZM25 11Q23 17 16 18L19 14ZM14 20l1.5 1.5L14 23l-1.5-1.5Z"/>
+        </svg>{DEV_NAME}
+      </button>}
       <button type="button" className="nv-material-link nv-materials" aria-label="Atlas de materiais" onClick={()=>show("materials")}><BookOpen size={17}/><span>Blocos</span></button>
       <button type="button" className="nv-icon" aria-label={muted ? "Ativar som" : "Silenciar"} onClick={() => {
         applyOptions(prefs, { muted: !muted }); setMuted(!muted);
@@ -177,6 +218,7 @@ export function Gate({ existing, copies, seed, onSeed, onRestore, onBorn, onCont
       </nav>
     </div>
     {screen && <Panel key={typeof screen === "string" ? screen : screen.key} title={typeof screen === "string" ? titles[screen] : "Ativar mundo salvo"} close={close}>
+      {screen === "developer" && onDeveloper && <PrivateHero enter={onDeveloper} desk={desk}/>}
       {screen === "materials" && <MaterialBook/>}
       {screen === "options" && <Options prefs={prefs} />}
       {screen === "guide" && <Guide desk={desk}/>}

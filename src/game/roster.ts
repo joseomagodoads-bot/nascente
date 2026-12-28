@@ -1,5 +1,5 @@
 import type { ClassId } from "./classes";
-import { fitLook, type Look } from "./looks";
+import { fitLook, type Look } from "@/game/looks";
 import type { RaceId } from "./races";
 
 /** Ordem das pranchas de Valdória. Os dons e o progresso nunca fazem parte de uma aparência. */

@@ -3,6 +3,7 @@ import { LocateFixed, Minus, Plus, X } from "lucide-react";
 import { RANK_COLOR } from "@/game/bestiary";
 import { SITE_COLOR, type NascenteEngine } from "@/game/engine";
 import { GATES } from "@/game/crossroads";
+import { drawSkyMarker } from "./sky-islands";
 import { SITES } from "@/game/structures";
 import { SPAWN_X, SPAWN_Z, WORLD } from "@/game/world";
 
@@ -121,6 +122,19 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
         ctx.fill();
         ctx.stroke();
       }
+      for (const s of v.islands) {
+        const x=X(s.x+.5), z=Z(s.z+.5);
+        drawSkyMarker(ctx,x,z,Math.min(16,Math.max(6,13*k)));
+        if (at.side<=480) {
+          const height="Y "+(s.y+1);
+          ctx.font="bold 21px sans-serif";
+          ctx.lineWidth=5;
+          ctx.strokeStyle="#082233";
+          ctx.strokeText(height,x,z-17);
+          ctx.fillStyle="#c4fff4";
+          ctx.fillText(height,x,z-17);
+        }
+      }
       ctx.translate(X(v.x), Z(v.z));
       ctx.rotate(-v.yaw);
       ctx.fillStyle = "#fff";
@@ -210,6 +224,7 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
           </div>
           {engine.save.dispatch === "levando" && <p className="text-sm text-[#ffd28f]">Leve a carta a Dário no castelo. Use o portal ao lado da fogueira.</p>}
           <p className="text-xs text-muted">Anéis finos marcam portais, círculos grossos indicam chefes e arcos escuros são cavernas. No minimapa, os pontos claros são moradores.</p>
+          {engine.mapView().islands.length > 0 && <p className="text-xs text-[#92f8e3]">As asas marcam as ilhas. Aproxime o mapa para ver a altura de pouso.</p>}
           {STOPS.map((s) => (
             <Row key={s.name} stop={s} onGo={go(s)} />
           ))}

@@ -752,8 +752,9 @@ export class Horde {
   /* ---------- ganchos de dano do motor ---------- */
 
   /** Dano que realmente entra. 0 = não dá para acertar agora. */
-  soften(m: Mob, dmg: number): number {
+  soften(m: Mob, dmg: number, lethal = false): number {
     if (this.gone(m) || (m.boss && m.asleep > 0.5)) return 0;
+    if (lethal) return m.hp;
     let d = dmg;
     if (m.wardT > 0) d *= 1 - m.wardDr;
     if (m.daze > 0) d *= 1.35;

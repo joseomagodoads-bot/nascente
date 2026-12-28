@@ -1,3 +1,4 @@
+import { OWNER_EDITION, developerSoul, isDeveloper } from "@/game/developer";
 import { MONSTER_KINDS, OLD_KINDS, type Rank } from "@/game/bestiary";
 import type { BiomeId } from "@/game/content";
 import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
@@ -11,12 +12,39 @@ import { BLOCKS, blockIndex, mendSoul, type BlockId, type Soul } from "@/game/co
 
 export const SAVE_KEY = "nascente-save-v1";
 export const EDITS_KEY = "nascente-obras-v1";
+const DEV_KEYS = { game: "nascente-dev-save-v1", edits: "nascente-dev-obras-v1", seen: "nascente-dev-mapa-v1" };
+// Só o carregador privado associa a sessão às chaves de teste. O JSON da
+// campanha e os mundos arquivados nunca podem selecionar essas chaves.
+const privateWorlds = new WeakSet<Save>();
+
+export function loadDeveloperWorld(seed: number): Save {
+  if (!OWNER_EDITION) throw Error("Personagem indisponível nesta edição.");
+  const raw = localStorage.getItem(DEV_KEYS.game);
+  const edits = localStorage.getItem(DEV_KEYS.edits);
+  const soul = developerSoul();
+  if (raw === null && edits === null) {
+    const fresh = freshSave(seed, soul, SPAWN_X, SPAWN_Y, SPAWN_Z);
+    privateWorlds.add(fresh);
+    if (!writeSave(fresh)) throw Error("Sem espaço para salvar o mundo privado.");
+    return fresh;
+  }
+  const save = raw && edits && unpackSave(raw, edits);
+  if (!save || save.unborn || !Number.isInteger(save.seed))
+    throw Error("Mundo privado incompleto. Os dados foram preservados.");
+  save.soul = soul;
+  privateWorlds.add(save);
+  return save;
+}
 
 // Permite detectar uma gravação de outra aba mesmo quando a semente é igual.
 // As versões ficam apenas na memória e não alteram o formato dos saves antigos.
 const versions = new WeakMap<Save, { raw: string; edits: string | null; rewrite: boolean }>();
 
 export type Save = {
+  /** Apenas mapas novos geram as ilhas. Uma obra alta antiga não deve ser atravessada. */
+  skyIslands?: boolean;
+  inFlight?: boolean;
+  plumage?: number;
   victories?: BiomeId[];
   lessons?: Partial<Record<BiomeId, number>>;
   trophies?: number;
@@ -178,9 +206,13 @@ type Edits = { seed: number; placed: number[]; carved: number[]; flooded: number
 /** `built`: houve obra desde a última vez. As obras moram numa chave à parte, que pesa mais. */
 export function writeSave(save: Save, built = true) {
   try {
+    const privateWorld = privateWorlds.has(save);
+    if (privateWorld !== isDeveloper(save.soul)) return false;
+    const gameKey = privateWorld ? DEV_KEYS.game : SAVE_KEY;
+    const editsKey = privateWorld ? DEV_KEYS.edits : EDITS_KEY;
     const previous = versions.get(save);
-    const oldSave = localStorage.getItem(SAVE_KEY);
-    const oldEdits = localStorage.getItem(EDITS_KEY);
+    const oldSave = localStorage.getItem(gameKey);
+    const oldEdits = localStorage.getItem(editsKey);
     if (previous && (previous.raw !== oldSave || previous.edits !== oldEdits)) return false;
 
     // Serializa tudo antes de iniciar a gravação. Até um erro de serialização
@@ -196,8 +228,8 @@ export function writeSave(save: Save, built = true) {
     // Primeiro a parte que mais libera espaço. Se a segunda não couber,
     // restaura só a primeira. A chave que falhou continua intacta.
     const changes = [
-      { key: EDITS_KEY, before: oldEdits, after: edits },
-      { key: SAVE_KEY, before: oldSave, after: raw },
+      { key: editsKey, before: oldEdits, after: edits },
+      { key: gameKey, before: oldSave, after: raw },
     ].filter(part => part.before !== part.after);
     const delta = (part: typeof changes[number]) => part.after.length - (part.before?.length ?? 0);
     changes.sort((a, b) => delta(a) - delta(b));
@@ -247,21 +279,26 @@ const SEEN_KEY = "nascente-mapa-v1";
 const SEEN_MAX = 4000;
 let seenRef: Set<number> | undefined;
 let seenSize = -1;
+let seenKey = "";
+let seenSeed = -1;
 
 /** Por onde se andou fora do continente, para o mapa lembrar. */
-export function loadSeen(seed: number): number[] {
+export function loadSeen(seed: number, save?: Save): number[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "null") as { seed: number; ids: number[] } | null;
+    const raw = JSON.parse(localStorage.getItem(save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY) ?? "null") as { seed: number; ids: number[] } | null;
     return raw && raw.seed === seed && Array.isArray(raw.ids) ? raw.ids.filter(Number.isFinite) : [];
   } catch {
     return [];
   }
 }
 
-export function saveSeen(seed: number, seen: Set<number>) {
-  if (seen === seenRef && seen.size === seenSize) return true;
+export function saveSeen(seed: number, seen: Set<number>, save?: Save) {
+  const key = save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY;
+  if (seen === seenRef && seen.size === seenSize && key === seenKey && seenSeed === seed) return true;
   try {
-    localStorage.setItem(SEEN_KEY, JSON.stringify({ seed, ids: [...seen].slice(-SEEN_MAX) }));
+    localStorage.setItem(key, JSON.stringify({ seed, ids: [...seen].slice(-SEEN_MAX) }));
+    seenKey = key;
+    seenSeed = seed;
     seenRef = seen;
     seenSize = seen.size;
     return true;
@@ -275,6 +312,7 @@ export function freshSave(seed: number, soul: Soul, x: number, y: number, z: num
     v: 1,
     map: WORLD_VERSION,
     landmarks: true,
+    skyIslands: true,
     seed,
     soul,
     level: 1,

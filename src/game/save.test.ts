@@ -174,3 +174,29 @@ test("obras ausentes, truncadas ou de outra semente não viram um mapa vazio", (
     storage.data.set(EDITS_KEY, before[1]!);
   }
 });
+
+test("o jogo comum ganha ilhas sem receber a alma ou os poderes de desenvolvedor", async () => {
+  const {OWNER_EDITION,isDeveloper}=await import("./developer.ts");
+  const {loadDeveloperWorld}=await import("./save.ts");
+  const {data}=memory();
+  assert.equal(OWNER_EDITION,false);
+  assert.equal(isDeveloper({developer:true}),false);
+  assert.throws(()=>loadDeveloperWorld(11),/indisponível/);
+  const save=start();
+  assert.equal(save.skyIslands,true);
+  assert.ok(writeSave(save));
+  const raw=JSON.parse(data.get(SAVE_KEY)!);
+  raw.soul.developer=true;
+  data.set(SAVE_KEY,JSON.stringify(raw));
+  const again=loadSave()!;
+  assert.equal(again.skyIslands,true);
+  assert.equal(again.soul.developer,undefined);
+  assert.ok(![...data.keys()].some(k=>k.startsWith("nascente-dev-")));
+  // Saves antigos permanecem na geração anterior inclusive ao salvar de novo.
+  delete raw.skyIslands;
+  data.set(SAVE_KEY,JSON.stringify(raw));
+  const old=loadSave()!;
+  assert.equal(old.skyIslands,undefined);
+  assert.ok(writeSave(old));
+  assert.equal(loadSave()!.skyIslands,undefined);
+});

@@ -248,6 +248,7 @@ export function biomeDrop(id: BiomeId): BlockId {
 
 /** Os quatro botões: dois dons da classe, o dom da alma e a ult. */
 export type Soul = {
+  developer?: true;
   race: RaceId;
   cls: ClassId;
   dom: string;
@@ -323,6 +324,8 @@ export type HudTarget = {
 };
 
 export type HudSnap = {
+  flying?: boolean;
+  flightStats?: { y: number; speed: number; state: string };
   refuge: boolean;
   hunt: string;
   warning: string;

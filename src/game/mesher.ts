@@ -1,3 +1,4 @@
+import { SKY_ISLANDS, skyPlan } from "@/game/sky-islands";
 import { DEFS, M, SPRITE, TEX, type Rgb } from "@/game/blocks";
 import { FLORA } from "@/game/foliage";
 import { clamp, fbm, hash01, smooth, step01 } from "@/game/noise";
@@ -887,6 +888,9 @@ export function meshFar(world: World, tx: number, tz: number): Mesh | null {
   for (const m of world.minisIn(x0, z0, x0 + TILE - 1, z0 + TILE - 1)) {
     if (m.x >> 6 === tx && m.z >> 6 === tz) coarse(m.plan(), m.x, m.y - 1, m.z);
   }
+  if (world.useSky) for (const s of SKY_ISLANDS) {
+    if (s.x >> 6 === tx && s.z >> 6 === tz) coarse(skyPlan(s), s.x, s.y, s.z, true);
+  }
   const mesh = farQ.take();
   if (mesh) mesh.skyline = skyline;
   return mesh;
@@ -900,7 +904,7 @@ export function meshSite(world: World, i: number): Mesh | null {
   return farQ.take();
 }
 
-function coarse(p: Blueprint, ox: number, oy: number, oz: number) {
+function coarse(p: Blueprint, ox: number, oy: number, oz: number, suspended = false) {
   // Alinha as células de 2 aos pedaços de 16.
   const bx = (ox - p.r) & ~1;
   const bz = (oz - p.r) & ~1;
@@ -921,7 +925,7 @@ function coarse(p: Blueprint, ox: number, oy: number, oz: number) {
   }
   const step = [1, -1, N * N, -N * N, N, -N];
   for (let f = 0; f < 6; f++) {
-    if (f === 3) continue;
+    if (f === 3 && !suspended) continue;
     // Junta faces iguais em tiras ao longo de x (ou z), sem cruzar pedaço.
     const alongX = f !== 0 && f !== 1;
     for (let y = 1; y < H - 1; y++) for (let b = 1; b < N - 1; b++) {

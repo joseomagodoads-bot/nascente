@@ -1,3 +1,6 @@
+import { isDeveloper } from "./developer";
+import { DeveloperWings } from "./developer-wings";
+import type { FlightFrame } from "./flight";
 import { HeroFocus } from "./hero-focus";
 import { presetNumber, acquireHD, type PreparedHD } from "./hd-model";
 import { DISPLAY, present, type DisplayPose } from "./hero-reference";
@@ -14,6 +17,7 @@ import { BONE_SHADOW, makeHeroMaterial, type HeroMaterial } from "@/game/sculpt"
 import { buildWeapon, type WeaponModel } from "@/game/weapons";
 
 const TAU = Math.PI * 2;
+const FLIGHT_AXIS = new THREE.Vector3(0, 0, 1);
 
 export type HeroMotion = {
   t: number;
@@ -35,6 +39,10 @@ export type HeroMotion = {
   flinch?: { id: string; u: number } | null;
   dead?: { id: string; u: number } | null;
   glide?: boolean;
+  /** Voo sustentado do personagem exclusivo. */
+  flying?: boolean;
+  /** Mantém o centro da mira visível em terceira pessoa. */
+  aimClear?: boolean;
   /** O golpe em `clip` é uma cambalhota: o corpo gira em torno do quadril, não dos pés. */
   tumble?: boolean;
   /** Dentro d'água: o jeito de nadar, a fase da braçada e o rumo para baixo. */
@@ -217,6 +225,9 @@ export class Hero {
   private display?: DisplayPose;
   private displayAmount = 0;
   private focus?: HeroFocus;
+  private wings?: DeveloperWings;
+  private bank = 0;
+  private pitch = 0;
   private chestProp?: THREE.Mesh;
   private tool: THREE.Object3D | null = null;
   private two: boolean;
@@ -356,6 +367,8 @@ export class Hero {
       extra.bind(this.mesh.skeleton, this.mesh.bindMatrix);
       this.mesh.add(extra);
     }
+    if (isDeveloper(soul) && o.ghost === undefined && !o.summoned)
+      this.wings = new DeveloperWings(this.mesh, bones.spine, bones.head, this.material);
     this.protection = new ArmorView(this.mesh, this.shield, this.dims, rest, this.material);
     this.pose({ t: 0, dt: 1, phase: 0, speed: 0, grounded: true, vy: 0, roll: "none", rollU: 0 });
   }
@@ -364,7 +377,23 @@ export class Hero {
     this.protection.dress(kit);
   }
 
+  /** Chamado após atualizar as matrizes do personagem e posicionar a câmera. */
+  flightFX(scene: THREE.Scene, dt: number, f: FlightFrame) {
+    if (!this.wings) return;
+    const k = 1 - Math.exp(-dt * 10);
+    const glide = f.active ? smooth(f.speed, 2, 22) : 0;
+    // No mergulho a cabeça aponta para o rumo da queda. Uma descida
+    // curta para ajustar a construção mantém a guarda quase vertical.
+    const vertical = clamp(f.vy / Math.max(1, f.speed), -1, 1);
+    const pitch = glide * Math.max(.08, .65 + .52 * f.boost +
+      1.43 * f.dive * Math.max(0, -vertical) - 1.05 * Math.max(0, vertical));
+    this.pitch += (pitch - this.pitch) * k;
+    this.bank += (glide * f.bank * (f.steady ? .13 : .55) - this.bank) * k;
+    this.wings.flightFX(scene, dt, f, this.group);
+  }
+
   dispose() {
+    this.wings?.dispose();
     this.focus?.dispose();
     this.releaseHD?.();
     this.protection.dispose();
@@ -428,6 +457,27 @@ export class Hero {
     out[CH.lx] += Math.sin(m.t * 1.9 - 0.4) * 0.024;
     out[CH.b] += Math.sin(m.t * 1.3) * 0.02;
     out[CH.sz] += Math.sin(m.t * 0.8) * 0.012;
+    if (m.flying && this.wings && !m.dead && !m.swim) {
+      // Pés sem apoio. Uma perna acompanha o embalo e a outra fica recolhida.
+      // A arma fica em guarda, deixando a animação do golpe controlar as mãos.
+      const lift = Math.sin(m.t * 4.8 - 0.9);
+      out[CH.gl] = 0.26 + lift * 0.05 - run * 0.35;
+      out[CH.gr] = -0.08 - run * 0.4;
+      out[CH.kl] = 0.68 + run * 0.28;
+      out[CH.kr] = 0.24 + run * 0.35 + lift * 0.04;
+      out[CH.sx] = 0.055 + run * 0.23 - lift * 0.022;
+      out[CH.sy] *= 0.38;
+      out[CH.hx] = -out[CH.sx] * 0.83;
+      out[CH.u] = 0.08 - lift * 0.042;
+      const stretch = clamp(this.pitch);
+      out[CH.gl] *= 1 - .76 * stretch;
+      out[CH.gr] *= 1 - .7 * stretch;
+      out[CH.kl] *= 1 - .8 * stretch;
+      out[CH.kr] *= 1 - .76 * stretch;
+      out[CH.sx] *= 1 - .53 * stretch;
+      out[CH.hx] -= stretch * .44;
+      return;
+    }
     if (walk > 0.02) {
       applyKey(this.flinch, ZERO, st.run);
       const move = smooth(m.speed, 0.6, 4.2);
@@ -656,7 +706,10 @@ export class Hero {
     this.hipY += (planted - this.hipY) * (this.fresh ? 1 : 1 - Math.exp(-m.dt * 42));
     b.hips.position.y = this.hipY;
 
-    this.spin.rotation.set(spinX + c[CH.f], c[CH.t], c[CH.q]);
+    const soaring = m.flying && this.wings && !m.dead && !swim && m.roll === "none";
+    const lean = soaring ? blend : 0;
+    this.spin.rotation.set(spinX + c[CH.f] + lean * this.pitch, c[CH.t], c[CH.q]);
+    if (lean && this.bank) this.spin.rotateOnWorldAxis(FLIGHT_AXIS, lean * this.bank);
     const ball = m.roll === "roll" ? rollTuck(m.rollU) * (this.pivotY - 0.46) : 0;
     this.spin.position.y = this.pivotY + (m.tumble || swim ? c[CH.u] : 0) - ball - fall * (this.pivotY - 0.15 * (0.5 + d.bulk * 0.5));
     if (m.dead) this.frame.position.y = -this.pivotY + fall * (this.pivotY - this.hipY);
@@ -682,6 +735,7 @@ export class Hero {
     if (this.ik > 0.02) this.reachGrip(this.ik);
 
     this.dress(m, run);
+    this.wings?.step(m, this.swayY);
     this.offhand(m);
     this.focus?.step(m.t, Math.sin(u*Math.PI), !this.tool && !bare && !m.dead);
     this.material.tint.time.value = this.steel.tint.time.value = m.t;

@@ -168,7 +168,7 @@ export class Stage {
   }
 
   set(soul: Soul, detail?: (state: "loading"|"ready"|"base"|"failed") => void) {
-    const same = this.soul && this.soul.race === soul.race && this.soul.cls === soul.cls && JSON.stringify(this.soul.look) === JSON.stringify(soul.look);
+    const same = this.soul && this.soul.developer === soul.developer && this.soul.race === soul.race && this.soul.cls === soul.cls && JSON.stringify(this.soul.look) === JSON.stringify(soul.look);
     if (same && this.hero) {
       this.soul = soul;
       detail?.("ready");
