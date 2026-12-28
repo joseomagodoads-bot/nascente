@@ -1,13 +1,13 @@
 import { M } from "@/game/blocks";
 import { blockIndex } from "@/game/content";
 import {
-  batchLimit,
   countOf,
   give,
   itemDef,
   itemLimit,
-  pay,
+  payBatch,
   RECIPES,
+  type ItemId,
   type Recipe,
 } from "@/game/gear";
 import type { Save } from "@/game/save";
@@ -71,23 +71,38 @@ export function harvest(s: Save, key: number, now = Date.now()): Result {
   return success(ripe ? "+2 trigo · +2 sementes" : "Semente recuperada antes da colheita.");
 }
 
-export function kilnSeconds(r: Recipe, times: number) {
-  const fuel = r.cost.find(([id]) => id === "carvao")?.[1] ?? 0;
-  return (r.id === "carvoaria" ? 5 : 4 + 2 * fuel) * times;
+// Uma unidade de calor corresponde à receita de um carvão. Só se troca o
+// combustível da fundição, nunca o carvão usado para fabricar uma lanterna.
+export const KILN_FUELS = {
+  carvao: { units: 1, seconds: 2 },
+  "b:madeira": { units: 4, seconds: 5 },
+  "b:madeira_seca": { units: 1, seconds: 4 },
+  "b:turfa": { units: 3, seconds: 5 },
+  "b:lava": { units: 1, seconds: 1 },
+} as const;
+export type KilnFuel = keyof typeof KILN_FUELS;
+export const FUEL_IDS = Object.keys(KILN_FUELS) as KilnFuel[];
+export function withFuel(r: Recipe, fuel: KilnFuel): Recipe {
+  if (!kilnRecipe(r) || fuel === "carvao" || !r.cost.some(([id]) => id === "carvao")) return r;
+  const cost = new Map<ItemId, number>();
+  for (const [id, amount] of r.cost) {
+    const item = id === "carvao" ? fuel : id;
+    const n = id === "carvao" ? amount * KILN_FUELS[fuel].units : amount;
+    cost.set(item, (cost.get(item) ?? 0) + n);
+  }
+  return { ...r, cost: [...cost] };
 }
-export function ignite(s: Save, key: number, r: Recipe, batches: number, now = Date.now()): Result {
-  if (!kilnRecipe(r) || !Number.isSafeInteger(batches) || batches < 1)
+export function kilnSeconds(r: Recipe, times: number, fuel: KilnFuel = "carvao") {
+  const heat = r.cost.find(([id]) => id === "carvao")?.[1] ?? 0;
+  return (r.make.kind === "item" && r.make.id === "carvao" ? 5 : 4 + KILN_FUELS[fuel].seconds * heat) * times;
+}
+export function ignite(s: Save, key: number, r: Recipe, batches: number, now = Date.now(), fuel: KilnFuel = "carvao"): Result {
+  if (!kilnRecipe(r) || !FUEL_IDS.includes(fuel) || !Number.isSafeInteger(batches) || batches < 1)
     return fail("Escolha uma receita de fornalha.");
   if (s.burns?.some((b) => b.key === key)) return fail("Recolha o lote anterior na fornalha.");
-  if (
-    batches > batchLimit(s, r) ||
-    !pay(
-      s,
-      r.cost.map(([id, n]) => [id, n * batches]),
-    )
-  )
+  if (!payBatch(s, withFuel(r, fuel), batches))
     return fail("Confira os ingredientes, o combustível e a mochila.");
-  const seconds = kilnSeconds(r, batches);
+  const seconds = kilnSeconds(r, batches, fuel);
   (s.burns ??= []).push({ key, recipe: r.id, batches, start: now, end: now + 1000 * seconds });
   return success("Fornalha acesa · lote pronto em " + seconds + " s.");
 }
@@ -104,10 +119,10 @@ export function collect(s: Save, key: number, now = Date.now()): Result {
   s.burns = s.burns!.filter((b) => b !== burn);
   return success(itemDef(m.id).name + " ×" + n + " na mochila.");
 }
-export function nearestKiln(placed: Map<number, number>, p: Point): number | undefined {
+export function nearbyKilns(placed: Map<number, number>, p: Point): number[] {
+  if (!placed.size) return [];
   const id = blockIndex("fornalha");
-  let found: number | undefined,
-    closest = Infinity;
+  const found: { key: number; d: number }[] = [];
   // Limite fixo por consulta mesmo em uma cidade com dezenas de milhares de obras.
   for (let y = Math.floor(p.y) - 2; y <= Math.floor(p.y) + 2; y++)
     for (let x = Math.floor(p.x) - 4; x <= Math.floor(p.x) + 4; x++)
@@ -115,12 +130,12 @@ export function nearestKiln(placed: Map<number, number>, p: Point): number | und
         const key = cellKey(x, y, z);
         if (placed.get(key) !== id) continue;
         const d = Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z, y + 0.5 - p.y);
-        if (d < 3.75 && d < closest) {
-          found = key;
-          closest = d;
-        }
+        if (d < 3.75) found.push({ key, d });
       }
-  return found;
+  return found.sort((a,b) => a.d - b.d).map(f => f.key);
+}
+export function nearestKiln(placed: Map<number, number>, p: Point): number | undefined {
+  return nearbyKilns(placed, p)[0];
 }
 export function readHomestead(s: Save) {
   const fields = new Set<number>(),

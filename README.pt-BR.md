@@ -6,6 +6,16 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Nascente 2.6.1
+
+Android, iPhone e computador usam a mesma campanha. A versão aparece na tela inicial e em **Configurações**. Em **Imagem**, o modo automático ajusta a cena 3D ao desempenho do aparelho. Os controles acompanham o toque, o mouse ou o teclado. É preciso ter WebGL 2.
+
+* Em **Mochila → Fabricar → Oficinas**, comece pela bancada e pela fornalha.
+* Criaturas aladas ganham altura e mergulham para atacar. Durante tempestades, procure Canglong entre as nuvens. O encontro é raro.
+* A lava escorre, causa dano por contato e pode deixar o personagem em chamas. A Lua de Sangue muda os perigos da noite.
+
+O progresso fica neste navegador e endereço ou na instalação local. Abrir a mesma versão em outro aparelho não transfere mundos.
+
 ## Ilhas de Valdória
 
 Nos **mundos novos**, siga as arraias celestes ao norte da fogueira. O centro do arco fica a 35 blocos. As asas no mapa marcam o Arco do Vento (Y 105), o Jardim Suspenso (Y 120) e o Farol da Aurora (Y 129). Aproxime o mapa para ver a altura de cada piso. Na campanha, leve blocos para construir a subida e uma ponte de volta. As ilhas podem ser mineradas e modificadas. Mundos antigos mantêm a geração original para preservar as obras.
@@ -80,7 +90,7 @@ O comando `node scripts/test-elenco.mjs` verifica os personagens e o carregament
 
 Os arquivos em `src/game/hd` guardam posição, normais, coordenadas UV, pesos de articulação, materiais por vértice ou por articulação, índices e uma textura JPEG de cada personagem. O decodificador fica em `src/game/hd-model.ts`. A edição GLB mantém as animações, a textura e os acessórios, mas a iluminação e os efeitos de jogo variam de acordo com o visualizador.
 
-Para gerar o HTML com as texturas originais, rode `npm run offline`. Para reproduzir a versão compacta do repositório com Node.js 24, instale os pacotes opcionais com `npm install --no-save --package-lock=false sharp fzstd@0.1.1` e execute `npm run offline -- --compact --parts`. Omita `--parts` para reunir tudo em um único HTML. A compactação conjunta das malhas mantém os vértices e as animações. As texturas JPEG são recodificadas na mesma resolução. As duas versões funcionam offline.
+Para gerar o HTML com as texturas originais, rode `npm run offline`. Para reproduzir a versão compacta do repositório com Node.js 24, rode `npm ci` e depois `npm run offline:repo`. Use `npm run offline -- --compact` para reunir tudo em um único HTML. A compactação conjunta das malhas mantém os vértices e as animações. As texturas JPEG são recodificadas na mesma resolução. As duas versões funcionam offline.
 
 ### Exportação
 

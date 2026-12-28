@@ -307,3 +307,62 @@
   .bag-pins { gap: 2px; }
   .bag-transfer button { padding: 0 6px; font-size: 12px; }
 }
+
+/* Fabricação. Em telas pequenas só a barra de busca e categoria fica fixa. */
+.work-toolbar, .work-tabs, .work-help, .work-tag, .work-oven {
+  display: flex; align-items: center; gap: 10px;
+}
+.work-toolbar {
+  flex: none; min-width: 0; justify-content: space-between;
+  padding: 5px var(--bag-pad); border-bottom: var(--bag-line);
+}
+.work-tabs { gap: 2px; }
+.work-toolbar .nv-find, .work-tag { min-width: 0; width: min(280px, 28%); background: #191c18; }
+.work-tag {
+  justify-content: space-between; color: var(--bag-gold); min-height: 44px;
+  border: var(--bag-line); border-radius: 5px; padding: 0 8px; font-size: 14px;
+}
+.work-tag svg { flex: none; }
+.work-toolbar select, .work-select select {
+  background: #20241d; color: var(--color-fg); font-size: 14px;
+  border: var(--bag-line); border-radius: 5px; min-width: 0;
+  height: 44px; padding: 0 7px; text-overflow: ellipsis;
+}
+.work-category { display: none; }
+.work-list {
+  flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin;
+  padding: 0 var(--bag-pad) 14px; overscroll-behavior: contain;
+}
+.work-help { justify-content: space-between; color: var(--color-muted); font-size: 14px; padding: 7px 0; }
+.work-help button { flex: none; }
+.work-heat { background: #211d16; border: 1px solid #86623e; border-radius: 7px; padding: 8px 10px; margin: 8px 0; }
+.work-select { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; }
+.work-select label {
+  display: flex; align-items: center; gap: 7px; min-width: 0;
+  color: var(--bag-gold); font-weight: 500; font-size: 13px;
+}
+.work-select select { flex: 1; width: 100%; font-weight: 400; }
+.work-oven { font-size: 14px; margin-top: 7px; color: var(--color-fg); }
+.work-oven progress { display: block; height: 6px; width: 100%; accent-color: #f0ac59; }
+.work-recipe > span:first-child { border: var(--bag-line); }
+.work-recipe > span:nth-child(2) { overflow-wrap: anywhere; }
+@media (max-width:1150px) {
+  .work-category { display: block; max-width: 44%; }
+  .work-tabs { display: none; }
+  .work-toolbar .nv-find, .work-tag { flex: 1; }
+}
+@media (max-width:620px) {
+  .work-select { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .work-select label { display: block; }
+  .work-select select { display: block; padding: 0 2px; }
+  .work-heat { padding: 6px; }
+  .work-toolbar { gap: 6px; }
+  .work-toolbar .nv-find { padding: 0 6px; gap: 4px; }
+  .work-oven, .work-help { font-size: 13px; gap: 6px; }
+}
+@media (max-height:560px) {
+  .work-heat { margin: 3px 0; padding: 4px 7px; }
+  .work-oven { margin-top: 2px; font-size: 13px; }
+  .work-toolbar { padding-block: 3px; }
+  .work-recipe { padding-block: 7px; }
+}

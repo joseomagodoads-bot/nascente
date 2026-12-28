@@ -689,9 +689,29 @@ test("tocar em uma bancada ou fornalha próxima abre a oficina em vez de gastar 
     engine.endBuildStroke(false, 420);
     tick(5);
     assert.equal(calls, 1);
+    assert.equal(engine.works.workshopFocus, furnace ? cellKey(x, y + 1, z - 2) : "bancada");
     assert.equal(save.bag[dirt], 4);
     assert.ok(!world.solid(x, y + 1, z - 1));
   }
+});
+
+test("o toque escolhe a fornalha sob a mira, mesmo quando há outra mais perto", () => {
+  const { world, engine, tick, save } = tunnel();
+  engine.mouseControls = false;
+  const near = cellKey(x + 1, y, z);
+  const far = cellKey(x, y + 1, z - 2);
+  world.breakCell(x + 1, y, z);
+  world.breakCell(x, y + 1, z - 2);
+  assert(world.placeCell(x + 1, y, z, blockIndex("fornalha")));
+  assert(world.placeCell(x, y + 1, z - 2, blockIndex("fornalha")));
+  assert.equal(engine.works.kiln()?.key, near);
+  let focus: number | undefined;
+  engine.onCraft = () => { focus = engine.works.workshopFocus; };
+  engine.startBuildStroke(touch(300));
+  engine.endBuildStroke(false, 420);
+  tick(5);
+  assert.equal(focus, far);
+  assert.equal(save.bag[dirt], 4);
 });
 
 test("??? abre o túnel à mão no primeiro passo, avança enquanto segura e para ao soltar", async () => {
@@ -712,4 +732,21 @@ test("??? abre o túnel à mão no primeiro passo, avança enquanto segura e par
   assert.equal(world.solid(x, y + 1, z - 4), true);
   assert.equal(save.groundDrops?.reduce((n, item) => n + item.count, 0), 2);
   assert.deepEqual(save.gear.wear, before);
+});
+
+test("segurar pular sobe pela lava sem criar piso nem atravessar o teto", () => {
+  const { world, engine, player, tick } = shaft();
+  const ceiling = y + 4;
+  assert.ok(world.placeCell(x,ceiling,z,dirt));
+  engine.build = false;
+  engine.moltenDepth = 1.6;
+  engine.holdJump = true;
+  tick(55);
+  assert.ok(player.y > y+2 && player.y+1.85 < ceiling);
+  engine.holdJump = false;
+  tick(18);
+  assert.ok(player.vy < 0 && player.vy >= -2.15 && !player.grounded);
+  tick(60);
+  assert.equal(player.y,y);
+  assert.ok(player.grounded);
 });

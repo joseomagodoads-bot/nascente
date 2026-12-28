@@ -380,3 +380,122 @@ test("um toque direto enche o balde na água e o próximo despeja na face seca",
   assert.equal(countOf(save, "balde"), 1);
   assert.equal(flow.source(336, WATER + 1, -116), "player");
 });
+
+test("a lava do vulcão deixa passar o corpo, a câmera e a mira, mas não aceita outro balde", t => {
+  const x = 278, z = 76;
+  const {engine, world, y, dispose, flow} = game(9,x,z);
+  t.after(dispose);
+  const {lava} = engine;
+  const b = y-1;
+  assert.equal(world.cell(x,b,z),M.LAVA);
+  assert.equal(world.solid(x,b,z),false);
+  assert.equal(world.wall(x,b,z),false);
+  assert.equal(world.floorY(x,z,y,true),b);
+  assert.equal(world.solid(x,b-1,z),true);
+  assert.equal(lava.source(x,b,z),"natural");
+  assert.equal(lava.add(x,b,z),false);
+  assert.equal(flow.add(x,b,z),false);
+  assert.equal(lava.take(x,b,z),false);
+  assert.equal(world.placeCell(x,b,z,blockIndex("pedra")),false);
+  const other = new World(9,true);
+  other.adopt(world.chunk(x>>4,z>>4));
+  assert.equal(other.moltenAt(x,b,z),true);
+  assert.ok([...other.lavaNear(x,z,3,b)].some(q=>q.x===x&&q.y===b&&q.z===z));
+});
+
+test("romper o leito do lago inicia uma queda gradual e uma barragem fecha o fluxo", t => {
+  const x=278,z=76;
+  const {engine,world,y,dispose} = game(9,x,z);
+  t.after(dispose);
+  const b=y-2;
+  assert.ok(world.solid(x,b,z));
+  assert.notEqual(world.breakCell(x,b,z),null);
+  const {lava}=engine;
+  lava.update(x,z,1,1,y);
+  assert.equal(lava.look(x,b,z),null);
+  lava.update(x,z,1.31,0.31,y);
+  assert.equal(lava.look(x,b,z)?.fall,true);
+  assert.equal(lava.source(x,b,z),null);
+  assert.equal(world.placeCell(x,b,z,blockIndex("pedra")),true);
+  lava.update(x,z,1.32,0.01,y);
+  assert.equal(lava.look(x,b,z),null);
+  assert.equal(lava.source(x,b+1,z),"natural");
+});
+
+test("água solidifica uma fonte do mapa, e minerar a obsidiana não restaura a fonte ao reabrir", t => {
+  const x=278,z=76;
+  const {engine,world,y,dispose,flow} = game(9,x,z);
+  t.after(dispose);
+  const {lava,save}=engine;
+  assert.ok(flow.add(x,y,z));
+  flow.update(x,z,0.05,0.05);
+  const exact = (s: {x:number;y:number;z:number}) => s.x===x && s.y===y-1 && s.z===z;
+  assert.equal(coolLava(world,flow,lava,()=>false,noop),0);
+  assert.equal(lava.source(x,y-1,z),"natural");
+  assert.equal(coolLava(world,flow,lava,exact,noop),1);
+  assert.equal(world.cell(x,y-1,z),M.OBSIDIAN);
+  assert.equal(lava.source(x,y-1,z),null);
+  assert.equal(world.breakCell(x,y-1,z),blockIndex("obsidiana"));
+  Object.assign(save,world.exportEdits());
+  const data=unpackSave(JSON.stringify(save),null)!;
+  const restored=new World(data.seed,true);
+  restored.loadEdits(data.placed,data.carved,data.flooded);
+  assert.equal(restored.cell(x,y-1,z),M.AIR);
+});
+
+test("contato, queimadura, extinção na água e imunidade de quem está acima do líquido", t => {
+  const x=607,z=700;
+  const {engine, y, dispose}=game(9,x,z);
+  t.after(dispose);
+  const {lava}=engine;
+  assert.ok(lava.add(x,y,z));
+  lava.update(x,z,0.1,0.1);
+  let sparks=0, steam=0, hurts=0;
+  const p=Object.assign(engine.player,{x:x+0.5,y:y+0.9,z:z+0.5,hp:100,maxHp:100,hurt:0,grounded:false});
+  const e=Object.assign(engine,{
+    prefs:{steady:false},heatWait:0,jetWait:0,moltenDepth:0,burning:0,sparkWait:0,swim:{sub:0,immersed:()=>false},
+    horde:{hunts:{}},combat:{absorb:(a:number)=>a},floatAt:noop,
+    bursts:{emit:()=>sparks++},audio:{...engine.audio,hurt:()=>hurts++,splash:()=>steam++},
+  }) as unknown as {heatContact(dt:number):void;burning:number;swim:{sub:number}};
+  e.heatContact(1/60);
+  assert.equal(p.hp,100);
+  p.y=y+0.25;
+  e.heatContact(1/60);
+  assert.equal(p.hp,88);
+  assert.ok(sparks>0 && p.hurt>0);
+  e.heatContact(0.2);
+  assert.equal(p.hp,88);
+  p.y=y+1.5;
+  e.heatContact(0.41);
+  assert.equal(p.hp,85.5);
+  assert.equal(hurts,2);
+  e.swim.sub=0.7;
+  e.heatContact(0.1);
+  assert.equal(steam,1);
+  assert.equal(e.burning,0);
+  e.heatContact(0.6);
+  assert.equal(p.hp,85.5);
+  e.swim.sub=0;
+  p.y=y;
+  e.heatContact(0.1);
+  p.y=y+2;
+  for(let i=0;i<135;i++) e.heatContact(1/60);
+  assert.equal(e.burning,0);
+  const hp=p.hp;
+  e.heatContact(0.6);
+  assert.equal(p.hp,hp);
+});
+
+test("lava queima a fauna terrestre e poupa o voador que está acima, o chefe e a criatura de fogo", t => {
+  const x=607,z=700;
+  const {engine,y,dispose}=game(9,x,z);
+  t.after(dispose);
+  assert.ok(engine.lava.add(x,y,z));
+  engine.lava.update(x,z,0.1,0.1);
+  const critter={x:x+0.5,y,z:z+0.5,alt:0,alive:true,team:"wild",def:{el:"vento"},crown:1,scale:1,hp:100,max:100};
+  const mobs=[{...critter},{...critter,y:y+2},{...critter,boss:true},{...critter,def:{el:"fogo"}}];
+  const e=Object.assign(engine,{mobHeatWait:0,mobs,horde:{hunts:{custom:()=>false},gone:()=>false},bursts:{emit:noop}}) as unknown as {scorchMobs(dt:number):void};
+  e.scorchMobs(1/60);
+  e.scorchMobs(1/60);
+  assert.deepEqual(mobs.map(m=>m.hp),[88,100,100,100]);
+});

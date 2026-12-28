@@ -31,6 +31,8 @@ export type Fighter = {
 
 /** O pedaço do motor de que o combate precisa. */
 export type Host = {
+  /** Energia da tempestade disparada no instante do golpe, após pagar o custo. */
+  conduct?: (power:number, kind:"basic"|"skill"|"ult")=>void;
   portalShot: (shot: Bolt, dt: number) => void;
   immersed: (x: number, y: number, z: number) => boolean;
   p: Fighter;
@@ -314,6 +316,7 @@ export class Combat {
       mul *= 1.7;
       src.hue = 0xffffff;
     }
+    this.h.conduct?.(src.power * mul, "basic");
     if (b.shot) return this.shootBasic(src, mul, i);
     const last = i === b.clips.length - 1;
     vfx.slash(p.x, p.y, p.z, Math.atan2(-fx,-fz), b.range, src.hue, b.look ?? (b.arc <= -0.9 ? "spin" : b.arc > 0.75 ? "thrust" : "arc"), i % 2 === 1, 0.2, src.pitch);
@@ -1476,7 +1479,14 @@ export class Combat {
     if (this.run) {
       const { acts, src } = this.run;
       const u = p.poseT > 0 ? p.poseT : 1;
-      while (this.run && this.run.next < acts.length && acts[this.run.next].at <= u) this.doAct(acts[this.run.next++], src);
+      while (this.run && this.run.next < acts.length && acts[this.run.next].at <= u) {
+        const index = this.run.next++;
+        const act = acts[index];
+        // Só o primeiro impacto ofensivo conduz a corrente, mesmo em rajadas.
+        if (act.m && act.m > 0 && index === acts.findIndex(a => (a.m ?? 0) > 0))
+          this.h.conduct?.(src.power * act.m, src.ult ? "ult" : "skill");
+        this.doAct(act, src);
+      }
       if (this.run && (this.run.next >= acts.length || p.dead)) this.run = null;
     }
     for (let i = 0; i < this.later.length; i++) this.later[i].t -= dt;

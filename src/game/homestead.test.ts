@@ -194,3 +194,21 @@ test("a pá fixada barra a quebra de pedra, inclusive com picareta na mochila", 
   save.gear.selectedTool = "picareta";
   assert.equal(works.may("dig", 0, -61, 0).ok, true);
 });
+
+test("a torta assada entra na cura rápida, é consumida uma vez e cura 55%", () => {
+  const save = start();
+  const noop = () => {};
+  const player = { hp: 30, maxHp: 100, dead: false };
+  const engine = Object.assign(Object.create(NascenteEngine.prototype), {
+    save, player, audio: { consume: noop }, drinkCd: 0,
+    combat: { mend: (n: number) => { player.hp += n; } },
+    persist: noop, pushHud: noop, say: noop,
+  });
+  give(save, "torta", 2);
+  assert.equal(engine.ration(), "torta");
+  engine.snack();
+  assert.equal(player.hp, 85);
+  assert.equal(countOf(save, "torta"), 1);
+  assert(!engine.use("torta").ok);
+  assert.equal(countOf(save, "torta"), 1);
+});

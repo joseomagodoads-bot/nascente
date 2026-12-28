@@ -1,4 +1,4 @@
-import { LADDER } from "@/game/pace";
+import { LADDER } from "./pace.ts";
 import type { Detail } from "@/game/terrain";
 
 export type QualityPref = "auto" | "ultra" | "alta" | "media" | "leve" | "minima";
@@ -26,24 +26,32 @@ export const TIERS: Tier[] = [
   { id: "minima", name: "Mínima", detail: { near: 2, far: 116, lush: 0.12 }, rich: false, carved: false, shadow: 0, every: 1, dpr: 1 },
 ];
 
-/** Degrau de partida de quem nunca jogou neste aparelho. O ajuste sobe ou desce dali. */
-export function firstRung(touch: boolean, soft: boolean): number {
-  if (soft) return LADDER.length - 2;
-  const nav = navigator as Navigator & { deviceMemory?: number };
-  const weak = (nav.deviceMemory ?? 8) <= 3 || (nav.hardwareConcurrency ?? 8) <= 2;
-  if (weak || (touch && (nav.deviceMemory ?? 8) <= 4)) return 6;
-  // Telas de alta densidade pedem mais memória na primeira carga, antes da amostragem de FPS.
-  return touch ? ((window.devicePixelRatio || 1) >= 2.5 ? 4 : 2) : 0;
+type Resources = { deviceMemory?: number; hardwareConcurrency?: number };
+
+/** Sem dados de memória, começa leve e mede o aparelho em jogo. A preferência
+ * manual continua independente deste limite, inclusive na tela de criação. */
+export function autoQuality(touch: boolean, saved: number, nav: Resources = navigator) {
+  const ram = nav.deviceMemory;
+  const cores = nav.hardwareConcurrency;
+  const weak = (ram ?? Infinity) <= 3 || (cores ?? Infinity) <= 2;
+  const limited = touch && ((ram ?? Infinity) <= 4 || (cores ?? Infinity) <= 4);
+  const start = weak || limited ? 6 : touch ? 4 : 0;
+  // FPS alto numa área vazia não significa que cabe o atlas de texturas de Alta.
+  const ceiling = limited ? 4 : 0;
+  const rung = saved < 0 ? start : Math.max(saved, ceiling);
+  return { rung, ceiling };
 }
 
-/** Computador sem placa de vídeo ativa: o navegador desenha tudo no processador. */
-export function drawsOnCpu(): boolean {
-  const gl = document.createElement("canvas").getContext("webgl2");
-  if (!gl) return false;
-  const info = gl.getExtension("WEBGL_debug_renderer_info");
-  const name = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-  gl.getExtension("WEBGL_lose_context")?.loseContext();
-  return /swiftshader|llvmpipe|software|basic render/i.test(name);
+/** Consulta o contexto em uso, sem reservar uma segunda superfície WebGL. */
+export function drawsOnCpu(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+  try {
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = String(gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER));
+    return /swiftshader|llvmpipe|software|basic render/i.test(name);
+  } catch {
+    // Alguns navegadores bloqueiam a identificação da GPU.
+    return false;
+  }
 }
 
 export function tierOf(pref: QualityPref): number {
@@ -53,12 +61,18 @@ export function tierOf(pref: QualityPref): number {
 
 /** Limita apenas a cena. HUD e menus ainda usam a resolução nativa. */
 export function sceneDensity(tier: number, pref: QualityPref, density: number,
-                             w: number, h: number, autoScale: number) {
+                             w: number, h: number, autoScale: number, touch = false) {
   const area = Math.max(1, w * h);
   if (pref === "ultra") return Math.min(Math.max(1.5, density), 2.5, Math.sqrt(8294400 / area));
   const dpr = Math.min(density, TIERS[tier].dpr);
   const least = [0.85, 0.8, 0.7, 0.6][tier];
   const scale = pref === "auto" ? autoScale : tier === 3 ? 0.86 : 1;
-  const cap = tier === 3 ? 255000 : tier === 2 ? 640000 : Infinity;
+  let cap = tier === 3 ? 255000 : tier === 2 ? 640000 : Infinity;
+  if (touch && pref === "auto") {
+    // Mesmo com o teto de pixels ativo (tablets), cada redução de escala
+    // precisa aliviar a GPU. O primeiro degrau de cada nível usa o teto todo.
+    const base = [1600000, 1050000, 640000, 255000][tier];
+    cap = base * Math.min(1, scale / LADDER[tier * 2].scale) ** 2;
+  }
   return Math.min(Math.max(dpr * scale, Math.min(least, dpr)), Math.sqrt(cap / area));
 }

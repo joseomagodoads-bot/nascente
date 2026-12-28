@@ -6,11 +6,30 @@ import { dirname, join } from "node:path";
 import * as zlib from "node:zlib";
 
 const require = createRequire(import.meta.url);
+
+function compress(raw) {
+  const compressed = zlib.zstdCompressSync(raw, {
+    params: {
+      [zlib.constants.ZSTD_c_compressionLevel]: 19,
+      [zlib.constants.ZSTD_c_windowLog]: 26,
+    },
+  });
+  // Check the browser decoder against each archive before publishing.
+  if (!raw.equals(require("fzstd").decompress(compressed))) throw Error("Archive mismatch");
+  return compressed.toString("base64");
+}
+
 export function packCast(script, parts) {
   const entries = [];
-  const models = /data:application\/octet-stream;base64,(TkhE[A-Za-z0-9+/]+=*)/g;
+  // Keep both character meshes (NHD) and equipment (NRG) out of the game
+  // code. A gameplay change only updates Nascente.html in a split build.
+  const models = /data:application\/octet-stream;base64,((?:TkhE|TlJH)[A-Za-z0-9+/]+=*)/g;
   const code = script.replace(models, (original, encoded) => {
     const model = Buffer.from(encoded, "base64");
+    if (model.toString("ascii", 0, 4) === "NRG1") {
+      entries.push(model);
+      return "__VALDORIA_MODEL__";
+    }
     if (!["NHD1", "NHD2"].includes(model.toString("ascii", 0, 4))) return original;
     const offset = 16 + model.readUInt32LE(12);
     const vertices = zlib.gunzipSync(model.subarray(16, offset));
@@ -21,22 +40,13 @@ export function packCast(script, parts) {
     return "__VALDORIA_MODEL__";
   });
   if (!entries.length) throw Error("Missing HD models");
-  const app = Buffer.from(code);
-  const raw = Buffer.concat([app, ...entries]);
-  const compressed = zlib.zstdCompressSync(raw, {
-    params: {
-      [zlib.constants.ZSTD_c_compressionLevel]: 19,
-      [zlib.constants.ZSTD_c_windowLog]: 26,
-    },
-  });
+  const app = compress(Buffer.from(code));
+  const archive = compress(Buffer.concat(entries));
   const directory = join(dirname(require.resolve("fzstd")), "..");
   const licence = readFileSync(join(directory, "LICENSE"), "utf8");
   const decoder = readFileSync(join(directory, "umd/index.js"), "utf8");
-  // Check the exact browser decoder against the archive before publishing.
-  if (!raw.equals(require("fzstd").decompress(compressed))) throw Error("Archive mismatch");
   // Whole base64 quanta can be joined without changing a single compressed
   // byte. Only the repository distribution needs separate classic scripts.
-  const archive = compressed.toString("base64");
   const chunk = 8500000;
   if (parts) {
     for (let start = 0; start < archive.length; start += chunk)
@@ -49,12 +59,19 @@ ${licence}
 ${decoder}
 {
   const unpack = () => {
-    const bytes = Uint8Array.from(atob(${encoded}), c => c.charCodeAt(0));
+    function decode(data) {
+      if (Uint8Array.fromBase64) return Uint8Array.fromBase64(data);
+      const binary = atob(data);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+    const bytes = decode(${encoded});
     ${parts ? "delete globalThis.nascenteCast;" : ""}
     const raw = self.fzstd.decompress(bytes);
     const lengths = ${JSON.stringify(entries.map(b => b.length))};
-    let offset = ${app.length}, index = 0;
-    const source = new TextDecoder().decode(raw.subarray(0, offset));
+    let offset = 0, index = 0;
+    const source = new TextDecoder().decode(self.fzstd.decompress(decode("${app}")));
     return source.replace(/__VALDORIA_MODEL__/g, () => {
       const start = offset;
       offset += lengths[index++];

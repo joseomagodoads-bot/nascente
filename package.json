@@ -8,6 +8,7 @@
   },
   "scripts": {
     "offline": "node scripts/valdoria-offline.mjs",
+    "offline:repo": "node scripts/valdoria-offline.mjs --compact --parts",
     "test:game": "node --test src/game/*.test.ts",
     "dev": "node scripts/with-app-env.mjs vite dev --host 0.0.0.0 --port 8080",
     "build": "node scripts/with-app-env.mjs vite build && npm run db:migrate",
@@ -93,9 +94,11 @@
     "eslint-plugin-prettier": "^5.2.6",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.20",
+    "fzstd": "0.1.1",
     "globals": "^15.15.0",
     "playwright": "^1.62.0",
     "prettier": "^3.4.0",
+    "sharp": "0.35.6",
     "typescript-eslint": "^8.56.1"
   }
 }

@@ -5,6 +5,10 @@ on:
   push:
     paths:
       - "desktop/**"
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
       - ".github/workflows/windows.yml"
 
 permissions:
@@ -18,19 +22,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm install --no-audit --no-fund
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       - run: npm ci --no-audit --no-fund
         working-directory: desktop
       - run: npm run windows
         working-directory: desktop
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Nascente-Instalador
-          path: desktop/saida/Nascente-Instalador.exe
-          compression-level: 0
       - name: Instala e joga
         shell: pwsh
         run: |
@@ -40,6 +39,12 @@ jobs:
           $exe = "$env:LOCALAPPDATA\Programs\nascente\Nascente.exe"
           if (-not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Nascente.lnk")) { throw "sem atalho" }
           node desktop/smoke.cjs $exe telas
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nascente-Instalador
+          path: desktop/saida/Nascente-Instalador.exe
+          if-no-files-found: error
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -227,7 +227,7 @@ test("um covil sem modelo não acorda um inimigo invisível", async (t) => {
   assert.equal(h.bossHud(), null);
 });
 
-const { BOSSES, SECRET_BOSSES, BOSS_BY_KIND } = await import("./bestiary.ts");
+const { MONSTERS, BOSSES, SECRET_BOSSES, BOSS_BY_KIND } = await import("./bestiary.ts");
 const { Zs } = await import("./zone-shape.ts");
 const { bossShelters, formation } = await import("./battlefield.ts");
 
@@ -237,6 +237,7 @@ function duel(boss = BOSSES.floresta) {
   const mob = add();
   mob.boss = mob.def = boss;
   mob.kind = boss.kind;
+  mob.flight = flightOf(boss, mob.y);
   mob.scale = boss.scale;
   mob.crown = 1.8;
   mob.name = boss.name;
@@ -432,5 +433,184 @@ test("a névoa da caçada deixa recuar mais de 12 blocos sem encerrar a sessão"
   h.step(1/60);
   assert.ok(Math.abs(Math.hypot(hero.x, hero.z) - 21.4) < 0.001);
   assert.equal(h.rival(), enemy);
+  h.dispose();
+});
+
+const { aimAt, beamHits, facing, inArc } = await import("./combat-aim.ts");
+const { flightOf, flightRoom } = await import("./mob-flight.ts");
+
+function flyer(kind: string) {
+  const setup = arena();
+  const { h, add } = setup;
+  const m = add();
+  h.placeMob(m, kind, "F", "wild", 0.5, 1, 0.5);
+  m.yaw = m.face = 0;
+  m.age = 2;
+  m.senseT = 0;
+  m.cd = 120;
+  return { ...setup, m };
+}
+
+test("aves, insetos, espíritos, grifos, demônios e dragões patrulham o ar e continuam na mira", () => {
+  const flyers = Object.values(MONSTERS).filter(d => d.fly || d.look.wings || d.look.a === "dragao");
+  assert.ok(flyers.length >= 22);
+  for (const { kind } of flyers) {
+    const { h, m, hero } = flyer(kind);
+    hero.dead = true;
+    for (let i = 0; i < 150; i++) h["stepMob"](m, 1 / 60);
+    const eye = { x: hero.x, y: hero.y + 1.1, z: hero.z };
+    const aim = aimAt(hero, { x: 0, y: 0, z: 1 }, 0, m);
+    assert.ok(m.y > 3, kind);
+    assert.ok(Math.hypot(m.x - m.homeX, m.z - m.homeZ) > 1, kind);
+    assert.equal(h.gone(m), false);
+    assert.ok(beamHits(eye, facing(aim), 25, m), kind);
+    assert.ok(!beamHits(eye, facing({ ...aim, pitch: 0 }), 25, m, 0.25), kind);
+    h["poseOne"](m, 1 / 60, 1, 100);
+    assert.ok(Math.abs(m.mesh.position.y - m.y) < 0.001, kind);
+    h.placeMob(m, "lobo", "F", "wild", 0.5, 1, 0.5);
+    assert.equal(m.flight, undefined);
+    assert.equal(m.y, 1);
+    h.dispose();
+  }
+});
+
+test("quem atira também mergulha, permanece ao alcance da espada e volta a subir", () => {
+  for (const kind of ["abutre", "fenix", "querubim", "grifo", "dragao"]) {
+    const { h, m, hero } = flyer(kind);
+    m.y = 5;
+    let count = 0, best = 0, passes = 0;
+    let below = false;
+    for (let i = 0; i < 18 * 60; i++) {
+      h["stepMob"](m, 1 / 60);
+      const aim = aimAt(hero, { x: 0, y: 0, z: 1 }, 0, m);
+      const close = inArc(hero, aim, 2.1, 0.6, m) && m.y - hero.y < 0.95;
+      if (close) below = true;
+      if (below && m.y > hero.y + 3) {
+        passes++;
+        below = false;
+      }
+      count = close ? count + 1 : 0;
+      best = Math.max(best, count);
+    }
+    assert.ok(best >= 75, kind + " sem abertura de 1,25 s (" + best + " quadros)");
+    assert.ok(passes >= 2, kind + " completou " + passes + " rasantes");
+    h.dispose();
+  }
+});
+
+test("o grifo persegue em altura, sem atacar o chão quando o jogador sobe", () => {
+  const { h, m, hero } = flyer("grifo");
+  hero.y = 13;
+  for (let i = 0; i < 180; i++) h["stepMob"](m, 1 / 60);
+  assert.equal(m.mind, "caca");
+  assert.ok(Math.abs(m.y - hero.y) < 1);
+  hero.y = 1;
+  for (let i = 0; i < 150; i++) h["stepMob"](m, 1 / 60);
+  assert.ok(m.y < 8);
+  h.dispose();
+});
+
+test("voo respeita teto, paredes finas e refúgio mesmo durante um empurrão", () => {
+  const { h, stage, m, hero } = flyer("morcegoGruta");
+  hero.dead = true;
+  stage.world.solid = (x, y) => y < 1 || y >= 4 || x === 2;
+  stage.protectedAt = p => p.z > 3;
+  for (let i = 0; i < 180; i++) {
+    h["stepMob"](m, 1 / 60);
+    assert.ok(flightRoom(stage.world, m, m.x, m.y, m.z));
+    assert.ok(m.y + m.crown * m.scale <= 4.001 && m.x < 2 && m.z <= 3);
+  }
+  m.x = m.z = 0.5;
+  h.pushFlyer(m, 8, 0);
+  assert.ok(m.x > 0.5 && m.x < 2);
+  h.pushFlyer(m, 0, 4);
+  assert.equal(m.z, 0.5);
+  h.dispose();
+});
+
+test("um rasante cruza a mureta e a borda de um abismo sem atravessar o terreno", () => {
+  const { h, stage, m } = flyer("abutre");
+  stage.world.solid = (x, y) => x === 2 ? y < 4 : x < 4 && y < 1;
+  Object.assign(stage.world, { floorY: (x: number) => x >= 4 ? -50 : 1 });
+  for (let i = 0; i < 150; i++) {
+    h["go"](m, 9, m.z, 4, 1 / 60);
+    h["stepBody"](m, 1 / 60);
+    assert.ok(m.x < 2 || m.y >= 4);
+    if (m.x > 4) assert.ok(m.y > 4);
+  }
+  assert.ok(m.x > 7);
+  h.dispose();
+});
+
+test("o disparo de cima respeita a velocidade e acerta a altura selecionada", () => {
+  const { h, m, hero, hits } = flyer("querubim");
+  m.y = 12;
+  hero.z = -3.5;
+  h["fire"](m, { k: "bolts", n: 1, fan: 0, spd: 10.5, m: 1 }, { ...hero, mob: null }, true);
+  const shot = h["shots"][0];
+  assert.ok(Math.abs(Math.hypot(shot.vx, shot.vy, shot.vz) - 10.5) < 0.001);
+  for (let i = 0; i < 100; i++) h["stepShots"](1 / 60);
+  assert.equal(hits(), 1);
+  h.dispose();
+});
+
+test("o chefe alado repousa antes do duelo e respeita a arena ao voar", () => {
+  const { h, mob, center } = duel(BOSSES.sagrado);
+  assert.ok(mob.flight);
+  mob.asleep = 1;
+  h["fight"] = null;
+  for (let i = 0; i < 60; i++) h["stepMob"](mob, 1 / 60);
+  assert.equal(mob.y, 1);
+  mob.asleep = 0;
+  mob.cd = 120;
+  h["fight"] = { boss: mob, lair: center, y: 1 };
+  let highest = 1;
+  for (let i = 0; i < 400; i++) {
+    h["stepMob"](mob, 1 / 60);
+    highest = Math.max(highest, mob.y);
+    assert.ok(Math.hypot(mob.x - center.x, mob.z - center.z) < center.r);
+  }
+  assert.ok(highest > 4);
+  h.dispose();
+});
+
+test("o mergulho de ataque chega à altura anunciada e uma parede nova intercepta o golpe", () => {
+  for (const wall of [false, true]) {
+    const { h, stage, m, hero, hits } = flyer("abutre");
+    hero.y = 5;
+    m.y = 10;
+    h["fire"](m, { k: "leap", t: 0.6, r: 2, m: 1, max: 8, h: 2.2 }, { ...hero, mob: null }, false);
+    const mark = h["zones"][0];
+    assert.ok(mark.landing);
+    if (wall) stage.world.solid = (_x, y, z) => y <= 0 || z === -3;
+    for (let i = 0; i < 36; i++) {
+      h["stepBody"](m, 1 / 60);
+      h["stepZones"](1 / 60);
+    }
+    assert.ok(Math.abs(m.y - 5.18) < 0.01);
+    assert.equal(m.flight?.phase, "pouso");
+    assert.equal(hits(), wall ? 0 : 1);
+    h.dispose();
+  }
+});
+
+test("criaturas terrestres evitam a célula líquida de lava sobre pedra e a corrente nova", async () => {
+  const { M } = await import("./blocks.ts");
+  const { h, stage, add } = arena();
+  Object.assign(stage.world, {
+    cell: (x: number, y: number) => y === 0 ? M.STONE : x === 1 ? M.LAVA : M.AIR,
+  });
+  Object.assign(stage, { lavaAt: (x: number, y: number) => x === 2 && y === 1 });
+  const m = add();
+  for (const x of [1.5, 2.5]) {
+    const q = { x, y: 1, z: 0.5 };
+    assert.equal(h["dangerous"](m, q), true);
+    h["move"](m, x - m.x, 0);
+    assert.equal(m.x, 0.5);
+  }
+  assert.equal(h["dangerous"](m, { x: 3, y: 1, z: 0.5 }), false);
+  h.placeMob(m, "loboDemon", "F", "wild", 0.5, 1, 0.5);
+  assert.equal(h["dangerous"](m, { x: 1.5, y: 1, z: 0.5 }), false);
+  assert.equal(h["dangerous"](m, { x: 2.5, y: 1, z: 0.5 }), false);
   h.dispose();
 });

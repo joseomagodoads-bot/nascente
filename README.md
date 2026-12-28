@@ -1,5 +1,15 @@
 # Nascente — Paths of Valdória
 
+## Nascente 2.6.1
+
+Android, iPhone and desktop share one campaign. Check the version on the title screen or in Settings. Automatic graphics adapt the 3D scene to the device. Controls follow touch, mouse or keyboard input. WebGL 2 is required.
+
+* Open **Mochila → Fabricar → Oficinas** for workbenches and furnaces.
+* Flying creatures gain altitude and dive to attack. Look for Canglong among the clouds during storms. Sightings are rare.
+* Lava flows, deals contact damage and can set you on fire. Blood moons change the dangers of the night.
+
+Progress stays in the current browser and site or the local installation. Running the same version on a second device does not transfer worlds.
+
 ## Sky islands
 
 In **new worlds**, follow the sky rays north from the campfire. The arch is 35 blocks away. Wing markers on the map show the Arch of Wind (Y 105), Hanging Garden (Y 120) and Aurora Lighthouse (Y 129). Zoom in to read the landing heights. Bring blocks to build a way up and a bridge back. Mining and building changes persist. Older worlds keep their original terrain to preserve existing builds.
@@ -68,7 +78,7 @@ Open **Configurações → Som → Testar som**. Each press cycles through sword
 
 Three.js animates characters and generates terrain and monsters at runtime.
 
-Run `npm run offline` to embed the original textures. To reproduce the compact download on Node.js 24, run `npm install --no-save --package-lock=false sharp fzstd@0.1.1` and then `npm run offline -- --compact --parts`. This re-encodes JPEGs at the same resolution and packs the meshes together with lossless Zstandard compression. Both versions include all animations and work offline.
+Run `npm run offline` to embed the original textures. To reproduce the compact download on Node.js 24, run `npm ci` and then `npm run offline:repo`. This re-encodes JPEGs at the same resolution and packs the meshes together with lossless Zstandard compression. Both versions include all animations and work offline.
 
 Run `node scripts/modelos.mjs` to export the 41 characters as GLB files in `Personagens/`. The export covers the heroes and residents. The Celestial is included in the game. The game adds surface patterns, physics and combat effects at runtime. Run `node scripts/test-elenco.mjs` to simulate delayed image decoding, cancellation, failure and retry, and check how class and race parts fit together. Use `node scripts/modelos.mjs --check --all` to validate every race and class pairing plus all 11 residents.
 

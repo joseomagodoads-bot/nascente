@@ -38,8 +38,10 @@ export class Pace {
 
   /** Começa no degrau que serviu da última vez, ou no que o aparelho promete. */
   rung: number;
-  constructor(rung = 0) {
-    this.rung = Math.max(0, Math.min(LAST, Math.round(rung)));
+  private readonly ceiling: number;
+  constructor(rung = 0, ceiling = 0) {
+    this.ceiling = Math.max(0, Math.min(LAST, Math.round(ceiling)));
+    this.rung = Math.max(this.ceiling, Math.min(LAST, Math.round(rung)));
   }
 
   get load(): Rung {
@@ -48,7 +50,7 @@ export class Pace {
 
   /** Um quadro de `dt` segundos. Devolve true quando o degrau mudou. */
   feed(dt: number): boolean {
-    if (dt <= 0 || dt > 0.6) return false;
+    if (!Number.isFinite(dt) || dt <= 0 || dt > 0.6) return false;
     this.rest = Math.max(0, this.rest - dt);
     this.climb = Math.max(0, this.climb - dt);
     if (this.settle > 0) {
@@ -58,11 +60,12 @@ export class Pace {
     this.times.push(dt);
     this.sum += dt;
     if (this.sum < WINDOW) return false;
-    // A mediana ignora a engasgada solta: só o ritmo de sempre decide.
-    const mid = this.times.sort((a, b) => a - b)[this.times.length >> 1];
+    // O percentil 80 ignora picos isolados, mas detecta o aparelho que perde
+    // um quadro a cada três mesmo quando a mediana ainda indica 60 FPS.
+    const frame = this.times.sort((a, b) => a - b)[Math.ceil(this.times.length * 0.8) - 1];
     this.times.length = 0;
     this.sum = 0;
-    return this.judge(mid);
+    return this.judge(frame);
   }
 
   /** Mudou de lugar ou voltou de uma pausa: os próximos quadros não contam. */
@@ -73,7 +76,7 @@ export class Pace {
   }
 
   private go(rung: number) {
-    this.rung = Math.max(0, Math.min(LAST, rung));
+    this.rung = Math.max(this.ceiling, Math.min(LAST, rung));
     this.hush(0.8);
     return true;
   }
@@ -107,7 +110,7 @@ export class Pace {
       this.trial = { from: this.rung, before: mid };
       return this.go(this.rung + this.leap(mid));
     }
-    if (mid < EASY && this.climb <= 0 && this.rung > 0) {
+    if (mid < EASY && this.climb <= 0 && this.rung > this.ceiling) {
       this.climb = 8;
       this.high = this.rung;
       return this.go(this.rung - 1);

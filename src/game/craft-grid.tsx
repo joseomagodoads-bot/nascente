@@ -20,7 +20,7 @@ function title(r: Recipe, engine: NascenteEngine) {
   if (m.kind === "item") return itemDef(m.id).name + (m.n > 1 ? " ×" + m.n : "");
   if (m.kind === "station") return STATION_NAME[m.station];
   if (m.kind === "weapon") return ARMS[engine.works.held()].name + " de " + metalName(m.metal).toLowerCase();
-  return TOOL_NAME[m.tool] + " de pedra";
+  return TOOL_NAME[m.tool] + (m.level === 2 ? " de cobre" : " de pedra");
 }
 
 function Token({ cell }: { cell: Ingredient }) {
@@ -50,7 +50,7 @@ export function CraftGrid({ engine, tell, onForge }: Props) {
   const shown = recipe ?? guide;
   const near = works.nearStations().includes("bancada");
   const reason = () => {
-    if (!near) return "Chegue perto da bancada para fabricar.";
+    if (!near && !(shown && works.hasWorkshop(shown))) return "Chegue perto da bancada para fabricar.";
     if (!recipe) return cells.some(Boolean) ? "Ainda não há uma receita completa." : "Monte uma receita para ver o resultado.";
     const m = recipe.make;
     if (m.kind === "tool" && save.gear.tools[m.tool] >= m.level) return "A sua ferramenta já é igual ou melhor.";
@@ -65,7 +65,7 @@ export function CraftGrid({ engine, tell, onForge }: Props) {
   };
   const why = reason();
   const make = () => {
-    if (!recipe || why || !works.nearStations().includes("bancada")) return;
+    if (!recipe || why || !works.hasWorkshop(recipe)) return;
     if (recipe.make.kind === "weapon") return onForge(recipe);
     tell(engine.act(w => w.craft(recipe.id), "place"));
   };

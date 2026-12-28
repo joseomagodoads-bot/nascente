@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { LAVA_VERTEX, LAVA_FRAGMENT } from "@/game/lava-shader";
 import type { SkyUniforms } from "@/game/atmosphere";
 import { cellAt, cellKey, LIMIT, MAX_Y, MIN_Y, type World } from "@/game/world";
 
@@ -14,6 +15,7 @@ export type Wet = { level: number; fall: boolean; dx: number; dz: number };
 type Cell = Wet & { x: number; y: number; z: number; at: number; until?: number };
 
 const FULL = 8;
+const SOURCE: Wet = {level: FULL, fall: false, dx: 0, dz: 0};
 /** Células que uma nascente pode ocupar. */
 const CAP = 420;
 const SIGHT = 56;
@@ -150,6 +152,9 @@ export class Flow {
   private cells = new Map<number, Cell>();
   private atX = 1e9;
   private atZ = 1e9;
+  private atY?: number;
+  private loadedLava = -1;
+  private closeSources: { x: number; y: number; z: number }[] = [];
   private seen = -1;
   private readonly natural = new Set<number>();
   private edit = false;
@@ -162,9 +167,12 @@ export class Flow {
   private readonly hot: boolean;
 
   /** Apenas células já alcançadas pelo líquido, sem expor a malha ao motor. */
-  *active() {
+  *active(near?: {x: number; y: number; z: number}) {
+    const nearby = (c: {x: number; y: number; z: number}) => !near ||
+      (Math.abs(near.x-c.x)<10 && Math.abs(near.y-c.y)<11 && Math.abs(near.z-c.z)<10);
+    for (const s of this.closeSources) if (nearby(s) && this.world.moltenAt(s.x,s.y,s.z)) yield s;
     for (const c of this.cells.values()) {
-      if (c.at <= this.now && (c.until === undefined || c.until > this.now)) yield c;
+      if (nearby(c) && c.at <= this.now && (c.until === undefined || c.until > this.now)) yield c;
     }
   }
 
@@ -176,7 +184,7 @@ export class Flow {
       if (Number.isSafeInteger(k) && valid(...cellAt(k))) this.mine.add(k);
     }
     this.bed = {
-      open: (x, y, z) => (world.has(x, z) ? !world.solid(x, y, z) && !world.isWater(x, y, z) : null),
+      open: (x, y, z) => (world.has(x, z) ? !world.solid(x, y, z) && !world.moltenAt?.(x,y,z) && !world.isWater(x, y, z) : null),
       sea: (x, y, z) => world.has(x, z) && world.isWater(x, y, z),
     };
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), flowMaterial(sky, torch, hot));
@@ -189,7 +197,9 @@ export class Flow {
 
   /** A água que corre nesta célula, se já chegou ali. */
   look(x: number, y: number, z: number): Wet | null {
-    const c = this.cells.get(cellKey(Math.floor(x), Math.floor(y), Math.floor(z)));
+    x = Math.floor(x); y = Math.floor(y); z = Math.floor(z);
+    if (this.hot && this.world.moltenAt?.(x, y, z)) return SOURCE;
+    const c = this.cells.get(cellKey(x, y, z));
     return c && c.at <= this.now && (c.until === undefined || c.until > this.now) ? c : null;
   }
 
@@ -211,6 +221,7 @@ export class Flow {
   source(x: number, y: number, z: number): "player" | "natural" | null {
     if (!valid(x, y, z)) return null;
     const k = cellKey(x, y, z);
+    if (this.hot && this.world.moltenAt?.(x,y,z)) return "natural";
     const natural = !this.hot && (Math.hypot(x - this.atX, z - this.atZ) <= SIGHT
       ? this.natural.has(k)
       : this.world.springsNear(x, z, 0).some((s) => s.x === x && s.y === y && s.z === z));
@@ -234,17 +245,18 @@ export class Flow {
     return true;
   }
 
-  update(x: number, z: number, t: number, dt: number) {
+  update(x: number, z: number, t: number, dt: number, y?: number) {
     this.now = t;
     this.wait -= dt;
-    const moved = Math.hypot(x - this.atX, z - this.atZ) > 10;
+    const moved = Math.hypot(x - this.atX, z - this.atZ) > 10 ||
+      (this.hot && (this.world.lavaRevision !== this.loadedLava || (y !== undefined && Math.abs(y - (this.atY ?? Infinity)) > 10)));
     const changed = this.edit || this.world.changes !== this.seen;
-    if (changed || (this.wait <= 0 && (moved || this.retry))) this.run(x, z, !this.edit && (this.seen < 0 || (moved && !changed)));
+    if (changed || (this.wait <= 0 && (moved || this.retry))) this.run(x, z, !this.edit && (this.seen < 0 || (moved && !changed)), y);
     if (this.growing > 0 && t >= this.growing) this.build();
   }
 
   /** Ao entrar na região as nascentes já existem. Edições sempre avançam em etapas. */
-  private run(x: number, z: number, calm: boolean) {
+  private run(x: number, z: number, calm: boolean, y?: number) {
     const old = this.cells;
     const next = new Map<number, Cell>();
     let whole = true;
@@ -257,6 +269,33 @@ export class Flow {
       // Uma nascente não sobrevive dentro de uma parede nem vira cópia de uma natural.
       if (this.natural.has(k) || this.bed.open(px, py, pz) === false) this.mine.delete(k);
       else if (Math.hypot(px - x, pz - z) < SIGHT) from.push({ x: px, y: py, z: pz });
+    }
+    // O lago natural já tem malha. Só as bordas que podem vazar alimentam
+    // a correnteza. A célula-mãe fica na busca para marcar o tempo de chegada.
+    if (this.hot && this.world.lavaNear) {
+      this.closeSources = [];
+      this.atY = y;
+      this.loadedLava = this.world.lavaRevision;
+      const edge: typeof from = [];
+      for (const s of this.world.lavaNear(x,z,32,y)) {
+        const {x:a,y:b,z:c} = s;
+        if (Math.abs(x-a) <= 21 && Math.abs(z-c) <= 21 && (y === undefined || Math.abs(y-b) <= 21)) this.closeSources.push(s);
+        if ((b > MIN_Y && this.bed.open(a,b-1,c)) || SIDES.some(([dx,dz]) => this.bed.open(a+dx,b,c+dz))) edge.push(s);
+      }
+      const distance = (s: (typeof edge)[number]) => (s.x-x)**2 + (s.z-z)**2 + (s.y-(y ?? s.y))**2;
+      edge.sort((a,b) => distance(a)-distance(b));
+      // Limite de vazões por região em aparelhos de pouca memória.
+      for (const s of edge.slice(0, 80)) {
+        const k = cellKey(s.x,s.y,s.z);
+        if (next.size >= 1250) break;
+        // Um degrau renova a força da lâmina. Em encostas longas, limite a
+        // distância da fonte sem interromper quedas verticais nem represar o balde.
+        const bed = {sea:this.bed.sea, open:(a:number,b:number,c:number) =>
+          (a===s.x && b===s.y && c===s.z) ||
+          ((a-s.x)**2 + (c-s.z)**2 <= 36 && this.bed.open(a,b,c))};
+        if (!pour(bed,s.x,s.y,s.z,next,2)) whole = false;
+        this.natural.add(k);
+      }
     }
     for (const s of from) if (!pour(this.bed, s.x, s.y, s.z, next, this.hot ? 2 : 1)) whole = false;
 
@@ -275,6 +314,7 @@ export class Flow {
       return c.at = parent ? Math.max(this.now, arrive(prev, parent)) + (c.fall ? 0.5 : 1) * pace : this.now;
     };
     for (const [k, c] of next) arrive(k, c);
+    if (this.hot) for (const k of this.natural) next.delete(k);
 
     // Esgote só o trecho que perdeu alimentação. Um bloco recém-colocado e a
     // nascente recolhida ficam secos já neste quadro, sem água dentro da parede.
@@ -320,7 +360,7 @@ export class Flow {
       const c = this.cells.get(cellKey(x, y, z));
       return c && c.at <= this.now ? c : null;
     };
-    const tall = (c: Cell) => (live(c.x, c.y + 1, c.z) ? 1 : depth(c));
+    const tall = (c: Cell) => (this.look(c.x, c.y + 1, c.z) ? 1 : depth(c));
     const quad = (v: number[][], n: number[], f: number[][]) => {
       const b = pos.length / 3;
       v.forEach((p, i) => {
@@ -348,8 +388,15 @@ export class Flow {
         let fx = 0;
         let fz = 0;
         let brim = false;
+        let source = false;
         for (let k = 0; k < 4; k++) {
-          const o = live(cx - (k & 1), y, cz - (k >> 1));
+          const px = cx - (k & 1), pz = cz - (k >> 1);
+          if (this.hot && this.world.moltenAt?.(px,y,pz)) {
+            if (this.world.moltenAt(px,y+1,pz)) return { h:1, f:[0,0,0] };
+            source = true;
+            continue;
+          }
+          const o = live(px, y, pz);
           if (!o) continue;
           const a = tall(o);
           if (a === 1) brim = true;
@@ -358,20 +405,21 @@ export class Flow {
           fz += o.dz;
           n++;
         }
+        if (source) return { h:0.86, f:[0,0,0] };
         return { h: brim ? 1 : h / Math.max(1, n), f: [fx / Math.max(1, n), 0, fz / Math.max(1, n)] };
       };
       const q = [corner(x, z), corner(x, z + 1), corner(x + 1, z + 1), corner(x + 1, z)];
       const at = [[x, z], [x, z + 1], [x + 1, z + 1], [x + 1, z]];
-      if (!live(x, y + 1, z)) quad(at.map(([a, b], i) => [a, y + q[i].h, b]), [0, 1, 0], q.map((p) => p.f));
+      if (!this.look(x, y + 1, z)) quad(at.map(([a, b], i) => [a, y + q[i].h, b]), [0, 1, 0], q.map((p) => p.f));
       for (let i = 0; i < 4; i++) {
         const j = (i + 1) % 4;
         const nx = at[j][1] - at[i][1];
         const nz = at[i][0] - at[j][0];
         // Lados na ordem das quinas: -x, +z, +x, -z.
         const [sx, sz] = [-nx, -nz];
-        if (live(x + sx, y, z + sz) || !this.world.has(x + sx, z + sz) || this.world.solid(x + sx, y, z + sz)) continue;
+        if (this.look(x + sx, y, z + sz) || !this.world.has(x + sx, z + sz) || this.world.solid(x + sx, y, z + sz)) continue;
         // Um fio para dentro: não briga com a parede do bloco vizinho.
-        const inset = 0.02;
+        const inset = this.hot ? 0 : 0.02;
         const p = (k: number, top: boolean) => [at[k][0] - sx * inset, top ? y + q[k].h : y, at[k][1] - sz * inset];
         const f = [0, c.fall ? 1 : 0.4, 0];
         quad([p(i, true), p(i, false), p(j, false), p(j, true)], [sx, 0, sz], [f, f, f, f]);
@@ -414,29 +462,29 @@ function flowMaterial(sky: SkyUniforms, torch: Record<string, { value: unknown }
     },
     vertexShader: `attribute vec3 aRun; varying vec3 vWp; varying vec3 vN; varying vec3 vRun;
       #include <fog_pars_vertex>
+      #ifdef MOLTEN
+      uniform float uTime;
+      ${LAVA_VERTEX}
+      #endif
       void main() {
         vWp = position; vN = normal; vRun = aRun;
-        vec4 mvPosition = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
+        #ifdef MOLTEN
+        vWp.y += lavaWave(vWp.xz, uTime) * smoothstep(0.02, 0.75, fract(vWp.y));
+        #endif
+        vec4 mvPosition = viewMatrix * vec4(vWp, 1.0); gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
     fragmentShader: `varying vec3 vWp; varying vec3 vN; varying vec3 vRun;
       uniform sampler2D uNoise; uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunGlow; uniform vec3 uAirLow; uniform vec3 uAirHigh; uniform vec3 uGlowAt; uniform vec3 uGlow; uniform float uFineSky;
       #include <fog_pars_fragment>
+      #ifdef MOLTEN
+      ${LAVA_FRAGMENT}
+      #endif
       void main() {
         vec3 eye = normalize(cameraPosition - vWp);
         bool side = vN.y < 0.5;
         #ifdef MOLTEN
-        vec2 along = side ? vec2(dot(vWp.xz, abs(vN.zx)), vWp.y + uTime * 0.85) : vWp.xz;
-        vec2 drift = side ? vec2(0.0) : vRun.xz;
-        vec2 coord = along * 0.19;
-        // Duas amostras defasadas evitam o salto de textura no fim do ciclo.
-        float phase = fract(uTime * 0.23);
-        float p = texture2D(uNoise, coord - phase * drift * 0.32).g;
-        float q = texture2D(uNoise, coord + 0.47 - fract(phase + 0.5) * drift * 0.32).r;
-        float melt = mix(p, q, abs(2.0 * phase - 1.0));
-        float rim = 1.0 - smoothstep(0.02, 0.135, abs(melt - 0.48));
-        vec3 magma = mix(vec3(0.11,0.008,0.003), vec3(1.45,0.092,0.008), smoothstep(0.28,0.63,melt));
-        gl_FragColor = vec4(magma + vec3(1.3,0.46,0.048)*rim, 1.0);
+        gl_FragColor = vec4(lavaColor(vWp, vN, vRun, uFineSky), 1.0);
         #else
         bool fine = uFineSky > 0.5 && distance(cameraPosition, vWp) < 28.0;
         float a; float foam; vec3 n = vN;

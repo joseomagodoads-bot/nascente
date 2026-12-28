@@ -75,6 +75,8 @@ export type SkyUniforms = {
   uDeep: { value: number };
   /** Fase da lua em voltas: 0 é cheia, 0.5 é nova. De dia vale -1. */
   uMoon: { value: number };
+  /** Intensidade da Lua de Sangue, sem alterar a fase do calendário. */
+  uBlood?: { value: number };
   /** x é a transição do véu de Trevas. y é a visibilidade do firmamento. */
   uFirmament: { value: THREE.Vector2 };
   /** Eixo leste/oeste e intensidade do crepúsculo, giro do firmamento. */
@@ -106,6 +108,14 @@ const MOON = new THREE.Color(0x8fb0ea);
 const AURORA_LOW = new THREE.Color(0x452e6c);
 const AURORA_HIGH = new THREE.Color(0x120c2e);
 const AURORA_LIGHT = new THREE.Color(0xb7a3ff);
+const STORM_HORIZON = new THREE.Color(0x738599);
+const STORM_ZENITH = new THREE.Color(0x25364e);
+const STORM_LIGHT = new THREE.Color(0xabc8ef);
+const BOLT_LIGHT = new THREE.Color(0xadddff);
+const BLOOD_HORIZON = new THREE.Color(0x631d31);
+const BLOOD_ZENITH = new THREE.Color(0x260d26);
+const BLOOD_LIGHT = new THREE.Color(0xff472e);
+const BLOOD_FILL = new THREE.Color(0xaa5362);
 
 /** Neblina que engrossa em curva, igual em todos os materiais. */
 THREE.ShaderChunk.fog_fragment = `
@@ -118,6 +128,7 @@ THREE.ShaderChunk.fog_fragment = `
 export class Atmosphere {
   readonly fog = new THREE.Fog(AIR.floresta.fog, AIR.floresta.near, AIR.floresta.far);
   readonly sun = new THREE.DirectionalLight(0xffffff, 1);
+  private readonly lunarTint = { value: 0 };
   readonly sky: SkyUniforms = {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
@@ -134,6 +145,7 @@ export class Atmosphere {
     uAirHigh: { value: new THREE.Color() },
     uDeep: { value: 0 },
     uMoon: { value: 0 },
+    uBlood: this.lunarTint,
     uFirmament: { value: new THREE.Vector2(0, 1) },
     uTwilight: { value: new THREE.Vector4() },
   };
@@ -168,6 +180,7 @@ export class Atmosphere {
   private caveFar = 70;
   private openNear = 36;
   private openFar = 400;
+  private biomeCover = 0.4;
   private mapSize = 0;
   private ridgeCover = 0;
   private snow = 0;
@@ -182,7 +195,7 @@ export class Atmosphere {
         void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }`,
       fragmentShader: `varying vec3 vDir;
         uniform vec3 uLow; uniform vec3 uHigh; uniform vec3 uSunGlow; uniform vec3 uSunDir; uniform float uDay; uniform float uCover; uniform float uTime; uniform float uDeep; uniform float uMoon; uniform vec4 uTwilight; uniform vec2 uFirmament; uniform sampler2D uNoise;
-        uniform vec2 uRidge; uniform float uFineSky;
+        uniform vec2 uRidge; uniform float uFineSky; uniform float uBlood;
         ${CLOUD_FIELD}
         ${CLOUD_SKY}
         ${RIDGES}
@@ -228,20 +241,28 @@ export class Atmosphere {
           }
           float full = 0.5 + 0.5 * cos(uMoon * 6.2832);
           c += uSunGlow * (disc * 7.0 + pow(s, 700.0) * 2.0 * mix(1.0, full * 0.4, moonlit));
-          if (moonlit > 0.5 && veil < 0.999 && s > 0.9985) {
+          if (uBlood > 0.0) {
+            c += vec3(.35,.017,.002) * uBlood * opening * (pow(s, 40.) * .38 + pow(s, 145.));
+          }
+          if (moonlit > 0.5 && (veil < 0.999 || uBlood > 0.0) && s > 0.996) {
             vec3 r = normalize(cross(uSunDir, vec3(0.0, 1.0, 0.0)));
-            vec2 m = vec2(dot(d, r), dot(d, cross(r, uSunDir))) / 0.042;
+            vec2 m = vec2(dot(d, r), dot(d, cross(r, uSunDir))) / mix(.042, .081, uBlood);
             float k = dot(m, m);
             if (k < 1.0) {
               float a = uMoon * 6.2832;
               float lit = smoothstep(-0.06, 0.22, m.x * sin(a) + sqrt(1.0 - k) * cos(a));
               float sea = smoothstep(0.42, 0.62, texture2D(uNoise, m * 0.11 + 0.3).r);
               vec3 face = vec3(0.86, 0.9, 1.0) * (1.0 - sea * 0.3);
-              c = mix(c, face * lit + c * 0.6 * (1.0 - lit), opening * (1.0 - veil) * (1.0 - smoothstep(0.88, 1.0, k)));
+              vec3 normalMoon = face * lit + c * 0.6 * (1.0 - lit);
+              vec3 copper = mix(vec3(.42,.018,.012), vec3(1.,.13,.037), smoothstep(-.6,1.2,m.y + .6*k));
+              copper *= 1.0 - sea * .48;
+              copper += vec3(.76,.21,.06) * smoothstep(.7,.98,k);
+              c = mix(c, mix(normalMoon, copper, uBlood), opening * (1.0 - veil * (1.0 - uBlood)) * (1.0 - smoothstep(0.88, 1.0, k)));
             }
           }
           if (d.y > 0.004) {
             float opacity = smoothstep(0.02, 0.145, d.y) * opening * (1.0 - veil * 0.79);
+            opacity *= 1.0 - .83 * uBlood * smoothstep(.975, .996, s);
             c = mix(c, paintClouds(c, d, s, glow * arc), opacity);
           }
           c = ridges(c, d);
@@ -310,7 +331,9 @@ export class Atmosphere {
     this.moteAlpha += (air.moteAlpha - this.moteAlpha) * k;
     this.drift.lerp(this.tmpV.set(...air.drift), k);
     const sky = this.sky;
-    sky.uCover.value += (air.cover - sky.uCover.value) * k;
+    this.biomeCover += (air.cover - this.biomeCover) * k;
+    sky.uCover.value = this.biomeCover;
+    this.lunarTint.value = 0;
     sky.uTime.value = t;
 
     const clock = advanceSky(this.day, this.hour, dt);
@@ -423,6 +446,31 @@ export class Atmosphere {
     this.sun.target.position.copy(this.right).multiplyScalar(u).addScaledVector(this.up, v).addScaledVector(dir, w);
     this.sun.position.copy(this.sun.target.position).addScaledVector(dir, 95);
     this.driftMotes(dt, t, x, y, z);
+  }
+
+  /** Depois de update. Só modifica os valores do quadro, sem tingir o próximo
+   * bioma. A água já usa uAirLow, uAirHigh e uSunGlow para a reflexão. */
+  applyWeather(rain: number, storm: number, blood: number, flash: number) {
+    const sky = this.sky;
+    const overcast = Math.max(.58 * rain, storm);
+    this.lunarTint.value = blood;
+    if (overcast + blood + flash <= 0) return;
+    sky.uCover.value += (.99 - this.biomeCover) * overcast;
+    sky.uTwilight.value.y *= 1 - .76 * overcast;
+    const daylight = .19 + .81 * sky.uDay.value;
+    this.fog.color.lerp(this.tmp.copy(STORM_HORIZON).multiplyScalar(daylight), .89 * overcast);
+    sky.uHigh.value.lerp(this.tmp.copy(STORM_ZENITH).multiplyScalar(daylight), .91 * overcast);
+    this.fog.color.lerp(BLOOD_HORIZON, .84 * blood).lerp(BOLT_LIGHT, flash * .17);
+    sky.uHigh.value.lerp(BLOOD_ZENITH, .90 * blood).lerp(BOLT_LIGHT, flash * .13);
+    sky.uAirLow.value.copy(this.fog.color);
+    sky.uAirHigh.value.copy(sky.uHigh.value);
+    this.sun.color.lerp(STORM_LIGHT, overcast).lerp(BLOOD_LIGHT, blood).lerp(BOLT_LIGHT, flash);
+    this.sun.intensity = this.sun.intensity * (1 - .69 * overcast) + flash * 1.8;
+    sky.uSunGlow.value.lerp(STORM_LIGHT, .31 * overcast).multiplyScalar(1 - .84 * overcast)
+      .lerp(this.tmp.copy(BLOOD_LIGHT).multiplyScalar(.39), blood).lerp(BOLT_LIGHT, .36 * flash);
+    this.hemi.color.lerp(STORM_LIGHT, .21 * overcast).lerp(BLOOD_FILL, .59 * blood).lerp(BOLT_LIGHT, .43 * flash);
+    this.hemi.intensity = this.hemi.intensity * (1 - .20 * overcast) + .47 * flash;
+    this.fog.far *= 1 - .18 * overcast;
   }
 
   private readonly tmpV = new THREE.Vector3();

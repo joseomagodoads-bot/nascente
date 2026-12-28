@@ -326,6 +326,7 @@ export type HudTarget = {
 export type HudSnap = {
   flying?: boolean;
   flightStats?: { y: number; speed: number; state: string };
+  stormLift?: boolean;
   refuge: boolean;
   hunt: string;
   warning: string;
@@ -398,6 +399,8 @@ export type HudSnap = {
   swim: "" | "tona" | "fundo";
   /** Ar que resta, de 0 a 1. */
   breath: number;
+  /** -1 na lava, positivo nos segundos de queimadura. */
+  burn?: number;
   /** O que está no centro da mira. */
   rift: number;
   aimAt: "" | "cria" | "bloco" | "nao";

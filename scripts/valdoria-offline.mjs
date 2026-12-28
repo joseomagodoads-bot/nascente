@@ -1,14 +1,16 @@
 // Build the desktop React entry with fonts and terrain worker embedded.
 import { build } from "vite";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const path = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
+const { version } = JSON.parse(await readFile(path("desktop/package.json"), "utf8"));
 // --owner includes the winged developer character. It goes to privado/, which
 // git ignores, so the public download never carries it.
 const owner = process.argv.includes("--owner");
 const dest = (name) => path((owner ? "privado/" : "") + name);
+if (owner) await mkdir(dest(""), { recursive: true });
 const result = await build({
   mode: owner ? "owner" : "production",
   configFile: path("desktop/vite.config.mjs"),
@@ -102,6 +104,8 @@ if (!${lengths}.every((size, i) => globalThis.nascenteCast?.[i]?.length === size
 }
 const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="game-revision" content="${version}">
+<meta name="theme-color" content="#07131f">
 <title>Nascente · Caminhos de Valdória</title><style>${css}</style></head>
 <body><div id="root"></div>${prelude}<script type="module">${check}
 ${js}</script></body></html>`;

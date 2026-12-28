@@ -31,6 +31,16 @@ export function TargetBar({ target, desk }: { target: HudTarget; desk: boolean }
 }
 
 export function BossBar({ boss, desk }: { boss: HudBoss; desk: boolean }) {
+  if (boss.charging) return (
+    <div className="nv-skybar" role="group" aria-label={boss.name}>
+      <div><strong>{boss.name} <span>· {boss.title}</span></strong><em>{boss.rank}</em></div>
+      <div className="nv-sky-health" role="meter" aria-label="Vida de Canglong" aria-valuemin={0}
+        aria-valuemax={boss.max} aria-valuenow={boss.hp}><i style={{width:100*boss.hp/boss.max+"%"}} /></div>
+      <div className="nv-sky-charge" role="meter" aria-label="Carga elétrica" aria-valuemin={0}
+        aria-valuemax={100} aria-valuenow={Math.round(boss.strain*100)}><i style={{width:100*boss.strain+"%"}} /></div>
+      <p data-danger={!!boss.cue}>{boss.cue || boss.form}</p>
+    </div>
+  );
   // No celular deitado o topo é dos botões: a barra desce para o vão entre o manche e os golpes.
   const place = desk ? "sm:top-4 sm:right-[23rem] sm:left-[20rem]" : "sm:top-auto sm:bottom-3 sm:right-[14rem] sm:left-[9.5rem]";
   return (
@@ -127,6 +137,17 @@ export function Bestiary({ save }: { save: Save }) {
         <p className="border-t border-line pt-2 text-xs text-muted">{STAGES.map((s) => `${s.name} (nv ${s.from})`).join(" → ")}</p>
       </details>
 
+      <details className="mt-2 rounded-lg border border-line px-3 py-2">
+        <summary className="cursor-pointer py-1 text-sm text-fg">
+          Céu de Valdória <span className="text-xs text-muted">· Canglong, Senhor do Trovão</span>
+        </summary>
+        <div className="grid gap-2 border-t border-line py-2 text-xs leading-relaxed text-muted">
+          <p>Um clarão revela escamas azuis entre as nuvens. Canglong não guarda um covil. Na Lua de Sangue, ele aparece com mais frequência e ataca mais rápido.</p>
+          <p>Quando ele passar, segure o pulo a céu aberto. A partir de Y 134, aproxime-se para atraí-lo. Segure o ataque. A corrente conduz seus golpes até o dragão. Acertar a cabeça durante a carga causa mais dano.</p>
+          <p>Saia da marca da Presa Celeste. Suba ou mergulhe para escapar da Coroa de Raios. Contra o Sopro do Trovão, desvie para o lado. Abaixo de meia vida, ele entra em fúria.</p>
+          <p className="text-accent">Mergulhe abaixo de Y 112 para encerrar a perseguição. Vitórias · {save.dragonKills ?? 0}</p>
+        </div>
+      </details>
       {BIOMES.map((b) => {
         const boss = BOSSES[b.id];
         const won = save.bosses?.[boss.kind]?.n ?? 0;

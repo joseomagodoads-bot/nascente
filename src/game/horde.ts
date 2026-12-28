@@ -22,6 +22,8 @@ import { ELEMENTS, type Ail, type Element, type Fx, type Move } from "@/game/mov
 import type { Save } from "@/game/save";
 import type { World } from "@/game/world";
 import { canSwim, daylight, habitat, habitatWeight, safeFloor } from "@/game/mob-habitat";
+import { M } from "./blocks";
+import { approach, flightOf, flightRoom, flyAcross, flyToY, steerHeight, type MobFlight } from "./mob-flight";
 
 type Mind = "calmo" | "caca" | "busca" | "casa" | "fuga";
 
@@ -134,7 +136,8 @@ export type Mob = {
   dashT: number;
   dashV: number;
   climb?: { x: number; y: number; z: number };
-  leap: { t: number; full: number; x0: number; z0: number; x1: number; z1: number; h: number; from: number } | null;
+  leap: { t: number; full: number; x0: number; z0: number; x1: number; z1: number; h: number; from: number; toY?: number } | null;
+  flight?: MobFlight;
   alt: number;
   oalt: number;
   soarT: number;
@@ -239,6 +242,7 @@ type Shot = {
 /** O que o motor empresta para os monstros existirem. */
 export type Stage = {
   immersed: (x: number, y: number, z: number) => boolean;
+  lavaAt?(x: number, y: number, z: number): boolean;
   world: World;
   scene: THREE.Scene;
   save: Save;
@@ -281,6 +285,8 @@ export type HudBoss = {
   form: string;
   /** 0 a 1: quanto falta para quebrar a postura. */
   strain: number;
+  charging?: boolean;
+  cue?: string;
   dazed: boolean;
 };
 
@@ -367,7 +373,7 @@ export class Horde {
       return;
     }
     m.nauseaUntil = until;
-    if (lift <= 0 || m.leap || m.climb || m.air || m.def.fly) return;
+    if (lift <= 0 || m.leap || m.climb || m.air || m.def.fly || m.flight) return;
     this.cancel(m);
     m.stun = Math.max(m.stun, 0.72);
     m.hopT = 0;
@@ -459,6 +465,7 @@ export class Horde {
     const radius = this.on.world.lairs.find((l) => l.biome === region)?.r ?? 16;
     this.hunts.active = { region, mode, enemy, center: origin, radius };
     this.hunts.attach(enemy);
+    if (this.hunts.custom(enemy)) enemy.flight = undefined;
     enemy.cd = 1.2;
     enemy.yaw = enemy.face = Math.atan2(enemy.x - this.on.hero.x, enemy.z - this.on.hero.z);
     enemy.aggro = true;
@@ -531,7 +538,8 @@ export class Horde {
     m.nauseaUntil = 0;
     m.air = m.lift = m.speed = m.age = m.hurt = m.stun = m.slow = m.after = m.dying = m.wait = m.under = m.sink = m.ghost = m.soarT = m.dashT = 0;
     m.wardT = m.rageT = m.strain = m.daze = m.asleep = m.shift = m.flash = m.hopT = m.stuck = m.blind = m.react = m.combo = m.lastSince = 0;
-    m.alt = m.oalt = def.fly ?? 0;
+    m.flight = flightOf(def, y);
+    m.alt = m.oalt = m.flight ? 0 : def.fly ?? 0;
     m.pullT = m.gazeT = m.bank = 0;
     m.circle = null;
     m.fx = undefined;
@@ -995,7 +1003,10 @@ export class Horde {
     if (m.daze > 0 || (m.stun > 0 && (!m.act || m.poise < 0.69))) {
       if (m.act) this.cancel(m);
     } else if (m.act) this.runAct(m, dt);
-    else if (m.asleep <= 0) this.think(m, dt);
+    else if (m.asleep <= 0) {
+      if (m.flight) m.flight.targetY = undefined;
+      this.think(m, dt);
+    }
 
     this.stepBody(m, dt);
     this.settle(m, dt, x0, z0);
@@ -1031,7 +1042,8 @@ export class Horde {
       if (Math.random() < dt * 30) this.fx.bursts.emit(m.x, m.y + 0.1, m.z, { n: 2, color: ELEMENTS[m.def.el].color, size: 0.22, speed: 1, up: 0.9, life: 0.45, spread: 0.4 * m.scale });
     }
     const ring = m.circle;
-    m.bank += ((ring ? Math.sign(ring.laps) * -0.5 : 0) - m.bank) * Math.min(1, dt * 4);
+    const turn = m.flight && !m.act ? Math.max(-0.35, Math.min(0.35, wrap(m.yaw - m.face) * -0.7)) : 0;
+    m.bank += ((ring ? Math.sign(ring.laps) * -0.5 : turn) - m.bank) * Math.min(1, dt * 4);
     if (ring && this.fight) {
       const l = this.fight.lair;
       ring.t += dt;
@@ -1040,9 +1052,15 @@ export class Horde {
       const nx = m.x + (l.x + Math.sin(a) * ring.r - m.x) * k;
       const nz = m.z + (l.z + Math.cos(a) * ring.r - m.z) * k;
       m.yaw = Math.atan2(-(nx - m.x), -(nz - m.z));
-      m.x = nx;
-      m.z = nz;
-      m.alt += (ring.h - m.alt) * Math.min(1, dt * 4);
+      if (m.flight) {
+        this.move(m, nx - m.x, nz - m.z);
+        const next = m.alt + (ring.h - m.alt) * Math.min(1, dt * 4);
+        if (flightRoom(this.on.world, m, m.x, m.y + next, m.z)) m.alt = next;
+      } else {
+        m.x = nx;
+        m.z = nz;
+        m.alt += (ring.h - m.alt) * Math.min(1, dt * 4);
+      }
       if (Math.random() < dt * 40) this.fx.bursts.emit(m.x, m.y + m.alt + 1, m.z, { n: 2, color: ELEMENTS[m.def.el].color, size: 0.34, speed: 0.6, up: 0.2, life: 1.1, spread: m.scale * 0.5 });
       if (ring.t >= ring.full) m.circle = null;
     } else if (m.leap) {
@@ -1052,15 +1070,33 @@ export class Horde {
       const nx = l.x0 + (l.x1 - l.x0) * u;
       const nz = l.z0 + (l.z1 - l.z0) * u;
       this.move(m, nx - m.x, nz - m.z);
-      const base = m.def.fly ?? 0;
-      m.alt = l.from + (base - l.from) * ease(u) + Math.sin(u * Math.PI) * l.h;
+      if (m.flight && l.toY !== undefined) {
+        flyToY(this.on.world, m, l.from + (l.toY - l.from) * ease(u) + Math.sin(u * Math.PI) * l.h);
+        if (u >= 1) {
+          m.flight.phase = "pouso";
+          m.flight.time = 1.6;
+        }
+      } else {
+        const base = m.def.fly ?? 0;
+        m.alt = l.from + (base - l.from) * ease(u) + Math.sin(u * Math.PI) * l.h;
+      }
       if (u >= 1) {
         m.leap = null;
         m.soarT = 0;
       }
     } else if (m.soarT > 0) {
       m.soarT -= dt;
-      m.alt += (m.soarH - m.alt) * Math.min(1, dt * 4.5);
+      if (m.flight && !m.boss) flyToY(this.on.world, m, m.y + (m.soarH - m.y) * Math.min(1, dt * 4.5));
+      else {
+        const next = m.alt + (m.soarH - m.alt) * Math.min(1, dt * 4.5);
+        if (!m.flight || flightRoom(this.on.world, m, m.x, m.y + next, m.z)) m.alt = next;
+      }
+    } else if (m.flight) {
+      if (m.alt > 0) {
+        m.y += m.alt;
+        m.alt = 0;
+      }
+      steerHeight(this.on.world, m, m.flight, dt);
     } else m.alt += ((m.def.fly ?? 0) - m.alt) * Math.min(1, dt * 5);
     if (m.room < 14) m.alt = Math.min(m.alt, Math.max(0.2, m.room - m.crown * m.scale));
     if (m.under > 0 || m.sink > 0) {
@@ -1113,10 +1149,12 @@ export class Horde {
       const l = this.fight.lair;
       insideArena(m, l, l.r - 1.6);
     }
-    const floor = this.on.world.floorY(m.x, m.z, m.y + 1.05);
-    if (floor !== m.y) {
-      m.lift += m.y - floor;
-      m.y = floor;
+    if (!m.flight) {
+      const floor = this.on.world.floorY(m.x, m.z, m.y + 1.05);
+      if (floor !== m.y) {
+        m.lift += m.y - floor;
+        m.y = floor;
+      }
     }
     const moved = Math.hypot(m.x - x0, m.z - z0) / dt;
     m.speed += (Math.min(9, moved) - m.speed) * Math.min(1, dt * 10);
@@ -1127,17 +1165,31 @@ export class Horde {
   /** Toda decisão de rota, esquiva e aterrissagem usa a mesma regra. */
   private dangerous(m: Mob, q: Position) {
     if (m.team === "wild" && this.on.protectedAt(q)) return true;
-    if (m.def.fly || m.boss || !this.on.world.cell) return false;
+    if (m.flight || m.def.fly || m.boss || !this.on.world.cell) return false;
     const { world } = this.on;
     const x = Math.floor(q.x), y = Math.floor(q.y), z = Math.floor(q.z);
+    if (m.def.el !== "fogo" && (this.on.lavaAt?.(x, y, z) || world.cell(x, y, z) === M.LAVA)) return true;
     if (world.isWater(x, y, z))
       return !canSwim(m.kind) && !world.isWater(Math.floor(m.x), Math.floor(m.y), Math.floor(m.z));
     return !safeFloor(m.def, world.cell(x, y - 1, z));
   }
 
+  pushFlyer(m: Mob, dx: number, dz: number) {
+    if (m.flight) this.move(m, dx, dz);
+  }
+
   private move(m: Mob, dx: number, dz: number) {
     if (m.team === "wild" && this.on.protectedAt({ x: m.x + dx, y: m.y, z: m.z + dz })) {
       m.stuck++;
+      return;
+    }
+    if (m.flight) {
+      const x = m.x, z = m.z;
+      flyAcross(this.on.world, m, dx, dz);
+      if (Math.hypot(m.x - x, m.z - z) < Math.hypot(dx, dz) * 0.4 && !m.act) {
+        const up = flightRoom(this.on.world, m, m.x, m.y + 0.4, m.z);
+        m.flight.avoid = up ? 0.38 : -0.42;
+      }
       return;
     }
     // A perseguição, o cerco e o recuo nunca jogam o corpo em uma ravina.
@@ -1259,6 +1311,7 @@ export class Horde {
     if (m.team === "ally") {
       if (target) this.duel(m, target, dt);
       else {
+        if (m.flight) m.flight.targetY = p.y;
         const bx = p.x + Math.sin(p.yaw) * 1.8;
         const bz = p.z + Math.cos(p.yaw) * 1.8;
         const d = Math.hypot(bx - m.x, bz - m.z);
@@ -1295,7 +1348,7 @@ export class Horde {
         m.anchorX = m.x;
         m.anchorZ = m.z;
         m.blocked = 0;
-      } else if (!m.sees || (!m.def.shoots && Math.abs(target.y - m.y) > 2.6 + m.scale * 0.4)) {
+      } else if (!m.sees || (!m.flight && !m.def.shoots && Math.abs(target.y - m.y) > 2.6 + m.scale * 0.4)) {
         m.blocked += dt;
         if (m.blocked > 5) {
           m.restT = 3;
@@ -1373,6 +1426,12 @@ export class Horde {
       return;
     }
 
+    // Um arco contínuo sobre o território, com sentido e fase individuais.
+    if (m.flight) {
+      const a = m.id * 2.4 + m.age * m.orbit * Math.min(0.48, m.def.speed * 0.095);
+      this.go(m, m.homeX + 6 * Math.cos(a), m.homeZ + 4.5 * Math.sin(a), m.def.speed * 0.82, dt);
+      return;
+    }
     // Calmo: passeia, para, olha em volta. O de tocaia nem isso.
     if (m.temper === "tocaia") return;
     if (m.mindT <= 0) {
@@ -1437,9 +1496,13 @@ export class Horde {
     const reach = m.def.shoots ? m.def.range : m.def.range * (m.boss ? 1 : 0.55 + m.scale * 0.45);
     const near = m.def.shoots ? 1.6 + m.scale * 0.5 : reach;
     this.turn(m, target.x, target.z, dt, m.boss ? 3.6 : 8);
+    const flight = m.flight;
+    if (flight) approach(flight, m, target.y, d, dt);
+    const high = flight?.phase === "alto";
+    const low = flight && !high;
 
     // Sob pressão o arqueiro recua para um ângulo de tiro, se houver espaço.
-    if (m.team === "wild" && !m.boss && m.def.shoots && d < 3.25 &&
+    if (!flight && m.team === "wild" && !m.boss && m.def.shoots && d < 3.25 &&
       m.dodgeCd <= 0 && m.hopT <= 0 && m.slow <= 0) {
       const step = retreat(this.on.world, m, target, m.orbit, (q) => this.dangerous(m, q));
       m.dodgeCd = step ? 3.4 : 0.7;
@@ -1454,7 +1517,7 @@ export class Horde {
     }
 
     // Esquiva: lê o golpe do herói. Só as classes altas são boas nisso.
-    if (!m.boss && !target.mob && !target.bait && m.team === "wild" && p.striking && p.poseT < 0.35 && d < 3.4 && m.dodgeCd <= 0 && m.temper !== "vazio" && m.temper !== "tocaia") {
+    if (!low && !m.boss && !target.mob && !target.bait && m.team === "wild" && p.striking && p.poseT < 0.35 && d < 3.4 && m.dodgeCd <= 0 && m.temper !== "vazio" && m.temper !== "tocaia") {
       m.dodgeCd = 1.1;
       const facing = (-Math.sin(p.yaw) * -dx - Math.cos(p.yaw) * -dz) / d;
       if (facing > 0.6 && Math.random() < 0.06 + rankIndex(m.rank) * 0.065) {
@@ -1469,7 +1532,7 @@ export class Horde {
     }
     if (m.hopT > 0) return;
 
-    const level = Math.abs(target.y - m.y) < 2.6 + m.scale * 0.4;
+    const level = Math.abs(target.y - m.y) < (flight ? 1.1 : 2.6 + m.scale * 0.4);
     const busy = this.busy;
     busy.clear();
     for (const o of this.mobs) if (o !== m && o.alive && o.team === "wild" && o.act?.mv.fx.length) busy.add(o.id);
@@ -1477,7 +1540,11 @@ export class Horde {
     for (const z of this.zones) if (z.team === "wild" && z.dmg && z.delay > 0) busy.add(z.source.id);
     const turn = !!m.boss || m.team === "ally" || (!busy.has(m.id) && busy.size < (this.on.save.kills ? 2 : 1));
 
-    if (turn && m.pickT <= 0 && m.after <= 0 && m.cd <= 0 && (level || m.def.shoots)) {
+    // O rasante chega ao alcance da espada antes de armar o ataque. O retorno
+    // ao alto dá distância aos arqueiros, que só disparam com mira livre.
+    const canStrike = !flight ? level || m.def.shoots
+      : high ? d > 3 : level && (!!m.boss || flight.phase === "pouso");
+    if (turn && m.pickT <= 0 && m.after <= 0 && m.cd <= 0 && canStrike) {
       m.pickT = 0.16;
       if (!m.boss && !this.canShoot(m, target)) {
         m.orbit *= -1;
@@ -1496,14 +1563,19 @@ export class Horde {
     // Posição: cada temperamento ocupa um lugar diferente.
     // Fecha o espaço extra da arena, mas desacelera antes de armar o golpe.
     const pursuit = m.boss ? 1 + Math.min(0.6, Math.max(0, d - 10) * 0.06) : 1;
-    const speed = m.def.speed * this.pace(m) * pursuit;
+    const speed = m.def.speed * this.pace(m) * pursuit * (flight?.phase === "rasante" ? 1.5 : 1);
     if (m.orbitT <= 0) {
       m.orbitT = 1.2 + Math.random() * 1.8;
       if (Math.random() < 0.4) m.orbit *= -1;
     }
     let want = near * 0.78;
     let circle = 0;
-    if (m.def.shoots) {
+    if (low) {
+      want = m.boss ? 2.1 : Math.min(1.45, near * 0.78);
+    } else if (high) {
+      want = m.def.shoots ? Math.min(m.def.range * 0.72, 6.4) : 4.4;
+      circle = d > 2 ? 0.66 : 0.25;
+    } else if (m.def.shoots) {
       want = Math.min(m.def.range * 0.72, 6.4);
       circle = 0.45;
     } else if (m.boss) {
@@ -1522,7 +1594,7 @@ export class Horde {
       circle = 0.3;
     }
     if (d > want + 1.6) {
-      const dest = m.team === "wild" && m.temper === "bando" && d < 13 && d > near + 2.15
+      const dest = !flight && m.team === "wild" && m.temper === "bando" && d < 13 && d > near + 2.15
         ? this.packGoal(m, target, near) : target;
       this.go(m, dest.x, dest.z, speed, dt);
       this.turn(m, target.x, target.z, dt, m.boss ? 3 : 7);
@@ -1559,6 +1631,8 @@ export class Horde {
         m.skillCd[i] = s.cd;
         return { mv: s, basic: false };
       }
+      if (m.flight?.phase === "alto" && !s.fx.some(([, f]) =>
+        f.k === "soar" || f.k === "orbit" || (!m.boss && (f.k === "bolts" || f.k === "rain")))) continue;
       if (s.fx.some(([, f]) => f.k === "summon") && this.mobs.filter((o) => o.minion && o.alive).length >= MAX_MINIONS) continue;
       // Se a presa ficou sem fôlego, há uma abertura para uma investida.
       const punish = vulnerable && !m.boss && s.fx.some(([, f]) => f.k === "dash" || f.k === "leap");
@@ -1672,6 +1746,14 @@ export class Horde {
 
   /** Um único A* por quadro. A rota dura até chegar ou até a presa mudar de lugar. */
   private go(m: Mob, x: number, z: number, speed: number, dt: number, track = false) {
+    if (m.flight) {
+      const d = Math.hypot(x - m.x, z - m.z);
+      if (d < 0.05) return;
+      const step = Math.min(1, speed * dt / d);
+      this.turn(m, x, z, dt, 6);
+      this.move(m, (x - m.x) * step, (z - m.z) * step);
+      return;
+    }
     if (this.wallAhead(m, x, z)) return;
     const end = m.path[m.path.length - 1];
     if (end && m.pathT <= 0 && Math.hypot(end.x - x, end.z - z) > 2.5) m.path = [];
@@ -1689,7 +1771,7 @@ export class Horde {
     const dz = tz - m.z;
     const d = Math.hypot(dx, dz);
     if (d < 0.05) return;
-    // Quem voa passa por cima de degrau; quem anda não se joga de penhasco sem estar caçando.
+    // Quem anda não se joga de penhasco sem estar caçando.
     const step = Math.min(d, speed * dt);
     if (m.mind === "calmo") {
       const ahead = this.on.world.floorY(m.x + (dx / d) * 0.8, m.z + (dz / d) * 0.8, m.y + 1.05);
@@ -1921,7 +2003,7 @@ export class Horde {
         const dist = Math.hypot(tx - m.x, tz - m.z) || 1;
         const y = m.y + m.alt + muzzle;
         // O projétil nasce adiante do corpo. Descontar esse trecho da trajetória vertical.
-        const rise = (ty - y) / (m.boss ? Math.max(1, dist - (0.35 + m.scale * 0.3)) : dist);
+        const rise = (ty - y) / (m.boss || m.flight ? Math.max(0.5, dist - (0.35 + m.scale * 0.3)) : dist);
         for (let i = 0; i < f.n; i++) {
           const a = base + (i - (f.n - 1) / 2) * f.fan;
           this.shoot(m, y, a, rise, f.spd, p * f.m, m.boss ? 0 : (f.homing ?? 0), (f.size ?? 1) * (m.boss ? 1.5 : 1), infused);
@@ -1945,10 +2027,14 @@ export class Horde {
         const go = Math.max(0, Math.min(f.max, d - (m.boss ? m.scale * 0.35 : 0.5)));
         const x1 = m.x + ((tx - m.x) / d) * go;
         const z1 = m.z + ((tz - m.z) / d) * go;
-        const y = this.ground(x1, z1, m.y);
-        if (this.dangerous(m, { x: x1, y, z: z1 }) || (!m.boss && !m.def.fly && y < m.y - 3) ||
+        const y = m.flight ? (target?.y ?? m.flight.floor) + 0.18 : this.ground(x1, z1, m.y);
+        if (this.dangerous(m, { x: x1, y, z: z1 }) || (!m.boss && !m.flight && !m.def.fly && y < m.y - 3) ||
           !lineOfSight(on.world, { x: m.x, y: m.y + m.alt + 0.9, z: m.z }, { x: x1, y: y + 0.9, z: z1 })) return;
-        m.leap = { t: 0, full: f.t, x0: m.x, z0: m.z, x1, z1, h: f.h, from: m.alt };
+        if (m.flight) {
+          m.y += m.alt;
+          m.alt = 0;
+        }
+        m.leap = { t: 0, full: f.t, x0: m.x, z0: m.z, x1, z1, h: f.h, from: m.flight ? m.y : m.alt, toY: m.flight ? y : undefined };
         m.soarT = 0;
         this.zone(m, { shape: Zs.Disc, delay: f.t, dmg: p * f.m, r: f.r * size, x: x1, z: z1, y, landing: true });
         on.audio.swing(true);
@@ -1962,11 +2048,12 @@ export class Horde {
         for (const a of spots) {
           const x = tx + Math.sin(a) * back;
           const z = tz + Math.cos(a) * back;
-          const y = this.ground(x, z, m.y);
+          const y = m.flight && !m.boss ? target?.y ?? m.y : this.ground(x, z, m.y);
           const lair = this.fight?.lair;
           if (m.boss && lair && Math.hypot(x - lair.x, z - lair.z) > lair.r - 1.6) continue;
           if (this.dangerous(m, { x, y, z })) continue;
-          if (Math.abs(y - m.y) > 2.5 || on.world.solid(Math.floor(x), y, Math.floor(z)) || on.world.solid(Math.floor(x), y + 1, Math.floor(z))) continue;
+          if (Math.abs(y - m.y) > 2.5 || (m.flight ? !flightRoom(on.world, m, x, y, z) :
+            on.world.solid(Math.floor(x), y, Math.floor(z)) || on.world.solid(Math.floor(x), y + 1, Math.floor(z)))) continue;
           m.x = m.ox = x;
           m.z = m.oz = z;
           m.y = m.oy = y;
@@ -1985,7 +2072,7 @@ export class Horde {
         on.audio.boom(1.4);
         return;
       case "soar":
-        m.soarH = f.h;
+        m.soarH = m.flight && !m.boss ? Math.max(m.y + 1.5, (target?.y ?? m.flight.floor) + f.h) : f.h;
         m.soarT = f.t;
         this.fx.bursts.emit(m.x, m.y + 0.2, m.z, { n: 18, color: 0xd8d0c0, size: 0.4, speed: 4, up: 0.8, life: 0.6, spread: 0.8 * m.scale });
         return;
@@ -2230,8 +2317,9 @@ export class Horde {
     const out = 0.35 + m.scale * 0.3;
     const dx = -Math.sin(a);
     const dz = -Math.cos(a);
-    if (m.boss && !lineOfSight(this.on.world, { x: m.x, y, z: m.z }, { x: m.x + dx * out, y, z: m.z + dz * out })) return;
-    Object.assign(s, { source: sourceOf(m, m.act?.mv.name || "Disparo"), alive: true, x: m.x + dx * out, y, z: m.z + dz * out, vx: dx * spd, vy: rise * spd, vz: dz * spd, spd, homing, life: homing ? 4.2 : 2.4, size, dmg, el: m.def.el, owner: m, team: m.team, ail });
+    if ((m.boss || m.flight) && !lineOfSight(this.on.world, { x: m.x, y, z: m.z }, { x: m.x + dx * out, y, z: m.z + dz * out })) return;
+    const planar = m.flight ? spd / Math.hypot(1, rise) : spd;
+    Object.assign(s, { source: sourceOf(m, m.act?.mv.name || "Disparo"), alive: true, x: m.x + dx * out, y, z: m.z + dz * out, vx: dx * planar, vy: rise * planar, vz: dz * planar, spd, homing, life: homing ? 4.2 : 2.4, size, dmg, el: m.def.el, owner: m, team: m.team, ail });
   }
 
   /* ---------- áreas e projéteis ---------- */
@@ -2773,7 +2861,7 @@ export class Horde {
     m.rig.near(away < 13 || !!m.boss);
     const full = m.boss ? 3.2 : DYING;
     const dead = m.alive ? 0 : 1 - Math.max(0, m.dying) / full;
-    const bob = m.def.fly && m.alive ? Math.sin(this.t * 1.7 + m.id) * 0.1 : 0;
+    const bob = !m.flight && m.def.fly && m.alive ? Math.sin(this.t * 1.7 + m.id) * 0.1 : 0;
     const alt = m.oalt + (m.alt - m.oalt) * a;
     const tall = m.crown * m.scale;
     g.position.set(
@@ -2829,7 +2917,8 @@ export class Horde {
       m.rig.veil(Math.min(1, (hide - away) / 10, 2 * (1 - dead)));
     } else if ((this.tick + m.id) % every === 0) poseMonster(m.rig, {
       t: this.t, dt: dt * every, id: m.id, phase: m.phase, speed: m.alive ? m.speed : 0,
-      flying: m.alive && (m.alt > 0.45 || m.leap !== null) && (!!m.def.fly || !!m.def.look.wings || m.def.look.a === "dragao"),
+      flying: m.alive && (m.alt > 0.45 || m.leap !== null || !!m.flight && m.y - m.flight.floor > 0.45) &&
+        (!!m.def.fly || !!m.def.look.wings || m.def.look.a === "dragao"),
       alert: m.aggro || m.team === "ally", boss: !!m.boss, anim, wind, hit, since, until,
       hurt: m.hurt, daze: Math.min(1, Math.max(m.daze, m.stun * 1.5)), dead, asleep: m.asleep, bank: m.bank,
     });

@@ -1,6 +1,6 @@
 {
   "name": "nascente",
-  "version": "1.0.0",
+  "version": "2.6.1",
   "private": true,
   "description": "Nascente para computador",
   "author": "Nascente",
@@ -17,6 +17,7 @@
   "build": {
     "appId": "io.github.joseomagodoads-bot.nascente",
     "productName": "Nascente",
+    "toolsets": { "wine": "1.0.1" },
     "files": ["main.cjs", "preload.cjs", "game/**"],
     "electronLanguages": ["pt-BR", "en-US"],
     "directories": { "output": "saida", "buildResources": "icon" },

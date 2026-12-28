@@ -497,7 +497,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       </header>
 
       {panel === "visit" && engineRef.current && <VisitPanel engine={engineRef.current} onClose={closePanel} />}
-      {panel === "none" && !sheet && !birth && hud?.contact && (
+      {panel === "none" && !sheet && !birth && hud?.contact && !(hud.stormLift && hud.toast) && (
         <VisitPrompt id={hud.contact} station={atStation} desk={desk} onOpen={() => openPanel("visit")} />
       )}
       {panel === "map" && engineRef.current && <WorldMap engine={engineRef.current} onClose={closePanel} />}
@@ -561,6 +561,9 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
         <>
           {(desk || !hud.build) && <Sight on={hud.aimAt} />}
           {hud.breath < 0.99 && <Breath value={hud.breath} />}
+          {!!hud.burn && <div className="nv-burn pointer-events-none absolute inset-0">
+            <span><Flame size={15} fill="currentColor" />{hud.burn < 0 ? "Lava" : `Em chamas · ${hud.burn}s`}</span>
+          </div>}
         </>
       )}
       {hud?.perf && panel === "none" && <p className={`pointer-events-none absolute bottom-1 z-10 rounded bg-bg/75 px-2 py-0.5 text-[0.6875rem] text-fg tabular-nums ${desk ? "right-2" : "left-1/2 -translate-x-1/2"}`}>{hud.perf}</p>}
@@ -640,7 +643,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
           <Pad x={180} y={52} size={46}>
             <button
               type="button"
-              aria-label={hud?.swim ? "Subir. Na superfície, saltar" : hud?.flying ? "Subir em voo" : isDeveloper(save.soul) ? "Pular. Segure para voar" : "Pular"}
+              aria-label={hud?.swim ? "Subir. Na superfície, saltar" : hud?.flying ? "Subir em voo" : (isDeveloper(save.soul) || hud?.stormLift) ? "Pular. Segure para voar" : "Pular"}
               {...hold(
                 () => engineRef.current?.pressJump(true),
                 () => engineRef.current?.pressJump(false),
@@ -882,7 +885,7 @@ function TouchBuilder({ hud, engine }: { hud: HudSnap; engine: NascenteEngine })
         () => { engine.pressDescent(false); engine.holdRun = false; })}>
       <ArrowDown size={23} />
     </button>}
-    <button type="button" aria-label={hud.swim ? "Nadar" : hud.flying ? "Subir em voo" : isDeveloper(engine.save.soul) ? "Pular. Segure para voar" : "Pular"}
+    <button type="button" aria-label={hud.swim ? "Nadar" : hud.flying ? "Subir em voo" : (isDeveloper(engine.save.soul) || hud.stormLift) ? "Pular. Segure para voar" : "Pular"}
       {...hold(() => engine.pressJump(true), () => engine.pressJump(false))}>
       <ArrowUp size={25}/>
     </button>
@@ -1175,6 +1178,12 @@ function Menu({
         {page === "soul" && <>
         <p className="text-sm text-muted">{race.name} · {save.kills} abates · {save.deaths} quedas</p>
         {isDeveloper(save.soul) && <>
+          {engine && <section className="nv-building-options">
+            <h3>Lua de Sangue</h3>
+            <button type="button" className="nv-line" disabled={!!hud?.hunt || hud?.dead}
+              onClick={() => { engine.summonTempest(); onClose(); }}>Invocar Canglong</button>
+            <p className="text-sm text-muted">Avança até a noite e chama a tempestade. Treino sem golpe fatal contra o dragão e sem recompensas.</p>
+          </section>}
           <section className="nv-feathers" aria-label="Cor das asas">
             <h3>Cor das asas <span>{PLUMAGE[plume].name}</span></h3>
             <div>{PLUMAGE.map(({name,color},i) => <button key={name} type="button" aria-label={name}
@@ -1190,6 +1199,11 @@ function Menu({
             <p>O Arco do Vento fica 35 blocos ao norte da fogueira, na altura Y 105. Siga as arraias celestes até as outras ilhas.</p>
           </div>
         </>}
+        {hud?.stormLift && <div className="nv-wing-help">
+          <p>Segure o pulo a céu aberto e suba até Y 134. Mire na cabeça e segure o ataque. A mira trava ao se aproximar. Use o comando de alvo para soltá-la.</p>
+          <p>Saia das marcas antes da descarga. Mergulhe abaixo de Y 112 para fugir.</p>
+        </div>}
+        {!!save.dragonKills && <p className="text-sm text-muted">Vitórias sobre Canglong · {save.dragonKills}</p>}
         {hud?.build && engine && <section className="nv-building-options">
           <h3>Construção</h3>
           <button type="button" className="nv-line" onClick={() => { onClose(); engine.toggleBuildView(); }}>

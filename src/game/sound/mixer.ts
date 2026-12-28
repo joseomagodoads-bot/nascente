@@ -1,4 +1,5 @@
 import { createFlightAudio } from "../flight-audio.ts";
+import { createTempestAudio, type TempestSound } from "../tempest-audio.ts";
 import type { FlightFrame } from "../flight";
 import effectsFile from "./effects.mp3?url&inline";
 import ambienceFile from "./ambience.mp3?url&inline";
@@ -42,6 +43,8 @@ function connect(ctx: AudioContext): Graph {
 export function createMixer() {
   let graph: Graph | undefined;
   const wingAudio = createFlightAudio();
+  const tempestAudio = createTempestAudio();
+  let sheltered = false;
   let mix: Mix = { effects: 0.85, ambience: 0.62, music: 0.5, muted: false };
   let levels = menuLevels;
   const buffers: Partial<Record<Bank, AudioBuffer>> = {};
@@ -109,8 +112,11 @@ export function createMixer() {
     if (!graph) return;
     const { ctx } = graph;
     if (ctx.state === "closed") return;
-    if (document.hidden) wingAudio.stop();
-    if (document.hidden) void ctx.suspend().catch(() => {});
+    if (document.hidden) {
+      wingAudio.stop();
+      tempestAudio.stop();
+      void ctx.suspend().catch(() => {});
+    }
     else if (ctx.state !== "running") void ctx.resume().catch(() => {});
   }
 
@@ -143,6 +149,7 @@ export function createMixer() {
   function unlock() {
     if (typeof window === "undefined" || document.hidden) return;
     if (graph?.ctx.state === "closed") {
+      tempestAudio.stop();
       graph = undefined;
       playing.clear();
       last.clear();
@@ -207,6 +214,11 @@ export function createMixer() {
         ? graph.effects : undefined;
       wingAudio.step(bus, frame, dt, worldTime);
     },
+    tempest(frame: TempestSound, dt: number) {
+      const active = graph?.ctx.state === "running" && !mix.muted && !document.hidden && !sheltered;
+      tempestAudio.step(active && mix.ambience > 0 ? graph?.ambience : undefined,
+        active && mix.effects > 0 ? graph?.effects : undefined, frame, dt);
+    },
     effectsReady() {
       return graph?.ctx.state === "running" && !!buffers.effects;
     },
@@ -218,10 +230,17 @@ export function createMixer() {
         muted: values.muted,
       };
       if (mix.muted || mix.effects <= 0) wingAudio.stop();
+      if (mix.muted) tempestAudio.stop();
+      else if (graph) {
+        if (mix.effects <= 0) tempestAudio.stop(graph.effects);
+        if (mix.ambience <= 0) tempestAudio.stop(graph.ambience);
+      }
       volumes();
     },
     menu() {
       wingAudio.stop();
+      tempestAudio.stop();
+      sheltered = false;
       falls = 0;
       nextUpdate = 0;
       blend(menuLevels);
@@ -237,7 +256,11 @@ export function createMixer() {
       paused: boolean,
       fireNear = 0,
     ) {
-      if (paused || submerged) wingAudio.stop();
+      sheltered = paused || submerged;
+      if (sheltered) {
+        wingAudio.stop();
+        tempestAudio.stop();
+      }
       const now = performance.now();
       if (now < nextUpdate) return;
       nextUpdate = now + 110;

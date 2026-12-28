@@ -4,6 +4,7 @@ import { classById, domsOf, type Act, type Dom } from "@/game/classes";
 import type { Soul } from "@/game/content";
 import { prepareHD } from "./hd-model";
 import { loadPrefs } from "./prefs";
+import { autoQuality } from "./quality";
 import { Hero } from "@/game/hero";
 import { Vfx } from "@/game/vfx";
 
@@ -78,9 +79,10 @@ export class Stage {
   private readonly light: boolean;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    const { quality, rung } = loadPrefs();
+    const { quality, rung: saved } = loadPrefs();
     const mobile = window.matchMedia("(pointer: coarse)").matches;
-    this.minimal = quality === "minima" || (quality === "auto" && (rung >= 6 || (mobile && navigator.hardwareConcurrency <= 4)));
+    const { rung } = autoQuality(mobile, saved);
+    this.minimal = quality === "minima" || (quality === "auto" && rung >= 6);
     this.light = this.minimal || quality === "leve" || (quality === "auto" && (mobile || rung >= 4));
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.light, alpha: true });
     this.renderer.shadowMap.enabled = !this.minimal;
@@ -153,8 +155,7 @@ export class Stage {
     const h = this.canvas.clientHeight || 1;
     const budget = this.minimal ? 360000 : this.light ? 680000 : 2400000;
     const ratio = Math.min(window.devicePixelRatio || 1, this.minimal ? 1 : this.light ? 1.35 : 2, Math.sqrt(budget / (w*h)));
-    this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(w, h, false);
+    this.renderer.setDrawingBufferSize(w, h, ratio);
     this.camera.aspect = w / h;
     this.camera.position.z = 0;
     this.camera.updateProjectionMatrix();

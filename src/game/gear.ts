@@ -8,7 +8,7 @@ import type { Plot } from "@/game/rules";
 /* ------------------------------- itens ------------------------------- */
 
 export type BarId = `barra_${Exclude<OreId, "carvao">}`;
-export type ItemId = ArmorId | Infusion | "frasco" | "balde" | "amuleto" | OreId | BarId | "trigo" | "fruta" | "pocao" | "pao" | "tonico" | "reparo" | `b:${BlockId}`;
+export type ItemId = ArmorId | Infusion | "frasco" | "balde" | "amuleto" | OreId | BarId | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
 
 export type ItemDef = { id: ItemId; name: string; color: number; group: "defesa" | "bloco" | "minerio" | "barra" | "uso"; text: string };
 
@@ -19,7 +19,7 @@ const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
   grama: "A cobertura acompanha a cor da região. Remova a grama na bancada para obter terra.",
   terra_arada: "Canteiro para trigo. Coloque no chão e selecione as sementes para plantar.",
   sementes: "Selecione na construção e plante sobre terra arada. Colha as espigas douradas para obter trigo e novas sementes.",
-  fornalha: "Coloque no chão para fundir metais, queimar carvão ou assar pão.",
+  fornalha: "Coloque no chão e toque nela para fundir metais, queimar tijolos ou assar alimentos.",
   areia_vermelha: "Cai sem apoio. Vira arenito rubro na bancada.",
   areia_negra: "Areia vulcânica solta. Funda com carvão para fazer vidro.",
   areia_branca: "Grãos claros e soltos. Funda com carvão para fazer vidro.",
@@ -39,7 +39,7 @@ const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
   cogumelo: "Luz verde das cavernas rasas.",
   ametista: "Cresce dentro dos geodos, no fundo da terra. Brilha de leve.",
   agua: "Encha um balde de ferro em um rio, lago ou nascente. Despejar a água ou usá-la em uma receita devolve o balde vazio.",
-  lava: "Despeje em um espaço seco para recuperar o balde de ferro. O fluxo quente causa dano.",
+  lava: "O fluxo quente causa dano. Despeje em um espaço seco ou use como combustível para recuperar o balde de ferro.",
   magma: "Rocha quente do fundo do mundo. Ilumina de leve.",
 };
 
@@ -60,7 +60,8 @@ function blockText(id: BlockId, slot: number) {
 }
 
 export const ITEMS: ItemDef[] = [
-  { id: "trigo", name: "Trigo", color: 0xe7b64d, group: "uso", text: "Asse três espigas com carvão para fazer pão. Também rende sementes ou feno na bancada." },
+  { id: "trigo", name: "Trigo", color: 0xe7b64d, group: "uso", text: "Asse pão ou torta na fornalha. Também rende sementes ou feno na bancada." },
+  { id: "torta", name: "Torta de frutas", color: 0xe59641, group: "uso", text: "Recupera 55% da vida. Asse frutas com trigo na fornalha." },
   { id: "pao", name: "Pão de viagem", color: 0xe2a251, group: "uso", text: "Recupera 40% da vida. Asse com trigo e carvão ou compre na feira de Valdória." },
   { id: "tonico", name: "Tônico de hortelã", color: 0x5ccdaa, group: "uso", text: "Recupera 60% do fôlego. Vendido por Íris na feira de Valdória." },
   { id: "fruta", name: "Fruta", color: 0xc8483c, group: "uso", text: "Cai das árvores. Cura 18% da vida." },
@@ -347,6 +348,9 @@ function buildRecipes(): Recipe[] {
   const block = (id: BlockId, n: number, at: StationKind, cost: Cost) => out.push({ id: `b_${id}`, at, tab: "blocos", make: { kind: "item", id: `b:${id}`, n }, cost });
   block("pedra", 2, "bancada", [["b:cascalho", 4]]);
   block("fornalha", 1, "bancada", [["b:pedra", 8], ["b:madeira", 1]]);
+  block("arenito", 2, "bancada", [["b:areia", 4]]);
+  for (const rock of ["granito", "diorito", "andesito", "pedregulho"] as const)
+    out.push({ id: "talhar_" + rock, at: "bancada", tab: "blocos", make: { kind: "item", id: "b:pedra", n: 2 }, cost: [[`b:${rock}`, 2]] });
   block("terra_arada", 3, "bancada", [["b:terra", 3]]);
   block("terra", 1, "bancada", [["b:grama", 1]]);
   block("grama", 2, "bancada", [["b:terra", 2], ["b:folhas", 1]]);
@@ -376,6 +380,10 @@ function buildRecipes(): Recipe[] {
     out.push({ id: "arar_" + id, at: "bancada", tab: "blocos", make: { kind: "item", id: "b:terra_arada", n: 1 }, cost: [[`b:${id}`, 1]] });
   out.push(
     { id: "assar_pao", at: "forja", tab: "fundir", make: { kind: "item", id: "pao", n: 2 }, cost: [["trigo", 3], ["carvao", 1]] },
+    { id: "assar_torta", at: "forja", tab: "fundir", make: { kind: "item", id: "torta", n: 2 }, cost: [["trigo", 3], ["fruta", 2], ["carvao", 1]] },
+    { id: "tijolo_argila", at: "forja", tab: "blocos", make: { kind: "item", id: "b:tijolo", n: 6 }, cost: [["b:argila", 4], ["carvao", 1]] },
+    { id: "carvao_tronco", at: "forja", tab: "fundir", make: { kind: "item", id: "carvao", n: 1 }, cost: [["b:tronco", 2]] },
+    { id: "reparo_ferro", at: "bigorna", tab: "ferramentas", make: { kind: "item", id: "reparo", n: 2 }, cost: [["barra_ferro", 1], ["b:madeira", 2]] },
     { id: "debulhar", at: "bancada", tab: "blocos", make: { kind: "item", id: "b:sementes", n: 2 }, cost: [["trigo", 1]] },
     { id: "enfardar", at: "bancada", tab: "blocos", make: { kind: "item", id: "b:feno", n: 2 }, cost: [["trigo", 4]] },
     { id: "carvao_seco", at: "forja", tab: "fundir", make: { kind: "item", id: "carvao", n: 1 }, cost: [["b:madeira_seca", 1]] },
@@ -673,19 +681,25 @@ export function batchLimit(s: Pack, r: Recipe): number {
   for (const [id, amount] of r.cost) cost.set(id, (cost.get(id) ?? 0) + amount);
   for (const [id, amount] of cost) n = Math.min(n, Math.floor(countOf(s, id) / amount));
   // O lote também precisa de espaço para todos os baldes que vão voltar vazios.
-  const water = cost.get("b:agua");
-  if (water) n = Math.min(n, Math.floor(Math.max(0, STACK - countOf(s, "balde")) / water));
+  const buckets = (cost.get("b:agua") ?? 0) + (cost.get("b:lava") ?? 0);
+  if (buckets) n = Math.min(n, Math.floor(Math.max(0, STACK - countOf(s, "balde")) / buckets));
   return n;
+}
+
+/** O lote imediato e o da fornalha devolvem os recipientes na hora da cobrança. */
+export function payBatch(s: Pack, r: Recipe, times: number): boolean {
+  if (r.make.kind !== "item" || !Number.isSafeInteger(times) || times < 1 || times > batchLimit(s, r)) return false;
+  for (const [id, amount] of r.cost) {
+    give(s, id, -amount * times);
+    if (id === "b:agua" || id === "b:lava") give(s, "balde", amount * times);
+  }
+  return true;
 }
 
 /** A chamada é atômica, inclusive quando o botão de lote é tocado duas vezes. */
 export function makeBatch(s: Pack, r: Recipe, times: number): number {
   const made = r.make;
-  if (made.kind !== "item" || !Number.isSafeInteger(times) || times < 1 || times > batchLimit(s, r)) return 0;
-  for (const [id, amount] of r.cost) {
-    give(s, id, -amount * times);
-    if (id === "b:agua") give(s, "balde", amount * times);
-  }
+  if (made.kind !== "item" || !payBatch(s, r, times)) return 0;
   return give(s, made.id, made.n * times);
 }
 

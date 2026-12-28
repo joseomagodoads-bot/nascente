@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { LAVA_FRAGMENT, LAVA_VERTEX } from "@/game/lava-shader";
 import { SURFACE_HEAD, SURFACE_UV, SURFACE_COLOR } from "@/game/surface-shader";
 import { upgradeBlockTextures } from "@/game/texture-upgrade";
 import { SurfaceMaps } from "@/game/surface-maps";
@@ -808,7 +809,7 @@ function edgeOf(id: number, x: number, z: number) {
 type Shared = SkyUniforms & Record<string, { value: unknown }>;
 
 const isLayer = (list: readonly number[]) => `(${list.map((t) => `vLayer == ${t}.0`).join(" || ")})`;
-const GLOWING = [TEX.lava, TEX.crystal, TEX.window, TEX.darkWindow, TEX.lamp, TEX.rune, TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.cap, TEX.amethyst, TEX.magma, TEX.furnace, TEX.furnaceTop, TEX.holyBark, TEX.abyssBark, TEX.royalMetal, TEX.stained, TEX.rose];
+const GLOWING = [TEX.crystal, TEX.window, TEX.darkWindow, TEX.lamp, TEX.rune, TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.cap, TEX.amethyst, TEX.magma, TEX.furnace, TEX.furnaceTop, TEX.holyBark, TEX.abyssBark, TEX.royalMetal, TEX.stained, TEX.rose];
 /** Rocha e terra soltas, que podem girar a textura em cada bloco. */
 const LOOSE = [
   TEX.dirt, TEX.stone, TEX.snow, TEX.mud, TEX.gloom, TEX.gloomRock, TEX.lime, TEX.ash, TEX.basalt, TEX.obsidian,
@@ -824,15 +825,22 @@ const BLOCKY = `float blocky = ${isLayer(LOOSE)} ? 2.0 : ${isLayer(STEADY)} ? 1.
 
 function blockMaterial(u: Shared, tree: boolean, far: boolean) {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const waves = !tree && !far;
   mat.customProgramCacheKey = () => `bloco-${tree}-${far}`;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", `#include <common>\n${VERT_HEAD}\n${far ? "varying vec2 vCrownUV; flat varying float vCrown;" : "attribute vec4 aEdge; flat varying float vEdges;"}`)
+      .replace("#include <common>", `#include <common>\n${VERT_HEAD}
+        ${waves ? "uniform float uTime; " + LAVA_VERTEX : ""}
+        ${far ? "varying vec2 vCrownUV; flat varying float vCrown;" : "attribute vec4 aEdge; flat varying float vEdges;"}`)
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
          vLp = position; vWp = (modelMatrix * vec4(position, 1.0)).xyz; vWn = normal; vTint = aCol; vLayer = floor(aExt.w * 255.0 + 0.5);
+         ${waves ? `if (vLayer == ${TEX.lava}.0 && fract(position.y) > 0.5) {
+           transformed.y += lavaWave(vWp.xz, uTime);
+           vWp.y = transformed.y;
+         }` : ""}
          ${far ? `vLamp = vec3(0.0);
            float code = floor(aExt.z * 255.0 + 0.5) - 1.0;
            vCrown = floor(code / 4.0);
@@ -841,13 +849,22 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
            "vLamp = aExt.rgb * 255.0 / 120.0; vEdges = floor(aEdge.w * 127.0 + 0.5);"}`,
       );
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", `#include <common>\n${FRAG_HEAD}\n${SURFACE_HEAD}\n${far ? "uniform highp sampler2DArray uSprites; varying vec2 vCrownUV; flat varying float vCrown;" : "flat varying float vEdges;"}`)
+      .replace("#include <common>", `#include <common>\n${FRAG_HEAD}\n${SURFACE_HEAD}
+        ${tree ? "" : "uniform float uFineSky; " + LAVA_FRAGMENT}
+        ${far ? "uniform highp sampler2DArray uSprites; varying vec2 vCrownUV; flat varying float vCrown;" : "flat varying float vEdges;"}`)
       .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${tree ? DITHER : ""}`)
       .replace(
         "#include <map_fragment>",
-        `vec3 an = abs(vWn);
+        `${tree ? "" : `if (vLayer == ${TEX.lava}.0) {
+           gl_FragColor = vec4(lavaColor(vWp, vWn, vec3(0.0), uFineSky), 1.0);
+           #include <tonemapping_fragment>
+           #include <colorspace_fragment>
+           ${FOG}
+           return;
+         }`}
+         vec3 an = abs(vWn);
          vec2 buv = an.y > 0.6 ? vLp.xz : an.x > an.z ? vLp.zy : vLp.xy;
-         if (vLayer == ${TEX.lava}.0 || vLayer == ${TEX.water}.0) buv += vec2(uTime * 0.02, sin(uTime * 0.3 + vLp.x * 0.5) * 0.06);
+         if (vLayer == ${TEX.water}.0) buv += vec2(uTime * 0.02, sin(uTime * 0.3 + vLp.x * 0.5) * 0.06);
          vec3 tu = an.y > 0.6 ? vec3(1.0, 0.0, 0.0) : an.x > an.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
          vec3 tv = an.y > 0.6 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
          vec3 toEye = cameraPosition - vWp;

@@ -3,6 +3,8 @@ import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import appCss from "../styles.css?url";
 
+import { version } from "../../desktop/package.json";
+
 const APP_NAME = "Nascente";
 
 export const Route = createRootRoute({
@@ -11,6 +13,7 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: APP_NAME },
+      { name: "game-revision", content: version },
       { name: "description", content: "Mundo aberto. Cada alma nasce com raça e três dons que ninguém mais tem." },
       { name: "theme-color", content: "#14120e" },
     ],

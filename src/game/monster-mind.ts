@@ -80,7 +80,7 @@ export function lineOfSight(world: Pick<Terrain, "solid">, a: Eye, b: Eye): bool
   return true;
 }
 
-type Observer = Eye & { yaw: number; alt: number; temper: Temper; def: { blind?: boolean } };
+type Observer = Eye & { yaw: number; alt: number; temper: Temper; def: { blind?: boolean }; flight?: object };
 export type Contact = "direto" | "som" | null;
 
 /** Ouvir dá um ponto a investigar. Só há mira quando o caminho até a presa está livre. */
@@ -95,7 +95,7 @@ export function perceive(
   const dx = target.x - m.x;
   const dz = target.z - m.z;
   const dy = target.y - m.y;
-  if (Math.abs(dy) > 9) return null;
+  if (Math.abs(dy) > (m.flight ? base * (hunting ? 1.9 : 1.35) : 9)) return null;
   const d = Math.hypot(dx, dy, dz);
   const waiting = m.temper === "tocaia" && !hunting;
   const heard = !waiting && d < base * noise * (m.def.blind ? (hunting ? 1.7 : 1.3) : 0.62);

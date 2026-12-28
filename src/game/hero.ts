@@ -379,7 +379,7 @@ export class Hero {
 
   /** Chamado após atualizar as matrizes do personagem e posicionar a câmera. */
   flightFX(scene: THREE.Scene, dt: number, f: FlightFrame) {
-    if (!this.wings) return;
+    if (!this.wings && !f.active && !this.pitch && !this.bank) return;
     const k = 1 - Math.exp(-dt * 10);
     const glide = f.active ? smooth(f.speed, 2, 22) : 0;
     // No mergulho a cabeça aponta para o rumo da queda. Uma descida
@@ -389,7 +389,7 @@ export class Hero {
       1.43 * f.dive * Math.max(0, -vertical) - 1.05 * Math.max(0, vertical));
     this.pitch += (pitch - this.pitch) * k;
     this.bank += (glide * f.bank * (f.steady ? .13 : .55) - this.bank) * k;
-    this.wings.flightFX(scene, dt, f, this.group);
+    this.wings?.flightFX(scene, dt, f, this.group);
   }
 
   dispose() {
@@ -457,7 +457,7 @@ export class Hero {
     out[CH.lx] += Math.sin(m.t * 1.9 - 0.4) * 0.024;
     out[CH.b] += Math.sin(m.t * 1.3) * 0.02;
     out[CH.sz] += Math.sin(m.t * 0.8) * 0.012;
-    if (m.flying && this.wings && !m.dead && !m.swim) {
+    if (m.flying && !m.dead && !m.swim) {
       // Pés sem apoio. Uma perna acompanha o embalo e a outra fica recolhida.
       // A arma fica em guarda, deixando a animação do golpe controlar as mãos.
       const lift = Math.sin(m.t * 4.8 - 0.9);
@@ -706,7 +706,7 @@ export class Hero {
     this.hipY += (planted - this.hipY) * (this.fresh ? 1 : 1 - Math.exp(-m.dt * 42));
     b.hips.position.y = this.hipY;
 
-    const soaring = m.flying && this.wings && !m.dead && !swim && m.roll === "none";
+    const soaring = m.flying && !m.dead && !swim && m.roll === "none";
     const lean = soaring ? blend : 0;
     this.spin.rotation.set(spinX + c[CH.f] + lean * this.pitch, c[CH.t], c[CH.q]);
     if (lean && this.bank) this.spin.rotateOnWorldAxis(FLIGHT_AXIS, lean * this.bank);

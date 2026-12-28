@@ -216,6 +216,8 @@ export type Chunk = {
   high: number;
   /** x, y, z, r, g, b de cada bloco que ilumina. */
   lights: number[];
+  /** Índice das fontes, preenchido junto da iluminação. */
+  molten?: number[];
 };
 
 /** O que muda no mundo por ação do jogador. Serve para manter duas cópias iguais. */
@@ -323,6 +325,7 @@ export class World {
   private readonly regions = new Map<number, Centre[]>();
   /** Sobe a cada bloco posto ou tirado. */
   changes = 0;
+  lavaRevision = 0;
   /** Avisa quem mantém outra cópia do mundo. */
   onEdit: ((e: Edit) => void) | null = null;
   private readonly plans = new Map<string, Blueprint>();
@@ -1552,6 +1555,7 @@ export class World {
   /** Recebe um pedaço gerado em outra cópia deste mundo. */
   adopt(c: Chunk) {
     this.chunks.set(chunkId(c.cx, c.cz), c);
+    if (c.molten?.length) this.lavaRevision++;
     this.last = null;
   }
 
@@ -1762,6 +1766,8 @@ export class World {
 
   private surveyLights(c: Chunk) {
     c.lights = [];
+    if (c.molten?.length) this.lavaRevision++;
+    c.molten = undefined;
     this.findLights(c, c.vox, 0, c.high);
     if (c.deep) this.findLights(c, c.deep, MIN_Y, -MIN_Y);
   }
@@ -1776,6 +1782,10 @@ export class World {
       const y = base + (i >> 8);
       // Lago de lava e parede de janela não precisam de uma luz por bloco.
       const m = vox[i];
+      if (m === M.LAVA) {
+        if (!c.molten) { c.molten = []; this.lavaRevision++; }
+        c.molten.push(cellKey(x, y, z));
+      }
       if (!ALWAYS_LIT[m] && h32(x, z, y) % (m === M.LAVA || m === M.WINDOW || m === M.MAGMA ? 5 : m === M.AMETHYST ? 8 : 3)) continue;
       // Enterrado por todos os lados não ilumina ninguém.
       const lx = i & 15;
@@ -1822,8 +1832,31 @@ export class World {
     return y < 0 ? this.deepCells(c)[i + (y - MIN_Y) * 256] : c.vox[i + y * 256];
   }
 
+  /** Sem abrir galerias ou criar pedaços só para consultar um fluido. */
+  moltenAt(x: number, y: number, z: number): boolean {
+    const c = this.chunks.get(chunkId(x >> 4, z >> 4));
+    if (!c?.molten || y < MIN_Y || y >= MAX_Y) return false;
+    const i = (x & 15) + (z & 15) * CHUNK;
+    return (y < 0 ? c.deep?.[i + (y - MIN_Y) * 256] : c.vox[i + y * 256]) === M.LAVA;
+  }
+
+  *lavaNear(x: number, z: number, r: number, y?: number): Generator<Cell> {
+    for (let cz = Math.floor(z-r) >> 4; cz <= Math.floor(z+r) >> 4; cz++)
+      for (let cx = Math.floor(x-r) >> 4; cx <= Math.floor(x+r) >> 4; cx++) {
+        const keys = this.chunks.get(chunkId(cx,cz))?.molten;
+        if (!keys) continue;
+        for (const key of keys) {
+          const [a,b,c] = cellAt(key);
+          if (y !== undefined && (b < y - 24 || b > y + 48)) continue;
+          if ((a-x)**2 + (c-z)**2 <= r*r) yield {x:a, y:b, z:c};
+        }
+      }
+  }
+
   solid(x: number, y: number, z: number): boolean {
-    return y >= MIN_Y && (this.cell(x, y, z) !== 0 || (this.blockers.size > 0 && this.blockers.has(cellKey(x, y, z))));
+    if (y < MIN_Y) return false;
+    const m = this.cell(x, y, z);
+    return ((m !== M.AIR && m !== M.LAVA) || (this.blockers.size > 0 && this.blockers.has(cellKey(x, y, z))));
   }
 
   /** Chão e construção. A câmera atravessa árvore, mas não parede. */
@@ -1831,7 +1864,7 @@ export class World {
     if (y < MIN_Y) return false;
     if (this.blockers.size && this.blockers.has(cellKey(x,y,z))) return true;
     const m = this.cell(x, y, z);
-    if (!m) return false;
+    if (!m || m === M.LAVA) return false;
     const kind = DEFS[m].kind;
     return kind === "ground" || kind === "build";
   }
@@ -2001,15 +2034,18 @@ export class World {
     return placed ?? DEFS[m].drop;
   }
 
-  placeCell(x: number, y: number, z: number, block: number): boolean {
+  placeCell(x: number, y: number, z: number, block: number, quench = false): boolean {
     // Água e lava não são blocos sólidos. Um índice inválido nunca vira terra.
     if (!Number.isInteger(block) || block < 0 || block >= PLACED.length || !PLACED[block] || PLACED[block] === M.SEED || !this.inBounds(x, y, z)) return false;
     if (this.guarded(x, z, y)) return false;
     if (this.solid(x, y, z)) return false;
-    if (!this.solid(x, y - 1, z) && !this.solid(x, y + 1, z) && !this.solid(x + 1, y, z) && !this.solid(x - 1, y, z) && !this.solid(x, y, z + 1) && !this.solid(x, y, z - 1)) {
+    const source = this.moltenAt(x, y, z);
+    if (source && !(quench && PLACED[block] === M.OBSIDIAN)) return false;
+    if (!source && !this.solid(x, y - 1, z) && !this.solid(x, y + 1, z) && !this.solid(x + 1, y, z) && !this.solid(x - 1, y, z) && !this.solid(x, y, z + 1) && !this.solid(x, y, z - 1)) {
       return false;
     }
     const k = cellKey(x, y, z);
+    if (source) this.carved.add(k);
     this.placed.set(k, block);
     this.remember(k);
     this.onEdit?.({ k, t: block, cut: this.carved.has(k) });
@@ -2029,7 +2065,7 @@ export class World {
       }
       if (!DEFS[m].loose) break;
       let to = from;
-      while (to >= MIN_Y && !this.solid(x, to - 1, z) && !keepOut(to - 1)) to--;
+      while (to >= MIN_Y && !this.solid(x, to - 1, z) && !this.moltenAt(x, to - 1, z) && !keepOut(to - 1)) to--;
       // Parou na cabeça de alguém: fica onde está.
       if (to === from || (to >= MIN_Y && !this.solid(x, to - 1, z))) break;
       const block = this.dropAt(x, from, z);

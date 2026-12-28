@@ -24,6 +24,14 @@
   72% {opacity:.44}
   100% {transform:translate(var(--drift),-130px);opacity:0}
 }
+.nv-revision {
+  position:absolute; right:max(16px, env(safe-area-inset-right)); bottom:max(10px,env(safe-area-inset-bottom));
+  font-size:.76rem; line-height:1.35; font-variant-numeric:tabular-nums; letter-spacing:.055em;
+  color:#ffecc9; text-shadow:0 1px 4px #000, 0 0 7px #07131f; pointer-events:none;
+}
+@media (orientation:portrait) {
+  .nv-revision {top:calc(env(safe-area-inset-top,0px) + 59px); bottom:auto; right:15px;}
+}
 .nv-tools {position:absolute; z-index:2; top:max(1.4rem,env(safe-area-inset-top)); right:max(1.8rem,env(safe-area-inset-right)); display:flex; gap:10px;}
 .nv-icon {display:grid; place-items:center; width:44px; height:44px; color:#ffe2a5; background:#051522dc; border:1px solid #e6be7780; border-radius:50%;}
 .nv-icon svg {width:20px; stroke-width:1.65;}

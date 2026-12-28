@@ -61,7 +61,7 @@ import { ORE_IDS, ORES, type OreId, type Vein } from "@/game/ores";
 import { dropGroup, makeFalling, makeFence, makeMarker, makeStation, makeTool, veinOreGeo, veinRockGeo } from "@/game/props";
 import { inPlot, judge, judgeClaim, MAX_CARVED, MAX_PLACED, PLOT_R, plotAt, plotOf, type Act, type Land, type Plot, type Verdict } from "@/game/rules";
 import type { Save } from "@/game/save";
-import { collect, fellSeconds, ignite, kilnRecipe, nearestKiln, trunkWeight } from "@/game/homestead";
+import { collect, fellSeconds, FUEL_IDS, ignite, kilnRecipe, nearbyKilns, trunkWeight, withFuel, type KilnFuel } from "@/game/homestead";
 import { MIN_Y, cellAt, cellKey, SMITHY, SPAWN_X, SPAWN_Z, type World } from "@/game/world";
 
 /** O que o trabalho precisa do motor. */
@@ -81,6 +81,7 @@ export type WorksHost = {
   held: () => ClassWeapon;
   /** Algum corpo ocupa esta coluna? Nada renasce em cima de ninguém. */
   busy: (x: number, z: number, r: number) => boolean;
+  lavaAt?: (x: number, y: number, z: number) => boolean;
 };
 
 export type WorkHud = {
@@ -961,6 +962,8 @@ export class Works {
     const y = world.floorY(x + 0.5, z + 0.5, p.y + 1);
     const v = this.may("station", x, y, z);
     if (!v.ok) return v;
+    if (world.moltenAt?.(x,y,z) || this.host.lavaAt?.(x,y,z) || this.host.lavaAt?.(x,y+1,z))
+      return { ok: false, why: "Há lava aqui. Escolha um chão seco." };
     if (Math.abs(y - p.y) > 1.1 || world.blockers.has(cellKey(x, y - 1, z)) ||
       world.solid(x, y, z) || world.solid(x, y + 1, z)) {
       return { ok: false, why: "Não cabe aí na frente. Vire para um chão livre." };
@@ -968,26 +971,34 @@ export class Works {
     return { ok: true, x, y, z };
   }
 
-  /** A primeira bancada pode ser montada à mão no terreno, longe da ferraria pública. */
-  kiln() {
-    const {world,player}=this.host;
-    if(!world.placed?.size)return;
-    const key=nearestKiln(world.placed,player);
-    if(key===undefined)return;
-    const [x,y,z]=cellAt(key);
-    return {key,x,y,z,burn:this.host.save.burns?.find(b=>b.key===key)};
+  /** Alvo da interação no mundo. A mochila valida o alcance outra vez antes de cobrar. */
+  workshopFocus?: number | StationKind;
+
+  kilns() {
+    const { world, player, save } = this.host;
+    if (!world.placed?.size) return [];
+    return nearbyKilns(world.placed, player).map(key => {
+      const [x, y, z] = cellAt(key);
+      return { key, x, y, z, burn: save.burns?.find(b => b.key === key) };
+    });
   }
 
-  takeBatch():Done {
-    const oven=this.kiln();
+  kiln(key?: number) {
+    const ovens = this.kilns();
+    return key === undefined ? ovens[0] : ovens.find(o => o.key === key);
+  }
+
+  takeBatch(key?: number):Done {
+    const oven=this.kiln(key);
     if(!oven?.burn)return fail("Chegue perto da fornalha ocupada.");
     const result=collect(this.host.save,oven.key);
     if(result.ok)this.host.gainXp(oven.burn.batches);
     return result;
   }
 
-  hasWorkshop(r: Recipe, near = this.nearStations()): boolean {
-    return (r.make.kind === "station" && r.make.station === "bancada") || near.includes(r.at) || (kilnRecipe(r) && !!this.kiln());
+  hasWorkshop(r: Recipe, near = this.nearStations(), oven?: boolean): boolean {
+    return (r.make.kind === "station" && r.make.station === "bancada") || near.includes(r.at) ||
+      (kilnRecipe(r) && (oven ?? !!this.kiln()));
   }
 
   private nearestStation(kind: StationKind, reach: number) {
@@ -1021,22 +1032,31 @@ export class Works {
   /* ---------------------------- fabricação --------------------------- */
 
   /** `score` de 0 a 1 vem das marteladas e decide a qualidade da arma. */
-  craft(id: string, score = 0.5, times = 1): Done {
-    const r = RECIPES.find((q) => q.id === id);
-    if (!r) return fail("Receita desconhecida.");
-    if (!this.hasWorkshop(r)) return fail(`Chegue perto de uma ${STATION_NAME[r.at].toLowerCase()}.`);
+  craft(id: string, score = 0.5, times = 1, heat?: { at: number | "forja"; fuel: KilnFuel }): Done {
+    const base = RECIPES.find((q) => q.id === id);
+    if (!base) return fail("Receita desconhecida.");
     const { save } = this.host;
+    let r = base;
+    if (kilnRecipe(base)) {
+      const fuel = heat?.fuel ?? "carvao";
+      if (!FUEL_IDS.includes(fuel)) return fail("Escolha um combustível.");
+      if (heat?.at !== "forja") {
+        const oven = this.kiln(heat?.at);
+        if (oven) return ignite(save, oven.key, base, times, Date.now(), fuel);
+        if (heat) return fail("Chegue perto da fornalha escolhida.");
+      }
+      if (!this.nearStations().includes("forja")) return fail("Chegue perto de uma fornalha ou forja.");
+      r = withFuel(base, fuel);
+    } else if (!this.hasWorkshop(r)) return fail(`Chegue perto de uma ${STATION_NAME[r.at].toLowerCase()}.`);
     if (!canPay(save, r.cost)) return fail("Falta material.");
     const m = r.make;
     if (m.kind === "item") {
-      const oven=kilnRecipe(r)?this.kiln():undefined;
-      if(oven)return ignite(save,oven.key,r,times);
       const made = makeBatch(save, r, times);
       if (!made) return fail("O lote não cabe ou falta material.");
       const a = armorFor(m.id);
       if (a?.slot === "escudo" && !this.canShield()) return done(`${a.name} na mochila. Esta classe usa amuleto.`);
       if (a && !this.gear.kit.worn[a.slot] && !(a.slot === "escudo" && this.gear.kit.amulet)) return this.dress(a.id);
-      if (r.id.startsWith("fundir_") || r.id === "assar_pao") this.host.gainXp(times);
+      if (r.id.startsWith("fundir_") || r.id.startsWith("assar_")) this.host.gainXp(times);
       return done(`${itemDef(m.id).name} ×${made} na mochila.`);
     }
     if (times !== 1) return fail("Faça uma peça por vez.");

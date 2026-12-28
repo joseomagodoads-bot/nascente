@@ -18,7 +18,7 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   uniform sampler2D uNoise;
   uniform vec3 uSunDir, uSunGlow, uLow, uHigh;
-  uniform float uHour, uDay, uCover, uHeight, uLite, uMoon;
+  uniform float uHour, uDay, uCover, uHeight, uLite, uMoon, uBlood;
   varying vec3 vRay;
 
   // Campo de estrelas em coordenadas celestes, sem cintilar ao bater as asas.
@@ -93,7 +93,13 @@ const FRAG = /* glsl */ `
     vec3 c = air;
     if (nightSky > .0) c = mix(c, night(d), nightSky * (1. - smoothstep(.0, .024, gap)));
     // Sol ou lua na mesma posição usada na superfície.
-    c += uSunGlow * (shine * .13 + pow(s, 380.) * .76 + 3. * smoothstep(.99948, .99968, s));
+    c += uSunGlow * (shine * .13 + pow(s, 380.) * .76 + 3. * smoothstep(.99948, .99968, s) * (1. - uBlood));
+    if (uBlood > .0 && s > .94) {
+      float limb = (1. - s) / mix(.00088, .00328, uBlood);
+      c += vec3(.42,.019,.006) * uBlood * pow(s, 97.);
+      vec3 copper = vec3(.60,.052,.021) + vec3(.6,.21,.06) * smoothstep(.58,.97,limb);
+      c = mix(c, copper, uBlood * (1. - smoothstep(.88,1.,limb)));
+    }
     if (orbit < 1.) {
       float path = max(12., cameraPosition.y - 155.) / max(.06, mu + .06);
       float edge = smoothstep(-.01, .23, mu);
@@ -135,7 +141,7 @@ export class FlightSky {
       transparent: true, depthTest: true, depthWrite: false,
       uniforms: {
         uSunDir: sky.uSunDir, uSunGlow: sky.uSunGlow, uLow: sky.uLow, uHigh: sky.uHigh,
-        uDay: sky.uDay, uCover: sky.uCover, uNoise: sky.uNoise, uMoon: sky.uMoon,
+        uDay: sky.uDay, uCover: sky.uCover, uNoise: sky.uNoise, uMoon: sky.uMoon, uBlood: sky.uBlood ?? { value: 0 },
         uHour: sky.uTime, uHeight: { value: 0 }, uDepth: { value: 78 }, uLite: { value: 0 },
       },
       vertexShader: VERT, fragmentShader: FRAG,

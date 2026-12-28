@@ -283,3 +283,44 @@
   .nv-run[data-device=touch][data-mode=build] [data-stick] {transform-origin:left bottom;transform:scale(.74)}
   .nv-run[data-device=touch][data-mode=build] .touch-bar {bottom:70px}
 }
+
+/* Uma faixa por duelo, com a contagem de descarga no lugar da distância. */
+.nv-skybar {
+  position:absolute; z-index:9; pointer-events:none; left:50%; transform:translateX(-50%);
+  width:min(376px,calc(100vw - 28px)); top:154px; border-radius:8px;
+  padding:6px 10px; background:#08121ae8; color:#e4faff; border:1px solid #76ebff73;
+  font-variant-numeric:tabular-nums; box-shadow:0 2px 8px #0003;
+}
+.nv-skybar>div:first-child {display:flex;align-items:center;justify-content:space-between;gap:7px}
+.nv-skybar strong {font:600 15px/1.2 var(--font-display);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.nv-skybar strong span {font-size:13px;font-weight:400}
+.nv-skybar em {font:600 12px var(--font-sans);color:#f6cb82}
+.nv-sky-health,.nv-sky-charge {margin-top:4px;background:#29343d;overflow:hidden;border-radius:4px;height:6px}
+.nv-sky-charge {margin-top:3px;height:3px}
+.nv-skybar i {display:block;height:100%;background:#ec6958}
+.nv-sky-charge i {background:#7ceeff}
+.nv-skybar p {font-size:12px;line-height:1.2;margin-top:4px;text-align:center;color:#ccdde2}
+.nv-skybar p[data-danger=true] {color:#ffcb79;font-weight:600}
+@media(min-width:640px) {
+  .nv-run[data-device=touch] .nv-skybar {
+    top:auto; bottom:max(10px,env(safe-area-inset-bottom));left:calc(50% - 38px);
+    width:min(360px,calc(100vw - 380px))
+  }
+  .nv-run[data-device=desk] .nv-skybar {top:62px}
+}
+@media(min-width:1450px) {
+  .nv-run[data-device=desk] .nv-skybar {top:14px;left:42%}
+}
+@media(orientation:landscape) and (max-height:540px) {
+  .nv-run[data-device=desk] .nv-skybar {top:50px;padding:3px 8px}
+  .nv-run[data-device=desk]:has(.nv-skybar) .nv-feedback {top:31%;padding:3px 7px;font-size:12px}
+  .nv-skybar p {font-size:11px}
+}
+@media(orientation:landscape) and (max-width:639px) {
+  .nv-run[data-device=touch] .nv-skybar {top:67px;left:66%;width:55vw;padding:3px 7px}
+  .nv-skybar strong span {display:none}
+}
+@media(orientation:portrait) and (max-width:639px) {
+  .nv-run[data-device=touch] .nv-skybar {top:calc(181px + env(safe-area-inset-top))}
+  .nv-run[data-device=touch]:has(.nv-skybar) .nv-feedback {top:calc(251px + env(safe-area-inset-top));font-size:12px;max-width:90vw}
+}

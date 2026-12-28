@@ -166,11 +166,44 @@ const lamp = new Float32Array(PP * MAX_Y * 3);
 const dusk = new Uint8Array(LL * MAX_Y);
 const queue = new Int32Array(LL * MAX_Y);
 const trail = new Uint8Array(LL * MAX_Y);
-/** Blocos que somem no meio da malha: vidro. */
+/** A parede vizinha continua visível através do vidro e acima da lava. */
 const CLEAR = new Uint8Array(256);
 DEFS.forEach((d, m) => (CLEAR[m] = d.clear ? 1 : 0));
+CLEAR[M.LAVA] = 1;
 const LEAFY = new Uint8Array(256);
 DEFS.forEach((d, m) => (LEAFY[m] = d.kind === "leaf" ? 1 : 0));
+
+/** A quina da poça sobe até o pé de outra coluna. As quatro células que
+ * compartilham a quina consultam a mesma vizinhança, inclusive na divisa. */
+function lavaHeight(k: number, x: number, z: number) {
+  const dx = x ? 1 : -1;
+  const dz = z ? P : -P;
+  return stacked(k) || stacked(k + dx) || stacked(k + dz) || stacked(k + dx + dz) ? 1 : 0.86;
+}
+
+function stacked(k: number) {
+  return pad[k] === M.LAVA && pad[k + PP] === M.LAVA;
+}
+
+/** Fontes naturais usam o próprio lote do terreno. A cor emissiva dispensa
+ * calcular oclusão e luz de quina. Só o líquido que escorre é feito por Flow. */
+function lavaCell(k: number, wx: number, wy: number, wz: number) {
+  for (let f = 0; f < 6; f++) {
+    const { n, u, v } = FACES[f];
+    const near = pad[k + n[0] + n[1] * PP + n[2] * P];
+    // Mesmo com teto, há um vão entre o nível livre e o fundo do teto.
+    if (near === M.LAVA || (f !== 2 && near && !CLEAR[near])) continue;
+    for (let i = 0; i < 4; i++) {
+      const [a, b] = CORNER[i];
+      const x = n[0] > 0 ? 1 : u[0] * a + v[0] * b;
+      const z = n[2] > 0 ? 1 : u[2] * a + v[2] * b;
+      const top = n[1] > 0 || u[1] * a || v[1] * b;
+      const h = top ? lavaHeight(k, x, z) : 0;
+      solidQ.vert(wx + x, wy + h, wz + z, n[0], n[1], n[2], 0, 1, 1, 1, 1, 0, 0, 0, TEX.lava);
+    }
+    solidQ.close();
+  }
+}
 
 /** Fração das moitas de capim que entra na malha. Aparelho fraco usa menos. */
 let lushness = 1;
@@ -363,6 +396,10 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
         const k = x + 1 + (z + 1) * P + y * PP;
         const m = pad[k];
         if (!m) continue;
+        if (m === M.LAVA) {
+          lavaCell(k, x0 + x, y + offset, z0 + z);
+          continue;
+        }
         const def = DEFS[m];
         const leafy = def.kind === "leaf";
         const q = leafy || def.kind === "tree" || def.clear ? treeQ : solidQ;

@@ -411,7 +411,14 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
 
   // Locomoção por tipo de corpo.
   const quad = tags.has("legFL");
-  if (quad && look.a !== "sapo") {
+  if (quad && s.flying) {
+    // Recolhe as patas em voo. O ciclo de corrida só volta no pouso.
+    for (const L of ["FL", "FR", "BL", "BR"]) {
+      push(tag(`leg${L}`), 0.5, 0, 0, calm);
+      push(tag(`shin${L}`), 0.5, 0, 0, calm);
+    }
+    body.tx += run * 0.14 * calm;
+  } else if (quad && look.a !== "sapo") {
     const gallop = Math.max(0, Math.min(1, (s.speed - 3.2) / 1.6)) * calm;
     const amp = (0.34 + run * 0.42) * walk * calm;
     const lag = (trot: number, gal: number) => ph + trot + (gal - trot) * gallop;
@@ -542,12 +549,7 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
       push(tag("shinR"), 0.3, 0, 0, calm);
       push(tag("chest"), run * 0.35, 0, 0, calm);
       push(tag("armR"), -0.35, 0, -0.1, calm);
-    } else if (look.a === "dragao") {
-      for (const L of ["FL", "FR", "BL", "BR"]) {
-        push(tag(`leg${L}`), 0.5, 0, 0, 1);
-        push(tag(`shin${L}`), 0.5, 0, 0, 1);
-      }
-    } else body.tx += run * 0.3 * calm;
+    } else if (!quad) body.tx += run * 0.3 * calm;
     if (look.a === "inseto") tag("legs")?.forEach((j, i) => (j.tx += 0.25 + Math.sin(n * 5 + i) * 0.1));
   }
 

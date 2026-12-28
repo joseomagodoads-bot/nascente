@@ -44,6 +44,8 @@ export type Save = {
   /** Apenas mapas novos geram as ilhas. Uma obra alta antiga não deve ser atravessada. */
   skyIslands?: boolean;
   inFlight?: boolean;
+  tempest?: import("./tempest").TempestSave;
+  dragonKills?: number;
   plumage?: number;
   victories?: BiomeId[];
   lessons?: Partial<Record<BiomeId, number>>;

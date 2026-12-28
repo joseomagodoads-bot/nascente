@@ -4,6 +4,7 @@
 const { _electron } = require("playwright");
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const { version } = require("./package.json");
 
 const [exe, shots] = process.argv.slice(2);
 const faults = [];
@@ -15,6 +16,8 @@ async function launch() {
   page.on("pageerror", (e) => faults.push(String(e)));
   page.on("requestfailed", (r) => faults.push(r.url()));
   await page.waitForSelector("button");
+  assert.equal(await app.evaluate(({ app }) => app.getVersion()), version, "versão do instalador");
+  assert.equal(await page.locator('meta[name="game-revision"]').getAttribute("content"), version, "versão do jogo");
   return { app, page };
 }
 

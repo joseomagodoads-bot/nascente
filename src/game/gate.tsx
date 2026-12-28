@@ -1,3 +1,4 @@
+import { version } from "../../desktop/package.json";
 import { MaterialBook } from "@/game/material-book";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BookOpen, ChevronLeft, Compass, Copy, Dices, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
@@ -53,7 +54,7 @@ export function Guide({ desk }: { desk: boolean }) {
       "Use o manche esquerdo para andar e arraste o cenário para olhar em volta. Toque no minimapa para viajar. Para conversar, toque no nome que aparece ao se aproximar."}</p>
     <h3><Swords /> Combate</h3>
     <p>{desk ? "Clique para atacar. Segure e solte para um golpe pesado. Use Shift para rolar e o botão direito para travar a mira." :
-      "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque duas vezes no manche para rolar."} Esquive no instante do golpe para contra-atacar.</p>
+      "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque duas vezes no manche para rolar."} Esquive no instante do golpe para contra-atacar. Contra inimigos voadores, espere o rasante e ataque enquanto eles estão baixos.</p>
     <h3><MapPinned /> Coleta e construção</h3>
     <p>Chegue perto de árvores ou veios e segure o ataque. Na ferraria da fogueira, use a bancada para fabricar ferramentas. A fogueira é protegida. Caminhe até uma área livre para começar a obra.</p>
     <p>{desk ? "Pressione B ou clique na roda do mouse para construir. Gire a roda ou use 1 a 9 para escolher o material. Clique para colocar e segure para quebrar em sequência. O botão direito também coloca blocos." : "Toque no martelo, escolha um bloco na barra e toque no mundo para colocá-lo. Segure o dedo no bloco para quebrar e continue segurando para escavar. Arraste para olhar em volta. Toque duas vezes no manche para andar sem cair da borda."}</p>
@@ -62,14 +63,16 @@ export function Guide({ desk }: { desk: boolean }) {
     <p>A mira livre segue a altura da câmera. Para acertar um alvo voando, olhe para cima. Desative a trava para escolher um ângulo livre.</p>
     <p>Em Mochila, fixe a pá, o machado ou a picareta. O modo automático troca de ferramenta conforme o alvo. Na construção, a barra de quebra mostra a duração do trabalho.</p>
     <h3><Flame /> Fornalha e plantação</h3>
-    <p>Faça a fornalha na bancada e coloque o bloco. Abra Fabricar por perto, escolha Fundir e recolha o lote quando a brasa virar um ponto dourado. Faça carvão com madeira.</p>
+    <p>Em Fabricar → Oficinas, monte a bancada no seu terreno ou use a da fogueira. Junte oito pedras e uma madeira para fazer a fornalha. Toque em Equipar e depois no chão.</p>
+    <p>Toque na fornalha e escolha a receita e o combustível em Fundir. Use carvão, madeira, madeira seca, turfa ou lava. O balde volta vazio. Cada fornalha prepara um lote por vez, mesmo com o jogo fechado. Quando a brasa ficar dourada, toque em Recolher.</p>
     <p>Selecione as sementes e plante na terra ou na grama. Terra arada e água por perto aceleram a safra. Segure sobre o trigo dourado para colher. A colheita devolve sementes. Junte três trigos e um carvão para fazer pão.</p>
     <h3><Waves /> Água e canais</h3>
     <p>Faça um balde com três barras de ferro na bancada. Cada coleta exige um balde vazio. Despejar a água ou usá-la em uma receita devolve o balde. {desk ? "Gire a rodinha até Água. Clique com o botão direito no rio para encher o balde e em um lugar seco para despejar." : "Em Construir, escolha Água. Toque no rio para encher o balde e no chão para despejar."} Você pode recolher água de rios, lagos e nascentes. Em uma queda, procure a origem da correnteza.</p>
     <p>Para fazer um canal, cave até um rio abaixo da linha da água. Feche a passagem com blocos para secar o trecho sem outra entrada. Segure {desk ? "Espaço" : "Pular"} para subir pela cachoeira.</p>
     <h3><Flame /> Balde e lava</h3>
-    <p>Na bancada, use três barras de ferro para fazer um balde. {desk ? "Gire a rodinha até Lava. Use o botão direito na fonte para encher o balde e em um lugar seco para despejar." : "Em Construir, selecione Lava. Toque na fonte para encher o balde e no chão para despejar."} O balde volta vazio. Ao tocar a água, uma fonte despejada vira obsidiana e a corrente vira basalto.</p>
-    <p>Procure lava nas encostas do vulcão. Se o gás amarelo começar a subir pelas cinzas, afaste-se. O enxofre causa náusea e o jato pode lançar você para cima. A água sobre um bloco de magma também gera um impulso.</p>
+    <p>Na bancada, use três barras de ferro para fazer um balde. {desk ? "Gire a rodinha até Lava. Use o botão direito na fonte para encher o balde e em um lugar seco para despejar." : "Em Construir, selecione Lava. Toque na fonte para encher o balde e no chão para despejar."} O balde volta vazio. Ao tocar a água, uma fonte de lava vira obsidiana e a corrente vira basalto.</p>
+    <p>Nas encostas do vulcão, a lava escorre pelas aberturas. Segure {desk ? "Espaço" : "Pular"} para subir e entre na água para apagar as chamas.</p>
+    <p>Se o gás amarelo começar a subir pelas cinzas, afaste-se. O enxofre causa náusea e o jato pode lançar você para cima. A água sobre um bloco de magma também gera um impulso.</p>
     <h3><BookOpen /> Oficina e defesa</h3>
     <p>{desk ? "Pressione E ou I para abrir a mochila." : "Toque no ícone da mochila."} Escolha uma arma ou uma peça e use Equipar. O cadeado indica incompatibilidade com a classe. Para mudar a barra rápida, escolha um bloco e toque numa posição de 1 a 9.</p>
     <p>Em Fabricar, abra Bancada 3 × 3. Escolha um modelo e use Preencher ou posicione os ingredientes. Só a fabricação consome material. Use a bigorna para produzir proteção. Na mochila, vista as peças ou equipe o amuleto no lugar do escudo para sobreviver a um golpe fatal.</p>
@@ -104,7 +107,7 @@ function PrivateHero({ enter, desk }: { enter: () => string | void; desk: boolea
       <p>{desk ? "Segure Espaço para subir, W para acelerar e Shift para mergulhar. Solte para pairar." :
         "Segure ↑ para subir e ↓ para mergulhar. Avance para acelerar. Solte para pairar."}</p>
       <p>Um golpe derrota até chefes. Quebre blocos à mão e construa nas ilhas do céu.</p>
-      <p className="nv-sub">Progresso separado neste aparelho.</p>
+      <p className="nv-sub">Progresso separado neste aparelho. Enfrente o dragão em Menu → Personagem → Invocar Canglong.</p>
       {error && <p role="alert">{error}</p>}
       <button type="button" className="nv-primary" data-sound="confirm" onClick={() => { const msg = enter(); if (msg) setError(msg); }}>
         <span>Jogar com {DEV_NAME}</span>
@@ -186,6 +189,7 @@ export function Gate({ onDeveloper, existing, copies, seed, onSeed, onRestore, o
         "--drift": (i % 2 ? 1 : -1) * (15 + (i % 5) * 10) + "px",
       } as CSSProperties}/>)}
     </div>
+    <small className="nv-revision">v{version}</small>
     <div className="nv-tools">
       {onDeveloper && <button type="button" className="nv-owner" aria-label="??? · Desenvolvedor" onClick={() => show("developer")}>
         <svg viewBox="0 0 28 24" width="26" height="23" fill="currentColor" aria-hidden>

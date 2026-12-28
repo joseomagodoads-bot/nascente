@@ -4,7 +4,7 @@ import { Anvil as AnvilIcon, Backpack, BookOpen, Check, Flame, Hammer, House, Lo
 import { classById, type Weapon as ClassWeapon } from "@/game/classes";
 import "./bag.css";
 import { normalizeTerm, MaterialBook } from "@/game/material-book";
-import { kilnRecipe, kilnSeconds } from "@/game/homestead";
+import { FUEL_IDS, KILN_FUELS, kilnRecipe, kilnSeconds, withFuel, type KilnFuel } from "@/game/homestead";
 import { CraftGrid } from "@/game/craft-grid";
 import { BlockIcon } from "@/game/block-icon";
 import { bindSlot, clearSlot } from "@/game/hotbar";
@@ -68,8 +68,8 @@ const PAGES = [
   ["atlas", "Atlas", BookOpen],
   ["terreno", "Terreno", House],
 ] as const;
-type RecipeTarget = { tab: Recipe["tab"]; term: string };
-type Browse = (tab: Recipe["tab"], term?: string) => void;
+type RecipeTarget = { tab: Recipe["tab"]; term: string; ingredient?: ItemId };
+type Browse = (tab: Recipe["tab"], term?: string, ingredient?: ItemId) => void;
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 const chip = (on: boolean) => `h-11 shrink-0 border-b-2 px-1 text-[13px] font-medium sm:px-2 sm:text-sm ${on ? "border-[#dfaa61] text-[#ffdb9a]" : "border-transparent text-muted hover:text-fg"}`;
@@ -84,14 +84,14 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [forging, setForging] = useState<Recipe | null>(null);
   const [target, setTarget] = useState<RecipeTarget | null>(null);
-  const browse: Browse = (tab, term = "") => {
-    setTarget({ tab, term });
+  const browse: Browse = (tab, term = "", ingredient) => {
+    setTarget({ tab, term, ingredient });
     setNote(null);
     setTab("fabricar");
   };
 
   useEffect(() => {
-    if (!note || tab !== "mochila") return;
+    if (!note || (tab !== "mochila" && tab !== "fabricar")) return;
     const timer = setTimeout(() => setNote(null), 2600);
     return () => clearTimeout(timer);
   }, [note, tab]);
@@ -136,7 +136,7 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
         </p>
         <div className="flex min-h-0 flex-1 flex-col">
           {tab === "mochila" && <Pack engine={engine} tell={tell} browse={browse} onClose={onClose} building={building} activeBlock={activeBlock} />}
-          {tab === "fabricar" && <Craft engine={engine} tell={tell} target={target} onForge={setForging} />}
+          {tab === "fabricar" && <Craft engine={engine} tell={tell} target={target} onForge={setForging} onClose={onClose} />}
           {tab === "atlas" && <div className="min-h-0 flex-1 overflow-y-auto p-4"><MaterialBook /></div>}
           {tab === "terreno" && <Land engine={engine} tell={tell} />}
         </div>
@@ -177,7 +177,7 @@ type Entry = {
   locked?: boolean;
   life?: number;
 };
-const HARVEST = new Set(["b:sementes", "b:terra_arada", "trigo", "b:feno", "b:grama", "pao"]);
+const HARVEST = new Set(["b:sementes", "b:terra_arada", "trigo", "b:feno", "b:grama", "pao", "torta"]);
 const samePick = (a: Pick | null, b: Pick) => a?.kind === b.kind && a.id === b.id;
 const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name, "pt-BR", { numeric: true });
 
@@ -403,7 +403,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
   const isEquipment = !!chosen && (chosen.pick.kind === "weapon" || !!targetPart);
   const isBase = chosen?.pick.kind === "weapon" && chosen.pick.id === -1;
   const usable = chosen?.pick.kind === "item" &&
-    (isBrew(chosen.pick.id) || ["fruta", "pao", "pocao", "tonico"].includes(chosen.pick.id))
+    (isBrew(chosen.pick.id) || ["fruta", "pao", "torta", "pocao", "tonico"].includes(chosen.pick.id))
     ? chosen.pick.id : null;
   const showTransfer = pending !== null && !!selected;
   const qtySelected = pending === null ? 0 : save.bag[pending] ?? 0;
@@ -578,7 +578,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
           )}
           {usable && <button type="button" className="bag-confirm" data-compact=""
             onClick={() => tell(isBrew(usable) ? engine.act(w => w.drink(usable)) : engine.use(usable))}>
-            {usable === "fruta" || usable === "pao" ? "Comer" : "Beber"}
+            {usable === "fruta" || usable === "pao" || usable === "torta" ? "Comer" : "Beber"}
           </button>}
           {allowDetails && <button type="button" className="bag-info" onClick={info}>Detalhes</button>}
         </div>
@@ -769,6 +769,8 @@ function Detail({ engine, pick, tell, browse, build, selectTool }: {
       {def.group === "bloco" && n > 0 && <>
         <button type="button" className={go + " mt-3"} onClick={() => build(def.id)}>Construir com este bloco</button>
       </>}
+      {(RECIPES.some(r => r.cost.some(([id]) => id === def.id)) || FUEL_IDS.some(id => id === def.id)) &&
+        <button type="button" className={act + " mt-3"} onClick={() => browse("blocos", "", def.id)}>Receitas com este item</button>}
       {def.id === "reparo" && n > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
           {TOOL_KINDS.filter((tool) => save.gear.wear[tool] > 0).map((tool) => (
@@ -885,94 +887,191 @@ function Charms({ engine, on, tell }: { engine: NascenteEngine; on: ToolKind | n
 
 /* ------------------------------ fabricação ----------------------------- */
 
-const TABS: { id: Recipe["tab"]; name: string }[] = [
-  { id: "ferramentas", name: "Ferramentas" },
+type CraftTab = Recipe["tab"] | "oficinas" | "agora";
+const TABS: { id: Exclude<CraftTab, "agora">; name: string }[] = [
+  { id: "oficinas", name: "Oficinas" },
   { id: "fundir", name: "Fundir" },
+  { id: "ferramentas", name: "Ferramentas" },
   { id: "blocos", name: "Blocos" },
   { id: "armas", name: "Armas" },
   { id: "defesa", name: "Defesa" },
   { id: "casa", name: "Casa e poções" },
 ];
 
-function Oven({engine,tell}:{engine:NascenteEngine;tell:Tell}){
-  const furnace=engine.works.kiln();
-  const [time,tick]=useState(Date.now);
-  const job=furnace?.burn;
-  useEffect(()=>{
-    if(!job)return;
-    tick(Date.now());
-    const timer=setInterval(()=>tick(Date.now()),250);
-    return ()=>clearInterval(timer);
-  },[job]);
-  if(!furnace)return null;
-  const m=job&&RECIPES.find(r=>r.id===job.recipe)?.make;
-  const ready=job&&time>=job.end;
-  return <div className="mx-4 my-2 flex items-center gap-3 rounded-md border border-[#996737] bg-[#2c211b] px-3 py-2 text-sm text-fg">
-    <Flame className="size-5 shrink-0 text-accent" />
+type Furnace = ReturnType<NascenteEngine["works"]["kilns"]>[number];
+function Oven({ engine, tell, furnace }: { engine: NascenteEngine; tell: Tell; furnace: Furnace }) {
+  const [time, tick] = useState(Date.now);
+  const job = furnace.burn;
+  const ready = job && time >= job.end;
+  useEffect(() => {
+    if (!job || ready) return;
+    const timer = setInterval(() => tick(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [job, ready]);
+  const m = job && RECIPES.find(r => r.id === job.recipe)?.make;
+  return <div className="work-oven">
+    <Flame className="size-5 shrink-0 text-accent" aria-hidden />
     <div className="min-w-0 flex-1">
-      <strong>Fornalha</strong> <span className="text-xs text-muted"> {furnace.x}, {furnace.y}, {furnace.z}</span>
-      {job && m?.kind==="item"?<>
-        <p>{itemDef(m.id).name} ×{job.batches*m.n} · {ready?"Pronto":Math.ceil((job.end-time)/1000)+" s"}</p>
-        <progress aria-label="Progresso da fornalha" className="block h-1.5 w-full accent-[#f0ac59]" value={Math.max(0,time-job.start)} max={job.end-job.start}/>
-      </>:<p className="text-xs text-muted">Escolha o que fundir ou assar. O lote fica aqui até ser recolhido.</p>}
+      {job && m?.kind === "item" ? <>
+        <p><strong>{itemDef(m.id).name} ×{job.batches * m.n}</strong> · {ready ? "Pronto" : Math.ceil((job.end - time) / 1000) + " s"}</p>
+        <progress aria-label="Progresso da fornalha" value={Math.max(0, time - job.start)} max={job.end - job.start} />
+      </> : <p>Escolha uma receita. A fornalha continua funcionando com o jogo fechado.</p>}
     </div>
-    {job&&<button type="button" disabled={!ready} className={go} onClick={()=>tell(engine.act(w=>w.takeBatch()))}>Recolher</button>}
-  </div>
+    {job && <button type="button" disabled={!ready} className={go} onClick={() => tell(engine.act(w => w.takeBatch(furnace.key)))}>Recolher</button>}
+  </div>;
 }
-function Craft({ engine, tell, onForge, target }: { engine: NascenteEngine; tell: Tell; onForge: (r: Recipe) => void; target: RecipeTarget | null }) {
+
+function Craft({ engine, tell, onForge, target, onClose }: {
+  engine: NascenteEngine;
+  tell: Tell;
+  onForge: (r: Recipe) => void;
+  target: RecipeTarget | null;
+  onClose: () => void;
+}) {
   const { save, works } = engine;
   const near = works.nearStations();
-  const furnace=works.kiln();
+  const ovens = works.kilns();
+  const [focus] = useState(() => works.workshopFocus);
+  useEffect(() => { works.workshopFocus = undefined; }, [works]);
+  const [device, setDevice] = useState<number | "forja">(() =>
+    focus === "forja" || typeof focus === "number" ? focus : ovens[0]?.key ?? "forja");
+  const furnace = ovens.find(f => f.key === device);
+  const forge = near.includes("forja");
+  const [fuel, setFuel] = useState<KilnFuel>(() =>
+    FUEL_IDS.find(id => id === target?.ingredient) ??
+    FUEL_IDS.find(id => id !== "b:lava" && countOf(save, id) >= KILN_FUELS[id].units) ?? "carvao");
   const [query, setQuery] = useState(target?.term ?? "");
+  const [ingredient, setIngredient] = useState(target?.ingredient);
   const site = works.stationSite();
-  const [tab, setTab] = useState<Recipe["tab"] | "agora">(() => {
+  const [tab, setTab] = useState<CraftTab>(() => {
     if (target) return target.tab;
-    if(furnace)return "fundir";
-    if (!near.length && works.mine()) return "casa";
-    return near.includes("forja") && !near.includes("bancada") ? "fundir" : "ferramentas";
+    if (focus === "bigorna") return "armas";
+    if (focus === "mesa") return "defesa";
+    if (focus === "bancada") return "oficinas";
+    return furnace || (forge && !near.includes("bancada")) || focus === "forja" ? "fundir" : "oficinas";
   });
   const [batch, setBatch] = useState<{ id: string; times: number } | null>(null);
-  const available = RECIPES.filter((r) => !(r.make.kind === "tool" && save.gear.tools[r.make.tool] >= r.make.level));
-  const ready = (r: Recipe) => !(furnace?.burn&&kilnRecipe(r)) && works.hasWorkshop(r, near) && batchLimit(save, r) > 0 &&
-    (r.make.kind !== "weapon" || save.gear.weapons.length < WEAPON_CAP) &&
-    (r.make.kind !== "station" || site.ok);
-  const now = available.filter(ready);
-  const q=normalizeTerm(query);
-  const list=q?available.filter(r=>{
-    const m=r.make;
-    const label=m.kind==="tool"?TOOL_NAME[m.tool]+" "+metalName(TOOL_METALS[m.level]!):m.kind==="station"?STATION_NAME[m.station]:m.kind==="weapon"?ARMS[works.held()].name+" "+metalName(m.metal):itemDef(m.id).name;
-    return normalizeTerm(label).includes(q);
-  }):tab==="agora"?now:available.filter(r=>r.tab===tab).sort((a,b)=>Number(now.includes(b))-Number(now.includes(a)));
+  const scroll = useRef<HTMLUListElement>(null);
+  const change = (id: CraftTab) => {
+    setTab(id);
+    setBatch(null);
+    setQuery("");
+    setIngredient(undefined);
+    scroll.current?.scrollTo(0, 0);
+  };
+  const useBlock = () => {
+    if (!countOf(save, "b:fornalha")) return;
+    engine.equipBlock(blockIndex("fornalha"));
+    onClose();
+  };
   const family = ARMS[works.held()].name;
+  const q = normalizeTerm(query);
+  const entries = RECIPES.filter(r => !(r.make.kind === "tool" && save.gear.tools[r.make.tool] >= r.make.level)).map(r => {
+    const recipe = withFuel(r, fuel);
+    const max = batchLimit(save, recipe);
+    const reachable = works.hasWorkshop(r, near, !!furnace);
+    const canMake = reachable && max > 0 && !(furnace?.burn && kilnRecipe(r)) &&
+      (r.make.kind !== "weapon" || save.gear.weapons.length < WEAPON_CAP) &&
+      (r.make.kind !== "station" || site.ok);
+    return { r, max, cost: recipe.cost, reachable, canMake };
+  });
+  const now = entries.filter(entry => entry.canMake);
+  const list = entries.filter(({ r, cost, canMake }) => {
+    if (ingredient) return cost.some(([id]) => id === ingredient);
+    const m = r.make;
+    if (q) {
+      const label = m.kind === "tool" ? TOOL_NAME[m.tool] + " de " + metalName(TOOL_METALS[m.level]!) :
+        m.kind === "station" ? STATION_NAME[m.station] :
+        m.kind === "weapon" ? family + " de " + metalName(m.metal) : itemDef(m.id).name;
+      return normalizeTerm(label).includes(q) || cost.some(([id]) => normalizeTerm(itemDef(id).name).includes(q));
+    }
+    if (tab === "oficinas") return m.kind === "station" || r.id === "b_fornalha";
+    if (tab === "agora") return canMake;
+    if (tab === "fundir") return kilnRecipe(r);
+    return r.tab === tab;
+  });
+  if (tab === "oficinas" && !q && !ingredient) {
+    const first = near.includes("bancada") || countOf(save, "b:fornalha") ? "b_fornalha" : "c_bancada";
+    list.sort((a,b) => Number(b.r.id === first) - Number(a.r.id === first));
+  } else {
+    list.sort((a,b) => Number(b.canMake) - Number(a.canMake) ||
+      Number(a.r.id.startsWith("reciclar_")) - Number(b.r.id.startsWith("reciclar_")));
+  }
+  const tabs = [...TABS, { id: "agora" as const, name: "Fazer agora (" + now.length + ")" }];
+  const heating = tab === "fundir" || list.some(({ r }) => kilnRecipe(r));
+  const workshop = tab === "oficinas" && !q && !ingredient;
   return (
     <>
-      <div className="flex shrink-0 gap-x-3 overflow-x-auto px-3 sm:justify-between">
-        {[{ id: "agora" as const, name: `Fazer agora (${now.length})` }, ...TABS].map((t) => (
-          <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => { setTab(t.id); setBatch(null);setQuery(""); }} className={chip(tab === t.id)}>
-            {t.name}
-          </button>
-        ))}
+      <div className="work-toolbar">
+        <div className="work-tabs" role="group" aria-label="Categorias de receitas">
+          {tabs.map(t => (
+            <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => change(t.id)} className={chip(tab === t.id)}>
+              {t.name}
+            </button>
+          ))}
+        </div>
+        <select className="work-category" aria-label="Categoria de receitas" value={tab} onChange={e => change(e.target.value as CraftTab)}>
+          {tabs.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+        {ingredient ? <button type="button" className="work-tag" onClick={() => change(tab)}>
+          Com {itemDef(ingredient).name.toLowerCase()} <X size={16} aria-label="Limpar filtro" />
+        </button> : <label className="nv-find"><Search size={16} aria-hidden />
+          <input type="search" aria-label="Buscar receita" placeholder="Item ou ingrediente" value={query}
+            onChange={e => { setQuery(e.target.value); setBatch(null); scroll.current?.scrollTo(0, 0); }} />
+        </label>}
       </div>
-      <label className="nv-find mx-4 my-2"><Search size={16}/><input type="search" aria-label="Buscar receita" placeholder="Buscar receita em todas as categorias" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-      <ul key={tab} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-      {furnace?<li><Oven engine={engine} tell={tell}/></li>:<li className="pb-1 text-xs text-muted">
-        {near.length ? `Ao alcance: ${near.map((s) => STATION_NAME[s].toLowerCase()).join(", ")}.` :
-          works.mine() ? "Monte uma bancada à mão no seu terreno em Casa e poções." :
-          "Há uma ferraria ao lado da fogueira e outra em Valdória."}
-      </li>}
-        {!q && <li><CraftGrid engine={engine} tell={tell} onForge={onForge} /></li>}
-        {q&&!list.length&&<li className="my-2 text-sm text-muted">Nenhuma receita encontrada.</li>}
-        {list.map((r) => {
+      <ul ref={scroll} className="work-list">
+        {heating && (ovens.length || forge) ? <li className="work-heat">
+          <div className="work-select">
+            <label>Estação
+              <select value={device} onChange={e => {
+                setDevice(e.target.value === "forja" ? "forja" : Number(e.target.value));
+                setBatch(null);
+              }}>
+                {ovens.map((f,i) => <option key={f.key} value={f.key}>
+                  Fornalha{ovens.length > 1 ? ` ${i + 1} · ${f.x}, ${f.y}, ${f.z}` : ""}{f.burn ? " · lote" : ""}
+                </option>)}
+                {forge && <option value="forja">Forja · imediata</option>}
+              </select>
+            </label>
+            <label>Combustível
+              <select value={fuel} onChange={e => {
+                setFuel(e.target.value as KilnFuel);
+                setBatch(null);
+                if (FUEL_IDS.some(id => id === ingredient)) setIngredient(undefined);
+              }}>
+                {FUEL_IDS.map(id => <option key={id} value={id}>{itemDef(id).name} ({countOf(save,id)})</option>)}
+              </select>
+            </label>
+          </div>
+          {furnace && <Oven key={furnace.key + "/" + furnace.burn?.start} engine={engine} tell={tell} furnace={furnace} />}
+          {fuel === "b:lava" && <p className="text-xs text-accent">O balde volta vazio ao acender. Reserve espaço na pilha de baldes.</p>}
+        </li> : heating ? <li className="work-help">
+          {countOf(save, "b:fornalha") ?
+            <><span>Equipe a fornalha e toque no chão. Depois toque nela para usar.</span><button className={go} type="button" onClick={useBlock}>Equipar</button></> :
+            <><span>Faça uma fornalha na bancada ou use a forja perto da fogueira.</span><button type="button" className={act} onClick={() => change("oficinas")}>Oficinas</button></>}
+        </li> : !q && !ingredient && <li className="work-help">
+          {workshop && !near.includes("bancada") && !works.mine() ?
+            <><span>Use a bancada pública perto da fogueira ou finque um marco em terreno livre para montar a sua.</span>
+              <button type="button" className={act} onClick={() => tell(engine.act(w => w.claim(), "place"))}>Fincar marco</button></> :
+            <span>{near.length ? "Ao alcance · " + near.map(s => STATION_NAME[s]).join(", ") :
+              works.mine() ? "Monte a bancada no seu terreno, de frente para um espaço livre." : "Há uma ferraria perto da fogueira e outra em Valdória."}</span>}
+          {workshop && (ovens.length > 0 || forge) && <button type="button" className={act} onClick={() => change("fundir")}>Fundir</button>}
+        </li>}
+        {!q && !ingredient && (tab === "blocos" || tab === "ferramentas") && <li><CraftGrid engine={engine} tell={tell} onForge={onForge} /></li>}
+        {list.map(({ r, cost, max, reachable, canMake }) => {
           const m = r.make;
-          const canMake = now.includes(r);
-          const max = batchLimit(save, r);
           const open = canMake && max > 1 && batch?.id === r.id;
           const times = open ? Math.min(batch.times, max) : 1;
           const full = m.kind === "item" && countOf(save, m.id) + m.n > itemLimit(m.id);
           const adjust = (n: number) => setBatch({ id: r.id, times: Math.max(1, Math.min(max, n)) });
           const make = () => {
             if (m.kind === "weapon") return onForge(r);
-            tell(engine.act((w) => w.craft(r.id, 0.5, times), r.at === "bancada" ? "place" : "forge"));
+            const result = engine.act(w => w.craft(r.id, 0.5, times, { at: device, fuel }), r.at === "bancada" ? "place" : "forge");
+            tell(result);
+            if (result.ok && (r.id === "b_fornalha" || (furnace && kilnRecipe(r)))) {
+              change(r.id === "b_fornalha" ? "oficinas" : "fundir");
+            }
             setBatch(null);
           };
           const needsHand = m.kind === "item" && armorFor(m.id)?.slot === "escudo" && !works.canShield();
@@ -992,23 +1091,26 @@ function Craft({ engine, tell, onForge, target }: { engine: NascenteEngine; tell
             icon = <ItemIcon item={itemDef(m.id)} />;
             name = `${itemDef(m.id).name}${m.n * times > 1 ? ` ×${m.n * times}` : ""}`;
             if (itemDef(m.id).group === "uso" || itemDef(m.id).group === "defesa") text = itemDef(m.id).text;
-            if (r.id === "assar_pao") text = "Rende dois pães que recuperam 40% da vida cada.";
+            if (r.id === "assar_pao") text = "Recupera 40% da vida por pão.";
+            if (r.id === "b_fornalha") text = "Equipe e toque no chão para colocar. Toque nela para cozinhar, fundir ou queimar blocos.";
             if (r.id === "tonico") text = "Recupera 60% do fôlego.";
             if (r.id.startsWith("reciclar_")) text = "Recuperar metal do bloco.";
-            if (r.id === "carvoaria") text = "Transformar madeira em combustível.";
+            if (m.id === "carvao") text = "Produz combustível sem gastar carvão.";
           } else {
-            icon = <StationIcon />;
+            icon = <StationIcon station={m.station} />;
             name = STATION_NAME[m.station];
             text = m.station === "bancada" ? "Monte à mão em um espaço livre à sua frente." : "Monta na sua frente, dentro do seu terreno.";
           }
           return (
-            <li key={r.id} className="flex flex-wrap items-center gap-2 border-b border-line py-3 sm:gap-3">
+            <li key={r.id} className="work-recipe flex flex-wrap items-center gap-2 border-b border-line py-3 sm:gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-line/40">{icon}</span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-fg">{name}</span>
                 {text && <span className="block text-xs leading-snug text-muted">{text}</span>}
-                {furnace&&kilnRecipe(r)&&<span className="block text-xs text-accent">{furnace.burn?"Fornalha ocupada":kilnSeconds(r,times)+" s na fornalha"}</span>}
-                <CostLine engine={engine} cost={r.cost.map(([id,n]) => [id,n * times])} />
+                {furnace && kilnRecipe(r) && <span className="block text-xs text-accent">{furnace.burn ? "Fornalha ocupada" : kilnSeconds(r, times, fuel) + " s na fornalha"}</span>}
+                <CostLine engine={engine} cost={cost.map(([id,n]) => [id,n * times])} />
+                {!reachable && <span className="block text-xs text-accent">Requer {kilnRecipe(r) ? "fornalha ou forja" : STATION_NAME[r.at].toLowerCase()}.</span>}
+                {!max && !full && canPay(save, cost) && cost.some(([id]) => id === "b:agua" || id === "b:lava") && <span className="block text-xs text-[#ffa298]">Libere espaço para os baldes vazios.</span>}
                 {needsHand && <span className="block text-xs text-[#ffcd8d]">Sua classe pode usar amuleto, mas não escudo.</span>}
                 {full && <span className="block text-xs text-[#ffa298]">{m.kind === "item" && itemLimit(m.id) === 1 ? "Você já possui esta peça." : "Libere espaço na pilha de destino."}</span>}
                 {m.kind === "weapon" && save.gear.weapons.length >= WEAPON_CAP && <span className="block text-xs text-[#ffa298]">Mochila de armas cheia.</span>}
@@ -1021,9 +1123,10 @@ function Craft({ engine, tell, onForge, target }: { engine: NascenteEngine; tell
                   disabled={!canMake}
                   onClick={make}
                 >
-                  {r.id === "assar_pao"?"Assar":r.id === "carvoaria" ? "Queimar" : r.tab === "fundir" ? "Fundir" : m.kind === "weapon" ? "Forjar" : "Fazer"}
+                  {r.id.startsWith("assar_") ? "Assar" : m.kind === "item" && m.id === "carvao" ? "Queimar" : r.id.startsWith("reciclar_") ? "Reciclar" : kilnRecipe(r) ? "Fundir" : m.kind === "weapon" ? "Forjar" : m.kind === "station" ? "Montar" : "Fazer"}
                 </button>
-                {!works.hasWorkshop(r, near) && <span className="text-xs text-muted">Na {STATION_NAME[r.at].toLowerCase()}</span>}
+                {r.id === "b_fornalha" && countOf(save, "b:fornalha") > 0 &&
+                  <button type="button" className={act} onClick={useBlock}>Equipar ({countOf(save, "b:fornalha")})</button>}
                 {canMake && max > 1 && (
                   <button type="button" aria-expanded={open} className="h-11 px-2 text-sm text-[#e9b367]" onClick={() => open ? setBatch(null) : adjust(2)}>
                     {open ? "Cancelar" : "Em lote"}
@@ -1042,7 +1145,8 @@ function Craft({ engine, tell, onForge, target }: { engine: NascenteEngine; tell
             </li>
           );
         })}
-        {!list.length && <li className="py-4 text-sm text-muted">Veja nas outras abas quais materiais e oficinas você precisa.</li>}
+        {!list.length && <li className="py-4 text-sm text-muted">{q || ingredient ? "Nenhuma receita encontrada." : "Veja nas outras abas quais materiais e oficinas você precisa."}</li>}
+        {workshop && <li><CraftGrid engine={engine} tell={tell} onForge={onForge} /></li>}
       </ul>
     </>
   );
@@ -1307,6 +1411,12 @@ function ItemIcon({ item }: { item: ItemDef }) {
     <path d="M6 29L24 6M12 23L8 12M15 22L26 18" stroke="#c78636" strokeWidth="2" fill="none" />
     <path d="M20 12Q20 4 29 3Q28 11 20 12ZM17 16Q10 10 15 5Q21 10 17 16ZM17 19Q21 12 28 14Q25 21 17 19ZM12 23Q6 22 5 14Q12 14 12 23ZM12 24Q20 19 24 25Q18 29 12 24Z" fill={c} stroke={INK} />
   </Svg>;
+  if (item.id === "torta") return <Svg>
+    <path d="M3 14h26l-4 10Q16 29 7 24Z" fill="#b16935" stroke={INK} />
+    <ellipse cx="16" cy="14" rx="14" ry="7.5" fill={c} stroke={INK} />
+    <ellipse cx="16" cy="14" rx="11" ry="5.5" fill="#b73034" />
+    <path d="M7 11l11 8m-5-10 12 8m-1-6-11 8m5-10L7 16" fill="none" stroke="#ffd285" strokeWidth="1.8" strokeLinecap="round" />
+  </Svg>;
   if (item.id === "pao")
     return (
       <Svg>
@@ -1434,7 +1544,28 @@ function WeaponIcon({ color, family, kind }: { color: string; family: Family; ki
   );
 }
 
-function StationIcon() {
+function StationIcon({ station }: { station: keyof typeof STATION_NAME }) {
+  if (station === "bancada") return <Svg>
+    <path d="M5 12h5v16H5zm17 0h5v16h-5zM9 20h14v4H9z" fill="#996140" stroke={INK} />
+    <path d="M2 8h28v6H2z" fill="#d6975e" stroke={INK} />
+    <path d="M3 9h26M6 17h3m14 0h3" stroke="#ffe4b3" />
+    <path d="M10 6L7 2m11 5 6-4" stroke="#d8b577" strokeWidth="3" strokeLinecap="round" />
+    <path d="M7 5l6-4 3 4-6 4z" fill="#96a2ae" stroke={INK} />
+  </Svg>;
+  if (station === "forja") return <Svg>
+    <path d="M13 3h13v10l3 5v10H3V16l10-6z" fill="#97745a" stroke={INK} />
+    <path d="M12 7h14M4 16h24M6 24v-4h18v4" fill="none" stroke="#513827" />
+    <path d="M8 27V22a8 8 0 0116 0v5" fill="#2f2524" />
+    <path d="M12 27q-3-5 2-9l1 3 3-6q5 7 2 12" fill="#f17225" />
+    <path d="M15 27l2-6 2 6" fill="#ffdd78" />
+  </Svg>;
+  if (station === "mesa") return <Svg>
+    <path d="M7 16h18v12H7z" fill="#65508d" stroke={INK} />
+    <path d="M4 14h24v5H4zM5 26h22v3H5z" fill="#cba658" />
+    <path d="M6 5q6-1 10 3 4-4 10-3v8l-10 2-10-2z" fill="#fae3bb" stroke={INK} />
+    <path d="M16 8v7" stroke="#926443" />
+    <path d="M16 17l4 5-4 5-4-5z" fill="#57ebd9" stroke={INK} />
+  </Svg>;
   return (
     <Svg>
       <path d="M4 9h20c1 4 4 4 5 4-1 4-6 5-9 5l2 6H9l2-6c-4 0-7-4-7-9z" fill="#7d8088" />

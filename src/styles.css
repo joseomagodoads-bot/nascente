@@ -127,3 +127,24 @@
     animation: none;
   }
 }
+
+.nv-burn {
+  box-shadow: inset 0 0 min(13vw, 13vh) rgba(239, 63, 8, .75);
+}
+.nv-burn span {
+  position: absolute;
+  left: 50%;
+  top: 32%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: .28rem;
+  background: #2b100bef;
+  color: #ffbf76;
+  border: 1px solid #ec783f94;
+  padding: .21rem .58rem;
+  border-radius: 1rem;
+  font-size: .8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
