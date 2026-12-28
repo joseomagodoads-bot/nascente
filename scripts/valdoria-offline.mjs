@@ -5,7 +5,12 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const path = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
+// --owner includes the winged developer character. It goes to privado/, which
+// git ignores, so the public download never carries it.
+const owner = process.argv.includes("--owner");
+const dest = (name) => path((owner ? "privado/" : "") + name);
 const result = await build({
+  mode: owner ? "owner" : "production",
   configFile: path("desktop/vite.config.mjs"),
   base: "./",
   build: { write: false, assetsInlineLimit: 3350000 },
@@ -34,7 +39,7 @@ js = js.replace(
 );
 if (bosses.length !== 18) throw Error("Expected all 18 boss models in the build");
 let prelude = "";
-if (split) await mkdir(path("offline"), { recursive: true });
+if (split) await mkdir(dest("offline"), { recursive: true });
 for (let start = 0; start < bosses.length; start += 6) {
   const payload = JSON.stringify(bosses.slice(start, start + 6));
   const source =
@@ -45,7 +50,7 @@ for (let start = 0; start < bosses.length; start += 6) {
     ");\n";
   if (split) {
     const file = "offline/chefes-" + (start / 6 + 1) + ".js";
-    await writeFile(path(file), source);
+    await writeFile(dest(file), source);
     prelude += '<script src="' + file + '"></script>';
   } else {
     prelude += "<script>" + source + "</script>";
@@ -83,7 +88,7 @@ if (process.argv.includes("--compact")) {
   js = packCast(js, split ? cast : undefined);
   for (const [index, data] of cast.entries()) {
     const file = "offline/elenco-" + (index + 1) + ".js";
-    await writeFile(path(file), `globalThis.nascenteCast ??= [];\nglobalThis.nascenteCast[${index}] = "${data}";\n`);
+    await writeFile(dest(file), `globalThis.nascenteCast ??= [];\nglobalThis.nascenteCast[${index}] = "${data}";\n`);
     prelude += '<script src="' + file + '"></script>';
   }
   if (split) {
@@ -100,5 +105,5 @@ const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <title>Nascente · Caminhos de Valdória</title><style>${css}</style></head>
 <body><div id="root"></div>${prelude}<script type="module">${check}
 ${js}</script></body></html>`;
-await writeFile(path("Nascente.html"), html);
+await writeFile(dest("Nascente.html"), html);
 console.log("Offline HTML:", Buffer.byteLength(html), "bytes");

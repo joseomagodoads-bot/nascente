@@ -1,3 +1,5 @@
+import { createFlightAudio } from "../flight-audio.ts";
+import type { FlightFrame } from "../flight";
 import effectsFile from "./effects.mp3?url&inline";
 import ambienceFile from "./ambience.mp3?url&inline";
 import musicFile from "./valdoria.mp3?url&inline";
@@ -39,6 +41,7 @@ function connect(ctx: AudioContext): Graph {
 
 export function createMixer() {
   let graph: Graph | undefined;
+  const wingAudio = createFlightAudio();
   let mix: Mix = { effects: 0.85, ambience: 0.62, music: 0.5, muted: false };
   let levels = menuLevels;
   const buffers: Partial<Record<Bank, AudioBuffer>> = {};
@@ -106,6 +109,7 @@ export function createMixer() {
     if (!graph) return;
     const { ctx } = graph;
     if (ctx.state === "closed") return;
+    if (document.hidden) wingAudio.stop();
     if (document.hidden) void ctx.suspend().catch(() => {});
     else if (ctx.state !== "running") void ctx.resume().catch(() => {});
   }
@@ -198,6 +202,11 @@ export function createMixer() {
   return {
     unlock,
     play,
+    flight(frame: FlightFrame, dt: number, worldTime?: number) {
+      const bus = graph?.ctx.state === "running" && !mix.muted && mix.effects > 0 && !document.hidden
+        ? graph.effects : undefined;
+      wingAudio.step(bus, frame, dt, worldTime);
+    },
     effectsReady() {
       return graph?.ctx.state === "running" && !!buffers.effects;
     },
@@ -208,9 +217,11 @@ export function createMixer() {
         ambience: values.ambience,
         muted: values.muted,
       };
+      if (mix.muted || mix.effects <= 0) wingAudio.stop();
       volumes();
     },
     menu() {
+      wingAudio.stop();
       falls = 0;
       nextUpdate = 0;
       blend(menuLevels);
@@ -226,6 +237,7 @@ export function createMixer() {
       paused: boolean,
       fireNear = 0,
     ) {
+      if (paused || submerged) wingAudio.stop();
       const now = performance.now();
       if (now < nextUpdate) return;
       nextUpdate = now + 110;

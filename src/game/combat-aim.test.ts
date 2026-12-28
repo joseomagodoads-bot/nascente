@@ -342,3 +342,27 @@ test("erguer a câmera até o limite da órbita aponta o tiro para o céu durant
   engine.landStrike();
   assert(Math.abs(bolts[0].vy / 24 - sight.y) < 1e-5);
 });
+
+test("voo e técnica suprema usam o maior enquadramento sem somar o afastamento", () => {
+  const {game,camera}=setup("arqueiro");
+  const engine=Object.assign(game,{
+    inFlight:true, flight:{frame:{boost:1,altitude:0,bank:.4}},
+    orbitPitch:0,orbitManual:false, camPitch:.27,camFree:0,owedPitch:0,owedYaw:0,
+    camSnap:true,camDist:5.1,camSlope:0,camSide:0,camFar:0,camLift:0,camReal:0,camDip:0,
+    punch:0,awe:0,spectacle:{takeKick:()=>0,lens:{want:1,hold:0}},
+    lockBlend:0,baseFov:48,rival:-1,prefs:{fov:0,follow:true,steady:false},
+    focus:new Vector3(),look:new Vector3(),eye:new Vector3(),
+    horde:{gone:()=>false,hunts:{active:false}},swim:{sub:0,afloat:false},
+    hero:{group:{visible:true}}, heroView:{value:new Vector3()},lockMark:{visible:false},
+    world:{solid:()=>false,wall:()=>false},
+  });
+  camera.aspect=16/9;
+  engine.placeCamera(1/60,512,107,565);
+  // A lente dos domínios abre 5 blocos, mais que o espaço das asas nas duas orientações.
+  assert.ok(Math.abs(engine.camFar-10.1)<1e-6);
+  assert.equal(camera.fov,62);
+  camera.aspect=9/16;
+  engine.placeCamera(1/60,512,107,565);
+  assert.ok(Math.abs(engine.camFar-10.1)<1e-6);
+  assert.ok(camera.matrixWorld.elements.every(Number.isFinite));
+});

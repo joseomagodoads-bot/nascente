@@ -36,7 +36,7 @@ export function toolRate(g: Gear, tool: ToolKind): number {
 }
 
 /** O primeiro nível de picareta que extrai cada minério é o ponto de partida da velocidade. */
-export function digPlan(g: Gear, material: number, placed?: number): DigPlan {
+export function digPlan(g: Gear, material: number, placed?: number, bareHand = false): DigPlan {
   const def = DEFS[material];
   const ore = def?.ore && ORES[def.ore];
   const drop = placed ?? def?.drop;
@@ -56,6 +56,9 @@ export function digPlan(g: Gear, material: number, placed?: number): DigPlan {
     why = "Recolha com um balde de ferro.";
   } else if (material === M.BEDROCK) {
     why = "Rocha-mãe indestrutível.";
+  } else if (bareHand) {
+    // O poder dispensa ferramenta. Líquidos, vazio e limites físicos continuam intactos.
+    return { material, placed, tool, selected, level: 0, rate: 1, seconds: 0, name, label: "À mão · instantâneo", why: "" };
   } else if (placed !== undefined) {
     // Desmontar a própria obra não gasta a ferramenta nem duplica materiais.
     seconds = Math.max(0.12, Math.min(0.55, 0.16 + (def.hard - 0.7) * 0.15));

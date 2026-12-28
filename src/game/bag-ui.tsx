@@ -1,3 +1,4 @@
+import { DEV_NAME, isDeveloper } from "./developer";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Anvil as AnvilIcon, Backpack, BookOpen, Check, Flame, Hammer, House, LockKeyhole, Minus, Plus, Search, Shield, X } from "lucide-react";
 import { classById, type Weapon as ClassWeapon } from "@/game/classes";
@@ -420,7 +421,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
     <div className="bag-view" data-info={detail && !!chosen} onDragEnd={() => { dragged.current = null; }}>
       <section className="bag-outfit" aria-label="Arma e armadura">
         <div className="bag-heading">
-          <div><h3>Arma e armadura</h3><span className="bag-class">{cls.name}</span></div>
+          <div><h3>Arma e armadura</h3><span className="bag-class">{isDeveloper(save.soul) ? DEV_NAME : cls.name}</span></div>
           <span className="bag-defense"><Shield size={15} aria-hidden />{guardPercent(gear)}% <span>defesa</span></span>
         </div>
         <div className="bag-rack">

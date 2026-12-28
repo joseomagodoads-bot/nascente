@@ -24,6 +24,8 @@ registerHooks({
   },
 });
 
+// Exercita a compilação do desenvolvedor somente neste processo de teste.
+Object.defineProperty(globalThis, "__NASCENTE_OWNER__", { value:true, configurable:true });
 const { NascenteEngine } = await import("./engine.ts");
 const { World, cellKey } = await import("./world.ts");
 const { Works } = await import("./works.ts");
@@ -690,4 +692,24 @@ test("tocar em uma bancada ou fornalha próxima abre a oficina em vez de gastar 
     assert.equal(save.bag[dirt], 4);
     assert.ok(!world.solid(x, y + 1, z - 1));
   }
+});
+
+test("??? abre o túnel à mão no primeiro passo, avança enquanto segura e para ao soltar", async () => {
+  const { developerSoul } = await import("./developer.ts");
+  const { engine, world, save, tick } = tunnel();
+  save.soul = developerSoul();
+  save.gear.selectedTool = "pa";
+  const before = { ...save.gear.wear };
+  engine.mouseControls = false;
+  engine.pressDig(true);
+  tick();
+  assert.equal(world.solid(x, y + 1, z - 2), false);
+  assert.equal(world.solid(x, y + 1, z - 3), true);
+  tick(12);
+  engine.pressDig(false);
+  tick(60);
+  assert.equal(world.solid(x, y + 1, z - 3), false);
+  assert.equal(world.solid(x, y + 1, z - 4), true);
+  assert.equal(save.groundDrops?.reduce((n, item) => n + item.count, 0), 2);
+  assert.deepEqual(save.gear.wear, before);
 });

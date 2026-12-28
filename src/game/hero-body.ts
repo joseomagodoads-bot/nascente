@@ -33,7 +33,7 @@ const PARENT: Partial<Record<BoneId, BoneId>> = {
 };
 const ID = Object.fromEntries(BONES.map((b, i) => [b, i])) as Record<BoneId, number>;
 
-export type Soulful = { race: RaceId; cls: ClassId; look: Look };
+export type Soulful = { race: RaceId; cls: ClassId; look: Look; developer?: true };
 
 export const WAIST_UP = 0.1;
 const SPINE_UP = 0.07;

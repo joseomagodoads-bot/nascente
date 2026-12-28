@@ -6,6 +6,12 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Ilhas de Valdória
+
+Nos **mundos novos**, siga as arraias celestes ao norte da fogueira. O centro do arco fica a 35 blocos. As asas no mapa marcam o Arco do Vento (Y 105), o Jardim Suspenso (Y 120) e o Farol da Aurora (Y 129). Aproxime o mapa para ver a altura de cada piso. Na campanha, leve blocos para construir a subida e uma ponte de volta. As ilhas podem ser mineradas e modificadas. Mundos antigos mantêm a geração original para preservar as obras.
+
+A edição de testes do desenvolvedor tem uma partida separada com voo, cinco cores de asas, som de vento, mergulho e passagem pela alta atmosfera. A campanha, o HTML offline e o instalador padrão não oferecem esse personagem. `npm run offline -- --compact --parts --owner` gera a edição de testes em `privado/`, que o git ignora. A compilação de testes exige hospedagem privada. O código-fonte público permite criar cópias locais independentes.
+
 ## Versão 2.4 · Três selos e dez covis
 
 **Onde começar.** Fale com Elsa no salão do Castelo de Valdória. Ivo conhece o segredo da Bastilha e Sira, o de Elísia. As três passagens são acessíveis a pé. Observe a arquitetura e use **V** ou **Examinar relicário**. Uma resposta errada dá uma pista. Se a pilha estiver cheia, libere espaço e tente de novo. Cada selo rende materiais uma vez por mundo. Os três juntos dão quatro lampiões solares.

@@ -56,6 +56,7 @@ import {
   rollTreasure, strength, weaponLife, type ArmorId, type Rune,
 } from "@/game/kit";
 import { digPlan, toolRate } from "@/game/mining";
+import { isDeveloper } from "./developer";
 import { ORE_IDS, ORES, type OreId, type Vein } from "@/game/ores";
 import { dropGroup, makeFalling, makeFence, makeMarker, makeStation, makeTool, veinOreGeo, veinRockGeo } from "@/game/props";
 import { inPlot, judge, judgeClaim, MAX_CARVED, MAX_PLACED, PLOT_R, plotAt, plotOf, type Act, type Land, type Plot, type Verdict } from "@/game/rules";
@@ -381,12 +382,16 @@ export class Works {
     return (1+toolLevel(this.gear,tool)*.07)*toolRate(this.gear,tool)*this.miningBoost();
   }
 
+  private get bareHand() {
+    return isDeveloper(this.host.save?.soul);
+  }
+
   // Tanto o modo Construir como o corte próximo usam a árvore inteira.
   planAt(x:number,y:number,z:number) {
     const {world}=this.host;
     const m=world.cell(x,y,z);
-    const plan=digPlan(this.gear,m,world.placed.get(cellKey(x,y,z)));
-    if(plan.placed!==undefined || plan.why || DEFS[m]?.kind!=="tree" || plan.tool!=="machado")return plan;
+    const plan=digPlan(this.gear,m,world.placed.get(cellKey(x,y,z)),this.bareHand);
+    if(plan.seconds===0 || plan.placed!==undefined || plan.why || DEFS[m]?.kind!=="tree" || plan.tool!=="machado")return plan;
     const t=world.treeOf(x,y,z);
     if(!t)return plan;
     const seconds=fellSeconds(t.h,t.kind,plan.level,DEFS[m].hard)/Math.max(.5,plan.rate);
@@ -394,6 +399,15 @@ export class Works {
   }
 
   private need(t: Target): { hits: number; why: string } {
+    if (this.bareHand) {
+      // Os veios de superfície são objetos sobre o bloco. Aplicar as regras
+      // do terreno sem exigir que a célula ocupada por eles seja sólida.
+      const { world, player } = this.host;
+      if (!world.inBounds(t.x, t.y, t.z)) return { hits: 1, why: "Fora do mundo." };
+      const law = t.kind === "tree" ? this.may("dig", t.x, t.y, t.z)
+        : judge("dig", t.x, t.y, t.z, { x: player.x, y: player.y, z: player.z, id: this.gear.me }, this.land(t.y));
+      return { hits: 1, why: law.ok ? "" : law.why };
+    }
     const tool=toolFor(t);
     if(this.gear.selectedTool!=="auto" && this.gear.selectedTool!==tool) return {hits:1,why:"Selecione "+TOOL_NAME[tool]+" na mochila."};
     if(t.kind==="tree"){
@@ -416,7 +430,8 @@ export class Works {
     const tool=toolFor(t);
     return {
       tool,
-      detail: TOOL_NAME[tool]+" · "+Math.round((1-left)*100)+"% · "+(left*hits*.62/this.speed(tool)).toFixed(1)+" s",
+      detail: this.bareHand ? "À mão · um golpe" :
+        TOOL_NAME[tool]+" · "+Math.round((1-left)*100)+"% · "+(left*hits*.62/this.speed(tool)).toFixed(1)+" s",
       name: t.kind === "vein" ? ORES[t.vein.ore].name : tool==="machado" ? BLOCKS[t.drop].name : t.drop === CRYSTAL ? "Cristal" : "Rocha",
       left, why,
     };
@@ -565,6 +580,7 @@ export class Works {
     const { why } = this.need(t);
     if (why) return { why };
     const tool = toolFor(t);
+    if (this.bareHand) return { tool, level: 0, speed: 3 };
     const level = toolLevel(this.gear, tool);
     return { tool, level, speed: this.speed(tool) };
   }
@@ -755,6 +771,7 @@ export class Works {
   may(act: Act, x: number, y: number, z: number): Verdict {
     const p = this.host.player;
     const { world } = this.host;
+    if (this.bareHand && !world.inBounds(x, y, z)) return { ok: false, why: "Fora do mundo." };
     const own = world.placed.has(cellKey(x, y, z));
     const land = this.land(y);
     // O alargamento do covil pode ter alcançado blocos de uma partida antiga.
@@ -767,7 +784,7 @@ export class Works {
       const material = world.cell(x, y, z);
       if (y < MIN_Y) return { ok:false, why:"Só há vazio aqui." };
       if (material===M.FURNACE && this.host.save.burns?.some(b=>b.key===cellKey(x,y,z))) return {ok:false,why:"Recolha o lote em Fabricar antes de desmontar."};
-      const plan = digPlan(this.gear, material, world.placed.get(cellKey(x, y, z)));
+      const plan = digPlan(this.gear, material, world.placed.get(cellKey(x, y, z)), this.bareHand);
       if (plan.why) return { ok: false, why: plan.why };
     }
     if (act === "place" && world.placed.size >= MAX_PLACED) return { ok: false, why: `Você já ergueu ${MAX_PLACED} blocos, o limite do mundo.` };
@@ -781,7 +798,7 @@ export class Works {
 
   digTime(x: number, y: number, z: number): number {
     const { world } = this.host;
-    return digPlan(this.gear, world.cell(x, y, z), world.placed.get(cellKey(x, y, z))).seconds;
+    return digPlan(this.gear, world.cell(x, y, z), world.placed.get(cellKey(x, y, z)), this.bareHand).seconds;
   }
 
   /** Minério a mais do encantamento Fartura. */
@@ -792,6 +809,7 @@ export class Works {
 
   /** A ferramenta trabalhou uma vez. */
   wear(tool: ToolKind) {
+    if (this.bareHand) return;
     const w = wearTool(this.gear, tool);
     if (w) this.host.worn(w, TOOL_NAME[tool]);
   }
