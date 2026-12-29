@@ -11,16 +11,24 @@ const made = new Map<number, string>();
  * inteiro quando o jogador fecha o mundo ou troca de qualidade. */
 export function bindBlockPixels(p: Uint8Array, size: number = TEX_SIZE) {
   const step = size / SIDE;
-  if (!Number.isInteger(step) || p.length !== size * size * TEX_COUNT * 4)
+  if (step < 1 || !Number.isInteger(step) || p.length !== size * size * TEX_COUNT * 4)
     throw new Error("Resolução incompatível com o atlas de blocos");
   pixels ??= new Uint8Array(SIDE * SIDE * TEX_COUNT * 4);
+  // Quatro amostras por texel mantêm os filetes e os chanfros finos
+  // legíveis sem reter as texturas completas para cada face do ícone.
+  const inset = Math.floor(step / 4);
+  const dx = (step - 1 - 2 * inset) * 4;
+  const dy = dx * size;
   for (let layer = 0; layer < TEX_COUNT; layer++) {
     for (let y = 0; y < SIDE; y++) {
-      const row = ((layer + 1) * size - 1 - y * step) * size;
+      const row = ((layer + 1) * size - 1 - y * step - inset) * size;
       for (let x = 0; x < SIDE; x++) {
-        const from = (row + x * step) * 4;
+        const from = (row + x * step + inset) * 4;
         const to = ((layer * SIDE + y) * SIDE + x) * 4;
-        for (let k = 0; k < 4; k++) pixels[to + k] = p[from + k];
+        for (let k = 0; k < 4; k++) {
+          const i = from + k;
+          pixels[to + k] = (p[i] + p[i + dx] + p[i - dy] + p[i - dy + dx] + 2) >> 2;
+        }
       }
     }
   }
@@ -51,7 +59,7 @@ function face(i: number, side: number): HTMLCanvasElement {
       const s = from + o;
       const m = masked ? pixels![s + 3] / 255 : 1;
       // A tinta multiplica luz; aqui os bytes já são da tela.
-      for (let k = 0; k < 3; k++) img.data[o + k] = pixels![s + k] * (1 + (Math.sqrt(tint[k]) - 1) * m);
+      for (let k = 0; k < 3; k++) img.data[o + k] = pixels![s + k] * Math.sqrt(1 + (tint[k] - 1) * m);
       img.data[o + 3] = def.clear && m < 0.5 ? 90 : 255;
     }
   g.putImageData(img, 0, 0);

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { Search, Hammer, Pickaxe, Sprout, Layers } from "lucide-react";
-import { BLOCKS, BIOMES } from "@/game/content";
+import { Search, Hammer, Pickaxe, Sprout, Layers, Flame, ArrowRight } from "lucide-react";
+import { BLOCKS, BIOMES, blockIndex } from "@/game/content";
 import { M, DEFS, MATTER, ORE_BLOCK, PLACED } from "@/game/blocks";
-import { ORES, ORE_IDS } from "@/game/ores";
+import { ORES, ORE_IDS, refinedId, type OreId } from "@/game/ores";
 import { bindBlockPixels, blockImage } from "@/game/block-image";
+import { OreIcon } from "@/game/ore-icon";
+import { kilnHeat, kilnSeconds } from "@/game/homestead";
 import { BlockIcon } from "@/game/block-icon";
 import { makeBlockTextures } from "@/game/textures";
 import { CAVE_NAME, MIN_Y, oreBands } from "@/game/world";
@@ -64,6 +66,36 @@ function sample(e: RecordEntry) {
   );
 }
 
+function OreProcess({ id }: { id: OreId }) {
+  const recipe = RECIPES.find(r => r.id === "fundir_" + id)!;
+  const fuel = kilnHeat(recipe);
+  const product = itemDef(refinedId(id));
+  const block = blockIndex(id === "carvao" ? "bloco_coque" : `bloco_${id}`);
+  const coal = id === "carvao";
+  return (
+    <div className="nv-ore-process">
+      <div className="nv-ore-line">
+        <span><OreIcon item={itemDef(id)} />Bruto</span>
+        <ArrowRight size={15} aria-hidden />
+        <span><OreIcon item={product} />{coal ? "Coque" : "Barra"}</span>
+        <ArrowRight size={15} aria-hidden />
+        <span><BlockIcon block={block} className="size-9" />Bloco</span>
+      </div>
+      <p><Flame size={16} />Fornalha · {kilnSeconds(recipe, 1)} s{fuel > 0 && " com carvão"}</p>
+      <div>{coal ? "1 carvão bruto rende 1 coque. Ele substitui até dois carvões em uma fundição." :
+        `1 minério bruto + ${fuel === 1 ? "1 carvão" : "2 carvões"} rende 1 ${product.name.toLowerCase()}.`}</div>
+      <div>Na bancada, junte 4 unidades brutas em um bloco ou desmonte o bloco para recuperar as 4.</div>
+      <div>Na bigorna, use {coal ? "2 unidades de coque" : "2 barras"} para fazer 2 blocos. Recicle cada bloco na fornalha para recuperar {coal ? "1 coque" : "1 barra"}.</div>
+    </div>
+  );
+}
+
+function searchName(entry: RecordEntry) {
+  if (entry.category !== "Minérios") return normalizeTerm(entry.name);
+  const id = entry.id as OreId;
+  return normalizeTerm([entry.name, itemDef(id).name, itemDef(refinedId(id)).name, "fundir"].join(" "));
+}
+
 export function MaterialBook() {
   const [category, choose] = useState<Group>("Minérios");
   const [search, filter] = useState("");
@@ -82,15 +114,15 @@ export function MaterialBook() {
   }, []);
   const term = normalizeTerm(search);
   const list = entries.filter((e) =>
-    term ? normalizeTerm(e.name).includes(term) : e.category === category,
+    term ? searchName(e).includes(term) : e.category === category,
   );
   const e = list.includes(choice) ? choice : list[0];
   const def = e && DEFS[e.m];
-  const ore = def?.ore && ORES[def.ore];
+  const ore = e?.category === "Minérios" && def?.ore ? ORES[def.ore] : undefined;
   const tool = e ? toolForMaterial(e.m) : "picareta";
   const level = ore?.need ?? def?.need ?? (tool === "picareta" ? 1 : 0);
-  const source = e ? oreBands(e.m) : [];
-  const recipe = e && RECIPES.find((r) => r.make.kind === "item" && r.make.id === e.id);
+  const source = e && !e.id.startsWith("b:bruto_") ? oreBands(e.m) : [];
+  const recipe = e && !ore && RECIPES.find((r) => r.make.kind === "item" && r.make.id === e.id);
   const desc = e && itemDef(e.id).text;
   return (
     <section className="nv-atlas">
@@ -124,7 +156,7 @@ export function MaterialBook() {
         <p role="status">Preparando texturas…</p>
       ) : e ? (
         <div className="nv-atlas-split">
-          <div className="nv-cubes" key={category}>
+          <div className="nv-cubes" key={category + "/" + term}>
             {list.map((row) => (
               <button type="button" key={row.id} aria-pressed={row === e} onClick={() => pick(row)}>
                 {sample(row)}
@@ -142,7 +174,7 @@ export function MaterialBook() {
                 <h3>{e.name}</h3>
               </div>
             </div>
-            {e.m !== M.AIR && e.m !== M.SEED && (
+            {e.m !== M.AIR && e.m !== M.SEED && !e.id.startsWith("b:bruto_") && !e.id.startsWith("b:bloco_") && (
               <p>
                 <Pickaxe size={16} />
                 {TOOL_NAME[tool]}
@@ -170,11 +202,12 @@ export function MaterialBook() {
             {recipe && (
               <p>
                 <Hammer size={16} />
-                {STATION_NAME[recipe.at]} ·{" "}
+                {recipe.at === "forja" ? "Fornalha ou forja" : STATION_NAME[recipe.at]}
+                {recipe.make.kind === "item" && recipe.make.n > 1 ? " ×" + recipe.make.n : ""} ·{" "}
                 {recipe.cost.map(([id, n]) => n + " " + itemDef(id).name.toLowerCase()).join(" + ")}
               </p>
             )}
-            <div>{desc}</div>
+            {ore ? <OreProcess id={ore.id} /> : <div>{desc}</div>}
             {e.category === "Cultivo" && (
               <p>
                 <Sprout size={16} />

@@ -131,7 +131,7 @@ test("fabrica o lote exato que cabe na pilha e recusa sobras sem cobrar", () => 
 test("carvoaria, fundição e reciclagem conservam as quantidades e não duplicam metal", () => {
   const s = pack();
   give(s, "b:madeira", 8);
-  give(s, "cobre", 4);
+  give(s, "cobre", 2);
   assert.equal(makeBatch(s, recipe("carvoaria"), 2), 2);
   assert.equal(makeBatch(s, recipe("fundir_cobre"), 2), 2);
   assert.equal(makeBatch(s, recipe("b_bloco_cobre"), 1), 2);

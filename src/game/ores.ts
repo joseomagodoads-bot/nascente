@@ -19,8 +19,18 @@ export const ORE_IDS = [
   "brejita",
   "kheprita",
   "infernita",
+  "estanho",
+  "zinco",
+  "titanio",
+  "tungstenio",
 ] as const;
 export type OreId = (typeof ORE_IDS)[number];
+
+/** IDs persistidos. O minério solto usa o próprio OreId, inclusive em saves antigos. */
+export type BarId = `barra_${Exclude<OreId, "carvao">}`;
+export function refinedId(id: OreId): BarId | "coque" {
+  return id === "carvao" ? "coque" : `barra_${id}`;
+}
 
 export type OreDef = {
   id: OreId;
@@ -58,6 +68,10 @@ export const ORES: Record<OreId, OreDef> = {
   brejita: { id: "brejita", name: "Brejita", color: 0x2ec294, glow: true, need: 3, hits: 6, xp: 13, back: 400 },
   kheprita: { id: "kheprita", name: "Kheprita", color: 0xffbc52, glow: true, need: 3, hits: 7, xp: 16, back: 450 },
   infernita: { id: "infernita", name: "Infernita", color: 0xff453e, glow: true, need: 6, hits: 12, xp: 47, back: 1200 },
+  estanho: { id: "estanho", name: "Estanho", color: 0x92babf, glow: false, need: 1, hits: 4, xp: 4, back: 185 },
+  zinco: { id: "zinco", name: "Zinco", color: 0x81a673, glow: false, need: 2, hits: 5, xp: 7, back: 260 },
+  titanio: { id: "titanio", name: "Titânio", color: 0xb3a0e0, glow: false, need: 4, hits: 8, xp: 22, back: 660 },
+  tungstenio: { id: "tungstenio", name: "Tungstênio", color: 0x58698a, glow: false, need: 5, hits: 11, xp: 35, back: 960 },
 };
 
 export type Vein = { id: number; ore: OreId; x: number; y: number; z: number };

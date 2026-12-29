@@ -7,7 +7,7 @@ registerHooks({
     return next(spec.startsWith("@/") ? new URL(`../${spec.slice(2)}.ts`, import.meta.url).href : spec, context);
   },
 });
-const { M, DEFS, ORE_BLOCK, PLACED, TEX_COUNT, TEX } = await import("./blocks.ts");
+const { M, DEFS, ORE_BLOCK, ORE_LAYERS, PLACED, TEX_COUNT, TEX } = await import("./blocks.ts");
 const { BLOCKS, blockIndex } = await import("./content.ts");
 const { ORE_IDS, ORES } = await import("./ores.ts");
 const { ITEMS, RECIPES, TOOL_METALS, TOOL_LIFE, TOOL_KINDS, emptyGear, readGear, makeBatch, give, countOf } = await import("./gear.ts");
@@ -77,7 +77,7 @@ test("cada veio pede o nível anunciado e a cadeia de ferramentas não exige o p
     assert.ok(digPlan(g, m).seconds < time);
     if (id === "carvao") continue;
     const pack = { gear: emptyGear(), bag: BLOCKS.map(() => 0) };
-    give(pack, id, 4);
+    give(pack, id, 2);
     give(pack, "carvao", 4);
     assert.equal(makeBatch(pack, recipe("fundir_" + id), 2), 2);
     assert.equal(makeBatch(pack, recipe("b_bloco_" + id), 1), 2);
@@ -152,7 +152,7 @@ test("a paleta de texturas gera cor, relevo e máscaras legíveis para os veios"
       channel.add(textures.pixels[offset]);
     assert.ok(channel.size > 1, name);
   }
-  for (const layer of [TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift]) {
+  for (const layer of ORE_LAYERS) {
     assert.ok(MASKED.includes(layer));
     const alphas = textures.pixels.slice(layer * bytes, (layer + 1) * bytes).filter((_, i) => i % 4 === 3);
     assert.ok(alphas.includes(0) && alphas.includes(255));

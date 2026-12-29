@@ -1,10 +1,12 @@
-import { DEFS, M } from "@/game/blocks";
+import { DEFS, M, ORE_BLOCK } from "@/game/blocks";
 import { BLOCKS } from "@/game/content";
 import { toolForMaterial, toolLeft, toolLevel, TOOL_NAME, type Gear, type ToolKind } from "@/game/gear";
-import { ORES } from "@/game/ores";
+import { ORES, type Vein } from "@/game/ores";
 
 /** O motor e a mira consultam a mesma regra. Uma obra é sempre devolvida por inteiro. */
 export type DigPlan = {
+  /** O veio solto tem batidas próprias e renasce sem alterar o terreno. */
+  vein?: { source: Vein; hits: number; done: number };
   material: number;
   placed: number | undefined;
   tool: ToolKind;
@@ -45,7 +47,7 @@ export function digPlan(g: Gear, material: number, placed?: number, bareHand = f
   const need = def?.need ?? (tool === "picareta" && def?.hard > 0.2 ? 1 : 0);
   const level = toolLevel(g, tool);
   const rate = toolRate(g, tool);
-  const name = ore?.name ?? BLOCKS[drop]?.name ?? "Bloco";
+  const name = (placed === undefined ? ore?.name : undefined) ?? BLOCKS[drop]?.name ?? "Bloco";
   const worn = !!g.tools[tool] && !toolLeft(g, tool);
   let label = level ? TOOL_NAME[tool] + (worn ? " gasta" : " · nv. " + level) : "À mão";
   let why = "";
@@ -66,7 +68,7 @@ export function digPlan(g: Gear, material: number, placed?: number, bareHand = f
   } else if (selected !== "auto" && selected !== tool) {
     label = TOOL_NAME[selected];
     why = `Use ${TOOL_NAME[tool].toLowerCase()}${need ? " de nível " + need : ""} ou escolha o modo automático.`;
-  } else if (level < need) {
+  } else if (level < need || (ore && worn)) {
     const name = TOOL_NAME[tool].toLowerCase();
     why = worn
       ? `Conserte ${tool === "machado" ? "o" : "a"} ${name} na mochila.`
@@ -104,6 +106,7 @@ export function sameDig(
   material: number,
   placed: number | undefined,
   g: Gear,
+  vein?: Vein,
 ): boolean {
   const plan = dig.plan;
   return (
@@ -111,7 +114,8 @@ export function sameDig(
     dig.x === cell.x &&
     dig.y === cell.y &&
     dig.z === cell.z &&
-    plan.material === material &&
+    plan.vein?.source.id === vein?.id &&
+    plan.material === (vein && material === M.AIR ? ORE_BLOCK[vein.ore] : material) &&
     plan.placed === placed &&
     plan.selected === (g.selectedTool ?? "auto") &&
     plan.level === toolLevel(g, plan.tool) &&

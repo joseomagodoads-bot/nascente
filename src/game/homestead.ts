@@ -16,7 +16,12 @@ import { cellAt, cellKey, LIMIT, MAX_Y, MIN_Y } from "@/game/world";
 // O endereço de uma plantação é o da TERRA, não do espaço pelo qual se caminha.
 // O relógio continua correndo na mochila e enquanto o navegador está fechado.
 export type Crop = { key: number; planted: number; ripe: number; irrigated: boolean };
-export type Burn = { key: number; start: number; end: number; recipe: string; batches: number };
+type KilnJob = { start: number; end: number; recipe: string; batches: number; fuel?: KilnFuel };
+// O primeiro lote fica na posição antiga do save. Os demais têm horário próprio
+// para continuar queimando mesmo se ninguém recolher o anterior ou o jogo fechar.
+export type Burn = KilnJob & { key: number; queue?: KilnJob[] };
+export const KILN_CAPACITY = 4;
+export const kilnQueueSize = (burn?: Burn) => burn ? 1 + (burn.queue?.length ?? 0) : 0;
 export type Result = { ok: boolean; text: string };
 type Point = { x: number; y: number; z: number };
 export const MAX_FIELDS = 256;
@@ -71,44 +76,70 @@ export function harvest(s: Save, key: number, now = Date.now()): Result {
   return success(ripe ? "+2 trigo · +2 sementes" : "Semente recuperada antes da colheita.");
 }
 
-// Uma unidade de calor corresponde à receita de um carvão. Só se troca o
-// combustível da fundição, nunca o carvão usado para fabricar uma lanterna.
+// Unidades consumidas por carga, calor de uma carga e tempo por carga.
 export const KILN_FUELS = {
-  carvao: { units: 1, seconds: 2 },
-  "b:madeira": { units: 4, seconds: 5 },
-  "b:madeira_seca": { units: 1, seconds: 4 },
-  "b:turfa": { units: 3, seconds: 5 },
-  "b:lava": { units: 1, seconds: 1 },
+  carvao: { units: 1, power: 1, seconds: 2 },
+  coque: { units: 1, power: 2, seconds: 1 },
+  "b:madeira": { units: 4, power: 1, seconds: 5 },
+  "b:madeira_seca": { units: 1, power: 1, seconds: 4 },
+  "b:turfa": { units: 3, power: 1, seconds: 5 },
+  "b:lava": { units: 1, power: 1, seconds: 1 },
 } as const;
 export type KilnFuel = keyof typeof KILN_FUELS;
 export const FUEL_IDS = Object.keys(KILN_FUELS) as KilnFuel[];
+
+/** O carvão da receita padrão pode ser matéria-prima. Só a parte destinada
+ * ao calor pode ser trocada por outro combustível. */
+export function kilnHeat(r: Recipe) {
+  if (!kilnRecipe(r)) return 0;
+  const coal = r.cost.reduce((sum, [id, n]) => sum + (id === "carvao" ? n : 0), 0);
+  return Math.min(coal, Math.max(0, r.heat ?? coal));
+}
+
 export function withFuel(r: Recipe, fuel: KilnFuel): Recipe {
-  if (!kilnRecipe(r) || fuel === "carvao" || !r.cost.some(([id]) => id === "carvao")) return r;
+  const heat = kilnHeat(r);
+  if (!heat || fuel === "carvao") return r;
+  const { units, power } = KILN_FUELS[fuel];
   const cost = new Map<ItemId, number>();
-  for (const [id, amount] of r.cost) {
-    const item = id === "carvao" ? fuel : id;
-    const n = id === "carvao" ? amount * KILN_FUELS[fuel].units : amount;
-    cost.set(item, (cost.get(item) ?? 0) + n);
-  }
-  return { ...r, cost: [...cost] };
+  for (const [id, n] of r.cost) cost.set(id, (cost.get(id) ?? 0) + n);
+  const solid = cost.get("carvao")! - heat;
+  if (solid) cost.set("carvao", solid);
+  else cost.delete("carvao");
+  cost.set(fuel, (cost.get(fuel) ?? 0) + Math.ceil(heat / power) * units);
+  return { ...r, heat: 0, cost: [...cost] };
 }
 export function kilnSeconds(r: Recipe, times: number, fuel: KilnFuel = "carvao") {
-  const heat = r.cost.find(([id]) => id === "carvao")?.[1] ?? 0;
-  return (r.make.kind === "item" && r.make.id === "carvao" ? 5 : 4 + KILN_FUELS[fuel].seconds * heat) * times;
+  const { power, seconds } = KILN_FUELS[fuel];
+  const charges = Math.ceil(kilnHeat(r) / power);
+  const carbon = r.make.kind === "item" && (r.make.id === "carvao" || r.make.id === "coque");
+  return (carbon && !charges ? 5 : 4 + seconds * charges) * times;
 }
-export function ignite(s: Save, key: number, r: Recipe, batches: number, now = Date.now(), fuel: KilnFuel = "carvao"): Result {
-  if (!kilnRecipe(r) || !FUEL_IDS.includes(fuel) || !Number.isSafeInteger(batches) || batches < 1)
+export function ignite(
+  s: Save, key: number, r: Recipe, batches: number, now = Date.now(),
+  fuel: KilnFuel = "carvao", enqueue = false,
+): Result {
+  const recipe = cooking(r.id);
+  if (!recipe || !FUEL_IDS.includes(fuel) || !Number.isSafeInteger(batches) || batches < 1 ||
+      !Number.isSafeInteger(key) || !Number.isSafeInteger(now))
     return fail("Escolha uma receita de fornalha.");
-  if (s.burns?.some((b) => b.key === key)) return fail("Recolha o lote anterior na fornalha.");
-  if (!payBatch(s, withFuel(r, fuel), batches))
+  const burn = s.burns?.find((b) => b.key === key);
+  if (burn && !enqueue) return fail("A fornalha já está em uso. Adicione o lote à fila.");
+  if (kilnQueueSize(burn) >= KILN_CAPACITY) return fail("Fila cheia. Recolha o primeiro lote.");
+  const start = Math.max(now, burn?.queue?.at(-1)?.end ?? burn?.end ?? now);
+  const end = start + 1000 * kilnSeconds(recipe, batches, fuel);
+  if (!Number.isSafeInteger(end) || !payBatch(s, withFuel(recipe, fuel), batches))
     return fail("Confira os ingredientes, o combustível e a mochila.");
-  const seconds = kilnSeconds(r, batches, fuel);
-  (s.burns ??= []).push({ key, recipe: r.id, batches, start: now, end: now + 1000 * seconds });
-  return success("Fornalha acesa · lote pronto em " + seconds + " s.");
+  const job: KilnJob = { recipe: recipe.id, batches, start, end };
+  if (kilnHeat(recipe)) job.fuel = fuel;
+  if (burn) (burn.queue ??= []).push(job);
+  else (s.burns ??= []).push({ key, ...job });
+  const wait = Math.ceil((end - now) / 1000);
+  return success((burn ? "Lote na fila" : "Fornalha acesa") + " · pronto em " + wait + " s.");
 }
 export function collect(s: Save, key: number, now = Date.now()): Result {
   const burn = s.burns?.find((b) => b.key === key);
   if (!burn) return fail("A fornalha está vazia.");
+  if (!Number.isFinite(now)) return fail("Horário inválido.");
   if (now < burn.end) return fail("Faltam " + Math.ceil((burn.end - now) / 1000) + " s.");
   const m = cooking(burn.recipe)?.make;
   if (m?.kind !== "item") return fail("Receita indisponível.");
@@ -116,7 +147,9 @@ export function collect(s: Save, key: number, now = Date.now()): Result {
   if (countOf(s, m.id) + n > itemLimit(m.id))
     return fail("Abra espaço na mochila para o lote inteiro.");
   give(s, m.id, n);
-  s.burns = s.burns!.filter((b) => b !== burn);
+  const [next, ...queue] = burn.queue ?? [];
+  if (next) s.burns![s.burns!.indexOf(burn)] = { key, ...next, queue };
+  else s.burns = s.burns!.filter((b) => b !== burn);
   return success(itemDef(m.id).name + " ×" + n + " na mochila.");
 }
 export function nearbyKilns(placed: Map<number, number>, p: Point): number[] {
@@ -124,7 +157,7 @@ export function nearbyKilns(placed: Map<number, number>, p: Point): number[] {
   const id = blockIndex("fornalha");
   const found: { key: number; d: number }[] = [];
   // Limite fixo por consulta mesmo em uma cidade com dezenas de milhares de obras.
-  for (let y = Math.floor(p.y) - 2; y <= Math.floor(p.y) + 2; y++)
+  for (let y = Math.floor(p.y) - 4; y <= Math.floor(p.y) + 4; y++)
     for (let x = Math.floor(p.x) - 4; x <= Math.floor(p.x) + 4; x++)
       for (let z = Math.floor(p.z) - 4; z <= Math.floor(p.z) + 4; z++) {
         const key = cellKey(x, y, z);
@@ -137,6 +170,18 @@ export function nearbyKilns(placed: Map<number, number>, p: Point): number[] {
 export function nearestKiln(placed: Map<number, number>, p: Point): number | undefined {
   return nearbyKilns(placed, p)[0];
 }
+
+function readJob(raw: KilnJob): KilnJob | undefined {
+  const made = raw && cooking(raw.recipe)?.make;
+  if (made?.kind !== "item" || !Number.isSafeInteger(raw.start) || !Number.isSafeInteger(raw.end) ||
+      raw.end <= raw.start || !Number.isSafeInteger(raw.batches) || raw.batches < 1 ||
+      raw.batches * made.n > itemLimit(made.id)) return;
+  const { recipe, batches, start, end, fuel } = raw;
+  const job: KilnJob = { recipe, batches, start, end };
+  if (fuel && FUEL_IDS.includes(fuel)) job.fuel = fuel;
+  return job;
+}
+
 export function readHomestead(s: Save) {
   const fields = new Set<number>(),
     ovens = new Set((s.placed ?? []).filter((p) => p.t === blockIndex("fornalha")).map((p) => p.k));
@@ -171,22 +216,22 @@ export function readHomestead(s: Save) {
       : [];
   if (s.burns !== undefined)
     s.burns = Array.isArray(s.burns)
-      ? s.burns.filter((b) => {
-          if (
-            !b ||
-            !ovens.has(b.key) ||
-            !valid(b.key) ||
-            !cooking(b.recipe) ||
-            !Number.isFinite(b.end) ||
-            !Number.isFinite(b.start) ||
-            b.end <= b.start ||
-            !Number.isSafeInteger(b.batches) ||
-            b.batches < 1 ||
-            b.batches > itemLimit("trigo")
-          )
-            return false;
+      ? s.burns.flatMap((b): Burn[] => {
+          if (!b || !ovens.has(b.key) || !valid(b.key)) return [];
+          const head = readJob(b);
+          if (!head) return [];
           ovens.delete(b.key);
-          return true;
+          const burn: Burn = { key: b.key, ...head };
+          if (Array.isArray(b.queue)) {
+            let end = head.end;
+            for (const raw of b.queue.slice(0, KILN_CAPACITY - 1)) {
+              const job = readJob(raw);
+              if (!job || job.start < end) continue;
+              (burn.queue ??= []).push(job);
+              end = job.end;
+            }
+          }
+          return [burn];
         })
       : [];
 }

@@ -11,7 +11,7 @@ import { makeBlockTextures, makeNoiseTexture, makeSprites, type BlockTextures } 
 import { Forge, jobId, work, type Job, type Made } from "@/game/forge";
 import ForgeCrew from "@/game/forge.worker?worker&inline";
 import { PAINT, TILE, caveBand, meshChunk, meshLowerWater, type ChunkMeshes, type Mesh } from "@/game/mesher";
-import { SPRITE, TEX } from "@/game/blocks";
+import { ORE_LAYERS, SPRITE, TEX } from "@/game/blocks";
 import { SITES } from "@/game/structures";
 import { POOL_STEP, SOAK, SOAK_HEAD, SURFACE, WaterField, poolGeometry, waterMaterial } from "@/game/water";
 import { CAVE_TOP, CHUNK, WORLD, cellAt, chunkId, chunkX, chunkZ, type World } from "@/game/world";
@@ -809,7 +809,7 @@ function edgeOf(id: number, x: number, z: number) {
 type Shared = SkyUniforms & Record<string, { value: unknown }>;
 
 const isLayer = (list: readonly number[]) => `(${list.map((t) => `vLayer == ${t}.0`).join(" || ")})`;
-const GLOWING = [TEX.crystal, TEX.window, TEX.darkWindow, TEX.lamp, TEX.rune, TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.cap, TEX.amethyst, TEX.magma, TEX.furnace, TEX.furnaceTop, TEX.holyBark, TEX.abyssBark, TEX.royalMetal, TEX.stained, TEX.rose];
+const GLOWING = [TEX.crystal, TEX.window, TEX.darkWindow, TEX.lamp, TEX.rune, TEX.amethyst, TEX.magma, TEX.furnace, TEX.furnaceTop, TEX.holyBark, TEX.abyssBark, TEX.royalMetal, TEX.stained, TEX.rose];
 /** Rocha e terra soltas, que podem girar a textura em cada bloco. */
 const LOOSE = [
   TEX.dirt, TEX.stone, TEX.snow, TEX.mud, TEX.gloom, TEX.gloomRock, TEX.lime, TEX.ash, TEX.basalt, TEX.obsidian,
@@ -818,8 +818,8 @@ const LOOSE = [
 ];
 /** Chão e obra em que a textura precisa seguir de um bloco ao outro. */
 const STEADY = [TEX.sand, TEX.sandstone, TEX.slate, TEX.path, TEX.cobble, TEX.stoneBrick, TEX.mossBrick, TEX.slateBrick, TEX.sandBrick, TEX.carved, TEX.brick, TEX.darkBrick, TEX.marbleBrick, TEX.clay, TEX.plank, TEX.shelf,
-  TEX.redSand, TEX.blackSand, TEX.whiteSand, TEX.gneiss, TEX.schist, TEX.onyx, TEX.boards, TEX.furnace, TEX.furnaceTop, TEX.gilt, TEX.royalMetal];
-const SOFT = [TEX.grass, TEX.moss, TEX.grassSide, TEX.holySide, TEX.snowSide, TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.ice];
+  TEX.redSand, TEX.blackSand, TEX.whiteSand, TEX.gneiss, TEX.schist, TEX.onyx, TEX.boards, TEX.furnace, TEX.furnaceTop, TEX.gilt, TEX.royalMetal, TEX.metal, TEX.gold, TEX.coke];
+const SOFT = [TEX.grass, TEX.moss, TEX.grassSide, TEX.holySide, TEX.snowSide, TEX.ice];
 /** 2: gira e tem relevo fundo. 1: só relevo fundo. Fração: só a quina marcada. */
 const BLOCKY = `float blocky = ${isLayer(LOOSE)} ? 2.0 : ${isLayer(STEADY)} ? 1.0 : ${isLayer(SOFT)} ? 0.45 : 0.0;`;
 
@@ -869,6 +869,8 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          vec3 tv = an.y > 0.6 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
          vec3 toEye = cameraPosition - vWp;
          float eyeFar = length(toEye);
+         bool ore = ${isLayer(ORE_LAYERS)};
+         bool gem = ore || vLayer == ${TEX.cap}.0;
          ${far ? "" : BLOCKY}
          vec2 gx = dFdx(buv); vec2 gy = dFdy(buv);
          ${far ? "" : `
@@ -877,7 +879,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          vec3 home = floor(vWp - normalize(vWn) * 0.5);
          float luck = fract(sin(dot(home, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
          mat2 spin = mat2(1.0);
-         if (blocky > 1.5 && !macroRelief) {
+         if ((blocky > 1.5 || (ore && vLayer != ${TEX.oreRift}.0)) && !macroRelief) {
            float q = floor(luck * 4.0);
            spin = q < 1.0 ? mat2(1.0) : q < 2.0 ? mat2(0.0, 1.0, -1.0, 0.0) : q < 3.0 ? mat2(-1.0) : mat2(0.0, -1.0, 1.0, 0.0);
          }
@@ -888,15 +890,19 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
            gx *= 0.73; gy *= 0.73;
          }
          buv = spin * buv; gx = spin * gx; gy = spin * gy;
-         if (uDepthTex > 0.5 && eyeFar < 13.0 && blocky > 0.5 && !macroRelief) {
+         if (uDepthTex > 0.5 && eyeFar < 13.0 && (blocky > 0.5 || ore) && !macroRelief) {
            // Relevo de verdade: o olhar desce na textura até bater na pedra.
            vec3 v = toEye / eyeFar;
            vec2 slope = spin * vec2(dot(v, tu), dot(v, tv)) / max(0.3, dot(v, normalize(vWn)));
-           slope *= -0.055 * (1.0 - smoothstep(8.0, 13.0, eyeFar)) / 7.0;
+           // Nas camadas de minério, o alfa é a máscara do metal. As
+           // pepitas sobressaem e os filões luminosos afundam na rocha.
+           slope *= (ore ? -0.022 : -0.055) * (1.0 - smoothstep(8.0, 13.0, eyeFar)) / 7.0;
            float ray = 1.0;
            float was = 0.0;
            for (int i = 0; i < 7; i++) {
-             float gap = textureGrad(uAlbedo, vec3(buv, vLayer), gx, gy).a - ray;
+             float height = textureGrad(uAlbedo, vec3(buv, vLayer), gx, gy).a;
+             if (vLayer == ${TEX.oreRift}.0) height = 1.0 - height;
+             float gap = height - ray;
              // Volta a fração do passo que entrou na pedra: sem isso aparecem degraus.
              if (gap >= 0.0) { buv -= slope * gap / max(0.001, gap - was); break; }
              was = gap;
@@ -909,12 +915,12 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          // Na qualidade baixa o relevo só é lido em bloco que brilha sozinho.
          bool rich = ${far ? "false" : "uRich > 0.5 && eyeFar < 48.0"};
          vec4 rel = vec4(0.5, 0.5, 0.0, 0.0);
-         if (rich || ${isLayer(GLOWING)}) rel = textureGrad(uRelief, vec3(buv, vLayer), gx, gy);
+         if (rich || (gem && vLayer != ${TEX.oreCoal}.0 && vLayer != ${TEX.orePlate}.0) || ${isLayer(GLOWING)})
+           rel = textureGrad(uRelief, vec3(buv, vLayer), gx, gy);
          vec3 patchColor = texture2D(uNoise, (vWp.xz + vWp.y * 0.7) * 0.013).rgb;
          float macro = patchColor.g;
          vec3 tone = vTint.rgb * vTint.rgb;
          // Na lateral do capim só a franja leva a cor do bioma; a terra fica como é.
-         bool gem = ${isLayer([TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.cap])};
          if (gem || ${isLayer([TEX.grassSide, TEX.holySide])}) tone = mix(vec3(1.0), tone, tex.a);
          diffuseColor.rgb = tex.rgb * tone * (0.7 + macro * 0.6);
          if (${isLayer([TEX.grass, TEX.moss, TEX.grassSide])}) {
@@ -963,7 +969,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
       )
       .replace(
         "#include <emissivemap_fragment>",
-        `totalEmissiveRadiance += tex.rgb * tex.rgb * rel.a * 2.6 * (gem ? tone : vec3(1.0)) + diffuseColor.rgb * vLamp * uLamp;`,
+        `totalEmissiveRadiance += tex.rgb * tex.rgb * rel.a * 2.6 * ((gem || vLayer == ${TEX.royalMetal}.0) ? tone : vec3(1.0)) + diffuseColor.rgb * vLamp * uLamp;`,
       )
       .replace(
         "#include <aomap_fragment>",

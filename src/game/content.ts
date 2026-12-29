@@ -225,8 +225,9 @@ export function shelfPage(bag: number[], held: number): number[] {
   return all.slice(page * 9, page * 9 + 9);
 }
 
+const byBlock = new Map(BLOCKS.map((b, index) => [b.id, index]));
 export function blockIndex(id: BlockId): number {
-  return BLOCKS.findIndex((b) => b.id === id);
+  return byBlock.get(id) ?? -1;
 }
 
 export function biomeDrop(id: BiomeId): BlockId {

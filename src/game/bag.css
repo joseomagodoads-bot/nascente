@@ -366,3 +366,11 @@
   .work-toolbar { padding-block: 3px; }
   .work-recipe { padding-block: 7px; }
 }
+
+.work-queue ol { margin: 3px 0; padding: 0; }
+.work-queue li { font-size: 13px; margin: 2px 0; }
+.work-queue li svg, .work-queue li img { width: 28px; height: 28px; }
+.work-queue li > span { font-variant-numeric: tabular-nums; color: #e9b367; }
+.work-queue li > span[data-ready=true] { color: #b7da90; }
+.work-filters > div { display: flex; overflow-x: auto; gap: 12px; scrollbar-width: thin; }
+.work-filters { border-bottom: var(--bag-line); }

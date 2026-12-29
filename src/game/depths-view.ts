@@ -226,8 +226,9 @@ export class FarmView {
           1,
           0.785,
         );
-        continue;
       }
+      // Um lote pronto pode aguardar coleta enquanto o próximo ainda queima.
+      if (now >= b0.end && !b0.queue?.some(job => job.start <= now && now < job.end)) continue;
       for (let i = 0; i < 6; i++) {
         const f = (t * 0.86 + 0.19 * i) % 1;
         add(

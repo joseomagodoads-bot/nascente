@@ -352,3 +352,10 @@
 .nv-wing-help {font-size:.9rem;line-height:1.4;display:grid;gap:.5rem;color:var(--color-fg)}
 .nv-wing-help p:last-child {color:#8cdacc}
 .nv-flight-readout {font-variant-numeric:tabular-nums}
+
+.nv-ore-process {font-size:.85rem;line-height:1.4}
+.nv-ore-process > div + div {margin-top:6px}
+.nv-ore-line {display:flex;align-items:center;justify-content:space-evenly;color:#ddb071;padding:7px 0;margin:.6rem 0;border-block:1px solid #caa97749}
+.nv-ore-line span {display:grid;justify-items:center;gap:3px;color:#f4ead8;font-size:.77rem}
+.nv-ore-line img {image-rendering:pixelated}
+.nv-cubes button {overflow-wrap:anywhere}

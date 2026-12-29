@@ -1472,7 +1472,8 @@ export class NascenteEngine {
   pickBlock() {
     if (!this.build || !this.aimBreak) return;
     const { x, y, z } = this.aimBreak;
-    const i = this.world.dropAt(x, y, z);
+    const vein = this.works.veinAt(x, y, z);
+    const i = vein ? blockIndex(`bruto_${vein.ore}`) : this.world.dropAt(x, y, z);
     if (!this.world.solid(x, y, z) || !BLOCKS[i] || !this.save.bag[i]) {
       this.say("Você não tem esse bloco na mochila.");
       return;
@@ -1497,7 +1498,9 @@ export class NascenteEngine {
     else this.audio.deny();
     this.applyArm();
     this.pushHud(true);
-    if (res.ok) this.persist();
+    if (res.ok && !this.persist()) {
+      return { ...res, text: res.text + " Não foi possível confirmar o salvamento. Mantenha o jogo aberto." };
+    }
     return res;
   }
 
@@ -1898,7 +1901,7 @@ export class NascenteEngine {
     const p = this.player;
     for (let i = 0; i < 4; i++) p.skillCd[i] = Math.max(0, p.skillCd[i] - dt);
     this.drinkCd = Math.max(0, this.drinkCd - dt);
-    this.works.step(dt, !p.dead && !this.build && !this.foeNear());
+    this.works.step(dt, !p.dead && !this.build && !this.foeNear(), this.camYaw);
     p.attackCd = Math.max(0, p.attackCd - dt);
     p.invuln = Math.max(0, p.invuln - dt);
     p.hurt = Math.max(0, p.hurt - dt);
@@ -3400,6 +3403,10 @@ export class NascenteEngine {
     this.audio.boom(1.5);
   }
 
+  private get digSight() {
+    return this.eyeView && (!this.lookingDown || this.directAim()) ? this.raycaster?.ray.direction : undefined;
+  }
+
   private excavation(): HudSnap["excavation"] {
     if (!this.build || this.player.dead) return null;
     const use = this.mouseControls ? "Clique" : "Toque";
@@ -3425,21 +3432,22 @@ export class NascenteEngine {
     if (!this.aimBreak) return null;
     const { x, y, z } = this.aimBreak;
     const material = this.world.cell(x, y, z);
-    if (!material) return null;
+    const vein = this.works.veinAt(x, y, z);
+    if (!material && !vein) return null;
     const placed = this.world.placed.get(cellKey(x, y, z));
     const now = this.dig;
-    const active = now && sameDig(now, this.aimBreak, material, placed, this.save.gear);
+    const active = now && sameDig(now, this.aimBreak, material, placed, this.save.gear, vein);
     const crop=this.save.crops?.find(row=>row.key===cellKey(x,y,z));
     if(crop){
       const progress=growth(crop);
       return {name:progress>=1?"Trigo maduro":"Trigo · "+Math.floor(progress*100)+"%",tool:progress>=1?"Quebrar para colher":(crop.irrigated?"Irrigado":"Crescendo")+" · "+Math.ceil((crop.ripe-Date.now())/1000)+" s",why:"",progress};
     }
-    if(this.block===blockIndex("sementes"))return {name:"Sementes de trigo",tool:"Colocar sobre terra, grama ou canteiro",why:"",progress:0};
+    if(!vein && this.block===blockIndex("sementes"))return {name:"Sementes de trigo",tool:"Colocar sobre terra, grama ou canteiro",why:"",progress:0};
     const plan = active ? now.plan : this.works.planAt(x,y,z);
-    const law = this.works.may("dig", x, y, z);
-    const progress=active?now.progress:0;
+    const law = this.works.may("dig", x, y, z, this.digSight);
+    const progress = active ? now.progress : plan.vein ? plan.vein.done / plan.vein.hits : 0;
     const seconds=(1-progress)*plan.seconds/this.works.miningBoost();
-    const tool = plan.seconds === 0 ? plan.label :
+    const tool = !law.ok || plan.seconds === 0 ? plan.label :
       plan.label+" · "+seconds.toFixed(1).replace(".",",")+" s"+(active?" · "+Math.floor(progress*100)+"%":"");
     return { name: plan.name, tool, progress, why: law.ok ? "" : law.why };
   }
@@ -3482,12 +3490,13 @@ export class NascenteEngine {
     }
     const d = this.dig;
     if (d && ((!hold && d.heldFor >= DIG_TAP_TIME) ||
-        !sameDig(d, cell, this.world.cell(d.x, d.y, d.z), this.world.placed.get(cellKey(d.x, d.y, d.z)), this.save.gear))) {
+        !sameDig(d, cell, this.world.cell(d.x, d.y, d.z), this.world.placed.get(cellKey(d.x, d.y, d.z)),
+          this.save.gear, this.works.veinAt(d.x, d.y, d.z)))) {
       this.dig = null;
     }
     if (!this.dig && (this.req.brk || (hold && this.digWait <= 0)) && cell) {
       const p = this.player;
-      const law = this.works.may("dig", cell.x, cell.y, cell.z);
+      const law = this.works.may("dig", cell.x, cell.y, cell.z, this.digSight);
       if (!law.ok) {
         this.digDenied = cell;
         this.digWait = 0.9;
@@ -3497,11 +3506,12 @@ export class NascenteEngine {
       if (p.poseT <= 0 && !this.lookingDown) p.yaw = Math.atan2(p.x - cell.x - 0.5, p.z - cell.z - 0.5);
       const { x, y, z } = cell;
       const plan = this.works.planAt(x,y,z);
-      if (plan.seconds === 0) {
+      if (!plan.vein && plan.seconds === 0) {
         this.digWait = HAND_REPEAT;
         return this.finishDig(x, y, z, plan.material);
       }
-      this.dig = { x, y, z, plan, progress: 0, beat: 0, heldFor: this.req.brk ? 0 : DIG_TAP_TIME };
+      const progress = plan.vein ? plan.vein.done / plan.vein.hits : 0;
+      this.dig = { x, y, z, plan, progress, beat: 0, heldFor: this.req.brk ? 0 : DIG_TAP_TIME };
     }
     const now = this.dig;
     if (!now) return;
@@ -3513,9 +3523,26 @@ export class NascenteEngine {
       : player.air > 0.12;
     const speed = digRate(this.save.gear, now.plan.tool, this.swim.below, airborne,
       this.works.miningBoost(), this.winded ? 0.3 : 1);
-    now.progress += dt * speed / now.plan.seconds;
+    now.progress = now.plan.seconds === 0 ? 1 : Math.min(1, now.progress + dt * speed / now.plan.seconds);
     now.beat -= dt;
     const { x, y, z } = now;
+    // Os veios 3D ocupam a colisão, mas não um voxel. A cada golpe completo,
+    // use a mesma coleta da exploração, inclusive ao alternar de modo.
+    const vein = now.plan.vein;
+    if (vein) {
+      if (now.progress * vein.hits + 1e-8 < vein.done + 1) return;
+      const hit = this.works.strike({ kind: "vein", vein: vein.source, x, y, z }, true, this.digSight);
+      if (!hit || hit.broke) this.dig = null;
+      if (!hit) return;
+      vein.done++;
+      this.audio.chip(true);
+      this.shake = Math.max(this.shake, hit.broke ? 0.12 : 0.05);
+      if (hit.broke) {
+        if (!now.plan.seconds) this.digWait = HAND_REPEAT;
+        this.settle(x, y, z);
+      }
+      return;
+    }
     const m = now.plan.material;
     if (now.beat <= 0) {
       now.beat = 0.2;
@@ -3545,7 +3572,7 @@ export class NascenteEngine {
     if (got === null) return;
     this.audio.block(MATTER[m], 1);
     if(!own && m===M.GRASS && Math.random()<.4) this.works.drop("b:sementes", 1, x + .5, y + .55, z + .5);
-    if (ore) {
+    if (ore && !own) {
       const def = ORES[ore];
       const g = this.save.gear;
       const extract = (a: number, b: number, c: number) => {
@@ -3983,7 +4010,7 @@ export class NascenteEngine {
     const digging = this.dig && !rolling && !p.dead && !swim && p.poseT <= 0 && this.build;
     if (digging && this.dig) {
       const { plan, progress } = this.dig;
-      const strokes = Math.max(1, Math.round(plan.seconds / 0.47));
+      const strokes = plan.vein?.hits ?? Math.max(1, Math.round(plan.seconds / 0.47));
       clip = { id: plan.tool === "machado" ? "cortar" : "minerar", u: (progress * strokes) % 1 };
       this.holdTool(plan.level && plan.placed === undefined ? plan.tool : null, plan.level);
     }

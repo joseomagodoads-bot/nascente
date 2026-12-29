@@ -30,8 +30,10 @@ const { M } = await import("./blocks.ts");
 const { freshSave, unpackSave } = await import("./save.ts");
 const { World, MIN_Y, cellKey } = await import("./world.ts");
 const { give, countOf, RECIPES, STACK } = await import("./gear.ts");
-const { growth, harvest, plant, nearestKiln, ignite, collect, fellSeconds } =
+const { growth, harvest, plant, nearestKiln, ignite, collect, fellSeconds,
+  FUEL_IDS, KILN_CAPACITY, kilnQueueSize, kilnSeconds, withFuel } =
   await import("./homestead.ts");
+const { ORE_IDS, ORES, refinedId } = await import("./ores.ts");
 const { FarmView, GoldenDepths, lostInVoid } = await import("./depths-view.ts");
 const { NascenteEngine } = await import("./engine.ts");
 const { Works } = await import("./works.ts");
@@ -103,6 +105,104 @@ test("uma fornalha negativa usa o custo inteiro, trava o lote e protege contra c
   assert(collect(a, key, when + 100).ok);
   assert(!collect(a, key, when + 101).ok);
   assert.equal(countOf(a, "pao"), 4);
+});
+
+test("o carvão bruto nunca é substituído por madeira ou lava na produção de coque", () => {
+  const recipe = RECIPES.find(r => r.id === "fundir_carvao")!;
+  const lantern = RECIPES.find(r => r.id === "b_lanterna")!;
+  const key = cellKey(0, 17, 3);
+  for (const fuel of FUEL_IDS) {
+    const save = start();
+    assert.deepEqual(withFuel(recipe, fuel).cost, [["carvao", 1]]);
+    assert.deepEqual(withFuel(lantern, fuel).cost, lantern.cost);
+    if (fuel !== "carvao") give(save, fuel, 8);
+    const had = countOf(save, fuel);
+    assert(!ignite(save, key, recipe, 1, 0, fuel).ok);
+    give(save, "carvao", 1);
+    assert(ignite(save, key, recipe, 1, 0, fuel).ok);
+    assert.equal(countOf(save, "carvao"), 0);
+    assert.equal(countOf(save, fuel), had);
+    assert.equal(countOf(save, "balde"), 0);
+    assert(collect(save, key, 5000).ok);
+    assert.equal(countOf(save, "coque"), fuel === "coque" ? had + 1 : 1);
+  }
+});
+
+test("todos os metais chegam à fornalha, aceitam coque e entregam uma barra por unidade", () => {
+  const key = cellKey(4, -12, 50);
+  for (const id of ORE_IDS) {
+    if (id === "carvao") continue;
+    const save = start();
+    const recipe = RECIPES.find(r => r.id === "fundir_" + id)!;
+    assert.deepEqual(withFuel(recipe, "coque").cost, [[id, 1], ["coque", 1]]);
+    assert.equal(kilnSeconds(recipe, 1, "carvao"), ORES[id].need > 3 ? 8 : 6);
+    assert.equal(kilnSeconds(recipe, 1, "coque"), 5);
+    give(save, id, 3);
+    give(save, "coque", 3);
+    assert(ignite(save, key, recipe, 3, 0, "coque").ok, id);
+    assert.equal(countOf(save, id), 0);
+    assert.equal(countOf(save, "coque"), 0);
+    assert(!collect(save, key, 14999).ok);
+    assert(collect(save, key, 15000).ok);
+    assert.equal(countOf(save, refinedId(id)), 3);
+    assert(!collect(save, key, 15000).ok);
+  }
+});
+
+test("a fila prossegue offline, não sobrepõe horários e só cobra lotes aceitos", () => {
+  const s = start(), key = cellKey(4, -30, -1);
+  s.placed.push({ k: key, t: blockIndex("fornalha") });
+  give(s, "ferro", 6);
+  give(s, "ouro", 1);
+  give(s, "b:lava", 6);
+  const iron = RECIPES.find(r => r.id === "fundir_ferro")!;
+  const gold = RECIPES.find(r => r.id === "fundir_ouro")!;
+  assert(ignite(s, key, iron, 2, 1000, "b:lava").ok);
+  assert(!ignite(s, key, gold, 1, 1000, "b:lava").ok);
+  assert(ignite(s, key, gold, 1, 1000, "b:lava", true).ok);
+  assert(ignite(s, key, iron, 1, 2000, "b:lava", true).ok);
+  assert(ignite(s, key, iron, 1, 2000, "b:lava", true).ok);
+  assert(!ignite(s, key, iron, 1, 2000, "b:lava", true).ok);
+  assert.equal(countOf(s, "ferro"), 2);
+  assert.equal(countOf(s, "b:lava"), 1);
+  assert.equal(countOf(s, "balde"), 5);
+  const a = unpackSave(JSON.stringify(s), null)!;
+  const burn = a.burns![0];
+  assert.equal(kilnQueueSize(burn), KILN_CAPACITY);
+  assert.deepEqual([burn, ...burn.queue!].map(j => [j.start, j.end]), [
+    [1000, 11000], [11000, 16000], [16000, 21000], [21000, 26000],
+  ]);
+  give(a, "barra_ferro", STACK - 1);
+  assert(!collect(a, key, 11000).ok);
+  assert.equal(kilnQueueSize(a.burns![0]), KILN_CAPACITY);
+  give(a, "barra_ferro", -STACK);
+  assert(collect(a, key, 11000).ok);
+  assert(!collect(a, key, 15999).ok);
+  const back = unpackSave(JSON.stringify(a), null)!;
+  assert(collect(back, key, 60000).ok);
+  assert.equal(countOf(back, "barra_ouro"), 1);
+  assert(collect(back, key, 60000).ok);
+  assert(collect(back, key, 60000).ok);
+  assert(!collect(back, key, 60000).ok);
+  assert.equal(countOf(back, "barra_ferro"), 4);
+  assert.equal(countOf(back, "balde"), 5);
+  assert.equal(back.burns!.length, 0);
+});
+
+test("um lote antigo sobrevive à recarga e filas inválidas não duplicam resultados", () => {
+  const s = start(), key = cellKey(41, 60, 53);
+  const old = { key, recipe: "fundir_cobre", batches: 2, start: 5000, end: 17000 };
+  s.placed.push({ k: key, t: blockIndex("fornalha") });
+  s.burns = [{ ...old, queue: [
+    { ...old, start: 10000, end: 22000 },
+    { ...old, recipe: "assar_pao", start: 17000, end: 30000, batches: STACK },
+    { ...old, recipe: "balde", start: 30000, end: 34000 },
+  ] }, old];
+  const back = unpackSave(JSON.stringify(s), null)!;
+  assert.deepEqual(back.burns, [old]);
+  assert(collect(back, key, 17000).ok);
+  assert(!collect(back, key, 99999).ok);
+  assert.equal(countOf(back, "barra_cobre"), 2);
 });
 
 test("o modo de construção planta e colhe sem destruir o canteiro ao manter o botão", () => {
@@ -211,4 +311,38 @@ test("a torta assada entra na cura rápida, é consumida uma vez e cura 55%", ()
   assert.equal(countOf(save, "torta"), 1);
   assert(!engine.use("torta").ok);
   assert.equal(countOf(save, "torta"), 1);
+});
+
+test("as brasas continuam com o segundo lote ativo e o primeiro pronto para recolher", () => {
+  const scene = new Scene(), view = new FarmView(scene), s = start(), key = cellKey(41, 64, 50);
+  s.burns = [{ key, recipe: "fundir_cobre", start: 1000, end: 7000, batches: 1,
+    queue: [{ recipe: "fundir_ferro", start: 7000, end: 13000, batches: 1 }] }];
+  const visible = (now: number) => {
+    view.update(s, 41, 64, 50, now / 1000, now);
+    const mesh = scene.getObjectByName("Trigo e brasas") as import("three").InstancedMesh;
+    return mesh.visible ? mesh.count : 0;
+  };
+  assert.equal(visible(3000), 6);
+  assert.equal(visible(7000), 7);
+  assert.equal(visible(13000), 1);
+  assert(collect(s, key, 13000).ok);
+  assert(collect(s, key, 13000).ok);
+  assert.equal(visible(13500), 0);
+  view.dispose();
+});
+
+test("uma falha ao salvar avisa o jogador sem repetir a cobrança da fornalha", () => {
+  const s = start(), key = cellKey(41, 64, 50);
+  const ore = RECIPES.find(r => r.id === "fundir_cobre")!;
+  give(s, "cobre", 2);
+  give(s, "carvao", 2);
+  const copper = countOf(s, "cobre"), noop = () => {};
+  const engine = Object.assign(Object.create(NascenteEngine.prototype), {
+    works: { mine: noop }, applyArm: noop, pushHud: noop, audio: { loot: noop }, persist: () => false,
+  });
+  const res = engine.act(() => ignite(s, key, ore, 1));
+  assert(res.ok);
+  assert.match(res.text, /salvamento/);
+  assert.equal(countOf(s, "cobre"), copper - 1);
+  assert.equal(kilnQueueSize(s.burns?.[0]), 1);
 });

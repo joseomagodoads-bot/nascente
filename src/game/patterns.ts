@@ -1,4 +1,4 @@
-import { RECIPES, type ItemId, type Recipe } from "@/game/gear";
+import { itemLimit, RECIPES, type ItemId, type Recipe } from "@/game/gear";
 
 /** A grade é um rascunho. Os materiais só saem da mochila em Works.craft. */
 export type Ingredient = { id: ItemId; n: number };
@@ -38,7 +38,10 @@ const shapes: Record<string, string[]> = {
   c_mesa: ["B.B", ".C.", "A.A"],
 };
 
-export const benchRecipes = RECIPES.filter(r => r.at === "bancada");
+// Uma mistura pode ocupar nove pilhas, mesmo que use mais de nove unidades.
+// Receitas maiores continuam disponíveis na lista de fabricação.
+export const benchRecipes = RECIPES.filter(r =>
+  r.at === "bancada" && new Set(r.cost.map(([id]) => id)).size <= 9);
 export const materials = [...new Set(benchRecipes.flatMap(r => r.cost.map(([id]) => id)))];
 export const blankGrid = (): Grid => Array.from({ length: 9 }, () => null);
 export const shaped = (r: Recipe) => !!shapes[r.id];
@@ -48,14 +51,25 @@ export function sample(r: Recipe): Grid {
   const rows = shapes[r.id];
   if (!rows) {
     let i = 0;
-    for (const [id, n] of r.cost) for (let j = 0; j < n; j++) cells[i++] = { id, n: 1 };
+    if (r.cost.reduce((total, [, n]) => total + n, 0) <= cells.length) {
+      for (const [id, n] of r.cost) for (let j = 0; j < n; j++) cells[i++] = { id, n: 1 };
+    } else {
+      const stacks = new Map<ItemId, number>();
+      for (const [id, n] of r.cost) stacks.set(id, (stacks.get(id) ?? 0) + n);
+      if (stacks.size <= cells.length) for (const [id, n] of stacks) cells[i++] = { id, n };
+    }
     return cells;
   }
   const form = rows.join("");
+  const used = new Map<string, number>();
   rows.forEach((row, y) => [...row].forEach((letter, x) => {
     if (letter === ".") return;
     const [id, count] = r.cost[letter.charCodeAt(0) - 65];
-    cells[y * 3 + x] = { id, n: count / (form.split(letter).length - 1) };
+    const slots = form.split(letter).length - 1;
+    const position = used.get(letter) ?? 0;
+    const n = Math.floor(count / slots) + Number(position < count % slots);
+    used.set(letter, position + 1);
+    if (n) cells[y * 3 + x] = { id, n };
   }));
   return cells;
 }
@@ -88,23 +102,30 @@ function materialsKey(cells: Grid) {
   return [...amounts].map(([id,n]) => id + "*" + n).sort().join("|");
 }
 
-const forms = new Map<string, Recipe>();
-const mixes = new Map<string, Recipe>();
+const forms = new Map<string, Recipe[]>();
+const mixes = new Map<string, Recipe[]>();
 for (const recipe of benchRecipes) {
   const template = sample(recipe);
-  if (shaped(recipe)) forms.set(silhouette(template), recipe);
-  else mixes.set(materialsKey(template), recipe);
+  const index = shaped(recipe) ? forms : mixes;
+  const key = shaped(recipe) ? silhouette(template) : materialsKey(template);
+  index.set(key, [...(index.get(key) ?? []), recipe]);
 }
 
+/** Receitas novas podem compartilhar materiais. Nunca sobrescreva a anterior. */
+export function matches(cells: Grid): Recipe[] {
+  if (cells.length !== 9 || Array.from(cells).some(c => c !== null && (!c || !Number.isSafeInteger(c.n) ||
+      c.n < 1 || !materials.includes(c.id) || c.n > itemLimit(c.id)))) return [];
+  return [...(forms.get(silhouette(cells)) ?? []), ...(mixes.get(materialsKey(cells)) ?? [])];
+}
 export function recognize(cells: Grid): Recipe | null {
-  if (cells.length !== 9 || cells.some(c => c !== null && (!c || !Number.isSafeInteger(c.n) || c.n < 1 || !materials.includes(c.id)))) return null;
-  return forms.get(silhouette(cells)) ?? mixes.get(materialsKey(cells)) ?? null;
+  return matches(cells)[0] ?? null;
 }
 
 export function put(cells: Grid, index: number, id: ItemId | null): Grid {
   if (!Number.isInteger(index) || index < 0 || index >= 9) return cells;
   const result = cells.slice();
   const previous = cells[index];
+  if (id && previous?.id === id && previous.n >= itemLimit(id)) return cells;
   result[index] = id ? { id, n: previous?.id === id ? previous.n + 1 : 1 } : null;
   return result;
 }

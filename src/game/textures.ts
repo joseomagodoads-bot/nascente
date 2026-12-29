@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { FLORA, LEAF_SIZE, paintPlant } from "@/game/foliage";
-import { TEX, TEX_COUNT, type Rgb } from "@/game/blocks";
+import { TEX, TEX_COUNT, TINT_LAYERS, type Rgb } from "@/game/blocks";
 import { clamp, hash01, rng, step01 } from "@/game/noise";
 
 /**
@@ -158,7 +158,7 @@ function fronds(kind: "grass" | "leaf" | "needle", wind: Field, N: number): Fiel
  * O quarto byte da cor. Nestas camadas ele diz onde entra a cor do bioma, do
  * minério ou onde o vidro existe; em todas as outras é a altura do relevo.
  */
-export const MASKED: readonly number[] = [TEX.grassSide, TEX.holySide, TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.cap, TEX.glass];
+export const MASKED: readonly number[] = [...TINT_LAYERS, TEX.glass];
 export const TEX_SIZE = N;
 export const HD_TEX_SIZE = 256;
 
@@ -170,7 +170,7 @@ export type BlockPixels = { size: number; color: Uint8Array<ArrayBuffer>; relief
  * diretamente da linha de trabalho para o renderizador. */
 export function bakeBlockPixels(hd: boolean): BlockPixels {
   // A resolução vale só para este lote. O ruído do céu e os recortes das árvores
-  // têm dimensões próprias. Os dois mapas de 99 camadas somam 49,5 MiB em alta.
+  // têm dimensões próprias. Cada camada ocupa 128 KiB nos dois mapas (512 em alta).
   const N = hd ? HD_TEX_SIZE : TEX_SIZE;
   const scale = N / TEX_SIZE;
   const soft = tile(3, 4, 5, N);
@@ -408,8 +408,13 @@ export function bakeBlockPixels(hd: boolean): BlockPixels {
     const score = step01(0.31, 0.47, brushed[i]) * step01(0.32, 0.65, mid[i]);
     const tool = 0.091 * brushed[i] + 0.055 * tooth[i] - 0.1 * score;
     const hammer = 0.49 * soft[i] + 0.35 * mid[i] + 0.1 * fine[i] + 0.06 * grains.id[warp[i]];
-    const h = 0.24 + 0.34 * rim - 0.17 * channel + 0.29 * rivet + hammer * 0.087 + tool * 0.4;
-    const shade = 0.59 + 0.26 * rim - 0.29 * channel + 0.17 * rivet + tool + (hammer - 0.5) * 0.42;
+    // Um losango estampado em baixo-relevo. Duas faces polidas no centro
+    // continuam legíveis nos ícones onde o grão da escova desaparece.
+    const die = Math.abs(u - 0.5) + Math.abs(v - 0.5);
+    const cut = 1 - step01(0.008, 0.027, Math.abs(die - 0.208));
+    const bevel = (1 - step01(0.15, 0.21, die)) * (v < u ? -0.095 : 0.115);
+    const h = 0.24 + 0.34 * rim - 0.17 * channel + 0.29 * rivet + hammer * 0.087 + tool * 0.4 - cut * 0.2 + Math.max(0, 0.19 - die);
+    const shade = 0.59 + 0.26 * rim - 0.29 * channel + 0.17 * rivet + tool + (hammer - 0.5) * 0.42 + bevel - cut * 0.25;
     const tint: Rgb = gold ? mix([0.86, 0.52, 0.1], [1, 0.86, 0.43], hammer) : [1, 1, 1];
     return { c: mul(tint, shade * (gold ? 1.09 : 1)), h, gloss: 0.69 + hammer * 0.23 - 0.48 * channel - score * 0.3 };
   };
@@ -566,6 +571,75 @@ export function bakeBlockPixels(hd: boolean): BlockPixels {
   paint[TEX.slate] = (i, _u, v) => slatePx(i, v);
   paint[TEX.ore] = (i, u, v) => orePx(i, u, v, paint[TEX.stone](i, u, v));
   paint[TEX.oreDeep] = (i, u, v) => orePx(i, u, v, slatePx(i, v));
+  // Faixas de antracito numa matriz clara. A fratura reflete um fio prateado
+  // mesmo sob luz fraca, sem fazer o carvão emitir luz.
+  paint[TEX.oreCoal] = (i, u, v) => {
+    const rock = paint[TEX.stone](i, u, v);
+    const j = warp[i];
+    const seam = Math.abs(v - 0.33 - u * 0.34 + (soft[i] - 0.5) * 0.37);
+    const edge = Math.min(big.edge[j], (0.35 - seam) * 5, Math.min(u, v, 1 - u, 1 - v) * 6);
+    if (edge < 0.18 || big.id[j] < 0.21) return rock;
+    if (edge < 0.25) return { c: mul(rock.c, 0.53), h: 0.22 };
+    const gleam = (1 - step01(0.012, 0.104, Math.abs(edge - 0.46))) * step01(0.36, 0.66, fine[i]);
+    const facet = 0.35 + small.id[i] * 0.34 + edge * 0.31;
+    const streak = wave(15 * v - 6 * u + soft[i] * 1.7) * 0.08;
+    return {
+      c: mul([0.88, 0.95, 1], facet + streak), tint: 1 - 0.48 * gleam,
+      h: 0.32 + facet * 0.52 + streak, gloss: 0.32 + 0.51 * gleam,
+    };
+  };
+  // Lâminas tabulares em degraus, como um conjunto de cristais interligados.
+  const plates = [
+    [0.58, 0.52, 0.21, 0.156], [0.33, 0.37, 0.163, 0.114], [0.32, 0.65, 0.15, 0.098],
+    [0.65, 0.76, 0.14, 0.112], [0.74, 0.28, 0.121, 0.08], [0.48, 0.19, 0.09, 0.057],
+  ];
+  paint[TEX.orePlate] = (i, u, v) => {
+    const rock = slatePx(i, v);
+    for (const [x, y, w, h] of plates) {
+      const dx = (u - x + 0.35 * (v - y)) / w;
+      const dy = (v - y - 0.25 * (u - x)) / h;
+      const d = Math.max(Math.abs(dx), Math.abs(dy), (Math.abs(dx) + Math.abs(dy)) * 0.59) + tooth[i] * 0.06;
+      if (d > 1.1) continue;
+      if (d > 0.98) return { c: mul(rock.c, 0.47), h: 0.21 };
+      const step = Math.floor(d * 4) / 4;
+      const glint = (1 - step01(0.012, 0.054, d - step)) * step01(0.1, 0.47, d);
+      const facet = dy > Math.abs(dx) ? 0.12 : dy < -Math.abs(dx) ? -0.21 : dx > 0 ? -0.095 : 0.055;
+      const g = 0.89 + facet + 0.16 * glint - 0.1 * step + 0.09 * brushed[i] + tooth[i] * 0.08;
+      return { c: [g, g, g], h: 0.94 - step * 0.33 - d * 0.13, gloss: 0.74 + glint * 0.22, tint: 1 };
+    }
+    return rock;
+  };
+  // Agulhas em leque. A largura varia ao longo do eixo de cada cristal:
+  // ponta piramidal, nervura acesa, duas facetas e raiz sob a pedra.
+  const crystalSpikes = [
+    [0.49, 0.19, 0.11, 0.63, 0.083], [0.555, 0.245, 0.29, 0.39, 0.071],
+    [0.46, 0.315, -0.22, 0.42, 0.081], [0.37, 0.26, -0.21, 0.23, 0.058],
+    [0.59, 0.16, 0.22, 0.15, 0.05], [0.57, 0.5, 0.15, 0.33, 0.045],
+  ].map(([x, y, dx, dy, w]) => ({ x, y, dx, dy, w, length: Math.hypot(dx, dy) }));
+  paint[TEX.oreNeedle] = (i, u, v) => {
+    const rock = rockPx(i, [0.15, 0.15, 0.19], [0.48, 0.44, 0.42]);
+    for (const { x, y, dx, dy, w, length } of crystalSpikes) {
+      const t = ((u - x) * dx + (v - y) * dy) / (length * length);
+      if (t < 0 || t > 1) continue;
+      const side = ((u - x) * dy - (v - y) * dx) / (length * w);
+      const tip = (1 - t) * 4.8;
+      const radius = Math.min(t * 4, 1, tip);
+      if (Math.abs(side) > radius + 0.17) continue;
+      if (Math.abs(side) > radius) return { c: mul(rock.c, 0.35), h: 0.18 };
+      const ridge = 1 - step01(0.025, 0.15, Math.abs(side));
+      const bevel = tip < 1 + Math.abs(side) ? 0.19 : 0;
+      const g = (side < 0 ? 0.92 : 0.55) + 0.34 * ridge + bevel + 0.12 * tooth[i];
+      return { c: [g, g, g], h: 0.55 + (radius - Math.abs(side)) * 0.42, gloss: 0.91, glow: g * 0.37, tint: 1 };
+    }
+    return rock;
+  };
+  // Coque prensado: briquetes porosos com bordas chanfradas, sem metal.
+  paint[TEX.coke] = (i, u, v) => {
+    const b = bricks(u, v, 2, 3, 0.033, 254);
+    const hole = step01(0.68, 0.96, grains.edge[i] + tooth[i] * 0.49);
+    const g = 0.085 + b.h * (0.12 + 0.1 * b.id + 0.09 * tooth[i] + 0.06 * mid[i]) - hole * 0.1;
+    return { c: mul([0.82, 0.86, 1], g), h: 0.21 + b.h * 0.51 - hole * 0.35 + 0.18 * tooth[i], gloss: b.h * 0.18 };
+  };
   paint[TEX.gravel] = (i) => {
     const e = step01(0.02, 0.42, small.edge[i]);
     const k = small.id[i];
@@ -679,10 +753,11 @@ export function bakeBlockPixels(hd: boolean): BlockPixels {
   paint[TEX.oreRift] = (i, _u, v) => {
     const rock = slatePx(i, v);
     const rift = Math.min(crack.edge[warp[i]], big.edge[i] + 0.17) + 0.17 * (mid[i] - 0.5) + tooth[i] * 0.12;
-    const vein = 1 - step01(0.11, 0.19 + 0.16 * soft[i], rift);
+    const vein = 1 - step01(0.15, 0.23 + 0.17 * soft[i], rift);
     if (!vein) return rock;
-    const h = clamp(0.32 + 0.44 * fine[i] + 0.28 * (1 - rift), 0, 1);
-    return { c: mix(rock.c, [h, h, h], vein), h: rock.h * (1 - 0.54 * vein), tint: vein, gloss: vein, glow: vein * h * 0.92 };
+    const h = clamp(0.38 + 0.41 * fine[i] + 0.44 * (1 - rift), 0, 1);
+    const rim = 0.5 + 0.5 * step01(0.24, 0.38, rift);
+    return { c: mix(mul(rock.c, rim), [h, h, h], vein), h: rock.h * (1 - 0.54 * vein), tint: vein, gloss: vein, glow: vein * h * 0.78 };
   };
 
   // Duna de óxido, escória e areia de quartzo. A ondulação corre sem costuras.

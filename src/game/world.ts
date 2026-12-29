@@ -106,16 +106,16 @@ const STRATA = [
 /** A ordem coincide com os índices em BIOMES. */
 const LOCAL_ORE: VeinOre[] = ["verdita", "brejita", "kheprita", "gelaria", "umbrita", "solarita", "draconita"];
 const ORE_ROWS: [VeinOre, number][][] = [
-  [["carvao", 34], ["cobre", 28], ["ferro", 28], ["prata", 10]],
-  [["ferro", 32], ["prata", 24], ["ouro", 20], ["mitril", 8]],
-  [["ouro", 28], ["mitril", 30], ["platina", 20]],
+  [["carvao", 34], ["cobre", 28], ["ferro", 28], ["prata", 10], ["estanho", 18], ["zinco", 8]],
+  [["ferro", 32], ["prata", 24], ["ouro", 20], ["mitril", 8], ["zinco", 14], ["estanho", 8]],
+  [["ouro", 28], ["mitril", 30], ["platina", 20], ["zinco", 10]],
   [["ouro", 22], ["platina", 34], ["mitril", 24], ["cobalto", 8]],
-  [["platina", 22], ["cobalto", 38], ["mitril", 18], ["adamante", 8]],
-  [["cobalto", 32], ["adamante", 30], ["platina", 14], ["nitrio", 8]],
-  [["adamante", 36], ["nitrio", 32], ["cobalto", 18]],
-  [["cobalto", 20], ["nitrio", 44], ["adamante", 20]],
-  [["oricalco", 36], ["nitrio", 30], ["adamante", 16]],
-  [["oricalco", 38], ["nitrio", 24], ["adamante", 18]],
+  [["platina", 22], ["cobalto", 38], ["mitril", 18], ["adamante", 8], ["titanio", 12]],
+  [["cobalto", 32], ["adamante", 30], ["platina", 14], ["nitrio", 8], ["titanio", 18]],
+  [["adamante", 36], ["nitrio", 32], ["cobalto", 18], ["titanio", 14], ["tungstenio", 8]],
+  [["cobalto", 20], ["nitrio", 44], ["adamante", 20], ["tungstenio", 14]],
+  [["oricalco", 36], ["nitrio", 30], ["adamante", 16], ["tungstenio", 15]],
+  [["oricalco", 38], ["nitrio", 24], ["adamante", 18], ["tungstenio", 12]],
   [["magistrel", 32], ["oricalco", 24], ["nitrio", 22]],
   [["magistrel", 40], ["oricalco", 30], ["adamante", 12]],
 ];
@@ -153,6 +153,8 @@ const POCKETS: Pocket[] = [
   { m: M.SCARAB, n: 1.45, r: 1.6, lo: 9, hi: 43, biome: B.deserto },
   { m: M.HAIL, n: 2.3, r: 3.2, lo: 43, hi: 83, biome: B.gelo },
   { m: M.PUMICE, n: 2.4, r: 3.5, lo: 36, hi: 85, biome: B.vulcao },
+  { m: M.TIN, n: 2.6, r: 1.5, lo: 18, hi: 75 },
+  { m: M.ZINC, n: 2.1, r: 1.45, lo: 6, hi: 45 },
 ];
 const LOWER_POCKETS: Pocket[] = [
   { m: M.GRANITE, n: 2.8, r: 3.8, lo: -48, hi: -4 },
@@ -170,6 +172,8 @@ const LOWER_POCKETS: Pocket[] = [
   { m: M.ORICHALCUM, n: 3.9, r: 1.7, lo: -221, hi: -120 },
   { m: M.MAGISTREL, n: 2.4, r: 1.5, lo: -222, hi: -175 },
   { m: M.INFERNIUM, n: 5.2, r: 1.8, lo: -218, hi: -100, biome: B.vulcao },
+  { m: M.TITANIUM, n: 4.6, r: 1.75, lo: -115, hi: -22 },
+  { m: M.TUNGSTEN, n: 3.8, r: 1.65, lo: -185, hi: -78 },
 ];
 const ALL_POCKETS = [...POCKETS, ...LOWER_POCKETS];
 /** Faixas de concentração em rocha sólida. Os nódulos expostos das cavernas usam a tabela de cada andar. */

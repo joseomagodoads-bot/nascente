@@ -7,7 +7,7 @@ registerHooks({
     return next(spec.startsWith("@/") ? new URL(`../${spec.slice(2)}.ts`, import.meta.url).href : spec, context);
   },
 });
-const { TEX, TEX_COUNT } = await import("./blocks.ts");
+const { TEX, TEX_COUNT, ORE_LAYERS } = await import("./blocks.ts");
 const { makeBlockTextures, makeNoiseTexture } = await import("./textures.ts");
 const { bindBlockPixels } = await import("./block-image.ts");
 
@@ -32,7 +32,7 @@ test("a resolução alta preserva as máscaras, o ruído do céu e os ícones do
     }
     assert.equal(atlas.pixels, atlas.albedo.image.data);
     assert.doesNotThrow(() => bindBlockPixels(atlas.pixels, atlas.size));
-    for (const layer of [TEX.ore, TEX.oreDeep, TEX.oreRift, TEX.oreHex, TEX.grassSide, TEX.holySide, TEX.glass]) {
+    for (const layer of [...ORE_LAYERS, TEX.grassSide, TEX.holySide, TEX.glass]) {
       let empty = 0, solid = 0;
       for (let i = layer * stride + 3; i < (layer + 1) * stride; i += 4) {
         if (atlas.pixels[i] === 0) empty++;

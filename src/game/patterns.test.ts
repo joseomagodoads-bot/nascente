@@ -25,6 +25,7 @@ const { freshSave } = await import("./save.ts");
 const { rollSoul } = await import("./content.ts");
 const { countOf, give, STACK } = await import("./gear.ts");
 const { benchRecipes, blankGrid, put, recognize, sample, shaped } = await import("./patterns.ts");
+const { ORE_IDS } = await import("./ores.ts");
 const find = (id: string) => benchRecipes.find(r => r.id === id)!;
 
 test("cada molde de bancada corresponde a uma única receita e reproduz todo o custo", () => {
@@ -67,6 +68,27 @@ test("misturas livres aceitam pilhas e exigem quantidades exatas", () => {
   assert.equal(recognize(put(filled, 0, "b:pedra")), null);
   assert.equal(recognize([{ id: "fruta", n: NaN }, ...blankGrid().slice(1)]), null);
   assert.equal(recognize(blankGrid()), null);
+});
+
+test("a grade compacta e recupera cada bruto sem confundir minério, bloco e barra", () => {
+  for (const id of ORE_IDS) {
+    const grid = blankGrid();
+    grid[4] = { id, n: 4 };
+    assert.equal(recognize(grid)?.id, "b_bruto_" + id);
+    grid[4] = { id: `b:bruto_${id}`, n: 1 };
+    assert.equal(recognize(grid)?.id, "descompactar_" + id);
+    grid[4] = { id, n: 3 };
+    assert.equal(recognize(grid), null);
+  }
+});
+
+test("misturas maiores que a grade usam pilhas inteiras e moldes não criam frações", () => {
+  const mix = sample({ ...find("tonico"), cost: [["b:folhas", 13], ["b:agua", 2], ["b:folhas", 3]] });
+  assert.equal(mix.length, 9);
+  assert.deepEqual(mix.filter(Boolean), [{ id: "b:folhas", n: 16 }, { id: "b:agua", n: 2 }]);
+  const form = sample({ ...find("balde"), cost: [["barra_ferro", 8]] });
+  assert.deepEqual(form.flatMap(c => c ? [c.n] : []), [3, 3, 2]);
+  assert.equal(recognize(Array(9)), null);
 });
 
 test("modelo na bancada usa Works e debita uma só vez, sem cobrar fora de alcance ou com pilha cheia", t => {

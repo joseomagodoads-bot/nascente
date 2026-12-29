@@ -13,8 +13,12 @@ export const TEX = {
   gneiss: 76, quartzite: 77, pumice: 78, hail: 79, schist: 80, onyx: 81, boards: 82,
   holyBark: 83, abyssBark: 84, darkBark: 85, pineBark: 86, mangrove: 87, timberTop: 88,
   furnace: 89, furnaceTop: 90, seeds: 91, gilt: 92, royalMetal: 93, oreHex: 94, oreRift: 95, stained: 96, rose: 97, panel: 98,
+  oreCoal: 99, orePlate: 100, oreNeedle: 101, coke: 102,
 } as const;
 export const TEX_COUNT = Object.keys(TEX).length;
+/** As mesmas máscaras servem ao terreno, à mochila e ao bloco que cai no chão. */
+export const ORE_LAYERS = [TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.oreCoal, TEX.orePlate, TEX.oreNeedle] as const;
+export const TINT_LAYERS = [TEX.grassSide, TEX.holySide, TEX.cap, ...ORE_LAYERS] as const;
 /** Folhagem recortada, na ordem em que `makeSprites` a desenha. */
 export const SPRITE = { leaf: 0, needle: 1, grass: 2, tall: 3, fern: 4, poppy: 5, daisy: 6, reed: 7, dry: 8, wheat: 9, thorn: 10, bell: 11 } as const;
 
@@ -41,6 +45,8 @@ export const M = {
   MAGISTRELBLOCK: 139, VERDITEBLOCK: 140, BOGBLOCK: 141, SCARABBLOCK: 142, INFERNIUMBLOCK: 143,
   ONYXBRICK: 144, QUARTZBRICK: 145, GNEISSBRICK: 146, REDBRICK: 147, PINEBEAM: 148, HOLYBEAM: 149, ABYSSBEAM: 150,
   STAINED: 151, ROSE: 152, OAKPANEL: 153, DARKPANEL: 154,
+  TIN: 155, ZINC: 156, TITANIUM: 157, TUNGSTEN: 158,
+  TINBLOCK: 159, ZINCBLOCK: 160, TITANIUMBLOCK: 161, TUNGSTENBLOCK: 162, COKEBLOCK: 163,
 } as const;
 
 export type Kind = "ground" | "tree" | "leaf" | "build";
@@ -138,19 +144,6 @@ def(M.CORE, T.basalt, "ground", 14, [1.35, 1.02, 0.98]);
 def(M.MOSS, [T.moss, T.stone, T.stone], "ground", 18, [0.62, 0.8, 0.5]);
 def(M.GLOW, T.cap, "build", 30, [0.25, 1, 0.8], [0.12, 0.72, 0.6]);
 def(M.GLOOMCAP, T.cap, "build", 30, [0.72, 0.35, 1], [0.5, 0.2, 0.8]);
-// Rocha com veio: só as pepitas levam a cor do minério.
-def(M.COAL, T.ore, "ground", 2, [0.03, 0.03, 0.035]);
-def(M.COPPER, T.ore, "ground", 2, [0.85, 0.32, 0.12]);
-def(M.IRON, T.ore, "ground", 2, [0.72, 0.5, 0.38]);
-def(M.SILVER, T.ore, "ground", 2, [0.8, 0.86, 0.95]);
-def(M.GOLDORE, T.ore, "ground", 2, [1, 0.66, 0.1]);
-def(M.MITHRIL, T.ore, "ground", 2, [0.25, 0.8, 1], [0.04, 0.16, 0.22]);
-def(M.FROSTORE, T.ore, "ground", 2, [0.6, 0.92, 1], [0.06, 0.16, 0.2]);
-def(M.UMBRITE, T.ore, "ground", 2, [0.5, 0.1, 0.95], [0.12, 0.03, 0.24]);
-def(M.SOLARITE, T.ore, "ground", 2, [1, 0.9, 0.42], [0.24, 0.2, 0.08]);
-def(M.ADAMANT, T.ore, "ground", 2, [0.1, 0.95, 0.4], [0.02, 0.2, 0.08]);
-def(M.DRACONITE, T.ore, "ground", 2, [1, 0.1, 0.05], [0.26, 0.04, 0.02]);
-
 // Rochas em bolsões, chão de rio e o fundo do mundo.
 def(M.GRANITE, T.granite, "ground", 10);
 def(M.DIORITE, T.diorite, "ground", 11);
@@ -171,14 +164,14 @@ def(M.CARVED, [T.stoneBrick, T.carved, T.stoneBrick], "build", 43);
 def(M.TILE, T.tile, "build", 35);
 def(M.HEDGE, T.leaf, "build", 20, "biome");
 def(M.SHELF, [T.plank, T.shelf, T.plank], "build", 36);
-def(M.COPPERBLOCK, T.metal, "build", 32, [0.92, 0.44, 0.24]);
-def(M.IRONBLOCK, T.metal, "build", 33, [0.82, 0.84, 0.86]);
 def(M.GLOWSTONE, T.crystal, "build", 29, [1, 0.94, 0.8], [0.5, 0.85, 1]);
 def(M.POLISHED, T.plain, "build", 25);
 
 // Material do veio, barra e bloco fundido têm uma origem de cor comum.
 // As cores de tint são lineares e a paleta de ícones está em sRGB.
 const tintOf = (hex: number): Rgb => [((hex >> 16) / 255) ** 2, (((hex >> 8) & 255) / 255) ** 2, ((hex & 255) / 255) ** 2];
+def(M.COPPERBLOCK, T.metal, "build", 32, tintOf(ROCKS.cobre.color));
+def(M.IRONBLOCK, T.metal, "build", 33, tintOf(ROCKS.ferro.color));
 def(M.REDSAND, T.redSand, "ground", 0);
 def(M.BLACKSAND, T.blackSand, "ground", 0);
 def(M.WHITESAND, T.whiteSand, "ground", 0);
@@ -217,18 +210,36 @@ def(M.ROSE, [T.metal, T.rose, T.metal], "build", 2, W, [0.8, 0.2, 0.37]);
 def(M.OAKPANEL, T.panel, "build", 1, tintOf(0xae7850));
 def(M.DARKPANEL, T.panel, "build", 1, tintOf(0x774865));
 
-export const METAL_BLOCKS = [
+def(M.COKEBLOCK, T.coke, "build", 2);
+
+const ORIGINAL_METALS = [
   ["prata", M.SILVERBLOCK], ["mitril", M.MITHRILBLOCK], ["gelaria", M.FROSTBLOCK], ["umbrita", M.UMBRITEBLOCK],
   ["solarita", M.SOLARITEBLOCK], ["adamante", M.ADAMANTBLOCK], ["draconita", M.DRACONITEBLOCK], ["platina", M.PLATINUMBLOCK],
   ["cobalto", M.COBALTBLOCK], ["nitrio", M.NITRIUMBLOCK], ["oricalco", M.ORICHALCUMBLOCK], ["magistrel", M.MAGISTRELBLOCK],
   ["verdita", M.VERDITEBLOCK], ["brejita", M.BOGBLOCK], ["kheprita", M.SCARABBLOCK], ["infernita", M.INFERNIUMBLOCK],
 ] as const;
+const EXTRA_METALS = [
+  ["estanho", M.TINBLOCK], ["zinco", M.ZINCBLOCK],
+  ["titanio", M.TITANIUMBLOCK], ["tungstenio", M.TUNGSTENBLOCK],
+] as const;
+export const METAL_BLOCKS = [...ORIGINAL_METALS, ...EXTRA_METALS] as const;
 for (const [id, m] of METAL_BLOCKS) {
   const metal = ROCKS[id];
   def(m, metal.glow ? T.royalMetal : T.metal, "build", 2, tintOf(metal.color));
   defs[m].need = metal.need;
   defs[m].hard = 0.95 + metal.need * 0.24;
 }
+
+export const ORES = ORE_IDS;
+export type VeinOre = OreId;
+/** Rocha marcada em volta de cada veio. */
+export const ORE_BLOCK: Record<VeinOre, number> = {
+  carvao: M.COAL, cobre: M.COPPER, ferro: M.IRON, prata: M.SILVER, ouro: M.GOLDORE, mitril: M.MITHRIL,
+  gelaria: M.FROSTORE, umbrita: M.UMBRITE, solarita: M.SOLARITE, adamante: M.ADAMANT, draconita: M.DRACONITE,
+  platina: M.PLATINUM, cobalto: M.COBALT, nitrio: M.NITRIUM, oricalco: M.ORICHALCUM, magistrel: M.MAGISTREL,
+  verdita: M.VERDITE, brejita: M.BOGORE, kheprita: M.SCARAB, infernita: M.INFERNIUM,
+  estanho: M.TIN, zinco: M.ZINC, titanio: M.TITANIUM, tungstenio: M.TUNGSTEN,
+};
 
 /** Ordem única para os IDs novos, a mochila e a devolução de blocos escavados. */
 export const ADDITIONS = [
@@ -277,7 +288,7 @@ export const ADDITIONS = [
   [M.DEEP, "ardosia_densa", "Ardósia densa", 0x323948],
   [M.CORE, "rocha_nucleo", "Rocha do núcleo", 0x613e35],
   [M.GLOOMROCK, "rocha_sombria", "Rocha sombria", 0x452547],
-  ...METAL_BLOCKS.map(([ore, m]) => [m, `bloco_${ore}`, "Bloco de " + ROCKS[ore].name.toLowerCase(), ROCKS[ore].color] as const),
+  ...ORIGINAL_METALS.map(([ore, m]) => [m, `bloco_${ore}`, "Bloco de " + ROCKS[ore].name.toLowerCase(), ROCKS[ore].color] as const),
   [M.ROOFBROWN, "telha_marrom", "Telha marrom", 0x744329],
   [M.MBRICK, "marmore_lavrado", "Mármore lavrado", 0xd9d6c8],
   [M.DBRICK, "tijolo_sombrio", "Tijolo sombrio", 0x412f57],
@@ -288,6 +299,10 @@ export const ADDITIONS = [
   [M.ROSE, "vitral_rubro", "Vitral rubro", 0xd3517c],
   [M.OAKPANEL, "painel_carvalho", "Painel de carvalho", 0x9d734a],
   [M.DARKPANEL, "painel_escuro", "Painel da floresta escura", 0x774865],
+  // O índice 116 encerra o catálogo anterior. Nunca inserir acima dele.
+  ...EXTRA_METALS.map(([ore, m]) => [m, `bloco_${ore}`, "Bloco de " + ROCKS[ore].name.toLowerCase(), ROCKS[ore].color] as const),
+  [M.COKEBLOCK, "bloco_coque", "Bloco de coque", 0x424451],
+  ...ORES.map(id => [ORE_BLOCK[id], `bruto_${id}`, "Bloco bruto de " + ROCKS[id].name.toLowerCase(), ROCKS[id].color] as const),
 ] as const;
 
 /**
@@ -302,37 +317,30 @@ export const PLACED = [
   M.AIR, M.AIR, // água e lava já ocupam os índices 44 e 45 em partidas anteriores
   ...ADDITIONS.map(([material]) => material),
 ] as const;
-for (const [m] of ADDITIONS) defs[m].drop = PLACED.indexOf(m);
+
 // Folhagem colhida vira cerca viva. Só um tronco rende madeira.
 for (const m of [M.LEAF, M.NEEDLE, M.SNOWNEEDLE, M.DARKLEAF, M.GOLDLEAF, M.SWAMPLEAF]) defs[m].drop = PLACED.indexOf(M.HEDGE);
 
-export const ORES = ORE_IDS;
-export type VeinOre = OreId;
-/** Rocha marcada em volta de cada veio. */
-export const ORE_BLOCK: Record<VeinOre, number> = {
-  carvao: M.COAL, cobre: M.COPPER, ferro: M.IRON, prata: M.SILVER, ouro: M.GOLDORE, mitril: M.MITHRIL,
-  gelaria: M.FROSTORE, umbrita: M.UMBRITE, solarita: M.SOLARITE, adamante: M.ADAMANT, draconita: M.DRACONITE,
-  platina: M.PLATINUM, cobalto: M.COBALT, nitrio: M.NITRIUM, oricalco: M.ORICHALCUM, magistrel: M.MAGISTREL,
-  verdita: M.VERDITE, brejita: M.BOGORE, kheprita: M.SCARAB, infernita: M.INFERNIUM,
+// A forma distingue minérios de tons próximos, mesmo sob a luz de uma tocha.
+const oreLayer: Record<OreId, (typeof ORE_LAYERS)[number]> = {
+  carvao: T.oreCoal, cobre: T.ore, ferro: T.oreDeep, prata: T.orePlate, ouro: T.ore, mitril: T.oreNeedle,
+  gelaria: T.oreHex, umbrita: T.oreHex, solarita: T.oreNeedle, adamante: T.oreRift, draconita: T.oreRift,
+  platina: T.ore, cobalto: T.oreNeedle, nitrio: T.oreRift, oricalco: T.oreRift, magistrel: T.oreRift,
+  verdita: T.oreHex, brejita: T.oreHex, kheprita: T.oreHex, infernita: T.oreNeedle,
+  estanho: T.orePlate, zinco: T.orePlate, titanio: T.orePlate, tungstenio: T.ore,
 };
-
 for (const ore of ORES) {
   const m = ORE_BLOCK[ore];
   const info = ROCKS[ore];
-  if (!defs[m]) {
-    const rgb = tintOf(info.color);
-    def(m, T.ore, "ground", 2, rgb, info.glow ? [rgb[0] * 0.25, rgb[1] * 0.25, rgb[2] * 0.25] : undefined);
-  }
+  const rgb = tintOf(info.color);
+  def(m, oreLayer[ore], "ground", 2, rgb, info.glow ? [rgb[0] * 0.25, rgb[1] * 0.25, rgb[2] * 0.25] : undefined);
   defs[m].ore = ore;
   defs[m].need = info.need;
   defs[m].hard = [0.8, 0.9, 1.1, 1.5, 1.9, 2.4, 3, 3.8][info.need] + Math.max(0, info.hits - info.need - 3) * 0.1;
 }
-for (const m of [M.SCARAB, M.VERDITE, M.BOGORE, M.FROSTORE, M.SOLARITE, M.UMBRITE, M.INFERNIUM]) {
-  defs[m].top = defs[m].side = defs[m].bottom = T.oreHex;
-}
-for (const m of [M.DRACONITE, M.ORICHALCUM, M.NITRIUM, M.MAGISTREL, M.ADAMANT]) {
-  defs[m].top = defs[m].side = defs[m].bottom = T.oreRift;
-}
+// A escavação de minério natural entrega o item solto (ore). A desmontagem
+// deve devolver exatamente o bloco original, inclusive nos IDs mais antigos.
+PLACED.forEach((m, i) => { if (m !== M.AIR) defs[m].drop = i; });
 for (const m of [M.GLASS]) defs[m].clear = true;
 for (const m of [M.SAND, M.GRAVEL, M.REDSAND, M.WHITESAND, M.BLACKSAND]) defs[m].loose = true;
 const hard = (t: number, ...ids: number[]) => ids.forEach((m) => (defs[m].hard = t));

@@ -1,18 +1,19 @@
-import { DEFS, MATTER, METAL_BLOCKS, PLACED } from "@/game/blocks";
+import { DEFS, MATTER, PLACED } from "@/game/blocks";
 import { armorFor, KIT_ITEMS, KIT_RECIPES, readKit, weaponLife, type ArmorId, type Infusion, type Kit } from "@/game/kit";
 import type { Weapon as ClassWeapon } from "@/game/classes";
 import { BLOCKS, blockIndex, type BlockId } from "@/game/content";
-import { ORE_IDS, ORES, type OreId } from "@/game/ores";
+import { ORE_IDS, ORES, refinedId, type OreId, type BarId } from "@/game/ores";
 import type { Plot } from "@/game/rules";
 
 /* ------------------------------- itens ------------------------------- */
 
-export type BarId = `barra_${Exclude<OreId, "carvao">}`;
-export type ItemId = ArmorId | Infusion | "frasco" | "balde" | "amuleto" | OreId | BarId | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
+export type { BarId } from "@/game/ores";
+export type ItemId = ArmorId | Infusion | "frasco" | "balde" | "amuleto" | OreId | BarId | "coque" | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
 
 export type ItemDef = { id: ItemId; name: string; color: number; group: "defesa" | "bloco" | "minerio" | "barra" | "uso"; text: string };
 
 const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
+  bloco_coque: "Coque compactado. Recicle na fornalha para recuperar o combustível.",
   lampiao_solar: "Espalha luz dourada e afasta criaturas das áreas iluminadas.",
   vitral_celeste: "Mosaico de vidro com uma estrela de gelária. Emite luz azul.",
   vitral_rubro: "Rosácea de vidro e draconita que emite luz rubra.",
@@ -49,6 +50,7 @@ const REGION: Partial<Record<OreId, string>> = {
 };
 
 function blockText(id: BlockId, slot: number) {
+  if (id.startsWith("bruto_")) return "Quatro unidades de minério bruto. Desmonte na bancada para recuperar as quatro ou use o bloco na construção.";
   const text = BLOCK_TEXT[id] ?? (id.startsWith("tabua_") ? "Use na obra ou apare na bancada para obter madeira comum." :
     id.startsWith("bloco_") ? "Metal fundido. Recicle para recuperar uma barra." : "Bloco de construção.");
   const def = DEFS[PLACED[slot]];
@@ -72,23 +74,25 @@ export const ITEMS: ItemDef[] = [
   ...KIT_ITEMS,
   ...ORE_IDS.map((id): ItemDef => ({
     id,
-    name: id === "carvao" ? ORES[id].name : `Minério de ${ORES[id].name.toLowerCase()}`,
+    name: id === "carvao" ? "Carvão bruto" : `Minério bruto de ${ORES[id].name.toLowerCase()}`,
     color: ORES[id].color,
     group: "minerio",
-    text: (REGION[id] ? REGION[id] + ". " : "") + (id === "carvao" ? "Combustível para forja e fornalha. Picareta de nível 1." : `Funda com carvão para obter uma barra. Picareta de nível ${ORES[id].need}.`),
+    text: (REGION[id] ? REGION[id] + ". " : "") + (id === "carvao" ? "Use como combustível ou aqueça na fornalha para obter coque. Picareta de nível 1." : `Uma unidade na fornalha rende uma barra. Picareta de nível ${ORES[id].need}.`),
   })),
+  { id: "coque", name: "Coque", color: 0x5a586b, group: "barra", text: "Carvão refinado. Uma unidade substitui até dois carvões por fundição e reduz o tempo na fornalha." },
   ...ORE_IDS.filter((id) => id !== "carvao").map((id): ItemDef => ({
     id: `barra_${id}` as BarId,
     name: `Barra de ${ORES[id].name.toLowerCase()}`,
     color: ORES[id].color,
     group: "barra",
-    text: "Vira ferramenta ou arma na bigorna.",
+    text: "Metal fundido. Use na bigorna para forjar uma arma ou moldar blocos.",
   })),
   ...BLOCKS.map((b, slot): ItemDef => ({ id: `b:${b.id}`, name: b.name, color: b.color, group: "bloco", text: blockText(b.id, slot) })),
 ];
 
+const byItem = new Map(ITEMS.map(item => [item.id, item]));
 export function itemDef(id: ItemId): ItemDef {
-  return ITEMS.find((i) => i.id === id) ?? ITEMS[0];
+  return byItem.get(id) ?? ITEMS[0];
 }
 
 export const STACK = 400;
@@ -253,6 +257,10 @@ export const EDGE: Record<Metal, Edge> = {
   brejita: { dmg: 1.33, speed: 0.99, perk: "vampiro", text: "Recupera 6% do dano como vida." },
   kheprita: { dmg: 1.34, speed: 1.06, perk: "fortuna", text: "15% de chance de causar dano dobrado." },
   infernita: { dmg: 1.93, speed: 1.04, perk: "brasa", text: "Incendeia o alvo por 3 segundos." },
+  estanho: { dmg: 1.1, speed: 1.06, perk: "leve", text: "Ataques leves com 6% de velocidade extra." },
+  zinco: { dmg: 1.21, speed: 1.05, perk: "leve", text: "Ataques 5% mais rápidos." },
+  titanio: { dmg: 1.55, speed: 1.13, perk: "leve", text: "A leveza do titânio aumenta a velocidade em 13%." },
+  tungstenio: { dmg: 1.81, speed: 0.92, perk: "peso", text: "Golpes pesados interrompem o ataque do alvo." },
   draconita: { dmg: 1.72, speed: 1, perk: "brasa", text: "Queima o alvo por 3 segundos." },
 };
 
@@ -307,7 +315,9 @@ export type Make =
   | { kind: "weapon"; metal: Metal }
   | { kind: "station"; station: StationKind };
 
-export type Recipe = { id: string; at: StationKind; tab: "defesa" | "ferramentas" | "armas" | "fundir" | "blocos" | "casa"; make: Make; cost: Cost };
+/** heat indica quanto do carvão do custo pode ser substituído por outro combustível.
+ * Omitido na forja, todo o carvão fornece calor. Fora dela é sempre ingrediente. */
+export type Recipe = { id: string; heat?: number; at: StationKind; tab: "defesa" | "ferramentas" | "armas" | "fundir" | "blocos" | "casa"; make: Make; cost: Cost };
 
 const metalCost = (m: Metal, n: number): Cost => (m === "pedra" ? [["b:pedra", n * 2]] : [[`barra_${m}`, n]]);
 
@@ -335,17 +345,29 @@ function buildRecipes(): Recipe[] {
       cost: [...metalCost(m, 4), ["b:madeira", 2]],
     });
   }
+  const block = (id: BlockId, n: number, at: StationKind, cost: Cost) => out.push({ id: `b_${id}`, at, tab: "blocos", make: { kind: "item", id: `b:${id}`, n }, cost });
+  // Cada família segue o mesmo caminho. Nenhuma fundição usa o bloco
+  // colocado como se fosse uma pepita. A bancada desfaz a compactação.
   for (const id of ORE_IDS) {
-    if (id === "carvao") continue;
+    const refined = refinedId(id);
+    const compact = id === "carvao" ? "bloco_coque" : `bloco_${id}` as const;
     out.push({
-      id: `fundir_${id}`,
-      at: "forja",
-      tab: "fundir",
-      make: { kind: "item", id: `barra_${id}`, n: 1 },
-      cost: [[id, 2], ["carvao", ORES[id].need > 3 ? 2 : 1]],
+      id: `fundir_${id}`, at: "forja", tab: "fundir",
+      make: { kind: "item", id: refined, n: 1 },
+      ...(id === "carvao" ? { heat: 0 } : {}),
+      cost: id === "carvao" ? [["carvao", 1]] : [[id, 1], ["carvao", ORES[id].need > 3 ? 2 : 1]],
+    });
+    block(`bruto_${id}`, 1, "bancada", [[id, 4]]);
+    out.push({
+      id: `descompactar_${id}`, at: "bancada", tab: "blocos",
+      make: { kind: "item", id, n: 4 }, cost: [[`b:bruto_${id}`, 1]],
+    });
+    block(compact, 2, "bigorna", [[refined, 2]]);
+    out.push({
+      id: id === "carvao" ? "reciclar_coque" : `reciclar_${id}`, at: "forja", tab: "fundir",
+      make: { kind: "item", id: refined, n: 1 }, cost: [[`b:${compact}`, 1]],
     });
   }
-  const block = (id: BlockId, n: number, at: StationKind, cost: Cost) => out.push({ id: `b_${id}`, at, tab: "blocos", make: { kind: "item", id: `b:${id}`, n }, cost });
   block("pedra", 2, "bancada", [["b:cascalho", 4]]);
   block("fornalha", 1, "bancada", [["b:pedra", 8], ["b:madeira", 1]]);
   block("arenito", 2, "bancada", [["b:areia", 4]]);
@@ -369,10 +391,6 @@ function buildRecipes(): Recipe[] {
   ] as const) {
     out.push({ id: "serrar_" + log, at: "bancada", tab: "blocos", make: { kind: "item", id: `b:${board}`, n: log === "madeira_seca" ? 2 : 4 }, cost: [[`b:${log}`, 1]] });
     if (board !== "madeira") out.push({ id: "aparar_" + board, at: "bancada", tab: "blocos", make: { kind: "item", id: "b:madeira", n: 1 }, cost: [[`b:${board}`, 1]] });
-  }
-  for (const [id] of METAL_BLOCKS) {
-    block(`bloco_${id}`, 2, "bigorna", [[`barra_${id}`, 2]]);
-    out.push({ id: "reciclar_" + id, at: "forja", tab: "fundir", make: { kind: "item", id: `barra_${id}`, n: 1 }, cost: [[`b:bloco_${id}`, 1]] });
   }
   for (const id of ["areia_branca", "areia_negra", "areia_vermelha"] as const)
     out.push({ id: "vidro_" + id, at: "forja", tab: "blocos", make: { kind: "item", id: "b:vidro", n: 4 }, cost: [[`b:${id}`, 4], ["carvao", 1]] });
@@ -417,17 +435,11 @@ function buildRecipes(): Recipe[] {
   block("estante", 2, "bancada", [["b:madeira", 6]]);
   block("reboco", 4, "bancada", [["b:areia", 2], ["b:calcario", 2]]);
   block("enxaimel", 4, "bancada", [["b:reboco", 3], ["b:madeira", 1]]);
-  block("bloco_cobre", 2, "bigorna", [["barra_cobre", 2]]);
-  block("bloco_ferro", 2, "bigorna", [["barra_ferro", 2]]);
-  block("bloco_ouro", 2, "bigorna", [["barra_ouro", 2]]);
   out.push(
     { id: "amuleto", at: "mesa", tab: "defesa", make: { kind: "item", id: "amuleto", n: 1 }, cost: [["barra_ouro", 3], ["b:ametista", 4], ["b:cristal", 2]] },
     { id: "balde", at: "bancada", tab: "ferramentas", make: { kind: "item", id: "balde", n: 1 }, cost: [["barra_ferro", 3]] },
     { id: "reparo", at: "bancada", tab: "ferramentas", make: { kind: "item", id: "reparo", n: 1 }, cost: [["barra_cobre", 1], ["b:madeira", 2]] },
     { id: "carvoaria", at: "forja", tab: "fundir", make: { kind: "item", id: "carvao", n: 1 }, cost: [["b:madeira", 4]] },
-    { id: "reciclar_cobre", at: "forja", tab: "fundir", make: { kind: "item", id: "barra_cobre", n: 1 }, cost: [["b:bloco_cobre", 1]] },
-    { id: "reciclar_ferro", at: "forja", tab: "fundir", make: { kind: "item", id: "barra_ferro", n: 1 }, cost: [["b:bloco_ferro", 1]] },
-    { id: "reciclar_ouro", at: "forja", tab: "fundir", make: { kind: "item", id: "barra_ouro", n: 1 }, cost: [["b:bloco_ouro", 1]] },
     { id: "tijolo", at: "forja", tab: "blocos", make: { kind: "item", id: "b:tijolo", n: 4 }, cost: [["b:terra", 4], ["carvao", 1]] },
     { id: "pocao", at: "bancada", tab: "casa", make: { kind: "item", id: "pocao", n: 1 }, cost: [["fruta", 3]] },
     { id: "c_bancada", at: "bancada", tab: "casa", make: { kind: "station", station: "bancada" }, cost: [["b:madeira", 10]] },

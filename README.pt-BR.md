@@ -6,7 +6,25 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
-## Nascente 2.6.1
+## Nascente 2.7.0
+
+### Mineração e fundição
+
+O Atlas em **Blocos → Minérios** mostra os 24 minérios, as faixas de altura, a picareta mínima e o caminho até o bloco refinado. Para encontrar as novas jazidas em rocha, procure nestas faixas.
+
+| Minério | Altura Y | Picareta mínima |
+| --- | --- | --- |
+| Estanho | 18 a 75 | Pedra, nível 1 |
+| Zinco | 6 a 45 | Cobre, nível 2 |
+| Titânio | −115 a −22 | Mitril, nível 4 |
+| Tungstênio | −185 a −78 | Adamantita, nível 5 |
+
+* **Extrair.** Em Construir, mire no veio e segure para quebrar. Na exploração, aproxime-se e segure o botão de trabalho. Os golpes já dados contam ao trocar de modo. Passe sobre o minério caído para guardá-lo.
+* **Bancada.** Quatro unidades do mesmo minério formam um bloco bruto. Desmonte o bloco na bancada para recuperar as quatro. Quebrar um bloco que você colocou devolve o bloco inteiro.
+* **Fornalha.** Em **Fabricar → Fundir**, escolha a fornalha e o combustível. Cada unidade de metal bruto rende uma barra. O carvão bruto vira coque, que substitui até dois carvões por fundição. Cada fornalha comporta quatro lotes, contando os prontos. Recolha na ordem de entrada. A fila continua com o jogo fechado.
+* **Bigorna.** Duas barras ou dois coques rendem dois blocos refinados. Recicle cada bloco na fornalha para recuperar uma unidade.
+
+### Campanha
 
 Android, iPhone e computador usam a mesma campanha. A versão aparece na tela inicial e em **Configurações**. Em **Imagem**, o modo automático ajusta a cena 3D ao desempenho do aparelho. Os controles acompanham o toque, o mouse ou o teclado. É preciso ter WebGL 2.
 
@@ -76,7 +94,7 @@ Abra **Blocos** no menu inicial ou acrescente `?materiais=1` ao endereço do jog
 5. **Plante trigo.** Selecione sementes e plante sobre terra ou grama. Sem água, o trigo amadurece em 120 segundos na terra comum e em 60 segundos na terra arada. Com água próxima no plantio, a terra arada leva 36 segundos. Mantenha o dedo ou o botão esquerdo pressionado na base do trigo dourado para receber dois trigos e duas sementes. Asse três trigos com um carvão para obter dois pães. Tanto o cultivo como a fornalha continuam contando o tempo com a partida fechada.
 6. **Explore em segurança.** As 12 camadas de cavernas chegam a Y −224. O Limiar Dourado reflete o relevo e exibe uma floresta ao fundo. O reflexo não tem colisão. Cair pelo vão mata o personagem.
 
-O catálogo tem 20 minérios e oito níveis de ferramentas. Os índices do inventário antigo foram mantidos. O jogo dá três sementes e três blocos de terra arada ao criar um mundo ou abrir pela primeira vez uma mochila anterior a esta versão.
+O catálogo tem 24 minérios e oito níveis de ferramentas. Os índices do inventário antigo foram mantidos. O jogo dá três sementes e três blocos de terra arada ao criar um mundo ou abrir pela primeira vez uma mochila anterior a esta versão.
 
 Referências técnicas consultadas para trabalhar com regiões de terreno e o tempo da fornalha incluem [Godot Voxel](https://github.com/Zylann/godot_voxel) e [a fornalha do Luanti](https://github.com/luanti-org/minetest_game/blob/master/mods/default/furnace.lua). A implementação de Nascente usa TypeScript e Three.js.
 

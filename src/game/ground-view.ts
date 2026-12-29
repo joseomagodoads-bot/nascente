@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { DEFS, M, PLACED, TEX } from "@/game/blocks";
+import { DEFS, M, PLACED, TINT_LAYERS } from "@/game/blocks";
 import { BLOCKS } from "@/game/content";
 import { itemDef, type ItemId } from "@/game/gear";
 import type { GroundItems } from "@/game/ground-drops";
@@ -34,7 +34,7 @@ function blocks(atlas: { value: THREE.DataArrayTexture }) {
       .replace("#include <common>", "#include <common>\nuniform highp sampler2DArray uBlocks; varying vec3 vTile;")
       .replace("#include <color_fragment>", `#include <color_fragment>
         vec4 tile = texture(uBlocks, vTile);
-        if (vTile.z == ${TEX.grassSide}.0 || vTile.z == ${TEX.holySide}.0)
+        if (${TINT_LAYERS.map(layer => `vTile.z == ${layer}.0`).join(" || ")})
           diffuseColor.rgb = mix(vec3(1.), diffuseColor.rgb, tile.a);
         vec2 edge = min(vTile.xy, 1.0 - vTile.xy);
         float border = 1.0 - smoothstep(0.0,0.065,min(edge.x, edge.y));

@@ -455,7 +455,9 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
             const vx = wx + (n[0] > 0 ? 1 : 0) + u[0] * cu + v[0] * cv;
             const vy = wy + (n[1] > 0 ? 1 : 0) + u[1] * cu + v[1] * cv;
             const vz = wz + (n[2] > 0 ? 1 : 0) + u[2] * cu + v[2] * cv;
-            const t = f === 3 || layer === TEX.snow ? WHITE : def.tint;
+            // As raízes sob a grama não recebem verde. Na mina também é
+            // possível olhar para o teto, onde o veio deve conservar a cor.
+            const t = (f === 3 && def.tint === "biome") || layer === TEX.snow ? WHITE : def.tint;
             const bio = t === "biome";
             const leafDim = leafy ? 0.82 : 1;
             q.vert(
@@ -477,7 +479,7 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
     if (h <= low || h >= high || pad[p + h * PP] || !pad[p + (h - 1) * PP]) continue;
     // A lavoura do jogador tem estágio e geometria próprios. O trigo decorativo só nasce na fazenda natural.
     const groundKey = cellKey(x0 + x, h - 1, z0 + z);
-    // Cristais e tufos decorativos não podem cobrir as marcas de combate.
+    // Seixos e tufos decorativos não podem cobrir as marcas de combate.
     if (world.placed.has(groundKey) || world.crops.has(groundKey) || world.inArena(x0 + x + 0.5, z0 + z + 0.5)) continue;
     const shade = h >= sky[p] ? 1 : 0.6;
     decorate(world, x0 + x, h, z0 + z, pad[p + (h - 1) * PP], c.bio[x + z * CHUNK], shade, (k) => tint(x0 + x + 0.5, z0 + z + 0.5, k));
@@ -636,7 +638,7 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
   const green = 1.11 + rnd(33) * 0.48;
   const c: Rgb = [tint(0) * green * (0.64 + rnd(34) * 0.43), tint(1) * green, tint(2) * green * 1.58];
   const flower: Rgb = [0.95, 0.95, 0.95];
-  if (DEFS[top].kind !== "ground" || top === M.PATH || top === M.LAVA) return;
+  if (DEFS[top].kind !== "ground" || DEFS[top].ore || top === M.PATH || top === M.LAVA) return;
   if (Math.hypot(x + 0.5 - SPAWN_X, z + 0.5 - SPAWN_Z) < 3.4) return;
   if (top === M.SOIL) {
     for (let i = 0; i < 2; i++) tuft(x + 0.28 + i * 0.44, y, z + 0.5, 0.95, 0.85 + rnd(5 + i) * 0.25, spin + i, SPRITE.wheat, [1, 0.92, 0.72], light, 0.7);
@@ -652,7 +654,7 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
       if (bed > 0.5 && roll < 0.3) tuft(px, y, pz, 0.9, Math.min(deep, 1 + rnd(4) * 2.6), spin, SPRITE.tall, [0.1, 0.34, 0.16], light, 0.9);
       else if (roll < 0.36) tuft(px, y, pz, 1, Math.min(deep, 0.5), spin, SPRITE.fern, [0.16, 0.42, 0.22], light, 0.9);
       else if (roll > 0.96) pebble(px, y, pz, 0.18 + rnd(4) * 0.3, M.STONE, light);
-      else if (roll > 0.952) pebble(px, y, pz, 0.12, M.CRYSTAL, light, 2 + rnd(5) * 2);
+      else if (roll > 0.952) pebble(px, y, pz, 0.12 + rnd(4) * 0.13, M.GRAVEL, light, 0.36);
     }
     return;
   }
@@ -687,8 +689,8 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
     else if (roll > 0.982) pebble(px, y, pz, 0.16 + rnd(4) * 0.36, patch > 0.55 ? M.CLAY : M.SANDSTONE, light);
     else if (roll > 0.978) for (let i = 0; i < 4; i++) pebble(x + i * 0.27, y, z + 0.5, 0.07, M.BONE, light, 7 - Math.abs(i - 1.5) * 2);
   } else if (biome === 3) {
-    if (roll < 0.012) pebble(px, y, pz, 0.14, M.CRYSTAL, light, 3 + rnd(4) * 3);
-    else if (roll < 0.03) pebble(px, y, pz, 0.2 + rnd(4) * 0.4, patch > 0.45 ? M.ICE : M.STONE, light, 0.6 + patch * 0.8);
+    // Só os cristais com célula e coleta próprias devem parecer um alvo.
+    if (roll < 0.03) pebble(px, y, pz, 0.16 + rnd(4) * 0.17, patch > 0.45 ? M.ICE : M.STONE, light, 0.34 + patch * 0.22);
     else if (roll > 0.982 && top === M.SNOW) tuft(px, y, pz, 0.9, 0.5, spin, SPRITE.dry, [0.85, 0.92, 1], light, 0.5);
   } else if (biome === 4) {
     if (roll < 0.2) tuft(px, y, pz, 1.1, 0.5 + rnd(4) * 0.8, spin, SPRITE.thorn, [0.9, 0.8, 1], light, 0.7);
@@ -701,8 +703,7 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
     else if (roll < 0.56) tuft(px, y, pz, 0.95, 0.5 + patch * 0.36, spin, patch > 0.65 ? SPRITE.daisy : SPRITE.bell, flower, light);
     else if (roll > 0.985) pebble(px, y, pz, 0.18 + rnd(4) * 0.2, M.LIME, light);
   } else if (biome === 6) {
-    if (roll < 0.05) pebble(px, y, pz, 0.16 + rnd(4) * 0.36, patch > 0.65 ? M.OBSIDIAN : M.BASALT, light, 0.4 + patch);
-    else if (roll > 0.98) pebble(px, y, pz, 0.18, M.OBSIDIAN, light, 3 + rnd(4) * 4);
+    if (roll < 0.05 || roll > 0.98) pebble(px, y, pz, 0.15 + rnd(4) * 0.18, patch > 0.65 ? M.PUMICE : M.BASALT, light, 0.35 + patch * 0.24);
     else if (roll > 0.955) tuft(px, y, pz, 1, 0.6, spin, SPRITE.dry, [0.34, 0.27, 0.25], light, 0.5);
   }
 }
