@@ -1,0 +1,42 @@
+# Da primeira caçada à arma lendária
+
+Ao começar uma campanha, escolha **Classe** para ver sua arma de origem e os dois suprimentos. A arma básica dura para sempre. Guardar uma arma forjada devolve a básica à mão. Ao renascer ou trocar de classe, você mantém a mochila e recebe a arma básica correspondente, sem repetir os suprimentos.
+
+## Forje sua primeira arma de caça
+
+1. Abra **Mochila → Atlas → Criaturas** e pesquise por “presa” ou “pele”. O Lobo Cinzento deixa uma presa e tem 30% de chance de deixar pele. O Urso Musgoso sempre deixa pele.
+2. Passe sobre os itens até ter duas presas e duas peles. Na ferraria perto da fogueira, abra **Fabricar → Caça**. Prepare um fio serrilhado e uma tira curtida. Você também pode colocar duas peças iguais na grade da bancada.
+3. Funda cobre em **Fabricar → Fundir** até juntar quatro barras. A forja é imediata. A fornalha que você constrói permite deixar o lote em andamento.
+4. Perto da bigorna, abra **Fabricar → Armas**. Se for guerreiro, escolha **Espada da Alcateia**. Para as demais classes, a receita acompanha o tipo de arma. Acerte o centro nas três marteladas para melhorar a qualidade. Desistir antes de terminar não consome material.
+5. Para montar suas próprias oficinas, finque um marco em terreno livre e abra **Fabricar → Oficinas**. A bancada permite construir a forja e a bigorna.
+
+Os componentes também servem para fazer kits de reparo, poções, lampiões solares e painéis escuros. Para colocar os dois últimos no mundo, selecione a pilha na mochila e escolha **Construir com este bloco**.
+
+## Escolha o que aprimorar
+
+| Raridade | Como obter |
+| --- | --- |
+| Comum | Armas convencionais de pedra ou cobre |
+| Incomum | Ferro, verdita ou o modelo da Alcateia |
+| Rara | Metais que pedem picareta de nível 3 ou 4, ou o modelo do Vento Norte |
+| Épica | Metais que pedem nível 5 ou mais, ou a receita exclusiva da sua classe |
+| Lendária | Arma épica com uma relíquia de chefe incrustada |
+
+A qualidade depende das marteladas. O metal define o efeito da arma. O reforço vai até +5 e o encantamento ocupa um espaço próprio. Os três são preservados quando você coloca ou retira a relíquia.
+
+Cada classe tem uma receita épica exclusiva. Por exemplo, para forjar **Muralha de Sal**, o guerreiro usa 4 barras de adamantita, 3 placas temperadas, 2 tiras curtidas e 2 barras de ferro. O samurai pode empunhar uma espada comum da mesma família, mas tem sua própria arma épica, **Lua no Juncal**. Pesquise “épica” em **Fabricar** para ver as opções do personagem atual.
+
+## Relíquias dos chefes
+
+Consulte **Atlas → Chefes** para ver os nomes, efeitos e chances individuais. Cada vitória válida garante um material e faz um único sorteio de relíquia.
+
+| Encontro | Chance por vitória |
+| --- | ---: |
+| Chefe de caçada na fogueira | 20% |
+| Chefe de bioma | 25% |
+| Chefe secreto | 35% |
+| Canglong durante uma tempestade | 50% |
+
+Nos duelos e contra Canglong, os itens vão direto para a mochila ou para o alforje. Se ambos estiverem cheios, procure o excedente no chão junto à fogueira. Nos outros encontros, os itens ficam onde o inimigo caiu. Treinos e criaturas invocadas não rendem saque.
+
+Para incrustar, aproxime-se da bigorna, abra os detalhes de uma arma épica compatível e escolha a relíquia. Também é possível começar pela relíquia na categoria **Caça** da mochila. Uma arma aceita uma relíquia por vez. A opção **Retirar relíquia** devolve a peça intacta mesmo após uma troca de classe. Retire-a antes de derreter a arma.

@@ -3,7 +3,11 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "rea
 import { Anvil as AnvilIcon, Backpack, BookOpen, Check, Flame, Hammer, House, LockKeyhole, Minus, Plus, Search, Shield, X } from "lucide-react";
 import { classById, type Weapon as ClassWeapon } from "@/game/classes";
 import "./bag.css";
-import { normalizeTerm, MaterialBook } from "@/game/material-book";
+import { normalizeTerm } from "@/game/material-book";
+import { birthWeapon } from "@/game/class-gifts";
+import { FieldGuide, RarityLabel, RelicSocket, RelicTargets } from "@/game/hunt-ui";
+import { HuntIcon } from "@/game/hunt-icon";
+import { boundTo, rarity } from "@/game/hunting-forge";
 import { FUEL_IDS, KILN_FUELS, kilnRecipe, kilnSeconds, withFuel, type KilnFuel } from "@/game/homestead";
 import { CraftGrid } from "@/game/craft-grid";
 import { BlockIcon } from "@/game/block-icon";
@@ -11,7 +15,9 @@ import { bindSlot, clearSlot } from "@/game/hotbar";
 import { BLOCKS, blockIndex, WATER_BLOCK, LAVA_BLOCK, type BlockId } from "@/game/content";
 import type { NascenteEngine } from "@/game/engine";
 import {
+  availableTo,
   batchLimit,
+  forgedWeapon,
   canPay,
   CHARM_IDS,
   CHARM_MAX,
@@ -137,7 +143,7 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
         <div className="flex min-h-0 flex-1 flex-col">
           {tab === "mochila" && <Pack engine={engine} tell={tell} browse={browse} onClose={onClose} building={building} activeBlock={activeBlock} />}
           {tab === "fabricar" && <Craft engine={engine} tell={tell} target={target} onForge={setForging} onClose={onClose} />}
-          {tab === "atlas" && <div className="min-h-0 flex-1 overflow-y-auto p-4"><MaterialBook /></div>}
+          {tab === "atlas" && <div className="min-h-0 flex-1 overflow-y-auto p-4"><FieldGuide engine={engine} showUses={id => browse("caca", "", id)} showWeapons={() => browse("armas", "épica")} /></div>}
           {tab === "terreno" && <Land engine={engine} tell={tell} />}
         </div>
       </div>
@@ -162,7 +168,7 @@ type Tell = (r: { ok: boolean; text: string }) => void;
 
 const GROUPS = [
   ["tudo", "Tudo"], ["bloco", "Blocos"], ["arma", "Armas"], ["defesa", "Armadura"],
-  ["uso", "Uso"], ["campo", "Cultivo"], ["minerio", "Minérios"], ["barra", "Barras"],
+  ["caca", "Caça"], ["uso", "Uso"], ["campo", "Cultivo"], ["minerio", "Minérios"], ["barra", "Barras"],
 ] as const;
 type Group = (typeof GROUPS)[number][0];
 type Pick = { kind: "item"; id: ItemId } | { kind: "weapon"; id: number } | { kind: "tool"; id: ToolKind };
@@ -173,6 +179,7 @@ type Entry = {
   group: Group;
   count?: number;
   mark?: ReactNode;
+  tags?: string;
   active?: boolean;
   locked?: boolean;
   life?: number;
@@ -208,7 +215,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
   const slotName = slot === "escudo" ? offhand : slot && SLOT_NAMES[slot];
 
   const basic: Entry = {
-    pick: { kind: "weapon", id: -1 }, group: "arma", name: base.name,
+    pick: { kind: "weapon", id: -1 }, group: "arma", name: birthWeapon(works.held()),
     icon: <WeaponIcon family={works.family()} kind={works.held()} color={hex(cls.hue)} />,
     active: !arm, mark: "Base",
   };
@@ -216,9 +223,10 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
     .sort((a, b) => weaponStats(b).dmg - weaponStats(a).dmg)
     .map((w) => ({
       pick: { kind: "weapon", id: w.id }, group: "arma", name: weaponName(w, works.held()),
-      icon: <WeaponIcon family={w.family} kind={w.specialty ?? (works.canEquipWeapon(w) ? works.held() : undefined)} color={hex(metalColor(w.metal))} />,
+      icon: <WeaponIcon family={w.family} kind={w.specialty ?? (works.canEquipWeapon(w) ? works.held() : undefined)} color={hex(weaponStats(w).color)} />,
       active: arm?.id === w.id, locked: !works.canEquipWeapon(w), life: 1 - (w.wear ?? 0) / weaponLife(w),
-      mark: <span style={{ color: QUALITY[w.quality].color }}>{w.plus ? `+${w.plus}` : "◆"}</span>,
+      tags: [rarity(w).name, metalName(w.metal), w.relic && itemDef(`reliquia:${w.relic}`).name].join(" "),
+      mark: <span style={{ color: rarity(w).color }}>{rarity(w).name}</span>,
     }));
   const buckets = countOf(save, "balde");
   const items: Entry[] = ITEMS.filter((i) => countOf(save, i.id) > 0 ||
@@ -263,7 +271,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
     const { pick: p } = entry;
     if (slot && !fitsSlot(entry, slot)) return false;
     const tags = entry.group === "defesa" ? "defesa armadura" : p.kind === "tool" ? "ferramenta" : entry.group;
-    if (word && !normalizeTerm(entry.name + " " + tags).includes(word)) return false;
+    if (word && !normalizeTerm(entry.name + " " + tags + " " + (entry.tags ?? "")).includes(word)) return false;
     if (group === "campo") return p.kind === "item" && HARVEST.has(p.id);
     return group === "tudo" || entry.group === group;
   }).sort((a, b) => {
@@ -324,6 +332,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
 
   function recipes() {
     if (group === "arma") browse("armas");
+    else if (group === "caca") browse("caca");
     else if (group === "defesa") browse("defesa", slot === "escudo" && shield ? "" : slotName ?? "");
     else if (group === "bloco") browse("blocos");
   }
@@ -498,7 +507,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
         <div className="bag-summary">
           {slot ? <button type="button" onClick={() => filter("tudo")}>{slotName} <X size={14} aria-label="Limpar filtro" /></button>
             : <span>{entries.length === 1 ? "1 item" : entries.length + " itens"}</span>}
-          {(group === "arma" || group === "defesa" || group === "bloco") && entries.length ?
+          {(group === "arma" || group === "defesa" || group === "bloco" || group === "caca") && entries.length ?
             <button type="button" onClick={recipes}><AnvilIcon size={15} aria-hidden />Ver receitas</button> :
             <span>Até {STACK} por pilha</span>}
         </div>
@@ -532,7 +541,8 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
             {slot && <p>{slot === "escudo" ?
               shield ? "Faça um escudo na bigorna ou um amuleto na mesa de encantar." : "Sua classe usa amuleto. Faça um na mesa de encantar." :
               "Use madeira e barras de cobre, ferro ou mitril na bigorna."}</p>}
-            {group === "defesa" || group === "bloco" ?
+            {group === "caca" && <p>Veja no Atlas o que cada criatura deixa. Recolha os materiais e prepare os componentes na bancada.</p>}
+            {group === "defesa" || group === "bloco" || group === "caca" ?
               <button className={go} type="button" onClick={recipes}>Ver como fabricar</button> :
               <button className={act} type="button" onClick={() => filter("tudo")}>Mostrar tudo</button>}
           </div>}
@@ -700,7 +710,7 @@ function Detail({ engine, pick, tell, browse, build, selectTool }: {
   if (pick.kind === "weapon") {
     if (pick.id === -1) return (
       <>
-        <h3 className="font-display text-xl text-fg">{arm}</h3>
+        <h3 className="font-display text-xl text-fg">{birthWeapon(works.held())}</h3>
         <p className="mt-1 text-sm text-[#efcc92]">Arma de classe · {cls.name}</p>
         <p className="mt-2 text-sm text-muted">Esta arma não se desgasta. Ela volta à sua mão quando você guarda uma arma forjada.</p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -719,6 +729,7 @@ function Detail({ engine, pick, tell, browse, build, selectTool }: {
     return (
       <>
         <p className="font-display text-lg leading-tight text-fg">{weaponName(w, works.held())}</p>
+        <p className="mt-1 text-xs text-muted"><RarityLabel weapon={w} />{w.specialty ? ARMS[w.specialty].name : arm} · {metalName(w.metal)} · #{w.id}</p>
         <p className="text-sm" style={{ color: QUALITY[w.quality].color }}>
           Qualidade da forja · {QUALITY[w.quality].name} · ×{QUALITY[w.quality].mul.toLocaleString("pt-BR")}
         </p>
@@ -733,9 +744,10 @@ function Detail({ engine, pick, tell, browse, build, selectTool }: {
           </button>
           {!fits && <button type="button" className={act} onClick={() => browse("armas")}>Ver armas da classe</button>}
         </div>
+        <RelicSocket engine={engine} weapon={w} tell={tell} />
         <PieceCare engine={engine} id={w.id} life={weaponLife(w)} wear={w.wear ?? 0} metal={w.metal} tell={tell} />
         <div className="mt-3 flex flex-wrap gap-2">
-          {!held && <button type="button" className={act} onClick={() => tell(engine.act((k) => k.melt(w.id), "forge"))}>
+          {!held && !w.relic && <button type="button" className={act} onClick={() => tell(engine.act((k) => k.melt(w.id), "forge"))}>
             Derreter na forja
           </button>}
           {w.plus < PLUS_MAX && (
@@ -766,11 +778,12 @@ function Detail({ engine, pick, tell, browse, build, selectTool }: {
         {def.name} <span className="text-sm text-muted">{n}</span>
       </p>
       <p className="mt-1 text-sm text-muted">{def.text}</p>
+      {def.id.startsWith("reliquia:") && <RelicTargets engine={engine} id={def.id} tell={tell} showWeapons={() => browse("armas", "épica")} />}
       {def.group === "bloco" && n > 0 && <>
         <button type="button" className={go + " mt-3"} onClick={() => build(def.id)}>Construir com este bloco</button>
       </>}
       {(RECIPES.some(r => r.cost.some(([id]) => id === def.id)) || FUEL_IDS.some(id => id === def.id)) &&
-        <button type="button" className={act + " mt-3"} onClick={() => browse("blocos", "", def.id)}>Receitas com este item</button>}
+        <button type="button" className={act + " mt-3"} onClick={() => browse(def.group === "caca" ? "caca" : "blocos", "", def.id)}>Receitas com este item</button>}
       {def.id === "reparo" && n > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
           {TOOL_KINDS.filter((tool) => save.gear.wear[tool] > 0).map((tool) => (
@@ -793,7 +806,7 @@ function Detail({ engine, pick, tell, browse, build, selectTool }: {
         )}
         <button type="button" className={act} disabled={n <= 0}
           onClick={() => tell(engine.act((w) => w.deposit(def.id)))}>Guardar no alforje</button>
-        {[...new Set([1, Math.min(n, 10)])].filter((amount) => amount > 0).map((amount) =>
+        {!def.id.startsWith("reliquia:") && [...new Set([1, Math.min(n, 10)])].filter((amount) => amount > 0).map((amount) =>
           <button key={amount} type="button" className={act} onClick={() => tell(engine.act((w) => w.discard(def.id, amount), "place"))}>
             Jogar fora {amount}
           </button>)}
@@ -894,6 +907,7 @@ const TABS: { id: Exclude<CraftTab, "agora">; name: string }[] = [
   { id: "ferramentas", name: "Ferramentas" },
   { id: "blocos", name: "Blocos" },
   { id: "armas", name: "Armas" },
+  { id: "caca", name: "Caça" },
   { id: "defesa", name: "Defesa" },
   { id: "casa", name: "Casa e poções" },
 ];
@@ -966,7 +980,7 @@ function Craft({ engine, tell, onForge, target, onClose }: {
   };
   const family = ARMS[works.held()].name;
   const q = normalizeTerm(query);
-  const entries = RECIPES.filter(r => !(r.make.kind === "tool" && save.gear.tools[r.make.tool] >= r.make.level)).map(r => {
+  const entries = RECIPES.filter(r => availableTo(r, works.held()) && !(r.make.kind === "tool" && save.gear.tools[r.make.tool] >= r.make.level)).map(r => {
     const recipe = withFuel(r, fuel);
     const max = batchLimit(save, recipe);
     const reachable = works.hasWorkshop(r, near, !!furnace);
@@ -982,7 +996,7 @@ function Craft({ engine, tell, onForge, target, onClose }: {
     if (q) {
       const label = m.kind === "tool" ? TOOL_NAME[m.tool] + " de " + metalName(TOOL_METALS[m.level]!) :
         m.kind === "station" ? STATION_NAME[m.station] :
-        m.kind === "weapon" ? family + " de " + metalName(m.metal) : itemDef(m.id).name;
+        m.kind === "weapon" ? [family, weaponName(forgedWeapon(m, works.held()), works.held()), metalName(m.metal), rarity(m).name].join(" ") : itemDef(m.id).name;
       return normalizeTerm(label).includes(q) || cost.some(([id]) => normalizeTerm(itemDef(id).name).includes(q));
     }
     if (tab === "oficinas") return m.kind === "station" || r.id === "b_fornalha";
@@ -1058,7 +1072,16 @@ function Craft({ engine, tell, onForge, target, onClose }: {
               works.mine() ? "Monte a bancada no seu terreno, de frente para um espaço livre." : "Há uma ferraria perto da fogueira e outra em Valdória."}</span>}
           {workshop && (ovens.length > 0 || forge) && <button type="button" className={act} onClick={() => change("fundir")}>Fundir</button>}
         </li>}
-        {!q && !ingredient && (tab === "blocos" || tab === "ferramentas") && <li><CraftGrid engine={engine} tell={tell} onForge={onForge} /></li>}
+        {!q && !ingredient && tab === "armas" && <li className="hunt-help">
+          <span><strong className="text-accent">{classById(save.soul.cls).name} · {family}</strong><br />
+            Na bigorna, use barras e componentes de caça. Uma relíquia de chefe torna sua arma épica lendária.</span>
+          <button type="button" onClick={() => change("caca")}>Preparar peças</button>
+        </li>}
+        {!q && !ingredient && tab === "caca" && <li className="hunt-help">
+          <span>Combine dois materiais iguais na bancada. Consulte o Atlas para encontrar as criaturas.</span>
+          <button type="button" onClick={() => change("armas")}>Ver armas</button>
+        </li>}
+        {!q && !ingredient && (tab === "blocos" || tab === "ferramentas" || tab === "caca") && <li><CraftGrid engine={engine} tell={tell} onForge={onForge} /></li>}
         {list.map(({ r, cost, max, reachable, canMake }) => {
           const m = r.make;
           const open = canMake && max > 1 && batch?.id === r.id;
@@ -1084,13 +1107,17 @@ function Craft({ engine, tell, onForge, target, onClose }: {
             name = `${TOOL_NAME[m.tool]} de ${metalName(metal).toLowerCase()}`;
             text = `Nível ${m.level}. ${TOOL_TEXT[m.tool]}`;
           } else if (m.kind === "weapon") {
-            icon = <WeaponIcon family={works.family()} kind={works.held()} color={hex(metalColor(m.metal))} />;
-            name = `${family} de ${metalName(m.metal).toLowerCase()}`;
-            text = `Dano +${Math.round((EDGE[m.metal].dmg - 1) * 100)}%. ${EDGE[m.metal].text}`;
+            const sample = forgedWeapon(m, works.held());
+            const stats = weaponStats(sample);
+            icon = <WeaponIcon family={works.family()} kind={works.held()} color={hex(stats.color)} />;
+            name = weaponName(sample, works.held());
+            text = (boundTo(m.model) ? "Exclusiva · " + classById(save.soul.cls).name + ". " : "") +
+              `Dano +${Math.round((stats.dmg - 1) * 100)}% · ritmo ${Math.round(stats.speed * 100)}%. ${EDGE[m.metal].text}`;
           } else if (m.kind === "item") {
             icon = <ItemIcon item={itemDef(m.id)} />;
             name = `${itemDef(m.id).name}${m.n * times > 1 ? ` ×${m.n * times}` : ""}`;
             if (itemDef(m.id).group === "uso" || itemDef(m.id).group === "defesa") text = itemDef(m.id).text;
+            if (m.id.startsWith("liga:")) text = itemDef(cost[0][0]).text.split(". ")[0] + ".";
             if (r.id === "assar_pao") text = "Recupera 40% da vida por pão.";
             if (r.id === "b_fornalha") text = "Equipe e toque no chão para colocar. Toque nela para cozinhar, fundir ou queimar blocos.";
             if (r.id === "tonico") text = "Recupera 60% do fôlego.";
@@ -1105,7 +1132,7 @@ function Craft({ engine, tell, onForge, target, onClose }: {
             <li key={r.id} className="work-recipe flex flex-wrap items-center gap-2 border-b border-line py-3 sm:gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-line/40">{icon}</span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-fg">{name}</span>
+                <span className="block text-sm font-semibold text-fg">{m.kind === "weapon" && <RarityLabel weapon={forgedWeapon(m, works.held())} />}{name}</span>
                 {text && <span className="block text-xs leading-snug text-muted">{text}</span>}
                 {furnace && kilnRecipe(r) && <span className="block text-xs text-accent">{furnace.burn ? "Fornalha ocupada" : kilnSeconds(r, times, fuel) + " s na fornalha"}</span>}
                 <CostLine engine={engine} cost={cost.map(([id,n]) => [id,n * times])} />
@@ -1358,6 +1385,7 @@ function ArmorIcon({ slot, color }: { slot: Slot; color: string }) {
 }
 
 function ItemIcon({ item }: { item: ItemDef }) {
+  if (item.group === "caca") return <HuntIcon item={item} />;
   const c = hex(item.color);
   const a = armorFor(item.id);
   if (a) return <ArmorIcon slot={a.slot} color={c} />;

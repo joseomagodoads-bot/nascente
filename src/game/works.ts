@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { huntDrops, RELICS } from "@/game/hunt-loot";
+import { baseTier, rarity } from "@/game/hunting-forge";
+import { birthWeapon } from "@/game/class-gifts";
 import { GroundItems } from "@/game/ground-drops";
 import { CROWD_SHADOW } from "@/game/sculpt";
 import { BLOCKS } from "@/game/content";
@@ -23,7 +26,8 @@ import {
   PLOT_COST,
   PLUS_MAX,
   plusCost,
-  qualityOf,
+  availableTo,
+  forgedWeapon,
   RECIPES,
   ROMAN,
   STATION_NAME,
@@ -53,7 +57,7 @@ import {
 } from "@/game/gear";
 import {
   armorFor, BREWS, BREW_WAIT, guardHit, guardPercent, INFUSIONS, isBrew, RUNES,
-  rollTreasure, strength, weaponLife, type ArmorId, type Rune,
+  strength, weaponLife, type ArmorId, type Rune,
 } from "@/game/kit";
 import { digPlan, toolRate } from "@/game/mining";
 import { isDeveloper } from "./developer";
@@ -728,10 +732,30 @@ export class Works {
     return done(`${itemDef(expected).name} ×${n} na mochila.`);
   }
 
-  treasure(x: number, y: number, z: number, deep: number, boss: boolean) {
-    const biome = this.host.world.biomeId(Math.floor(x), Math.floor(z));
-    const gift = rollTreasure(biome, deep, boss, this.arm()?.perk === "fortuna");
-    if (gift) this.gain(gift[0], gift[1], x, y + 2.65, z);
+  /** Só arenas com retorno automático e o combate no céu entregam direto.
+   * Se a reserva lotar, o excedente dessas lutas aguarda junto à fogueira. */
+  treasure(kind: string, x: number, y: number, z: number, direct: boolean, rng = Math.random): string {
+    const { save, world } = this.host;
+    const prizes = huntDrops(kind, rng);
+    const lucky = this.arm()?.perk === "fortuna";
+    const receipt: string[] = [];
+    for (const [index, { id, n }] of prizes.entries()) {
+      const relic = id.startsWith("reliquia:");
+      const amount = relic ? n : (n + (lucky && index === 0 && rng() < .1 ? 1 : 0)) *
+        (save.soul.race === "goblin" ? 2 : 1);
+      const name = itemDef(id).name;
+      if (direct) {
+        const received = this.store(id, amount);
+        if (received < amount) {
+          this.drop(id, amount - received, SPAWN_X, world.groundColumn(Math.floor(SPAWN_X), Math.floor(SPAWN_Z)) + .5, SPAWN_Z);
+          receipt.push(name + " no chão da fogueira");
+        } else receipt.push(name + (amount > 1 ? " ×" + amount : ""));
+      } else {
+        this.drop(id, amount, x, y + .45 + index * .25, z);
+        if (relic) this.host.float(x, y + 2, z, name, "#ffce6a");
+      }
+    }
+    return receipt.join(" · ");
   }
 
   /** Guarda na mochila com aviso na tela. Serve também para espólio de monstro. */
@@ -1035,6 +1059,9 @@ export class Works {
   craft(id: string, score = 0.5, times = 1, heat?: { at: number | "forja"; fuel: KilnFuel }): Done {
     const base = RECIPES.find((q) => q.id === id);
     if (!base) return fail("Receita desconhecida.");
+    if (!availableTo(base, this.held())) return fail("Esta receita pertence a outra classe.");
+    if (base.make.kind === "weapon" && (!Number.isFinite(score) || score < 0 || score > 1))
+      return fail("Resultado de forja inválido.");
     const { save } = this.host;
     let r = base;
     if (kilnRecipe(base)) {
@@ -1076,12 +1103,11 @@ export class Works {
       return done(`${TOOL_NAME[m.tool]} de nível ${m.level} pronta.`);
     }
     if (m.kind === "station") return done(`${STATION_NAME[m.station]} montada.`);
-    const w: Weapon = { id: this.gear.nextWeapon++, family: this.family(), metal: m.metal, quality: qualityOf(score), plus: 0 };
-    if (w.family === "oficio") w.specialty = this.held();
+    const w = forgedWeapon(m, this.held(), this.gear.nextWeapon++, score);
     this.gear.weapons.push(w);
     const held = this.equipped();
     if (!held || weaponStats(w).dmg > weaponStats(held).dmg) this.gear.equipped = w.id;
-    return done(`${weaponName(w, this.held())} ${this.gear.equipped === w.id ? "em uso" : "na mochila"}.`);
+    return done(`${rarity(w).name} · ${weaponName(w, this.held())} ${this.gear.equipped === w.id ? "em uso" : "na mochila"}.`);
   }
 
   held(): ClassWeapon {
@@ -1105,7 +1131,7 @@ export class Works {
   equip(id: number): Done {
     if (id === -1 || id === this.gear.equipped) {
       this.gear.equipped = -1;
-      return done(`${ARMS[this.held()].name} de classe em uso.`);
+      return done(`${birthWeapon(this.held())} em uso.`);
     }
     const w = this.gear.weapons.find((q) => q.id === id);
     if (!w) return fail("Arma não encontrada.");
@@ -1125,12 +1151,33 @@ export class Works {
     return done(`${weaponName(w, this.held())}.`);
   }
 
+  /** Só uma relíquia. Retirá-la devolve o item intacto, sem tocar no encanto. */
+  inlay(id: number, kind: string | null): Done {
+    const w = this.gear.weapons.find(q => q.id === id);
+    if (!w || (kind !== null && !this.canEquipWeapon(w))) return fail("Escolha uma arma da sua classe.");
+    if (!this.nearStations().includes("bigorna")) return fail("Chegue perto de uma bigorna.");
+    if (baseTier(w) !== 3) return fail("Escolha uma arma épica.");
+    if (kind === null) {
+      const gem = w.relic && RELICS[w.relic];
+      if (!gem) return fail("Esta arma não tem relíquia.");
+      if (give(this.host.save, gem.id, 1) !== 1) return fail("Libere espaço para a relíquia.");
+      delete w.relic;
+      return done(gem.name + " voltou à mochila.");
+    }
+    if (w.relic) return fail("Retire a relíquia atual primeiro.");
+    const gem = RELICS[kind];
+    if (!gem || !pay(this.host.save, [[gem.id, 1]])) return fail("Falta a relíquia.");
+    w.relic = kind;
+    return done("Lendária · " + weaponName(w, this.held()) + " · " + gem.name);
+  }
+
   /** Derrete e devolve metade do metal. */
   melt(id: number): Done {
     const i = this.gear.weapons.findIndex((q) => q.id === id);
     if (i < 0) return fail("Arma não encontrada.");
     if (!this.nearStations().includes("forja")) return fail("Chegue perto de uma forja.");
     const w = this.gear.weapons[i];
+    if (w.relic) return fail("Retire a relíquia na bigorna antes de derreter.");
     const [material, amount] = w.metal === "pedra" ? ["b:pedra", 4] as const : [`barra_${w.metal}`, 2] as const;
     if (countOf(this.host.save, material) + amount > STACK) return fail("Libere espaço para o material antes de derreter.");
     this.gear.weapons.splice(i, 1);

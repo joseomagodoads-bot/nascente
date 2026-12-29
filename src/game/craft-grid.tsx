@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, Eraser, Grid3X3 } from "lucide-react";
+import { HuntIcon } from "@/game/hunt-icon";
 import { BlockIcon } from "@/game/block-icon";
 import { blockIndex, type BlockId } from "@/game/content";
 import type { NascenteEngine } from "@/game/engine";
@@ -17,7 +18,8 @@ type Props = {
 
 function title(r: Recipe, engine: NascenteEngine) {
   const m = r.make;
-  if (m.kind === "item") return itemDef(m.id).name + (m.n > 1 ? " ×" + m.n : "");
+  if (m.kind === "item") return itemDef(m.id).name + (m.n > 1 ? " ×" + m.n : "") +
+    (r.tab === "caca" ? " · " + itemDef(r.cost[0][0]).name : "");
   if (m.kind === "station") return STATION_NAME[m.station];
   if (m.kind === "weapon") return ARMS[engine.works.held()].name + " de " + metalName(m.metal).toLowerCase();
   return TOOL_NAME[m.tool] + (m.level === 2 ? " de cobre" : " de pedra");
@@ -27,7 +29,7 @@ function Token({ cell }: { cell: Ingredient }) {
   const item = itemDef(cell.id);
   return (
     <>
-      {cell.id.startsWith("b:") ?
+      {item.group === "caca" ? <HuntIcon item={item} /> : cell.id.startsWith("b:") ?
         <BlockIcon block={blockIndex(cell.id.slice(2) as BlockId)} className="size-7" /> :
         <span className="rounded border px-1 text-xs font-bold" style={{ color: "#" + item.color.toString(16).padStart(6, "0") }}>
           {item.name.replace("Barra de ", "").slice(0, 3).toUpperCase()}

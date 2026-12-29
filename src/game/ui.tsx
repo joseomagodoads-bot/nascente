@@ -93,7 +93,7 @@ import { Options } from "@/game/options";
 import { parseSeed, randomSeed, switchWorld, worldShelf, type Archive } from "@/game/seed";
 import { PLUMAGE, safePlumage } from "./flight";
 import { DEV_NAME, OWNER_EDITION, isDeveloper } from "./developer";
-import { freshSave, loadDeveloperWorld, type Save } from "@/game/save";
+import { chooseSoul, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
 import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
@@ -182,7 +182,8 @@ export function NascenteApp() {
 
   function born(soul: Soul) {
     if (same && existing) {
-      activate({ ...existing, soul, level: 1, xp: 0, hp: 9999, x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z, yaw: 0, cam: 0 }, true);
+      const restart = { ...existing, level: 1, xp: 0, hp: 9999, x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z, yaw: 0, cam: 0 };
+      activate(chooseSoul(restart, soul), true);
       return;
     }
     const n = parseSeed(seed);
@@ -217,12 +218,13 @@ export function NascenteApp() {
           ) : !error && <p className="p-6 text-muted">Abrindo o mundo…</p>}
         </>
       ) : phase === "birth" ? (
-        <Birth note={same ? "Nova alma na semente " + existing?.seed : "Semente " + parseSeed(seed)} onBorn={born} onBack={() => setPhase("gate")} />
+        <Birth starter={!same || existing?.unborn} note={same ? "Nova alma na semente " + existing?.seed : "Semente " + parseSeed(seed)} onBorn={born} onBack={() => setPhase("gate")} />
       ) : phase === "choose" && existing ? (
         <Birth
+          starter
           from={existing.soul}
           note={`Escolha uma classe. Você mantém o nível ${existing.level}.`}
-          onBorn={(soul) => enter({ ...existing, soul, unborn: false })}
+          onBorn={(soul) => enter(chooseSoul(existing, soul))}
           onBack={() => setPhase("gate")}
         />
       ) : (

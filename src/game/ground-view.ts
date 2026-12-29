@@ -1,12 +1,20 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { DEFS, M, PLACED, TEX } from "@/game/blocks";
 import { BLOCKS } from "@/game/content";
 import { itemDef, type ItemId } from "@/game/gear";
+import { MATERIALS, RELICS, type Aspect } from "@/game/hunt-loot";
 import type { GroundItems } from "@/game/ground-drops";
 
 const LIMIT = 256;
 const blockById = new Map<ItemId, number>(BLOCKS.map((b, i) => [`b:${b.id}`, PLACED[i]]));
 const lawn = [0.34, 0.65, 0.18] as const;
+const aspectById = new Map<string, Aspect | "reliquia">();
+for (const { id, aspect } of MATERIALS) {
+  aspectById.set(id, aspect);
+  aspectById.set(`liga:${aspect}`, aspect);
+}
+for (const { id } of Object.values(RELICS)) aspectById.set(id, "reliquia");
 
 function batch<G extends THREE.BufferGeometry, T extends THREE.Material>(geo: G, material: T) {
   const mesh = new THREE.InstancedMesh(geo, material, LIMIT);
@@ -14,6 +22,44 @@ function batch<G extends THREE.BufferGeometry, T extends THREE.Material>(geo: G,
   mesh.frustumCulled = false;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   return mesh;
+}
+
+/** Uma malha por silhueta, com a cor de cada espécie na instância.
+ * A altura é medida na própria malha para a base tocar o piso. */
+function spoils(scale: number, glow: number, ...parts: THREE.BufferGeometry[]) {
+  const geo = parts.length === 1 ? parts[0] : mergeGeometries(parts)!;
+  geo.center().scale(scale, scale, scale);
+  geo.computeBoundingBox();
+  const mesh = batch(geo, new THREE.MeshStandardMaterial({
+    emissive: glow, flatShading: true, roughness: 0.46, metalness: 0.18,
+  }));
+  return { mesh, height: geo.boundingBox!.max.y * 2 };
+}
+
+function huntShapes() {
+  const fang = new THREE.ConeGeometry(0.25, 1, 7, 4);
+  const vertices = fang.getAttribute("position");
+  for (let i = 0; i < vertices.count; i++) {
+    vertices.setX(i, vertices.getX(i) + 0.47 * (0.5 + vertices.getY(i)) ** 2);
+  }
+  fang.rotateZ(-Math.PI / 2);
+  const roll = (r: number, width: number, x: number) =>
+    new THREE.CylinderGeometry(r, r, width, 9).rotateZ(Math.PI / 2).translate(x, 0, 0);
+  const scale = (z: number) =>
+    new THREE.CylinderGeometry(0.37, 0.48, 0.13, 5).scale(1, 1, 0.8).translate(0, z * 0.55, z);
+  return {
+    presa: spoils(0.35, 0, fang),
+    couro: spoils(0.35, 0, roll(0.27, 1, 0), roll(0.31, 0.09, -0.25), roll(0.31, 0.09, 0.25)),
+    placa: spoils(0.30, 0, scale(-0.16), scale(0), scale(0.16)),
+    essencia: spoils(0.33, 0x1e1623,
+      new THREE.OctahedronGeometry(0.32).scale(0.86, 1.45, 0.86),
+      new THREE.OctahedronGeometry(0.22).scale(0.7, 1.4, 0.7).rotateZ(0.57).translate(-0.22, -0.1, 0.02),
+      new THREE.OctahedronGeometry(0.18).scale(0.7, 1.4, 0.7).rotateZ(-0.74).translate(0.22, -0.14, 0)),
+    reliquia: spoils(0.36, 0x513115,
+      new THREE.OctahedronGeometry(0.32).scale(1, 1.55, 1),
+      new THREE.TorusGeometry(0.42, 0.05, 4, 12).toNonIndexed(),
+      new THREE.TorusGeometry(0.42, 0.05, 4, 12).rotateY(Math.PI / 2).toNonIndexed()),
+  };
 }
 
 /** A textura é a do terreno, inclusive quando o atlas de alta resolução fica pronto.
@@ -60,6 +106,8 @@ export class GroundView {
   private readonly cubes: ReturnType<typeof blocks>;
   private readonly pieces = batch(new THREE.DodecahedronGeometry(0.52),
     new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.14, flatShading: true }));
+  private readonly hunt = huntShapes();
+  private readonly batches;
   private readonly spots = contact();
   private readonly pose = new THREE.Object3D();
   private readonly tint = new THREE.Color();
@@ -68,9 +116,12 @@ export class GroundView {
 
   constructor(scene: THREE.Scene, atlas: { value: THREE.DataArrayTexture }) {
     this.cubes = blocks(atlas);
-    this.cubes.castShadow = this.pieces.castShadow = true;
-    this.cubes.receiveShadow = this.pieces.receiveShadow = true;
-    scene.add(this.cubes, this.pieces, this.spots);
+    this.batches = [this.cubes, this.pieces, ...Object.values(this.hunt).map(({ mesh }) => mesh), this.spots];
+    for (const mesh of this.batches) {
+      mesh.castShadow = mesh.receiveShadow = mesh !== this.spots;
+      mesh.visible = false;
+      scene.add(mesh);
+    }
   }
 
   draw(items: GroundItems, eye: { x: number; y: number; z: number }) {
@@ -80,22 +131,28 @@ export class GroundView {
         (Math.abs(eye.x - origin.x) < 1 && Math.abs(eye.y - origin.y) < 1 && Math.abs(eye.z - origin.z) < 1))) return;
     this.revision = items.revision;
     origin.set(eye.x, eye.y, eye.z);
-    cubes.count = pieces.count = spots.count = 0;
+    for (const mesh of this.batches) mesh.count = 0;
     const layers = cubes.geometry.getAttribute("aLayers");
     // Se a área estiver cheia, dê preferência às peças ao alcance do jogador.
     const nearby = items.nearby.length > LIMIT
       ? items.nearby.slice().sort((a, b) => origin.distanceToSquared(a) - origin.distanceToSquared(b))
       : items.nearby;
+    // Itens de caça compartilham o limite de peças avulsas, inclusive no celular.
+    let loose = 0;
     for (const d of nearby) {
       if (items.hidden(d) || (d.x-eye.x)**2 + (d.y-eye.y)**2 + (d.z-eye.z)**2 > 26**2) continue;
       const material = blockById.get(d.id);
       const def = material && material !== M.SEED ? DEFS[material] : undefined;
-      const mesh = def ? cubes : pieces;
-      if (mesh.count >= LIMIT) continue;
+      if (def ? cubes.count >= LIMIT : loose >= LIMIT) continue;
+      if (!def) loose++;
+      const aspect = def ? undefined : aspectById.get(d.id);
+      const shape = aspect && this.hunt[aspect];
+      const mesh = shape?.mesh ?? (def ? cubes : pieces);
       const seed = material === M.SEED;
-      const height = def ? 0.36 : seed ? 0.15 : 0.28;
+      const height = shape?.height ?? (def ? 0.36 : seed ? 0.15 : 0.28);
       pose.position.set(d.x, d.y + height / 2, d.z);
-      pose.scale.set(def ? 0.36 : 0.32, height, seed ? 0.2 : 0.36);
+      if (shape) pose.scale.setScalar(1);
+      else pose.scale.set(def ? 0.36 : 0.32, height, seed ? 0.2 : 0.36);
       pose.rotation.set(d.vy === undefined ? 0 : Math.min(0.7, Math.abs(d.vy) * 0.12), d.yaw, 0);
       pose.updateMatrix();
       mesh.setMatrixAt(mesh.count, pose.matrix);
@@ -113,7 +170,7 @@ export class GroundView {
       }
     }
     if (cubes.count) layers.needsUpdate = true;
-    for (const mesh of [cubes, pieces, spots]) {
+    for (const mesh of this.batches) {
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
       mesh.instanceMatrix.needsUpdate = true;
@@ -122,7 +179,7 @@ export class GroundView {
   }
 
   dispose() {
-    for (const mesh of [this.cubes, this.pieces, this.spots]) {
+    for (const mesh of this.batches) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
       mesh.material.dispose();

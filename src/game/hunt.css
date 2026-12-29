@@ -1,0 +1,38 @@
+.hunt-guide { font-size: 14px; }
+.hunt-tabs { display: flex; border-bottom: var(--bag-line); margin-bottom: 12px; }
+.hunt-tabs button { min-height: 44px; padding: 0 16px; color: var(--color-muted); border-bottom: 2px solid transparent; }
+.hunt-tabs button[aria-pressed=true] { border-color: var(--bag-gold); color: #ffdc9b; }
+.hunt-index .nv-find { margin-bottom: 12px; background: #191c18; }
+.hunt-index .nv-find span { color: var(--bag-gold); }
+.hunt-split { display: grid; grid-template-columns: minmax(240px, .9fr) minmax(0, 1.2fr); gap: 16px; }
+.hunt-names { display: grid; align-content: start; gap: 4px; max-height: min(56dvh, 530px); overflow-y: auto; padding-right: 4px; }
+.hunt-names button, .hunt-socket button, .hunt-socket > div { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px; text-align: left; }
+.hunt-names button, .hunt-socket button { border: 1px solid #383d30; border-radius: 5px; background: #1b201b; }
+.hunt-names button:hover, .hunt-socket button:enabled:hover { border-color: #bc985c; }
+.hunt-names button[aria-pressed=true] { border-color: var(--bag-gold); background: #31281b; color: #ffdfaa; }
+.hunt-names small, .hunt-prize small, .hunt-socket small { display: block; font-size: 12px; color: var(--color-muted); }
+.hunt-prize { display: grid; grid-template-columns: 36px 1fr auto; gap: 10px; border-top: var(--bag-line); padding-top: 12px; }
+.hunt-prize > div:last-child { text-align: right; }
+.hunt-prize b { color: #a7cd83; font-variant-numeric: tabular-nums; }
+.hunt-sheet { align-self: start; border: var(--bag-line); padding: 20px; border-radius: 7px; background: #171b18; }
+.hunt-sheet h3 { font: 500 clamp(1.25rem, 2vw, 1.75rem)/1.18 var(--font-display); margin: 4px 0 16px; }
+.hunt-sheet p, .hunt-socket p { color: var(--color-muted); font-size: 13px; line-height: 1.45; }
+.hunt-sheet > p { border-top: var(--bag-line); padding-top: 12px; }
+.hunt-prize button { min-height: 44px; font-weight: 550; color: var(--bag-gold); }
+.hunt-socket { display: grid; gap: 6px; border-block: var(--bag-line); margin-top: 10px; padding: 10px 0; font-size: 13px; }
+.hunt-socket strong { color: #ffd898; display: flex; align-items: center; gap: 6px; }
+.hunt-socket button:disabled { opacity: .7; cursor: default; }
+.hunt-rarity { font-weight: 600; font-size: 12px; margin-right: 7px; }
+.hunt-help { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 8px 0; border-bottom: var(--bag-line); color: var(--color-muted); font-size: 13px; }
+.hunt-help button { flex: none; min-height: 44px; color: var(--bag-gold); }
+@media (max-width: 680px) {
+  .hunt-split { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .hunt-tabs button { flex: 1; padding: 0 4px; }
+  .hunt-names { max-height: min(28dvh, 203px); }
+  .hunt-sheet { padding: 12px; }
+  .hunt-prize { gap: 6px; }
+  .hunt-prize small { font-size: 11px; }
+}
+@media (max-height: 500px) {
+  .hunt-names { max-height: 50dvh; }
+}

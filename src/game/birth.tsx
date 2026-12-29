@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Dices, Play, Swords, ScanFace, Scan } from "lucide-react";
+import { Backpack, ChevronLeft, ChevronRight, Dices, Play, Swords, ScanFace, Scan } from "lucide-react";
 import { CLASSES, classById, domsOf, type ClassDef } from "@/game/classes";
+import { birthWeapon, CLASS_GIFTS } from "@/game/class-gifts";
+import { itemDef } from "@/game/gear";
 import { rollSoul, type Soul } from "@/game/content";
 import { nativeBeard } from "@/game/regalia";
 import { BEARDS, BULKS, CAPES, DYES, FRAMES, HAIR_STYLES, HEADS, MANE_STYLES, MARKS, MARK_COLORS, TALLS, fitLook, lookSizes, rollLook, type Look } from "@/game/looks";
@@ -19,7 +21,9 @@ const ROLES: ClassDef["role"][] = ["Linha de frente", "Lâmina", "Distância", "
 const ORDERED = ROLES.flatMap((role) => CLASSES.filter((c) => c.role === role));
 
 /** Nascimento: a sorte escolhe tudo, e a pessoa pode sortear de novo ou ajustar. */
-export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => void; onBack: () => void; from?: Soul; note?: string }) {
+export function Birth({ onBorn, onBack, from, note, starter }: {
+  onBorn: (soul: Soul) => void; onBack: () => void; from?: Soul; note?: string; starter?: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stage = useRef<Stage | null>(null);
   const [soul, setSoul] = useState<Soul>(() => from ?? { ...rollSoul(), ...ROSTER[0], look: { ...ROSTER[0].look } });
@@ -152,6 +156,15 @@ export function Birth({ onBorn, onBack, from, note }: { onBorn: (soul: Soul) => 
           {tab === "classe" && (
             <>
               <Picker label="Classe" items={ORDERED} value={soul.cls} onPick={chooseClass} />
+              <div className="mt-3 flex items-center gap-3" aria-live="polite" aria-atomic="true">
+                <Backpack className="size-5 shrink-0 text-accent" aria-hidden />
+                <p className="text-xs leading-relaxed text-muted">
+                  <span className="block text-sm font-medium text-accent">{birthWeapon(cls.weapon)}</span>
+                  {starter
+                    ? CLASS_GIFTS[cls.weapon].supplies.map(([id, n]) => `${itemDef(id).name} ×${n}`).join(" · ")
+                    : "Os itens da sua mochila ficam com você."}
+                </p>
+              </div>
               <Kit key={cls.id} soul={soul} onPlay={(i) => { focusHead(false); if (i < 0) stage.current?.combo(); else stage.current?.play(i); }} />
             </>
           )}

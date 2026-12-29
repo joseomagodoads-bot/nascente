@@ -6,7 +6,6 @@ import { TravelersView } from "@/game/travelers-view";
 import {
   BIOMES,
   BLOCKS,
-  biomeDrop,
   blockIndex,
   WATER_BLOCK,
   LAVA_BLOCK,
@@ -17,7 +16,8 @@ import {
 import { createAudio, type AudioBus } from "@/game/audio";
 import { adjacentSlot, bindSlot, buildBar, carefulStep, quickSlots, repeatable, SLOT_COUNT } from "@/game/hotbar";
 import { guardPercent, weaponLife } from "@/game/kit";
-import { ARMS, weaponName, itemDef, countOf, give, STACK, toolLeft, type Arm, type ItemId } from "@/game/gear";
+import { birthWeapon } from "@/game/class-gifts";
+import { weaponName, itemDef, countOf, give, STACK, toolLeft, type Arm, type ItemId } from "@/game/gear";
 import { GoldenDepths, FarmView, lostInVoid } from "@/game/depths-view";
 import { growth, harvest, plant } from "@/game/homestead";
 import { digRate, followSeam, sameDig, type Dig } from "@/game/mining";
@@ -39,7 +39,7 @@ import { Rehearsal } from "@/game/rehearse";
 import { Terrain } from "@/game/terrain";
 import { SITES } from "@/game/structures";
 import { MIN_Y, CAVE_NAME, caveLayer, MAX_Y, SPAWN_X, SPAWN_Y, SPAWN_Z, WATER, LIMIT, World, cellKey } from "@/game/world";
-import { CLASSES, MONSTER_KINDS, RANK_COLOR, STAGES, defOf, lootOf, mobXp, stageIndex } from "@/game/bestiary";
+import { CLASSES, MONSTER_KINDS, RANK_COLOR, STAGES, defOf, mobXp, stageIndex } from "@/game/bestiary";
 import { Horde, type Mob } from "@/game/horde";
 import { capacity, facing, hunts, offset, refuge, stage, type Source } from "./hunts/rules";
 import type { Mode } from "./hunts/encounters";
@@ -2757,8 +2757,9 @@ export class NascenteEngine {
       this.save.kills++;
       this.save.dragonKills=(this.save.dragonKills??0)+1;
       this.gainXp(12000);
-    }
-    this.say(s.practice?"Canglong abatido · fim do treino":"Canglong abatido · +12.000 XP");
+      const prize = this.works.treasure("canglong", q.x, q.y, q.z, true);
+      this.say("Canglong · +12.000 XP · " + prize);
+    } else this.say("Canglong abatido · fim do treino");
     this.persist();
   }
 
@@ -2854,23 +2855,14 @@ export class NascenteEngine {
     const gain = Math.round(base * (race === "humano" ? 1.2 : 1));
     this.save.kills += 1;
     this.floatAt(m.x, m.y + m.crown * m.scale * 0.8 + 0.3, m.z, `+${gain} xp`, "#e2b341");
-    const ix = Math.floor(m.x);
-    const iz = Math.floor(m.z);
-    const drop = biomeDrop(this.world.biomeId(ix, iz));
-    this.works.store(`b:${drop}`, race === "goblin" ? 2 : 1);
-    if (Math.random() < 0.45) this.works.store("b:madeira",1);
-    if (Math.random() < 0.3) this.works.store("b:pedra",1);
-    if (!m.minion) {
-      const deep = this.world.caveAt(m.x, m.y + 0.5, m.z);
-      this.works.treasure(m.x, m.y, m.z, deep, !!m.boss);
-      lootOf(m.def, m.rank, deep, m.boss).forEach((l, i) => this.works.gain(l.ore, l.n, m.x, m.y + 1.2 + i * 0.4, m.z));
-      if (m.boss) this.works.gain("pocao", 2, m.x, m.y + 2.2, m.z);
-    }
+    const duel = this.horde.hunts.active;
+    // O duelo teletransporta o herói no fim da luta. No mundo, a coleta é física.
+    const loot = m.minion || duel?.mode === "training" ? "" :
+      this.works.treasure(m.kind, m.x, m.y + m.alt, m.z, !!duel);
     this.audio.hit();
     this.gainXp(gain);
     if (this.arm?.perk === "sol") this.combat.mend(this.player.maxHp * 0.08);
     if (!m.boss) m.wait = 7 + Math.random() * 6;
-    const duel = this.horde.hunts.active;
     if (duel?.enemy === m) {
       const {region, mode} = duel;
       this.pendingReturn = "Duelo concluído";
@@ -2888,6 +2880,7 @@ export class NascenteEngine {
         if (index >= 0) this.save.threat[index] = Math.max(0,this.save.threat[index]-2);
         this.pendingReturn = "Revanche · troféu obtido";
       }
+      if (loot) this.pendingReturn += " · " + loot;
     }
   }
 
@@ -4815,7 +4808,7 @@ export class NascenteEngine {
       bar: { visible, page, pages },
       firstPerson: this.firstPerson,
       precisionStep: this.steadyStep(),
-      weaponName: equipped ? weaponName(equipped, this.works.held()) : ARMS[this.works.held()].name,
+      weaponName: equipped ? weaponName(equipped, this.works.held()) : birthWeapon(this.works.held()),
       weaponLife: equipped ? 1 - (equipped.wear ?? 0) / weaponLife(equipped) : null,
       defense: guardPercent(this.save.gear),
       refuge:refuge(p,CAMP),hunt:duel?({training:"Treino",lesson:"Duelo",boss:"Caçada",rival:"Revanche"})[duel.mode]:"",
