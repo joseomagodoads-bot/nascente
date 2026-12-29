@@ -169,7 +169,7 @@ type Group = (typeof GROUPS)[number][0];
 type Pick = { kind: "item"; id: ItemId } | { kind: "weapon"; id: number } | { kind: "tool"; id: ToolKind };
 // O nome completo continua na busca, nos detalhes e no rótulo acessível.
 // Na grade estreita, deixe o nome do metal visível mesmo em duas linhas.
-function slotName(name: string) {
+function gridItemName(name: string) {
   return name.replace(/^Minério bruto de /, "Bruto · ").replace(/^Bloco bruto de /, "Bruto · ");
 }
 type Entry = {
@@ -527,7 +527,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
                   {entry.active && <Check className="bag-state" size={15} aria-hidden />}
                   {entry.locked && <LockKeyhole className="bag-state" size={14} aria-hidden />}
                   <span className="bag-item-icon">{entry.icon}</span>
-                  <span className="bag-item-name">{slotName(entry.name)}{entry.mark === "Coletar" && <span className="block text-accent">Coletar</span>}</span>
+                  <span className="bag-item-name">{gridItemName(entry.name)}{entry.mark === "Coletar" && <span className="block text-accent">Coletar</span>}</span>
                   {entry.life != null && <Life part={entry.life} />}
                 </button>
               );

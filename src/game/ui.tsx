@@ -72,6 +72,7 @@ import {
 } from "lucide-react";
 import {
   BIOMES,
+  type CoreBiomeId,
   type HudSnap,
   type Soul,
   SKILL_MUL,
@@ -1131,7 +1132,7 @@ function Menu({
   huntFirst: boolean;
   engine: NascenteEngine | null;
   hud: HudSnap | null;
-  onHunt: (region: HudSnap["biomeId"],mode: Mode)=>void;
+  onHunt: (region: CoreBiomeId,mode: Mode)=>void;
   onExitHunt: ()=>void;
   prefs: Prefs | undefined;
   noGpu: boolean;
