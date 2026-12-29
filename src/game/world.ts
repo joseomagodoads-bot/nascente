@@ -108,7 +108,7 @@ const LOCAL_ORE: VeinOre[] = ["verdita", "brejita", "kheprita", "gelaria", "umbr
 const ORE_ROWS: [VeinOre, number][][] = [
   [["carvao", 34], ["cobre", 28], ["ferro", 28], ["prata", 10], ["estanho", 18], ["zinco", 8]],
   [["ferro", 32], ["prata", 24], ["ouro", 20], ["mitril", 8], ["zinco", 14], ["estanho", 8]],
-  [["ouro", 28], ["mitril", 30], ["platina", 20], ["zinco", 10]],
+  [["ouro", 28], ["mitril", 30], ["platina", 20], ["zinco", 10], ["niquel", 13]],
   [["ouro", 22], ["platina", 34], ["mitril", 24], ["cobalto", 8]],
   [["platina", 22], ["cobalto", 38], ["mitril", 18], ["adamante", 8], ["titanio", 12]],
   [["cobalto", 32], ["adamante", 30], ["platina", 14], ["nitrio", 8], ["titanio", 18]],
@@ -155,6 +155,7 @@ const POCKETS: Pocket[] = [
   { m: M.PUMICE, n: 2.4, r: 3.5, lo: 36, hi: 85, biome: B.vulcao },
   { m: M.TIN, n: 2.6, r: 1.5, lo: 18, hi: 75 },
   { m: M.ZINC, n: 2.1, r: 1.45, lo: 6, hi: 45 },
+  { m: M.NICKEL, n: 1.5, r: 1.4, lo: 4, hi: 32 },
 ];
 const LOWER_POCKETS: Pocket[] = [
   { m: M.GRANITE, n: 2.8, r: 3.8, lo: -48, hi: -4 },

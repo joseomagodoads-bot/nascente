@@ -23,6 +23,7 @@ export const ORE_IDS = [
   "zinco",
   "titanio",
   "tungstenio",
+  "niquel",
 ] as const;
 export type OreId = (typeof ORE_IDS)[number];
 
@@ -71,6 +72,7 @@ export const ORES: Record<OreId, OreDef> = {
   estanho: { id: "estanho", name: "Estanho", color: 0x92babf, glow: false, need: 1, hits: 4, xp: 4, back: 185 },
   zinco: { id: "zinco", name: "Zinco", color: 0x81a673, glow: false, need: 2, hits: 5, xp: 7, back: 260 },
   titanio: { id: "titanio", name: "Titânio", color: 0xb3a0e0, glow: false, need: 4, hits: 8, xp: 22, back: 660 },
+  niquel: { id: "niquel", name: "Níquel", color: 0xb6cc82, glow: false, need: 3, hits: 6, xp: 13, back: 410 },
   tungstenio: { id: "tungstenio", name: "Tungstênio", color: 0x58698a, glow: false, need: 5, hits: 11, xp: 35, back: 960 },
 };
 

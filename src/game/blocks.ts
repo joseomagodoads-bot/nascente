@@ -46,7 +46,7 @@ export const M = {
   ONYXBRICK: 144, QUARTZBRICK: 145, GNEISSBRICK: 146, REDBRICK: 147, PINEBEAM: 148, HOLYBEAM: 149, ABYSSBEAM: 150,
   STAINED: 151, ROSE: 152, OAKPANEL: 153, DARKPANEL: 154,
   TIN: 155, ZINC: 156, TITANIUM: 157, TUNGSTEN: 158,
-  TINBLOCK: 159, ZINCBLOCK: 160, TITANIUMBLOCK: 161, TUNGSTENBLOCK: 162, COKEBLOCK: 163,
+  TINBLOCK: 159, ZINCBLOCK: 160, TITANIUMBLOCK: 161, TUNGSTENBLOCK: 162, COKEBLOCK: 163, NICKEL: 164, NICKELBLOCK: 165,
 } as const;
 
 export type Kind = "ground" | "tree" | "leaf" | "build";
@@ -222,7 +222,7 @@ const EXTRA_METALS = [
   ["estanho", M.TINBLOCK], ["zinco", M.ZINCBLOCK],
   ["titanio", M.TITANIUMBLOCK], ["tungstenio", M.TUNGSTENBLOCK],
 ] as const;
-export const METAL_BLOCKS = [...ORIGINAL_METALS, ...EXTRA_METALS] as const;
+export const METAL_BLOCKS = [...ORIGINAL_METALS, ...EXTRA_METALS, ["niquel", M.NICKELBLOCK]] as const;
 for (const [id, m] of METAL_BLOCKS) {
   const metal = ROCKS[id];
   def(m, metal.glow ? T.royalMetal : T.metal, "build", 2, tintOf(metal.color));
@@ -238,7 +238,7 @@ export const ORE_BLOCK: Record<VeinOre, number> = {
   gelaria: M.FROSTORE, umbrita: M.UMBRITE, solarita: M.SOLARITE, adamante: M.ADAMANT, draconita: M.DRACONITE,
   platina: M.PLATINUM, cobalto: M.COBALT, nitrio: M.NITRIUM, oricalco: M.ORICHALCUM, magistrel: M.MAGISTREL,
   verdita: M.VERDITE, brejita: M.BOGORE, kheprita: M.SCARAB, infernita: M.INFERNIUM,
-  estanho: M.TIN, zinco: M.ZINC, titanio: M.TITANIUM, tungstenio: M.TUNGSTEN,
+  estanho: M.TIN, zinco: M.ZINC, titanio: M.TITANIUM, tungstenio: M.TUNGSTEN, niquel: M.NICKEL,
 };
 
 /** Ordem única para os IDs novos, a mochila e a devolução de blocos escavados. */
@@ -303,6 +303,7 @@ export const ADDITIONS = [
   ...EXTRA_METALS.map(([ore, m]) => [m, `bloco_${ore}`, "Bloco de " + ROCKS[ore].name.toLowerCase(), ROCKS[ore].color] as const),
   [M.COKEBLOCK, "bloco_coque", "Bloco de coque", 0x424451],
   ...ORES.map(id => [ORE_BLOCK[id], `bruto_${id}`, "Bloco bruto de " + ROCKS[id].name.toLowerCase(), ROCKS[id].color] as const),
+  [M.NICKELBLOCK, "bloco_niquel", "Bloco de níquel", ROCKS.niquel.color],
 ] as const;
 
 /**
@@ -327,7 +328,7 @@ const oreLayer: Record<OreId, (typeof ORE_LAYERS)[number]> = {
   gelaria: T.oreHex, umbrita: T.oreHex, solarita: T.oreNeedle, adamante: T.oreRift, draconita: T.oreRift,
   platina: T.ore, cobalto: T.oreNeedle, nitrio: T.oreRift, oricalco: T.oreRift, magistrel: T.oreRift,
   verdita: T.oreHex, brejita: T.oreHex, kheprita: T.oreHex, infernita: T.oreNeedle,
-  estanho: T.orePlate, zinco: T.orePlate, titanio: T.orePlate, tungstenio: T.ore,
+  estanho: T.orePlate, zinco: T.orePlate, titanio: T.orePlate, tungstenio: T.ore, niquel: T.oreHex,
 };
 for (const ore of ORES) {
   const m = ORE_BLOCK[ore];

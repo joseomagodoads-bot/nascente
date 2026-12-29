@@ -158,3 +158,12 @@ test("a paleta de texturas gera cor, relevo e máscaras legíveis para os veios"
     assert.ok(alphas.includes(0) && alphas.includes(255));
   }
 });
+
+test("níquel mantém os slots anteriores e percorre o ciclo de fundição", () => {
+  assert.equal(blockIndex("painel_escuro"), 116);
+  assert.equal(blockIndex("bruto_niquel"), blockIndex("bruto_tungstenio") + 1);
+  assert.equal(blockIndex("bloco_niquel"), blockIndex("bruto_niquel") + 1);
+  assert.equal(DEFS[M.NICKEL].ore, "niquel");
+  assert.equal(DEFS[M.NICKEL].need, 3);
+  assert.deepEqual(recipe("fundir_niquel").make, {kind: "item", id: "barra_niquel", n: 1});
+});

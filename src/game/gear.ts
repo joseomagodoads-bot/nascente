@@ -260,6 +260,7 @@ export const EDGE: Record<Metal, Edge> = {
   estanho: { dmg: 1.1, speed: 1.06, perk: "leve", text: "Ataques leves com 6% de velocidade extra." },
   zinco: { dmg: 1.21, speed: 1.05, perk: "leve", text: "Ataques 5% mais rápidos." },
   titanio: { dmg: 1.55, speed: 1.13, perk: "leve", text: "A leveza do titânio aumenta a velocidade em 13%." },
+  niquel: { dmg: 1.35, speed: 1.01, perk: "", text: "Velocidade de ataque +1%." },
   tungstenio: { dmg: 1.81, speed: 0.92, perk: "peso", text: "Golpes pesados interrompem o ataque do alvo." },
   draconita: { dmg: 1.72, speed: 1, perk: "brasa", text: "Queima o alvo por 3 segundos." },
 };
