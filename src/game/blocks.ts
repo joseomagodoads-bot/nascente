@@ -14,6 +14,7 @@ export const TEX = {
   holyBark: 83, abyssBark: 84, darkBark: 85, pineBark: 86, mangrove: 87, timberTop: 88,
   furnace: 89, furnaceTop: 90, seeds: 91, gilt: 92, royalMetal: 93, oreHex: 94, oreRift: 95, stained: 96, rose: 97, panel: 98,
   oreCoal: 99, orePlate: 100, oreNeedle: 101, coke: 102,
+  mulch: 103, blueSlate: 104, prism: 105, ochre: 106, bluePeat: 107, salt: 108, amber: 109,
 } as const;
 export const TEX_COUNT = Object.keys(TEX).length;
 /** As mesmas máscaras servem ao terreno, à mochila e ao bloco que cai no chão. */
@@ -47,6 +48,7 @@ export const M = {
   STAINED: 151, ROSE: 152, OAKPANEL: 153, DARKPANEL: 154,
   TIN: 155, ZINC: 156, TITANIUM: 157, TUNGSTEN: 158,
   TINBLOCK: 159, ZINCBLOCK: 160, TITANIUMBLOCK: 161, TUNGSTENBLOCK: 162, COKEBLOCK: 163, NICKEL: 164, NICKELBLOCK: 165,
+  MULCH: 166, BLUE_SLATE: 167, PRISM: 168, OCHRE: 169, BLUE_PEAT: 170, SALT: 171, AMBER: 172,
 } as const;
 
 export type Kind = "ground" | "tree" | "leaf" | "build";
@@ -210,6 +212,15 @@ def(M.ROSE, [T.metal, T.rose, T.metal], "build", 2, W, [0.8, 0.2, 0.37]);
 def(M.OAKPANEL, T.panel, "build", 1, tintOf(0xae7850));
 def(M.DARKPANEL, T.panel, "build", 1, tintOf(0x774865));
 
+// O brilho das facetas é parte do material. Um vale inteiro não cria uma luz por cristal.
+def(M.MULCH, [T.mulch, T.peat, T.loam], "ground", 0);
+def(M.BLUE_SLATE, T.blueSlate, "ground", 0);
+def(M.PRISM, T.prism, "ground", 0);
+def(M.OCHRE, T.ochre, "ground", 0);
+def(M.BLUE_PEAT, T.bluePeat, "ground", 0);
+def(M.SALT, T.salt, "ground", 0);
+def(M.AMBER, T.amber, "ground", 0);
+
 def(M.COKEBLOCK, T.coke, "build", 2);
 
 const ORIGINAL_METALS = [
@@ -304,6 +315,13 @@ export const ADDITIONS = [
   [M.COKEBLOCK, "bloco_coque", "Bloco de coque", 0x424451],
   ...ORES.map(id => [ORE_BLOCK[id], `bruto_${id}`, "Bloco bruto de " + ROCKS[id].name.toLowerCase(), ROCKS[id].color] as const),
   [M.NICKELBLOCK, "bloco_niquel", "Bloco de níquel", ROCKS.niquel.color],
+  [M.MULCH, "serrapilheira_densa", "Serrapilheira densa", 0x627332],
+  [M.BLUE_SLATE, "ardosia_azul", "Ardósia azul", 0x647b92],
+  [M.PRISM, "cristal_prismatico", "Cristal prismático", 0x63dbee],
+  [M.OCHRE, "ocre", "Terra ocre", 0xcd7936],
+  [M.BLUE_PEAT, "turfa_azul", "Turfa azul", 0x356f79],
+  [M.SALT, "sal_gema", "Sal-gema", 0xf5e7db],
+  [M.AMBER, "ambar", "Âmbar", 0xe89729],
 ] as const;
 
 /**
@@ -361,6 +379,11 @@ hard(1.6, M.HOLYLOG, M.ABYSSLOG, M.IRONBLOCK, M.GOLD);
 hard(1.9, M.DEEP, M.GLOOMROCK);
 hard(2.45, M.ONYX);
 hard(3.2, M.CORE);
+hard(0.34, M.MULCH);
+hard(0.48, M.BLUE_PEAT, M.OCHRE);
+hard(0.76, M.SALT);
+hard(1.1, M.BLUE_SLATE, M.AMBER);
+hard(1.45, M.PRISM);
 
 function requireTier(level: number, ...materials: number[]) {
   for (const m of materials) defs[m].need = level;
@@ -369,6 +392,7 @@ requireTier(2, M.DEEP, M.GNEISS, M.SCHIST, M.BASALT, M.IRONBLOCK, M.DARKLOG, M.G
 requireTier(3, M.CORE, M.QUARTZITE, M.AMETHYST, M.GOLD, M.MAGMA, M.HOLYLOG);
 requireTier(4, M.OBSIDIAN, M.ABYSSLOG);
 requireTier(5, M.ONYX);
+requireTier(2, M.PRISM, M.AMBER);
 
 export const DEFS: readonly BlockDef[] = defs;
 
@@ -389,5 +413,7 @@ sounds("madeira", M.OAKPANEL, M.DARKPANEL, M.HOLYLAMP);
 sounds("vidro", M.STAINED, M.ROSE, M.WINDOW, M.DWINDOW);
 sounds("folha", M.SEED);
 sounds("vidro", M.HAIL);
+sounds("terra", M.MULCH, M.OCHRE, M.BLUE_PEAT);
+sounds("vidro", M.PRISM, M.AMBER);
 sounds("metal", ...METAL_BLOCKS.map(([, m]) => m));
 export const MATTER: readonly Matter[] = matter;

@@ -800,6 +800,64 @@ export function bakeBlockPixels(hd: boolean): BlockPixels {
     return { c: mix([0.39, 0.23, 0.06], [0.85, 0.63, 0.23], h * 0.75 + fiber * 0.25), h: h + 0.1 * fiber };
   };
 
+  // Solos da fronteira. Os campos periódicos também alimentam as normais,
+  // inclusive onde uma folha ou uma placa de sal atravessa a borda do bloco.
+  paint[TEX.mulch] = (i) => {
+    const mat = mix([0.14, 0.12, 0.07], [0.4, 0.53, 0.17], mid[i] * 0.7 + sod[i] * 0.3);
+    const dry = step01(0.42, 0.7, soft[i] + fine[i] * 0.14);
+    const leaf = mix([0.52, 0.68, 0.17], [0.84, 0.5, 0.13], dry);
+    const h = 0.17 + 0.27 * fine[i] + 0.22 * sod[i] + 0.32 * leaves[i];
+    return { c: mix(mat, leaf, leaves[i]), h };
+  };
+  paint[TEX.blueSlate] = (i, u, v) => {
+    const layer = 8 * v - u + 0.91 * soft[i] + 0.24 * mid[i] + big.id[i] * 0.14;
+    const f = layer - Math.floor(layer);
+    const lip = step01(0.79, 0.97, f) * step01(0.32, 0.69, fine[i]);
+    const h = 0.2 + 0.38 * step01(0.01, 0.24, f) + 0.17 * f + 0.09 * tooth[i] - 0.26 * hairline[i];
+    const rock = mix([0.1, 0.16, 0.25], [0.58, 0.71, 0.8], 0.68 * h + 0.32 * mid[i]);
+    return { c: mix(rock, [0.78, 0.9, 0.95], lip), h, gloss: 0.18 + lip * 0.61 };
+  };
+  paint[TEX.prism] = (i) => {
+    // A inclinação da face, não um sorteio por pixel, dá cor a cada faceta.
+    const edge = crack.edge[i];
+    const right = (i + 1) % N === 0 ? i + 1 - N : i + 1;
+    const up = (i + N) % crack.edge.length;
+    const slope = (crack.edge[up] - crack.edge[right]) * scale;
+    const rim = 1 - step01(0.018, 0.093, edge);
+    const light = clamp(0.41 + slope * 2.8 + 0.28 * crack.id[i], 0, 1);
+    const blue = mix([0.42, 0.24, 0.83], [0.07, 0.68, 0.89], crack.id[i]);
+    const c = mix(blue, [0.52, 0.97, 1], light);
+    return { c: mix(c, [0.88, 1, 1], rim), h: 0.35 + 0.43 * edge + 0.08 * light, gloss: 0.92, glow: 0.12 + rim * 0.32 };
+  };
+  paint[TEX.ochre] = (i) => {
+    const j = warp[i];
+    const plate = step01(0.015, 0.22, big.edge[j] + tooth[i] * 0.08);
+    const h = 0.19 + 0.39 * plate + 0.2 * fine[i] + 0.13 * grit[i] - 0.19 * hairline[i];
+    const c = mix([0.43, 0.16, 0.07], [1, 0.67, 0.28], h * 0.72 + big.id[j] * 0.28);
+    return { c, h };
+  };
+  paint[TEX.bluePeat] = (i, u, v) => {
+    const root = step01(0.79, 0.98, wave(6 * v + 4 * u + 2.6 * soft[i] + 0.57 * mid[i]));
+    const wet = 1 - step01(0.28, 0.55, mid[i] + tooth[i] * 0.15);
+    const h = 0.34 + 0.25 * fine[i] + 0.16 * needles[i] + 0.13 * root - 0.23 * wet;
+    const peat = mix([0.08, 0.16, 0.26], [0.26, 0.64, 0.65], h);
+    return { c: mix(peat, [0.5, 0.54, 0.36], root * fine[i]), h, gloss: 0.15 + wet * 0.68 };
+  };
+  paint[TEX.salt] = (i) => {
+    const rim = 1 - step01(0.02, 0.22, crack.edge[warp[i]]);
+    const sparkle = grains.id[i] > 0.86 && grains.edge[i] > 0.31;
+    const h = 0.55 + 0.17 * fine[i] + 0.14 * grit[i] + rim * 0.13;
+    const c = mix([1, 0.975, 0.94], [0.89, 0.64, 0.57], rim * 0.72 + tooth[i] * 0.35);
+    return { c: sparkle ? [1, 1, 1] : c, h, gloss: sparkle ? 0.94 : 0.32 };
+  };
+  paint[TEX.amber] = (i, u, v) => {
+    const flow = wave(2 * v + u + 1.54 * soft[i] + mid[i] * 0.41);
+    const bubble = grains.id[i] > 0.91 && grains.edge[i] > 0.5;
+    const honey = mix([0.6, 0.2, 0.025], [1, 0.78, 0.18], 0.54 * flow + 0.46 * soft[i]);
+    const glint = bubble ? 0.93 : step01(0.95, 1, flow) * fine[i];
+    return { c: mix(honey, [1, 0.89, 0.43], glint), h: 0.56 + 0.07 * flow, gloss: 0.86, glow: 0.07 + glint * 0.18 };
+  };
+
   // Foliação metamórfica, quartzo, rocha vesicular e cristais de gelo.
   paint[TEX.gneiss] = (i, u, v) => {
     const band = wave(v * 5 + u * 2 + 1.7 * soft[i] + mid[i] * 0.6);

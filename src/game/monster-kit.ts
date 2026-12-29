@@ -728,6 +728,7 @@ function tail(k: Kit, parent: string, n: number, at: V3, seg: number, r: number,
 
 function fera(k: Kit, l: Look) {
   const b = l.bulk ?? 1;
+  const feline = k.species === "oncaLiquen", armadillo = k.species === "tatuLaje";
   const low = l.low ? 1 : 0;
   const hy = low ? 0.42 : 0.74;
   const belly = l.magma ? dim(l.c, 0.8) : mix(l.c, 0xffffff, 0.12);
@@ -758,8 +759,8 @@ function fera(k: Kit, l: Look) {
     const fang = .085 + .245 * sn;
     k.sweep("head",0x301a1b,[[0,-.025,.14,.077*r,.046],[0,-.041,.13+.155*sn,.079*r,.032],
       [0,-.029,nose-.044,.071*r,.029],[0,-.021,nose-.013,.04*r,.018]],0,9);
-    teeth(k, "head", 4, .049*r, -.035, fang, .052, false);
-    if(k.close && !l.tusks) for(const sign of [-1,1]){
+    if (!armadillo) teeth(k, "head", 4, .049*r, -.035, fang, .052, false);
+    if(k.close && !l.tusks && !armadillo) for(const sign of [-1,1]){
       // Caninos curvos cravados na gengiva, vibrissas e narinas.
       const x=sign*r;
       k.sweep("head",0xe2d8bb,[[.064*x,-.024,fang-.028,.017],[.066*x,-.067,fang-.034,.012],[.061*x,-.111,fang-.056,.001]],0,7);
@@ -771,7 +772,7 @@ function fera(k: Kit, l: Look) {
     }
     k.j("jaw", "head", 0, -0.05, 0.08);
     k.put("jaw", "ball", dim(l.c, 0.75), [0.14 * Math.sqrt(b), 0.07, 0.32 * sn], [0, -0.01, 0.13 * sn]);
-    teeth(k, "jaw", 4, 0.05, 0, 0.22 * sn, 0.05, true);
+    if (!armadillo) teeth(k, "jaw", 4, 0.05, 0, 0.22 * sn, 0.05, true);
   }
   for(const side of [-1,1]){
     const x=side*Math.sqrt(b);
@@ -784,11 +785,11 @@ function fera(k: Kit, l: Look) {
     }
   }
   eyes(k, "head", l.g, .089*Math.sqrt(b), .082, .166, .049);
-  if (l.moss) {
-    // Orelha redonda de urso, no lugar da pontuda.
+  if (l.moss || feline) {
+    // Orelha arredondada do urso e da onça.
     for (const s of [1, -1]) {
-      k.put("head", "ball", l.c, [0.14, 0.14, 0.07], [0.14 * s, 0.17, -0.01]);
-      k.put("head", "ball", dim(l.c, 0.6), [0.08, 0.08, 0.05], [0.14 * s, 0.17, 0.02]);
+      k.put("head", "ball", feline ? l.b : l.c, [0.14, 0.14, 0.07], [0.14 * s, 0.17, -0.01]);
+      k.put("head", "ball", feline ? 0xf2bc76 : dim(l.c, 0.6), [0.08, 0.08, 0.05], [0.14 * s, 0.17, 0.02]);
     }
   } else if (l.tusks) {
     for (const s of [1, -1]) k.put("head", "cone", dim(l.c, 0.8), [0.12, 0.17, 0.05], [0.16 * s, 0.13, -0.02], [0.5, 0, -s * 1.15]);
@@ -805,11 +806,11 @@ function fera(k: Kit, l: Look) {
       const y=(.17-.071*tier+.021*Math.cos(n*27))*b;
       const x=side*b*(.211+.015*tier-.038*t-.035*Math.sin(Math.PI*t));
       const h=(.047+.013*Math.sin(n*5.41))*b;
-      const tint=mix(l.c,tier===0?l.b:belly,.18+.24*(n%3)/3);
+      const tint=feline && (n + tier) % 3 === 1 ? l.b : mix(l.c,tier===0?l.b:belly,.18+.24*(n%3)/3);
       k.sweep("body",tint,[[x*.67,y,z,.032*b,.051*b],[x*.92,y-.022,z-.047,.023*b,h],
         [x*1.04,y-.054,z-.089,.011*b,h*.66],[x*1.06,y-.081,z-.149,.001,.001]],0,5);
     }
-    if(!l.moss&&!l.tusks){
+    if(!l.moss&&!l.tusks&&!feline){
       const h=l.sun?.083:.161;
       k.sweep("head",mix(belly,l.b,.64),[[.102*side,.119,.011,.043,.022],[.113*side,.142+.38*h,.011,.033,.012],[.137*side,.15+h,-.021,.002]],0,7);
     }
@@ -853,7 +854,14 @@ function fera(k: Kit, l: Look) {
   if (l.wings) for (const s of [1, -1] as const) wing(k, "body", 0, s, [0.16, 0.24, 0.2], 1.9, 0.55, l, "pena");
   const tl = l.tail ?? 0.8;
   const end = tail(k, "body", low ? 5 : 3, [0, 0.08, -0.6], 0.19 * tl + 0.03, low ? 0.13 : 0.06 + (l.mane && !l.sun ? 0.02 * l.mane : 0), l.c, l.b);
-  if(k.close && !low && !l.tusks && !l.moss) {
+  if (feline || armadillo) {
+    const len = 0.19 * tl + 0.03;
+    for (let i = 0; i < (low ? 5 : 3); i++) {
+      const r = (low ? 0.13 : 0.06) * (1 - i * 0.7 / (low ? 5 : 3));
+      k.put("tail" + i, "cyl", l.b, [r * 2.03, 0.045, r * 2.03], [0, 0, -len * 0.4], [Math.PI / 2, 0, 0]);
+    }
+    k.put(end, "ball", l.b, [0.062, 0.062, 0.1], [0, 0, -len]);
+  } else if(k.close && !low && !l.tusks && !l.moss) {
     const len=.19*tl+.03;
     for(let j=0;j<3;j++) {
       const r=.064+.017*Math.sin(j*1.4);
@@ -1000,7 +1008,14 @@ function bruto(k: Kit, l: Look) {
     k.put("head", "box", l.b, [0.3, 0.07, 0.1], [0, 0.18, 0.12]);
     if (l.crown) for (let i = 0; i < 7; i++) k.put("head", "cone", l.b, [0.06, 0.18, 0.06], [Math.sin((i / 7) * 6.28) * 0.14, 0.24, Math.cos((i / 7) * 6.28) * 0.14]);
   }
-  eyes(k, "head", l.g, 0.075, 0.11, 0.17, 0.05);
+  if (k.species === "quebraFalha") {
+    // Laje inteira sobre as órbitas. O som chega pelas duas forquilhas.
+    k.put("head", "rock2", l.b, [0.4, 0.16, 0.21], [0, 0.12, 0.12]);
+    for (const side of [-1, 1]) for (const offset of [0, 0.082]) {
+      const x = side * (0.13 + offset);
+      k.sweep("head", l.c, [[0.12 * side, 0.1, 0, 0.05], [x, 0.25, 0, 0.035], [x + side * 0.05, 0.39, -0.04, 0.025]], 2, 5);
+    }
+  } else eyes(k, "head", l.g, 0.075, 0.11, 0.17, 0.05);
   for (const [s, x] of [["L", 0.5], ["R", -0.5]] as const) {
     k.j(`arm${s}`, "chest", x, 0.52, 0.02, [0, 0, x > 0 ? 0.2 : -0.2]);
     k.put(`arm${s}`, shape, l.c, [0.36, 0.36, 0.36]);
@@ -1433,7 +1448,7 @@ function inseto(k: Kit, l: Look) {
   for (let i = 0; i < 4; i++) k.put("abd", "ball", i % 2 ? l.c : l.b, [0.36 - i * 0.05, 0.34 - i * 0.05, 0.3], [0, 0, -0.1 - i * 0.16]);
   k.j("head", "body", 0, 0.04, 0.2);
   k.put("head", "ball", l.c, [0.26, 0.24, 0.24], [0, 0, 0.05]);
-  k.put("head", "cone", 0x1c1210, [0.05, 0.6, 0.05], [0, -0.04, 0.12], [1.9, 0, 0]);
+  if (k.species !== "vespaVidro") k.put("head", "cone", 0x1c1210, [0.05, 0.6, 0.05], [0, -0.04, 0.12], [1.9, 0, 0]);
   for (const s of [1, -1]) {
     k.shine("head", "ball", l.g, [0.15, 0.17, 0.14], [0.1 * s, 0.05, 0.08]);
     k.put("head", "cone", l.c, [0.02, 0.24, 0.02], [0.05 * s, 0.1, 0.06], [0.6, 0, -s * 0.5]);
@@ -1918,6 +1933,88 @@ const BODIES: Record<Body, (k: Kit, l: Look) => void> = {
   fera, cervo, gente, bruto, gosma, arvore, aranha, sapo, cobra, alma, inseto, planta, ave, genio, nucleo, olho, dragao, hidra, abismo, tita, fungo, veio, lacraia,
 };
 
+/** As peças acompanham os ossos nas duas resoluções, sem criar malhas por detalhe. */
+function sculptSpecies(k: Kit, l: Look) {
+  BODIES[l.a](k, l);
+  switch (k.species) {
+    case "oncaLiquen":
+      for (const side of [-1, 1]) {
+        // Focinho curto, bochechas claras e líquen nas omoplatas.
+        k.put("head", "ball", 0xffe5b7, [0.124, 0.102, 0.125], [0.053 * side, 0.005, 0.208]);
+        for (let j = 0; j < 5; j++) {
+          const z = 0.47 - j * 0.11;
+          k.sweep("body", j % 2 ? 0x587339 : 0x7d8f49, [[0.02 * side, 0.28, z, 0.03], [0.13 * side, 0.32, z - 0.04, 0.068, 0.04], [0.23 * side, 0.23, z - 0.14, 0.002]], 2, 6);
+        }
+        k.sweep("head", l.b, [[0.066 * side, 0.07, 0.18, 0.013], [0.088 * side, 0.028, 0.19, 0.019], [0.083 * side, -0.028, 0.22, 0.004]], 0, 6);
+        for (let j = 0; j < 2; j++) k.horn("head", 0xfff2d4, [0.046 * side, -0.024, 0.225], [Math.PI, 0, side * 0.14], 0.12 - j * 0.04, 0.5 + j * 0.28, 0.019, 4);
+      }
+      break;
+    case "bocaCipo":
+      // Pétalas em torno da mandíbula e cipós que se fecham com os braços.
+      for (let i = 0; i < 10; i++) {
+        const a = Math.PI * i / 5, x = Math.cos(a), y = Math.sin(a);
+        k.sweep("head", i % 2 ? 0xd65538 : 0xe8913b, [
+          [x * 0.15, 0.04 + y * 0.09, 0, 0.035], [x * 0.42, 0.04 + y * 0.33, -0.03, 0.142, 0.045],
+          [x * 0.56, 0.04 + y * 0.46, -0.12, 0.103, 0.03], [x * 0.62, 0.04 + y * 0.5, -0.24, 0.002],
+        ], 2, 7);
+      }
+      for (const arm of ["foreL", "foreR"]) {
+        k.sweep(arm, 0x6d9f41, Array.from({ length: 13 }, (_, i): Ring =>
+          [0.082 * Math.sin(i * 0.8), -i * 0.048, 0.082 * Math.cos(i * 0.8), 0.028 - i * 0.001]), 0, 6);
+        k.shine(arm, "ball", l.g, [0.078, 0.14, 0.078], [0, -0.62, 0]);
+      }
+      k.height = 1.82;
+      break;
+    case "tatuLaje":
+      // Placas de ardósia sobrepostas, mais largas no centro do casco.
+      for (let i = -3; i <= 3; i++) {
+        const r = 0.395 - 0.012 * i * i;
+        k.sweep("body", i % 2 ? 0x505b6d : 0x64788a, Array.from({ length: 11 }, (_, j): Ring => {
+          const a = Math.PI * (j / 10 - 0.5) * 1.15;
+          return [Math.sin(a) * r, 0.027 + Math.cos(a) * r, i * 0.15, 0.105, 0.063];
+        }), 2, 6);
+      }
+      for (const side of [-1, 1]) {
+        k.put("head", "ball", l.b, [0.085, 0.24, 0.084], [side * 0.09, 0.18, -0.026], [-0.53, 0, -0.3 * side]);
+        for (let i = -1; i < 2; i++) k.put(side > 0 ? "shinFL" : "shinFR", "cone", 0xe9caa6, [0.052, 0.16, 0.048], [i * 0.056, -0.187, 0.09], [1.75, 0, 0]);
+      }
+      break;
+    case "quebraFalha":
+      for (const arm of ["handL", "handR"]) {
+        k.put(arm, "cyl", l.b, [0.42, 0.53, 0.42], [0, -0.09, 0.03], [Math.PI / 2, 0, 0]);
+        for (const sign of [-1, 1]) {
+          k.put(arm, "rock2", l.c, [0.49, 0.49, 0.28], [0, -0.09, 0.28 * sign]);
+          k.shine(arm, "ring", l.g, [0.415, 0.415, 0.31], [0, -0.09, 0.123 * sign]);
+        }
+      }
+      k.height = 1.99;
+      break;
+    case "vespaVidro":
+      k.sweep("abd", l.b, [[0, 0, -0.55, 0.092], [0, -0.033, -0.72, 0.048], [0, -0.19, -0.94, 0.001]], 0, 5);
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 2; i++) {
+          const wing = "wing" + i + (side > 0 ? "L" : "R");
+          const length = 1.04 - i * 0.23;
+          for (let j = 0; j < 3; j++) {
+            k.put(wing, "gem", j % 2 ? 0x81abf4 : l.b, [length - 0.078 * j, 0.054, 0.147], [side * 0.5 * length, 0, -0.109 * j], [0, side * 0.12 * j, 0]);
+          }
+          k.shine(wing, "gem", l.g, [length, 0.02, 0.021], [side * 0.5 * length, 0.021, 0.032]);
+        }
+      }
+      break;
+    case "espelhoVivo":
+      k.put("body", "ring", 0xffcc9e, [0.85, 0.85, 0.95], [0, 0.03, 0], [0.15, 0, 0]);
+      k.shine("body", "ring", l.g, [0.73, 0.73, 0.47], [0, 0.03, 0], [0.15, 0, 0]);
+      for (let i = 0; i < 6; i++) {
+        const flip = i % 2 ? 1 : -1;
+        k.put("orb" + i, "gem", 0x82bddd, [0.26, 0.45, 0.077], [0, 0.19 * flip, 0], [0, 0, 0.42 * flip]);
+        k.shine("orb" + i, "gem", l.g, [0.089, 0.17, 0.047], [-0.074, 0.34 * flip, 0.012]);
+      }
+      k.height = 1.47;
+      break;
+  }
+}
+
 /* ---------- montagem ---------- */
 
 type Cut = {
@@ -1964,7 +2061,7 @@ function cutOf(kind: string, look: Look): Cut {
   // A Celestial consome o mesmo esquema de articulações das outras
   // criaturas. A anatomia e as asas vêm apenas da malha 42.
   const k = new Kit(false, kind === "celestial", kind);
-  BODIES[look.a](k, look);
+  sculptSpecies(k, look);
   const cut: Cut = {
     plan: k.plan.map((p) => ({ name: p.name, parent: p.parent, pos: p.pos, rot: p.rot, tags: p.tags })),
     solid: weld(k.plan.flatMap((p, i) => tie(p.solid, i))),
@@ -1991,7 +2088,7 @@ export function bake(kind: string, look: Look): boolean {
   }
   if (cut.rough || kind === "celestial") return false;
   const k = new Kit(true, false, kind);
-  BODIES[look.a](k, look);
+  sculptSpecies(k, look);
   for (const g of [...k.plan.flatMap((p) => p.glow), ...k.crests.flat()]) g.dispose();
   cut.rough = weld(k.plan.flatMap((p, i) => tie(p.solid, i))) ?? cut.solid;
   return true;

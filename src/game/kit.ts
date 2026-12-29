@@ -146,6 +146,8 @@ export function weaponLife(w: Weapon) {
 const biomeGift: Record<import("./content").BiomeId, ItemId> = {
   floresta: "b:folhas", pantano: "b:musgo", deserto: "b:vidro", gelo: "b:cristal",
   trevas: "b:cogumelo", sagrado: "b:ametista", vulcao: "carvao",
+  mata: "b:serrapilheira_densa", pedral: "b:ardosia_azul", prisma: "b:cristal_prismatico",
+  savana: "b:ocre", brejoazul: "b:turfa_azul", salinas: "b:sal_gema", outono: "b:ambar",
 };
 
 export function rollTreasure(

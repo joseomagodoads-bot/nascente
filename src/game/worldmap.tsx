@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { LocateFixed, Minus, Plus, X } from "lucide-react";
+import { FRONTIERS } from "@/game/content";
 import { RANK_COLOR } from "@/game/bestiary";
 import { SITE_COLOR, type NascenteEngine } from "@/game/engine";
 import { GATES } from "@/game/crossroads";
@@ -41,6 +42,13 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
   const view = useRef<{ x: number; z: number; side: number } | null>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const redraw = useRef(() => {});
+  const frontiers = useMemo(() => engine.frontierStops().map(({ id, name, x, z, r }) => {
+    const biome = FRONTIERS[id];
+    return {
+      name: biome.name, line: biome.rarity + " · " + name, color: biome.color, x, z,
+      tx: x + 0.5, tz: z + r + 3.5, yaw: 0, weight: biome.weight,
+    };
+  }).sort((a, b) => b.weight - a.weight), [engine]);
   const bosses = useMemo(
     () =>
       engine.lairs().map(({ x, z, r, boss, wins, awake }) => ({
@@ -95,7 +103,8 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
         ctx.fillStyle = "#14100c";
         ctx.fill();
       }
-      for (const s of STOPS) {
+      for (const s of [...STOPS, ...frontiers]) {
+        if (X(s.x) < -16 || X(s.x) > SIZE+16 || Z(s.z) < -16 || Z(s.z) > SIZE+16) continue;
         ctx.save();
         ctx.translate(X(s.x), Z(s.z));
         ctx.rotate(Math.PI / 4);
@@ -104,6 +113,8 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
         ctx.fillStyle = s.color;
         ctx.fillRect(-9, -9, 18, 18);
         ctx.restore();
+        if (at.side > 2400 && STOPS.includes(s)) continue;
+        if (at.side > 5200) continue;
         ctx.strokeStyle = "rgba(12,9,6,0.85)";
         ctx.lineWidth = 6;
         const half = ctx.measureText(s.name).width / 2 + 8;
@@ -158,7 +169,7 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
       window.clearInterval(id);
       engine.closeAtlas();
     };
-  }, [engine, bosses]);
+  }, [engine, bosses, frontiers]);
 
   const zoom = (f: number) => {
     const v = view.current;
@@ -228,6 +239,12 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
           {STOPS.map((s) => (
             <Row key={s.name} stop={s} onGo={go(s)} />
           ))}
+          {frontiers.length > 0 && (
+            <>
+              <h3 className="mt-2 text-sm font-semibold text-fg">Além do continente</h3>
+              {frontiers.map(s => <Row key={s.name} stop={s} onGo={go(s)} />)}
+            </>
+          )}
           <h3 className="mt-2 text-sm font-semibold text-fg">Bosses</h3>
           {bosses.map((s) => (
             <Row key={s.name} stop={s} onGo={go(s)} />

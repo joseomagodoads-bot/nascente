@@ -1,5 +1,5 @@
 import type { OreId } from "@/game/ores";
-import type { BiomeId } from "@/game/content";
+import type { BiomeId, CoreBiomeId } from "@/game/content";
 import type { Look } from "@/game/monster-kit";
 import type { Anim } from "@/game/monster-pose";
 import { hunts, regions, MONSTERS as HUNT_DEFS } from "@/game/hunts/rules";
@@ -123,13 +123,15 @@ export type MonsterDef = {
   skills: Move[];
   /** Não enxerga: caça só pelo barulho. */
   blind?: boolean;
+  /** Material que uma cria selvagem pode deixar na superfície. */
+  ore?: OreId;
 };
 
 type Stat = [hp: number, dmg: number, speed: number, range: number, aggro: number, xp: number, scale: number];
 
 const list: MonsterDef[] = [];
 
-function sp(biome: BiomeId, kind: string, name: string, line: string, el: Element, s: Stat, look: Look, hits: Anim[], skills: Move[], more?: { fly?: number; shoots?: boolean; blind?: boolean }) {
+function sp(biome: BiomeId, kind: string, name: string, line: string, el: Element, s: Stat, look: Look, hits: Anim[], skills: Move[], more?: Pick<MonsterDef, "fly" | "shoots" | "blind" | "ore">) {
   const [hp, dmg, speed, range, aggro, xp, scale] = s;
   list.push({ biome, kind, name, line, el, hp, dmg, speed, range, aggro, xp, scale, look, hits, skills, ...more });
 }
@@ -368,6 +370,28 @@ for (const biome of regions) {
       {a:"gente", c:d.color, b:d.accent, g:d.accent}, ["corteD"], []);
   }
 }
+// As seis espécies entram depois das caçadas para preservar os índices de ameaça.
+sp("mata", "oncaLiquen", "Onça de Líquen", "O dorso manchado se confunde com o musgo. Desvie para o lado quando ela saltar.", "sangue", [66, 10, 4.9, 1.8, 12, 23, 1.06],
+  { a: "fera", c: 0xb88a47, b: 0x342720, g: 0xeeff74, snout: 0.54, bulk: 1.18, tail: 1.45 }, ["garra", "bote"],
+  [leap("Salto da Copa", 1.65, 1.35), flurry("Garras em Cruz"), charge("Rasga-Mato", 7), rage("Esturro da Mata")], { ore: "cobre" });
+sp("mata", "bocaCipo", "Boca-de-Cipó", "A flor fica imóvel até a presa chegar perto. Saia do círculo antes que as raízes fechem.", "veneno", [83, 10, 1.8, 2.1, 12, 29, 1.05],
+  { a: "planta", c: 0x34613b, b: 0x771841, g: 0xffbe4a }, ["bote", "abraco"],
+  [snare("Nó de Raiz"), pool("Seiva Amarga"), breath("Nuvem de Pólen"), mend("Segunda Florada", 0.2)], { ore: "verdita" });
+
+sp("pedral", "tatuLaje", "Tatu de Laje", "O casco some debaixo da pedra. Continue andando até ele voltar à superfície.", "terra", [89, 11, 3.5, 1.7, 12, 27, 1.1],
+  { a: "fera", c: 0x84715c, b: 0x45424b, g: 0xffc472, low: true, bulk: 1.4, snout: 1.12, tail: 0.65 }, ["bote", "cauda"],
+  [burrow("Túnel Raso", 1.85, 1.4), ward("Casco de Ardósia"), spin("Rolamento", 2), wave("Pedra Solta")], { ore: "ferro" });
+sp("pedral", "quebraFalha", "Quebra-Falha", "Os punhos de basalto sentem os passos no chão. A fratura corre em linha reta.", "terra", [158, 15, 2.25, 2.4, 13, 44, 1.22],
+  { a: "bruto", c: 0x585869, b: 0xa47955, g: 0xffb560, rock: true }, ["pancada", "esmaga"],
+  [erupt("Racha-Laje", 9), slam("Punhos de Basalto", 3.1), wave("Abalo", 7), rain("Deslizamento", 6)], { blind: true, ore: "prata" });
+
+sp("prisma", "vespaVidro", "Vespa de Vidro", "Dobra as quatro asas antes do rasante. Espere o mergulho para atacar.", "raio", [64, 12, 5.1, 1.7, 13, 32, 0.98],
+  { a: "inseto", c: 0x344573, b: 0x84d8e0, g: 0xffdd87 }, ["ferrao", "bote"],
+  [dive("Ferrão de Vidro", 1.6, 1.3), volley("Três Agulhas"), gale("Vibração"), nova("Asas Partidas", 12)], { fly: 0.7, ore: "prata" });
+sp("prisma", "espelhoVivo", "Espelho Errante", "Dispara luz entre as facetas e recua quando você se aproxima. Use os cristais como abrigo.", "luz", [112, 14, 3, 9, 15, 46, 1.12],
+  { a: "nucleo", c: 0x433174, b: 0xb480ff, g: 0x87fcff }, ["tiro", "feixe"],
+  [beam("Refração", 11, 0.7), seek("Reflexos Gêmeos"), ward("Face Polida"), nova("Círculo de Cacos", 16)], { fly: 0.9, shoots: true, ore: "mitril" });
+
 export const MONSTERS: Record<string, MonsterDef> = Object.fromEntries(list.map((m) => [m.kind, m]));
 export const MONSTER_KINDS: string[] = list.map((m) => m.kind);
 
@@ -428,6 +452,34 @@ export const SPAWNS: Record<BiomeId, SpawnRow[]> = {
     row("slimeMagma", 17, "B", "S"), row("diabrete", 16, "B", "S"), row("caoBrasa", 15, "B", "SS"), row("salamandra", 14, "B", "SS"),
     row("fenix", 11, "A", "SSS"), row("forjado", 11, "A", "SSS"), row("golemMagma", 8, "S", "SSS"), row("dragao", 8, "S", "SSS+"),
   ],
+  mata: [
+    row("oncaLiquen", 25, "D", "S"), row("bocaCipo", 13, "C", "SS"), row("javali", 18, "F", "A"),
+    row("aranha", 18, "D", "S"), row("duende", 15, "F", "A"), row("urso", 11, "C", "S"),
+  ],
+  pedral: [
+    row("tatuLaje", 27, "D", "S"), row("quebraFalha", 12, "B", "SS"), row("abutre", 21, "D", "A"),
+    row("esqueleto", 16, "D", "A"), row("saqueador", 14, "D", "S"), row("harpia", 10, "C", "S"),
+  ],
+  prisma: [
+    row("vespaVidro", 27, "C", "S"), row("espelhoVivo", 15, "B", "SS"), row("slimeCristal", 22, "F", "A"),
+    row("luzErrante", 20, "C", "S"), row("armadura", 16, "B", "SS"),
+  ],
+  savana: [
+    row("javali", 25, "F", "A"), row("lobo", 24, "F", "A"), row("bandido", 18, "F", "A"),
+    row("abutre", 17, "D", "A"), row("leao", 10, "B", "SS"), row("escaravelho", 6, "D", "A"),
+  ],
+  brejoazul: [
+    row("sapo", 24, "D", "A"), row("mosquito", 22, "F", "A"), row("serpente", 20, "D", "S"),
+    row("slimeLodo", 14, "F", "A"), row("zumbi", 12, "F", "A"), row("bruxa", 8, "B", "SS"),
+  ],
+  salinas: [
+    row("escaravelho", 26, "D", "A"), row("saqueador", 24, "D", "S"), row("abutre", 19, "D", "A"),
+    row("escorpiao", 17, "D", "S"), row("esqueleto", 14, "D", "A"),
+  ],
+  outono: [
+    row("duende", 26, "F", "A"), row("lobo", 22, "F", "A"), row("javali", 18, "F", "A"),
+    row("urso", 15, "C", "S"), row("aranha", 11, "D", "S"), row("luzErrante", 8, "C", "S"),
+  ],
 };
 
 /**
@@ -456,6 +508,7 @@ export function rollLevel(heroLevel: number, rng: () => number = Math.random): n
  * ========================================================= */
 
 export type BossDef = MonsterDef & {
+  biome: CoreBiomeId;
   title: string;
   /** Frases: ao acordar, ao mudar de fase, ao cair. */
   says: [string, string, string];
@@ -478,7 +531,7 @@ const mv = (
 const cone = (r: number, arc: number, m: number, tell = false): Fx => ({ k: "cone", r, arc, m, tell });
 const disc = (r: number, m: number, at: "corpo" | "alvo" | "frente", ahead?: number): Fx => ({ k: "disc", r, m, at, ahead });
 
-export const BOSSES: Record<BiomeId, BossDef> = {
+export const BOSSES: Record<CoreBiomeId, BossDef> = {
   floresta: {
     kind: "bossFloresta", biome: "floresta", name: "Carvorn", title: "o Cervo de Raiz", rank: "S", heroLevel: 5, form: "A Mata Acorda",
     line: "Onde ele pisa, nasce árvore. Onde ele corre, não nasce mais nada.",
@@ -684,13 +737,13 @@ const ECO: MonsterDef = {
 /* ---------- Espólio ----------
  * Minério que a cria de caverna carrega, por camada, e o que cada boss deixa. */
 const CAVE_LOOT: Record<1 | 2 | 3, OreId[]> = { 1: ["carvao", "cobre", "ferro"], 2: ["ferro", "prata", "ouro"], 3: ["ouro", "mitril", "adamante"] };
-const BOSS_LOOT: Record<BiomeId, OreId> = { floresta: "ferro", pantano: "prata", deserto: "ouro", gelo: "gelaria", trevas: "umbrita", sagrado: "solarita", vulcao: "draconita" };
+const BOSS_LOOT: Record<CoreBiomeId, OreId> = { floresta: "ferro", pantano: "prata", deserto: "ouro", gelo: "gelaria", trevas: "umbrita", sagrado: "solarita", vulcao: "draconita" };
 
 /** `deep` é a camada da caverna, 0 na superfície. Classe alta carrega mais. */
 export function lootOf(def: MonsterDef, rank: Rank, deep: 0 | 1 | 2 | 3, boss: BossDef | null, rng: () => number = Math.random): { ore: OreId; n: number }[] {
   if (boss) return boss.secret ? [{ ore: BOSS_LOOT[boss.biome], n: 12 }, { ore: "adamante", n: 6 }] : [{ ore: BOSS_LOOT[boss.biome], n: 6 }];
-  if (!deep) return [];
   const r = rankIndex(rank);
+  if (!deep) return def.ore && rng() < 0.25 + 0.04 * r ? [{ ore: def.ore, n: r >= 5 ? 2 : 1 }] : [];
   // O Veio Faminto e os de minério sempre têm algo na barriga.
   const sure = def.look.a === "veio" || def.kind === "golemMinerio" || def.kind === "vermeMitril";
   if (!sure && rng() > 0.25 + r * 0.05) return [];

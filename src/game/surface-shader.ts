@@ -16,12 +16,12 @@ export const SURFACE_UV = /* glsl */ `
   bool masonry = ${is(T.brick, T.darkBrick, T.stoneBrick, T.sandBrick, T.mossBrick, T.slateBrick, T.marbleBrick)};
   bool sod = ${is(T.grass, T.moss)};
   bool bank = ${is(T.grassSide, T.holySide)};
-  bool soil = bank || ${is(T.dirt, T.mud, T.podzol, T.peat, T.loam, T.gravel, T.riverClay, T.redDirt, T.gloom, T.soil)};
-  bool dune = ${is(T.sand, T.whiteSand, T.redSand, T.blackSand, T.snow, T.hail, T.ice, T.ash)};
+  bool soil = bank || ${is(T.dirt, T.mud, T.podzol, T.peat, T.loam, T.gravel, T.riverClay, T.redDirt, T.gloom, T.soil, T.mulch, T.bluePeat, T.ochre)};
+  bool dune = ${is(T.sand, T.whiteSand, T.redSand, T.blackSand, T.snow, T.hail, T.ice, T.ash, T.salt)};
   bool bark = ${is(T.bark,T.pineBark,T.barkPale,T.darkBark,T.holyBark,T.abyssBark,T.mangrove)};
   bool timber = bark || ${is(T.boards, T.plank, T.timber, T.panel)};
   bool steel = ${is(T.metal, T.royalMetal, T.gilt, T.gold)};
-  bool natural = soil || sod || dune || ${is(T.stone,T.basalt,T.gloomRock,T.granite,T.andesite,T.gneiss,T.diorite,T.lime,T.schist,T.slate,T.sandstone,T.pumice,T.quartzite,T.snowSide)};
+  bool natural = soil || sod || dune || ${is(T.stone,T.basalt,T.gloomRock,T.granite,T.andesite,T.gneiss,T.diorite,T.lime,T.schist,T.slate,T.sandstone,T.pumice,T.quartzite,T.snowSide,T.blueSlate)};
   bool special = ${is(T.leaf,T.needle,T.glass,T.window,T.darkWindow,T.stained,T.rose,T.water,T.lava,T.lamp,T.crystal,T.rune,T.seeds,T.plain)};
   float fieldId = sod ? ${FIELD.turf}.0 : soil ? ${FIELD.earth}.0 : timber ? ${FIELD.grain}.0 :
     paving ? ${FIELD.road}.0 : masonry ? ${FIELD.wall}.0 : dune ? ${FIELD.sand}.0 : ${FIELD.rock}.0;

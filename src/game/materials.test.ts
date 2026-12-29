@@ -8,7 +8,7 @@ registerHooks({
   },
 });
 const { M, DEFS, ORE_BLOCK, ORE_LAYERS, PLACED, TEX_COUNT, TEX } = await import("./blocks.ts");
-const { BLOCKS, blockIndex } = await import("./content.ts");
+const { BLOCKS, FRONTIERS, FRONTIER_IDS, blockIndex } = await import("./content.ts");
 const { ORE_IDS, ORES } = await import("./ores.ts");
 const { ITEMS, RECIPES, TOOL_METALS, TOOL_LIFE, TOOL_KINDS, emptyGear, readGear, makeBatch, give, countOf } = await import("./gear.ts");
 const { digPlan, sameDig } = await import("./mining.ts");
@@ -60,6 +60,37 @@ test("a pá não atravessa rocha, metal ou madeira, mesmo com outras ferramentas
   assert.equal(digPlan(g, M.ABYSSLOG).seconds, Infinity);
   assert.ok(Number.isFinite(digPlan(g, M.HOLYLOG).seconds));
   assert.equal(digPlan(g, M.COBALT).seconds, Infinity);
+});
+
+test("os sete materiais da fronteira usam ferramentas próprias e voltam inteiros à mochila", () => {
+  const g = emptyGear();
+  const layers = new Set<number>();
+  for (const id of FRONTIER_IDS) {
+    const { block, name } = FRONTIERS[id];
+    const slot = blockIndex(block);
+    const material = PLACED[slot];
+    const def = DEFS[material];
+    assert.ok(slot > blockIndex("bloco_niquel"), name);
+    assert.equal(def.kind, "ground");
+    assert.equal(def.drop, slot);
+    assert.equal(def.light, undefined);
+    layers.add(def.top);
+    const tool = ["mata", "savana", "brejoazul"].includes(id) ? "pa" : "picareta";
+    g.tools = { pa: 2, picareta: 2, machado: 2 };
+    g.selectedTool = tool;
+    assert.ok(Number.isFinite(digPlan(g, material).seconds), name);
+    if (def.need) {
+      g.tools[tool] = def.need - 1;
+      assert.equal(digPlan(g, material).seconds, Infinity, name);
+    }
+    g.selectedTool = tool === "pa" ? "picareta" : "pa";
+    assert.equal(digPlan(g, material).seconds, Infinity, name);
+    assert.ok(Number.isFinite(digPlan(g, material, slot).seconds), name);
+    const pack = { gear: emptyGear(), bag: BLOCKS.map(() => 0) };
+    give(pack, `b:${block}`, 1);
+    assert.equal(pack.bag[slot], 1);
+  }
+  assert.equal(layers.size, 7);
 });
 
 test("cada veio pede o nível anunciado e a cadeia de ferramentas não exige o próprio metal antecipadamente", () => {

@@ -35,8 +35,8 @@ try {
   const path = join(temp, "bestiario.mjs");
   await writeFile(path, output.find((c) => c.type === "chunk" && c.isEntry).code);
   const { createMobPreview, mobList, MONSTERS } = await import(pathToFileURL(path));
-  assert.equal(mobList.length, 68);
-  assert.equal(new Set(mobList.map((m) => m.kind)).size, 68);
+  assert.equal(mobList.length, 74);
+  assert.equal(new Set(mobList.map((m) => m.kind)).size, mobList.length);
   assert.throws(() => createMobPreview("celestial"));
   assert.throws(() => createMobPreview("not-a-mob"));
   assert.throws(() => createMobPreview("besouro"));

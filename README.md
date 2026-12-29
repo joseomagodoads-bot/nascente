@@ -16,6 +16,10 @@ Android, iPhone and desktop share one campaign. Check the version on the title s
 
 Progress stays in the current browser and site or the local installation. Running the same version on a second device does not transfer worlds.
 
+## Beyond the continent
+
+In a **new world**, open the map and choose a destination under **Além do continente**. Each takes you to a landmark entrance. The first ring contains all seven new biomes in seed-dependent directions. Further out, dense forests, stone landscapes and savannas are common. Blue mangroves and amber groves are less frequent. Pink salt flats and crystal valleys are rare. Each region has a harvestable building material and three architectural designs. The forest, stone and crystal habitats each introduce two wild species. The existing boss arenas and previously saved worlds keep their original locations.
+
 ## Sky islands
 
 In **new worlds**, follow the sky rays north from the campfire. The arch is 35 blocks away. Wing markers on the map show the Arch of Wind (Y 105), Hanging Garden (Y 120) and Aurora Lighthouse (Y 129). Zoom in to read the landing heights. Bring blocks to build a way up and a bridge back. Mining and building changes persist. Older worlds keep their original terrain to preserve existing builds.

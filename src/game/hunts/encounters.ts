@@ -1,7 +1,7 @@
 import { strikeTime } from "../boss-model";
 import * as THREE from "three";
 import type { Mob, Stage as Arena } from "../horde";
-import type { BiomeId } from "../content";
+import type { CoreBiomeId } from "../content";
 import type { HordeFx } from "../horde-fx";
 import { cellKey } from "../world.ts";
 import { rankIndex } from "../bestiary.ts";
@@ -64,7 +64,7 @@ export class Encounters {
   private pillars = new Map<string, THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>>();
   private on: Arena;
   private mobs: Mob[];
-  active: { region: BiomeId; mode: Mode; enemy: Mob; center: Position; radius: number } | null =
+  active: { region: CoreBiomeId; mode: Mode; enemy: Mob; center: Position; radius: number } | null =
     null;
   private fx?: HordeFx;
   constructor(on: Arena, mobs: Mob[], fx?: HordeFx) {

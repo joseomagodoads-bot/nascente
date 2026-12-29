@@ -1,4 +1,4 @@
-import type { BiomeId } from "./content";
+import type { CoreBiomeId } from "./content";
 import type { Motif, OrbKind } from "./domains";
 import type { GiantKind } from "./giants";
 import type { Mob, Zone } from "./horde";
@@ -400,7 +400,7 @@ export class BossShow {
   }
 
   /** Caçadas: as mesmas cenas, tiradas das etapas do golpe. */
-  hunt(m: Hunter, region: BiomeId, t: number) {
+  hunt(m: Hunter, region: CoreBiomeId, t: number) {
     void region;
     void t;
     const a = m.action;

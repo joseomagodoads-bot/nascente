@@ -9,6 +9,7 @@ registerHooks({
 });
 const { World, WORLD_VERSION, SPAWN_X, SPAWN_Z } = await import("./world.ts");
 const { LANDMARKS, SITES, CARVE } = await import("./structures.ts");
+const { isFrontier } = await import("./content.ts");
 const { work } = await import("./forge.ts");
 const names = new Set(Object.values(LANDMARKS).map((m) => m.name));
 
@@ -28,7 +29,9 @@ test("marcos novos complementam as construções originais sem tocar a fogueira 
     assert.deepEqual(copy?.plan().v, m.plan().v);
   }
   for (const m of added) {
-    assert.equal(world.guard(m.x, m.z), LANDMARKS[world.biomeId(m.x, m.z)].name);
+    const id = world.biomeId(m.x, m.z);
+    assert.ok(!isFrontier(id));
+    assert.equal(world.guard(m.x, m.z), LANDMARKS[id].name);
     assert.equal(world.mouths(m.x, m.z, m.r + 24).length, 0);
     const p = m.plan();
     assert.ok(p.v.some((n) => n > 0 && n !== CARVE));

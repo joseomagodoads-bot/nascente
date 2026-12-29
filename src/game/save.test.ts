@@ -184,19 +184,23 @@ test("o jogo comum ganha ilhas sem receber a alma ou os poderes de desenvolvedor
   assert.throws(()=>loadDeveloperWorld(11),/indisponível/);
   const save=start();
   assert.equal(save.skyIslands,true);
+  assert.equal(save.frontiers,true);
   assert.ok(writeSave(save));
   const raw=JSON.parse(data.get(SAVE_KEY)!);
   raw.soul.developer=true;
   data.set(SAVE_KEY,JSON.stringify(raw));
   const again=loadSave()!;
   assert.equal(again.skyIslands,true);
+  assert.equal(again.frontiers,true);
   assert.equal(again.soul.developer,undefined);
   assert.ok(![...data.keys()].some(k=>k.startsWith("nascente-dev-")));
   // Saves antigos permanecem na geração anterior inclusive ao salvar de novo.
+  delete raw.frontiers;
   delete raw.skyIslands;
   data.set(SAVE_KEY,JSON.stringify(raw));
   const old=loadSave()!;
   assert.equal(old.skyIslands,undefined);
   assert.ok(writeSave(old));
   assert.equal(loadSave()!.skyIslands,undefined);
+  assert.equal(loadSave()!.frontiers,undefined);
 });

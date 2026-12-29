@@ -1,5 +1,6 @@
 import { CAVE_LAYERS, CAVE_SPAWNS, CLASSES, BOSSES, MONSTERS, MONSTER_KINDS, RANKS, RANK_COLOR, SECRET_BOSSES, SPAWNS, STAGES, type SpawnRow } from "@/game/bestiary";
-import { BIOMES, type HudTarget } from "@/game/content";
+import { ORES } from "@/game/ores";
+import { BIOMES, CORE_BIOMES, isFrontier, type HudTarget } from "@/game/content";
 import type { Banner, HudBoss } from "@/game/horde";
 import type { Save } from "@/game/save";
 
@@ -98,6 +99,7 @@ function Species({ row, save }: { row: SpawnRow; save: Save }) {
         </span>
       </p>
       <p className="text-xs leading-snug text-muted">{m.line}</p>
+      {m.ore && <p className="mt-0.5 text-xs text-fg/85">Espécie local · Pode deixar {ORES[m.ore].name.toLocaleLowerCase("pt-BR")}.</p>}
       <p className="mt-0.5 text-xs leading-snug text-fg/75">{m.skills.map((s) => s.name).join(" · ")}</p>
       {m.blind && <p className="mt-0.5 text-xs text-muted">Cego: caça só pelo barulho. Pare e ele perde você.</p>}
       <p className="mt-0.5 text-xs text-accent">Ameaça {threat} · {bloodWord(threat)} · até {RANKS[ceiling]}{next ? ` · ${next===8?"bônus":"teto"} em ${next}` : ""}</p>
@@ -148,15 +150,15 @@ export function Bestiary({ save }: { save: Save }) {
           <p className="text-accent">Mergulhe abaixo de Y 112 para encerrar a perseguição. Vitórias · {save.dragonKills ?? 0}</p>
         </div>
       </details>
-      {BIOMES.map((b) => {
-        const boss = BOSSES[b.id];
-        const won = save.bosses?.[boss.kind]?.n ?? 0;
+      {(save.frontiers ? BIOMES : CORE_BIOMES).map((b) => {
+        const boss = isFrontier(b.id) ? undefined : BOSSES[b.id];
+        const won = boss && save.bosses?.[boss.kind]?.n;
         return (
           <details key={b.id} className="mt-2 rounded-lg border border-line px-3 py-2">
             <summary className="cursor-pointer py-1 text-sm text-fg">
-              {b.name} <span className="text-xs text-muted">· {SPAWNS[b.id].length} monstros e 1 boss</span>
+              {b.name} <span className="text-xs text-muted">· {SPAWNS[b.id].length} monstros{boss && " e 1 boss"}</span>
             </summary>
-            <div className="mt-1 border-t border-line py-2">
+            {boss && <div className="mt-1 border-t border-line py-2">
               <p className="flex justify-between gap-2 text-sm font-semibold text-fg">
                 <span>
                   {boss.name}, {boss.title}
@@ -167,7 +169,7 @@ export function Bestiary({ save }: { save: Save }) {
               </p>
               <p className="text-xs leading-snug text-muted">{boss.line}</p>
               <p className="mt-0.5 text-xs text-accent">{won ? `Vencido ${won}×` : `Recomendado: nível ${boss.heroLevel}`}</p>
-            </div>
+            </div>}
             <ul className="flex flex-col">
               {SPAWNS[b.id].map((row) => (
                 <Species key={row.kind} row={row} save={save} />

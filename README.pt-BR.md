@@ -35,6 +35,24 @@ Android, iPhone e computador usam a mesma campanha. A versão aparece na tela in
 
 O progresso fica neste navegador e endereço ou na instalação local. Abrir a mesma versão em outro aparelho não transfere mundos.
 
+## Além do continente
+
+Crie um **novo mundo**, abra o mapa e vá até **Além do continente**. Cada destino deixa você perto da entrada de uma construção. A semente muda as direções desses lugares. Mundos anteriores continuam com o terreno e as construções que você já conhece.
+
+Os territórios têm centros espaçados em média por 1.176 blocos em cada eixo. As fronteiras acompanham o relevo e variam com a semente. No primeiro anel há uma região de cada tipo. Mais longe, a raridade determina quais se repetem. Cada região tem um monumento, construções comuns e outras menos frequentes.
+
+| Bioma | Frequência | Monumento | Bloco local |
+| --- | --- | --- | --- |
+| Floresta Densa | Comum | Vila das Copas | Serrapilheira densa |
+| Mar de Pedra | Comum | Aqueduto dos Sete Arcos | Ardósia azul |
+| Savana Ocre | Comum | Feira do Sol Poente | Ocre |
+| Manguezal Azul | Incomum | Cais das Lanternas | Turfa azul |
+| Bosque de Âmbar | Incomum | Arquivo das Folhas | Âmbar |
+| Salinas Rosadas | Raro | Engenho de Sal | Sal-gema |
+| Vale dos Cristais | Raro | Observatório de Vidro | Cristal prismático |
+
+Explore a mata para encontrar a Onça de Líquen e a Boca-de-Cipó. Nas encostas de pedra vivem o Tatu de Laje e o Quebra-Falha. No vale aparecem a Vespa de Vidro e o Espelho Errante. São criaturas comuns do mundo, com recompensas próprias. As arenas dos chefes continuam no continente.
+
 ## Ilhas de Valdória
 
 Nos **mundos novos**, siga as arraias celestes ao norte da fogueira. O centro do arco fica a 35 blocos. As asas no mapa marcam o Arco do Vento (Y 105), o Jardim Suspenso (Y 120) e o Farol da Aurora (Y 129). Aproxime o mapa para ver a altura de cada piso. Na campanha, leve blocos para construir a subida e uma ponte de volta. As ilhas podem ser mineradas e modificadas. Mundos antigos mantêm a geração original para preservar as obras.

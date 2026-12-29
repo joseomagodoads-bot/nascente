@@ -6,7 +6,7 @@ import { Zs } from "./zone-shape";
 import { bossShelters, eruptionAngle, formation, insideArena } from "./battlefield";
 import { Encounters, type Mode } from "./hunts/encounters";
 import { capacity, hunts, sourceOf, type Source, type Position } from "./hunts/rules";
-import type { BiomeId } from "./content";
+import type { CoreBiomeId } from "./content";
 import type { AudioBus } from "@/game/audio";
 import {
   BOSSES, CAVE_SPAWNS, CLASSES, MAX_LEVEL, MONSTER_KINDS, RANKS, RANK_COLOR, SECRET_BOSSES, SPAWNS, STAGES, defOf, mobDmg, mobHp, rankIndex, rollLevel, rollRank, stageIndex,
@@ -454,7 +454,7 @@ export class Horde {
     this.cure();
   }
 
-  beginHunt(region: BiomeId, mode: Mode, origin: Position) {
+  beginHunt(region: CoreBiomeId, mode: Mode, origin: Position) {
     const h = hunts[region];
     const saved = mode === "rival" ? this.on.save.rivals?.[region] : null;
     const kind = saved?.kind ?? (mode === "lesson" ? h.lesson : h.kind);

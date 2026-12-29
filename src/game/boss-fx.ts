@@ -1,6 +1,6 @@
 import { Vector3, type Scene } from "three";
 import type { AudioBus } from "./audio";
-import type { BiomeId } from "./content";
+import { coreBiome, type CoreBiomeId } from "./content";
 import type { Mob, Zone } from "./horde";
 import type { Hunter } from "./hunts/encounters";
 import { hunts, stage, type Position } from "./hunts/rules.ts";
@@ -29,7 +29,7 @@ type Theme = (typeof styles)[keyof typeof styles];
 function theme(m: Mob) {
   return m.kind === "secretoGelo" || m.kind === "secretoDemonio" || m.kind === "secretoDragao"
     ? styles[m.kind]
-    : styles[m.def.biome];
+    : styles[coreBiome(m.def.biome)];
 }
 
 type Contact = Pick<Zone, "shape" | "x" | "y" | "z" | "yaw" | "r" | "arc" | "w"> & {
@@ -364,7 +364,7 @@ export class BossFx {
     }
   }
 
-  hunt(m: Hunter, region: BiomeId, t: number) {
+  hunt(m: Hunter, region: CoreBiomeId, t: number) {
     if (!m.alive || m.kind !== hunts[region].kind) return;
     const a = m.action;
     // Reset only the extra axes owned here. The base rig poses X each frame.

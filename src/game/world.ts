@@ -1,5 +1,7 @@
 import { SKY_ISLANDS, skyPlan, islandHere } from "@/game/sky-islands";
-import { BIOMES, type BiomeId } from "@/game/content";
+import { Frontiers, LOT as GRID } from "@/game/frontiers";
+import { FRONTIER_PLANS } from "@/game/frontier-plans";
+import { BIOMES, CORE_BIOMES, isFrontier, type CoreBiomeId, type BiomeId } from "@/game/content";
 import { DEFS, M, ORES, ORE_BLOCK, PLACED, type Rgb, type VeinOre } from "@/game/blocks";
 import { clamp, fbm, h32, hash01, ridge, rng, smooth, step01 } from "@/game/noise";
 import { Blueprint, CARVE, CITY_WALL, DEMON_YARD, HOLY_YARD, LANDMARKS, MINIS, SITES, type Site, SMITHY as SMITHY_LOT } from "@/game/structures";
@@ -26,7 +28,8 @@ export const SMITHY = { x: SITES[0].x + SMITHY_LOT.dx, z: SITES[0].z + SMITHY_LO
 /** Muda quando o mapa muda: saves de outro mapa perdem as obras, não a alma. */
 export const WORLD_VERSION = 4;
 
-const B = { floresta: 0, pantano: 1, deserto: 2, gelo: 3, trevas: 4, sagrado: 5, vulcao: 6 } as const;
+const B = { floresta: 0, pantano: 1, deserto: 2, gelo: 3, trevas: 4, sagrado: 5, vulcao: 6,
+  mata: 7, pedral: 8, prisma: 9, savana: 10, brejoazul: 11, salinas: 12, outono: 13 } as const;
 
 /** Centros de bioma. As construções grandes puxam o próprio bioma. */
 const CENTERS: { x: number; z: number; b: number }[] = [
@@ -104,7 +107,8 @@ const STRATA = [
   [M.ONYX, M.BASALT], [M.QUARTZITE, M.ONYX], [M.ONYX, M.CORE],
 ];
 /** A ordem coincide com os índices em BIOMES. */
-const LOCAL_ORE: VeinOre[] = ["verdita", "brejita", "kheprita", "gelaria", "umbrita", "solarita", "draconita"];
+const LOCAL_ORE: VeinOre[] = ["verdita", "brejita", "kheprita", "gelaria", "umbrita", "solarita", "draconita",
+  "verdita", "ferro", "solarita", "cobre", "brejita", "prata", "ouro"];
 const ORE_ROWS: [VeinOre, number][][] = [
   [["carvao", 34], ["cobre", 28], ["ferro", 28], ["prata", 10], ["estanho", 18], ["zinco", 8]],
   [["ferro", 32], ["prata", 24], ["ouro", 20], ["mitril", 8], ["zinco", 14], ["estanho", 8]],
@@ -195,7 +199,7 @@ const SPRING = 40;
 
 export type SecretLair = { kind: "dragao" | "demonio" | "gelo"; x: number; z: number; r: number };
 
-export type Lair = { biome: BiomeId; x: number; z: number; r: number };
+export type Lair = { biome: CoreBiomeId; x: number; z: number; r: number };
 
 /** Cor do capim em espaço linear, por bioma. */
 const GRASS_TINT: Rgb[] = [
@@ -206,6 +210,8 @@ const GRASS_TINT: Rgb[] = [
   [0.24, 0.14, 0.3],
   [0.66, 0.6, 0.22],
   [0.27, 0.18, 0.11],
+  [0.12, 0.31, 0.072], [0.19, 0.25, 0.31], [0.19, 0.55, 0.65], [0.61, 0.43, 0.09],
+  [0.08, 0.34, 0.3], [0.7, 0.55, 0.43], [0.69, 0.24, 0.035],
 ];
 
 export type Chunk = {
@@ -230,7 +236,7 @@ export type Edit = { k: number; t: number; cut: boolean } | { tree: number; down
 
 export type Tree = { x: number; z: number; y: number; kind: number; h: number; r: number; log: number; leaf: number; roll: number };
 type Cell = { x: number; y: number; z: number };
-type MiniSpot = { x: number; z: number; y: number; r: number; name: string; landmark?: boolean; plan: () => Blueprint };
+type MiniSpot = { x: number; z: number; y: number; r: number; name: string; landmark?: boolean; monument?: boolean; plan: () => Blueprint };
 
 const SPAN = 2 ** 20;
 const HALF = SPAN / 2;
@@ -281,6 +287,8 @@ export class World {
   /** Só mapas novos recebem marcos regionais. As obras nos mapas anteriores ficam intactas. */
   readonly useLandmarks: boolean;
   readonly useSky: boolean;
+  readonly useFrontiers: boolean;
+  private readonly frontier?: Frontiers;
   readonly placed = new Map<number, number>();
   readonly carved = new Set<number>();
   private readonly wetCells = new Set<number>();
@@ -343,9 +351,14 @@ export class World {
   /** Vulcão mais perto do último ponto visto por `climate`. */
   private pVx = VOLCANO.x;
   private pVz = VOLCANO.z;
-  private readonly pW = new Float32Array(7);
+  private readonly pW: Float32Array;
+  private readonly keepW: Float32Array;
 
-  constructor(seed: number, useLandmarks = false, useSky = false) {
+  constructor(seed: number, useLandmarks = false, useSky = false, useFrontiers = false) {
+    this.useFrontiers = useFrontiers;
+    if (useFrontiers) this.frontier = new Frontiers(seed);
+    this.pW = new Float32Array(useFrontiers ? BIOMES.length : CORE_BIOMES.length);
+    this.keepW = new Float32Array(this.pW.length);
     this.useSky = useSky;
     this.seed = seed;
     this.useLandmarks = useLandmarks;
@@ -363,6 +376,13 @@ export class World {
     const wx = x + (fbm(x * 0.011, z * 0.011, s + 3) - 0.5) * 110 + (smooth(x * 0.06, z * 0.06, s + 4) - 0.5) * 14;
     const wz = z + (fbm(x * 0.011, z * 0.011, s + 8) - 0.5) * 110 + (smooth(x * 0.06, z * 0.06, s + 9) - 0.5) * 14;
     const w = this.pW.fill(0);
+    const local = this.frontier?.blend(wx, wz, beyond(x, z), w) ?? 1;
+    if (local <= 0) {
+      let top = CORE_BIOMES.length;
+      for (let i = top + 1; i < w.length; i++) if (w[i] > w[top]) top = i;
+      this.pB = top;
+      return;
+    }
     let best = 1e9;
     let hot = 1e9;
     const centres = this.centres(x, z);
@@ -381,16 +401,17 @@ export class World {
       const near = 1 - step01(site.flat + 4, site.flat + 40, Math.hypot(x - site.x, z - site.z));
       if (near <= 0) continue;
       const own = BIOMES.findIndex((b) => b.id === site.biome);
-      for (let i = 0; i < 7; i++) w[i] *= i === own ? 1 : 1 - near;
+      for (let i = 0; i < CORE_BIOMES.length; i++) w[i] *= i === own ? 1 : 1 - near;
       w[own] = Math.max(w[own], near);
     }
     let sum = 0;
     let top = 0;
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < CORE_BIOMES.length; i++) {
       sum += w[i];
       if (w[i] > w[top]) top = i;
     }
-    for (let i = 0; i < 7; i++) w[i] /= sum;
+    for (let i = 0; i < CORE_BIOMES.length; i++) w[i] = (w[i] / sum) * local;
+    if (local < 1) for (let i = CORE_BIOMES.length; i < w.length; i++) if (w[i] > w[top]) top = i;
     this.pB = top;
   }
 
@@ -454,6 +475,17 @@ export class World {
       const y = 21 + ridge(x * 0.024, z * 0.024, s + 45) * 9 + cone;
       h += w[6] * (d < 26 ? Math.min(y, 56 + step01(17, 26, d) * 14) : y);
     }
+    if (w[B.mata]) h += w[B.mata] * (22 + 10 * n + smooth(x * 0.007, z * 0.007, s + 811) * 7);
+    if (w[B.pedral]) {
+      const spine = ridge(x * 0.014 + z * 0.008, z * 0.011, s + 812);
+      const shelf = smooth(x * 0.017, z * 0.017, s + 813);
+      h += w[B.pedral] * (23 + 19 * spine + 8 * step01(0.49, 0.62, shelf) + 5 * n);
+    }
+    if (w[B.prisma]) h += w[B.prisma] * (24 + 6 * n + 16 * ridge(x * 0.009, z * 0.009, s + 814));
+    if (w[B.savana]) h += w[B.savana] * (22 + 6 * n + 10 * smooth(x * 0.005, z * 0.005, s + 815));
+    if (w[B.brejoazul]) h += w[B.brejoazul] * (17 + 2 * n + 5 * smooth(x * 0.053, z * 0.053, s + 816));
+    if (w[B.salinas]) h += w[B.salinas] * (18.6 + n + 3 * step01(0.31, 0.53, smooth(x * 0.014, z * 0.014, s + 817)));
+    if (w[B.outono]) h += w[B.outono] * (21 + 7 * n + 16 * fbm(x * 0.007, z * 0.007, s + 818));
     // Longe do continente há lagos largos e fundos.
     const out = beyond(x, z);
     if (out > 40 && w[6] < 0.5) {
@@ -480,7 +512,10 @@ export class World {
       const d = Math.hypot(x + 0.5 - cx, z + 0.5 - cz);
       if (d < r1) h = y + 0.5 + (h - y - 0.5) * step01(r0, r1, d);
     };
-    for (const m of this.minisNear(x, z)) flat(m.x, m.z, m.r + 1, m.r + 9, m.y);
+    for (const m of this.minisNear(x, z)) {
+      if (m.monument) flat(m.x + 0.5, m.z + 0.5, m.r + 5, m.r + 21, m.y);
+      else flat(m.x, m.z, m.r + 1, m.r + 9, m.y);
+    }
     this.pRoad = wild ? 99 : this.roadAt(x, z);
     if (this.pRoad < 16) h = this.roadY + 0.5 + (h - this.roadY - 0.5) * step01(3, 16, this.pRoad);
     if (!wild) {
@@ -553,7 +588,7 @@ export class World {
     let b = this.pB;
     const pick = hash01(x, z, s + 15);
     let acc = 0;
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < this.pW.length; i++) {
       acc += this.pW[i];
       if (pick < acc) {
         b = i;
@@ -591,6 +626,34 @@ export class World {
       if (h <= WATER + 1 && !steep) out[0] = M.WHITESAND;
       out[1] = M.LIME;
       out[2] = M.LIME;
+    } else if (b === B.mata) {
+      out[0] = steep ? M.STONE : patch < 0.22 ? M.MOSS : patch > 0.79 ? M.PODZOL : M.MULCH;
+      out[1] = M.LOAM;
+      out[2] = M.STONE;
+    } else if (b === B.pedral) {
+      out[0] = patch < 0.22 ? M.GRANITE : patch > 0.77 ? M.ANDESITE : M.BLUE_SLATE;
+      out[1] = steep ? M.GNEISS : M.SLATE;
+      out[2] = M.STONE;
+    } else if (b === B.prisma) {
+      out[0] = patch < 0.19 ? M.QUARTZITE : M.PRISM;
+      out[1] = M.QUARTZITE;
+      out[2] = M.GNEISS;
+    } else if (b === B.savana) {
+      out[0] = steep ? M.SANDSTONE : patch < 0.3 ? M.GRASS : M.OCHRE;
+      out[1] = M.REDDIRT;
+      out[2] = M.SANDSTONE;
+    } else if (b === B.brejoazul) {
+      out[0] = patch < 0.21 ? M.MUD : M.BLUE_PEAT;
+      out[1] = M.PEAT;
+      out[2] = M.STONE;
+    } else if (b === B.salinas) {
+      out[0] = patch < 0.24 ? M.WHITESAND : M.SALT;
+      out[1] = M.SALT;
+      out[2] = M.LIME;
+    } else if (b === B.outono) {
+      out[0] = patch > 0.76 ? M.AMBER : patch < 0.23 ? M.REDDIRT : M.PODZOL;
+      out[1] = patch > 0.68 ? M.AMBER : M.LOAM;
+      out[2] = M.STONE;
     } else {
       const d = Math.hypot(x - this.pVx, z - this.pVz);
       const vein = Math.abs(fbm(x * 0.035, z * 0.035, s + 47) - 0.5);
@@ -604,12 +667,12 @@ export class World {
       out[2] = M.BASALT;
     }
     // Leito de rio e lago: manchas de cascalho e de argila.
-    if (h < WATER && b !== B.vulcao && b !== B.gelo) {
+    if (h < WATER && b !== B.vulcao && b !== B.gelo && b !== B.prisma && b !== B.pedral && b !== B.salinas) {
       const bed = smooth(x * 0.075, z * 0.075, s + 37);
       if (bed > 0.66) out[0] = M.GRAVEL;
       else if (bed < 0.3) out[0] = out[1] = M.RIVERCLAY;
     }
-    if (h > BASE + 47 && b !== B.vulcao && !steep) out[0] = M.SNOW;
+    if (h > BASE + 47 && b < B.vulcao && !steep) out[0] = M.SNOW;
     const edge = 2.3 + smooth(x * 0.4, z * 0.4, s + 34) * 1.2;
     if (this.pRoad < edge && h > WATER) out[0] = M.PATH;
     if (beyond(x, z) <= 0) this.arenaFloor(x + 0.5, z + 0.5, out);
@@ -657,7 +720,7 @@ export class World {
   tintAt(x: number, z: number): Rgb {
     this.climate(x, z);
     const out: Rgb = [0, 0, 0];
-    for (let i = 0; i < 7; i++) for (let k = 0; k < 3; k++) out[k] += GRASS_TINT[i][k] * this.pW[i];
+    for (let i = 0; i < this.pW.length; i++) for (let k = 0; k < 3; k++) out[k] += GRASS_TINT[i][k] * this.pW[i];
     const n = fbm(x * 0.03, z * 0.03, this.seed + 77);
     const m = 0.72 + n * 0.56;
     return [out[0] * m * (0.86 + n * 0.3), out[1] * m, out[2] * m];
@@ -684,20 +747,45 @@ export class World {
     return this.plan(s.id, s.build);
   }
 
+  /** Uma cidade por região. A consulta não cria pedaços nem malhas. */
+  frontierStops() {
+    return (this.frontier?.first ?? []).map(c => {
+      const m = this.miniIn(Math.floor(c.x / GRID), Math.floor(c.z / GRID))!;
+      return { id: c.id!, name: m.name, x: m.x, z: m.z, r: m.r };
+    });
+  }
+
   private miniIn(gx: number, gz: number): MiniSpot | null {
     const key = chunkId(gx, gz);
     const seen = this.minis.get(key);
     if (seen !== undefined) return seen;
     let spot: MiniSpot | null = null;
     const s = this.seed;
+    if (this.frontier) {
+      const x = gx * GRID + GRID / 2, z = gz * GRID + GRID / 2;
+      const centre = this.frontier.nearby(x, z);
+      if (centre.id && centre.x === x && centre.z === z) {
+        const kind = FRONTIER_PLANS[centre.id];
+        this.climate(x, z);
+        const y = clamp(Math.floor(this.shape(x, z)), WATER + 2, MAX_Y - 42);
+        spot = { x, z, y, name: kind.name, r: kind.r, landmark: true, monument: true,
+          plan: () => this.plan(`m${key}`, kind.plan) };
+        this.minis.set(key, spot);
+        return spot;
+      }
+    }
     if (hash01(gx, gz, s + 500) < 0.8) {
       const x = Math.floor(gx * GRID + 24 + hash01(gx, gz, s + 501) * (GRID - 48));
       const z = Math.floor(gz * GRID + 24 + hash01(gx, gz, s + 502) * (GRID - 48));
       this.climate(x, z);
       const pool = MINIS[BIOMES[this.pB].id];
-      const kind = pool[Math.floor(hash01(gx, gz, s + 503) * pool.length)];
-      const swamp = this.pB === B.pantano;
+      const roll = hash01(gx, gz, s + 503);
+      // Construção cotidiana, posto incomum e monumento único do território.
+      const frontier = this.pB >= CORE_BIOMES.length;
+      const uncommon = frontier && roll >= 0.78;
+      const kind = pool[frontier ? Number(uncommon) : Math.floor(roll * pool.length)];
       const y = Math.floor(this.shape(x, z));
+      const swamp = this.pB === B.pantano || (this.pB === B.brejoazul && y >= WATER - 2);
       const far = (cx: number, cz: number, d: number) => Math.hypot(x - cx, z - cz) > d + kind.r;
       const ok =
         // A antiga beira do mapa fica vazia: pode haver casa de jogador ali.
@@ -713,7 +801,7 @@ export class World {
         this.linksNear(0, x, z, 26 + kind.r).length === 0;
       if (ok) {
         const seed = h32(gx, gz, s + 504) >>> 1;
-        spot = { x, z, y: Math.max(y, WATER + 1), r: kind.r, name: kind.name, plan: () => this.plan(`m${key}`, () => kind.make()(rng(seed))) };
+        spot = { x, z, y: Math.max(y, WATER + 1), r: kind.r, name: kind.name, landmark: uncommon, plan: () => this.plan(`m${key}`, () => kind.make()(rng(seed))) };
       }
     }
     // O sorteio original tem precedência, inclusive na mesma seed.
@@ -726,11 +814,16 @@ export class World {
   private landmarkIn(gx: number, gz: number, key: number): MiniSpot | null {
     const s = this.seed;
     // Quadras alternadas preservam trechos de mata livre entre as construções.
-    if ((gx + gz + h32(0, 0, s + 510)) & 1) return null;
+    if ((gx + gz + h32(0, 0, s + 510)) & 1) {
+      if (!this.useFrontiers || beyond(gx * GRID + 42, gz * GRID + 42) < 100 ||
+          hash01(gx, gz, s + 514) > 0.55) return null;
+    }
     const x = gx * GRID + 32 + Math.floor(hash01(gx, gz, s + 511) * (GRID - 64));
     const z = gz * GRID + 32 + Math.floor(hash01(gx, gz, s + 512) * (GRID - 64));
     this.climate(x, z);
-    const kind = LANDMARKS[BIOMES[this.pB].id];
+    const id = BIOMES[this.pB].id;
+    if (isFrontier(id)) return null;
+    const kind = LANDMARKS[id];
     const y = Math.floor(this.shape(x, z));
     const margin = kind.r + 10;
     const near = (cx: number, cz: number, r: number) => Math.hypot(x - cx, z - cz) <= margin + r;
@@ -767,13 +860,13 @@ export class World {
     const sz = z - gz * GRID < GRID / 2 ? -1 : 1;
     // `miniIn` sobrescreve o resultado do clima; guarda e devolve.
     const b = this.pB;
-    const keep = KEEP_W;
+    const keep = this.keepW;
     const vx = this.pVx;
     const vz = this.pVz;
     keep.set(this.pW);
     for (const [a, c] of [[gx, gz], [gx + sx, gz], [gx, gz + sz], [gx + sx, gz + sz]]) {
       const m = this.miniIn(a, c);
-      if (m && Math.hypot(x + 0.5 - m.x, z + 0.5 - m.z) < m.r * 1.5 + 9) out.push(m);
+      if (m && Math.hypot(x + 0.5 - m.x, z + 0.5 - m.z) < (m.monument ? m.r + 24 : m.r * 1.5 + 9)) out.push(m);
     }
     this.pB = b;
     this.pVx = vx;
@@ -884,6 +977,37 @@ export class World {
       if (roll < 0.3) return { ...t, kind: 7, h: 3 + Math.floor(size * 4), r: 1, log: M.CRYSTAL, leaf: 0 };
       return { ...t, kind: size > 0.8 ? 3 : 0, h: size > 0.8 ? 10 : 6, r: size > 0.8 ? 5 : 3, log: M.HOLYLOG, leaf: M.GOLDLEAF };
     }
+    if (b === B.mata) {
+      if (luck > (wood < 0.28 ? 0.009 : 0.026)) return null;
+      if (roll < 0.24) return { ...t, kind: 3, h: 15 + Math.floor(size * 8), r: 5 };
+      return { ...t, kind: roll < 0.6 ? 4 : 0, h: 8 + Math.floor(size * 8), r: 4 };
+    }
+    if (b === B.pedral) {
+      if (luck > 0.009) return null;
+      return { ...t, kind: roll < 0.23 ? 7 : 9, h: 2 + Math.floor(size * (roll < 0.23 ? 11 : 4)),
+        r: roll < 0.23 ? 1 : 2, log: roll < 0.65 ? M.BLUE_SLATE : M.GRANITE, leaf: 0 };
+    }
+    if (b === B.prisma) {
+      if (luck > (wood > 0.5 ? 0.018 : 0.006)) return null;
+      return { ...t, kind: 7, h: 4 + Math.floor(16 * size ** 2), r: 1, log: M.PRISM, leaf: 0 };
+    }
+    if (b === B.savana) {
+      if (luck > 0.0036) return null;
+      return { ...t, kind: 10, h: 5 + Math.floor(size * 4), r: 5 };
+    }
+    if (b === B.brejoazul) {
+      if (luck > 0.015 || h > WATER + 3) return null;
+      return { ...t, kind: 4, h: 5 + Math.floor(size * 5), r: 4, log: M.MANGROVE, leaf: M.SWAMPLEAF };
+    }
+    if (b === B.salinas) {
+      if (luck > 0.002) return null;
+      return { ...t, kind: 9, h: 1 + Math.floor(size * 3), r: 2, log: M.SALT, leaf: 0 };
+    }
+    if (b === B.outono) {
+      if (luck > (wood < 0.4 ? 0.004 : 0.015)) return null;
+      return { ...t, kind: roll < 0.3 ? 1 : 0, h: 6 + Math.floor(size * 6),
+        log: roll < 0.3 ? M.BIRCH : M.LOG, leaf: roll < 0.6 ? M.GOLDLEAF : M.LEAF };
+    }
     if (luck > 0.008 || Math.hypot(x - this.pVx, z - this.pVz) < 26) return null;
     if (roll < 0.27) return { ...t, kind: 5, h: 4 + Math.floor(size * 3), r: 2, log: M.ABYSSLOG, leaf: 0 };
     if (roll < 0.52) return { ...t, kind: 4, h: 8 + Math.floor(size * 6), r: 4, log: M.ABYSSLOG, leaf: M.DARKLEAF };
@@ -953,6 +1077,13 @@ export class World {
         const [a, c] = dir(k * 0.27 + 0.1);
         const len = 2 + Math.floor(hash01(x + k, z, s + 55) * 3);
         for (let i = 0; i < len; i++) put(x + Math.round(a * 3.6), y + h - i, z + Math.round(c * 3.6), t.leaf);
+      }
+    } else if (t.kind === 10) {
+      post(h);
+      for (let k = 0; k < 3; k++) {
+        const [a, c] = dir(k * 0.54);
+        for (let i = 1; i <= 3; i++) limb(x, y + h - 2 + (i >> 1), z, a, c, i);
+        ball(x + Math.round(a * 2.5), y + h, z + Math.round(c * 2.5), 3.2, 1.45);
       }
     } else if (t.kind === 5) {
       post(h);
@@ -1119,6 +1250,11 @@ export class World {
   /** Altura do chão se couber uma boca de caverna em (x, z); 0 se não couber. */
   private mouthHeight(x: number, z: number): number {
     const far = (cx: number, cz: number, d: number) => Math.hypot(x - cx, z - cz) > d;
+    if (this.frontier) {
+      // A rampa não pode furar a fundação nem inclinar o caminho de entrada.
+      const c = this.frontier.nearby(x, z);
+      if (c.id && Math.max(Math.abs(x - c.x), Math.abs(z - c.z)) <= 78) return 0;
+    }
     if (this.roadAt(x, z) < 20 || !far(SPAWN_X, SPAWN_Z, 38)) return 0;
     if (!SITES.every((t) => far(t.x, t.z, t.flat + 30)) || !this.lairs.every((l) => far(l.x, l.z, 44))) return 0;
     if (!this.secretLairs.every((l) => far(l.x, l.z, 74))) return 0;
@@ -1648,7 +1784,7 @@ export class World {
       hs[x + 1 + (z + 1) * P] = this.pH;
     }
     // Primeiro todas as alturas, depois o material, que depende da inclinação.
-    const w = new Float32Array(CHUNK * CHUNK * 7);
+    const w = new Float32Array(CHUNK * CHUNK * this.pW.length);
     const road = new Float32Array(CHUNK * CHUNK);
     const cone = new Int32Array(CHUNK * CHUNK * 2);
     for (let z = 0; z < CHUNK; z++) for (let x = 0; x < CHUNK; x++) {
@@ -1659,7 +1795,7 @@ export class World {
       road[i] = this.pRoad;
       cone[i * 2] = this.pVx;
       cone[i * 2 + 1] = this.pVz;
-      w.set(this.pW, i * 7);
+      w.set(this.pW, i * this.pW.length);
     }
     const mat: [number, number, number] = [0, 0, 0];
     for (let z = 0; z < CHUNK; z++) for (let x = 0; x < CHUNK; x++) {
@@ -1671,7 +1807,7 @@ export class World {
       this.pRoad = road[i];
       this.pVx = cone[i * 2];
       this.pVz = cone[i * 2 + 1];
-      this.pW.set(w.subarray(i * 7, i * 7 + 7));
+      this.pW.set(w.subarray(i * this.pW.length, (i + 1) * this.pW.length));
       this.surface(x0 + x, z0 + z, h, drop, mat);
       // No gelo a água congela e dá para andar por cima.
       const frozen = bio[i] === B.gelo && h < WATER;
@@ -2104,6 +2240,3 @@ export class World {
     return { placed, carved: [...this.carved], flooded: [...this.flooded] };
   }
 }
-
-const GRID = 84;
-const KEEP_W = new Float32Array(7);

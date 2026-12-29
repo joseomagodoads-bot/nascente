@@ -1,6 +1,6 @@
 import { OWNER_EDITION, developerSoul, isDeveloper } from "@/game/developer";
 import { MONSTER_KINDS, OLD_KINDS, type Rank } from "@/game/bestiary";
-import type { BiomeId } from "@/game/content";
+import type { CoreBiomeId } from "@/game/content";
 import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
 import { CLASSES } from "@/game/classes";
 import type { Portal } from "@/game/portals";
@@ -43,15 +43,17 @@ const versions = new WeakMap<Save, { raw: string; edits: string | null; rewrite:
 export type Save = {
   /** Apenas mapas novos geram as ilhas. Uma obra alta antiga não deve ser atravessada. */
   skyIslands?: boolean;
+  /** A ausência preserva exatamente a geração anterior, inclusive fora do continente. */
+  frontiers?: boolean;
   inFlight?: boolean;
   tempest?: import("./tempest").TempestSave;
   dragonKills?: number;
   plumage?: number;
-  victories?: BiomeId[];
-  lessons?: Partial<Record<BiomeId, number>>;
+  victories?: CoreBiomeId[];
+  lessons?: Partial<Record<CoreBiomeId, number>>;
   trophies?: number;
   bell?: boolean;
-  rivals?: Partial<Record<BiomeId, { kind: string; name: string; x: number; z: number; rank: Rank; level: number }>>;
+  rivals?: Partial<Record<CoreBiomeId, { kind: string; name: string; x: number; z: number; rank: Rank; level: number }>>;
   threatByKind?: Record<string, number>;
   v: 1;
   seed: number;
@@ -315,6 +317,7 @@ export function freshSave(seed: number, soul: Soul, x: number, y: number, z: num
     map: WORLD_VERSION,
     landmarks: true,
     skyIslands: true,
+    frontiers: true,
     seed,
     soul,
     level: 1,

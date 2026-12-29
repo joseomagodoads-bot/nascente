@@ -24,7 +24,7 @@ export function skillRankIndex(rank: SkillRank): number {
   return SKILL_RANKS.indexOf(rank);
 }
 
-export type BiomeId =
+export type CoreBiomeId =
   | "floresta"
   | "pantano"
   | "deserto"
@@ -32,6 +32,21 @@ export type BiomeId =
   | "trevas"
   | "sagrado"
   | "vulcao";
+
+export const FRONTIER_IDS = ["mata", "pedral", "prisma", "savana", "brejoazul", "salinas", "outono"] as const;
+export type FrontierId = (typeof FRONTIER_IDS)[number];
+export type BiomeId = CoreBiomeId | FrontierId;
+const homeland: Record<FrontierId, CoreBiomeId> = {
+  mata: "floresta", pedral: "gelo", prisma: "sagrado", savana: "deserto",
+  brejoazul: "pantano", salinas: "deserto", outono: "floresta",
+};
+export function isFrontier(id: BiomeId): id is FrontierId {
+  return Object.hasOwn(homeland, id);
+}
+/** A revanche continua nas sete arenas originais. */
+export function coreBiome(id: BiomeId): CoreBiomeId {
+  return isFrontier(id) ? homeland[id] : id;
+}
 
 export type RGB = [number, number, number];
 
@@ -45,7 +60,47 @@ export type BiomeDef = {
   sky: string;
 };
 
-export const BIOMES: BiomeDef[] = [
+export const FRONTIERS: Record<FrontierId, BiomeDef & {
+  rarity: "Comum" | "Incomum" | "Raro"; weight: number; block: BlockId; color: string;
+}> = {
+  mata: {
+    id: "mata", name: "Floresta Densa", line: "Samambaias e troncos gigantes sob um teto de folhas.",
+    top: [0.26, 0.47, 0.19], side: [0.29, 0.2, 0.11], fog: "#819e86", sky: "#93baa1",
+    rarity: "Comum", weight: 18, block: "serrapilheira_densa", color: "#7dc36c",
+  },
+  pedral: {
+    id: "pedral", name: "Mar de Pedra", line: "Lajes azuis, espigões de pedra e vales de granito.",
+    top: [0.39, 0.48, 0.57], side: [0.23, 0.31, 0.39], fog: "#b2bdc9", sky: "#829fbe",
+    rarity: "Comum", weight: 15, block: "ardosia_azul", color: "#98b9d7",
+  },
+  prisma: {
+    id: "prisma", name: "Vale dos Cristais", line: "Agulhas turquesa brotam das encostas cristalinas.",
+    top: [0.38, 0.86, 0.94], side: [0.31, 0.4, 0.69], fog: "#b7c6ec", sky: "#7dbcec",
+    rarity: "Raro", weight: 3, block: "cristal_prismatico", color: "#63dbee",
+  },
+  savana: {
+    id: "savana", name: "Savana Ocre", line: "Capim dourado e acácias de copa larga na terra vermelha.",
+    top: [0.8, 0.47, 0.21], side: [0.57, 0.27, 0.13], fog: "#edcea4", sky: "#98c7ea",
+    rarity: "Comum", weight: 14, block: "ocre", color: "#ec9e56",
+  },
+  brejoazul: {
+    id: "brejoazul", name: "Manguezal Azul", line: "Canais rasos separam as ilhas de turfa azul.",
+    top: [0.21, 0.44, 0.47], side: [0.15, 0.24, 0.27], fog: "#86b5b5", sky: "#6cb2c6",
+    rarity: "Incomum", weight: 8, block: "turfa_azul", color: "#62bfba",
+  },
+  salinas: {
+    id: "salinas", name: "Salinas Rosadas", line: "Crostas de sal entre espelhos rasos de água.",
+    top: [0.96, 0.86, 0.81], side: [0.78, 0.62, 0.58], fog: "#f5d5d3", sky: "#b0d4ee",
+    rarity: "Raro", weight: 4, block: "sal_gema", color: "#ffcac2",
+  },
+  outono: {
+    id: "outono", name: "Bosque de Âmbar", line: "Veios de resina afloram entre as árvores douradas.",
+    top: [0.9, 0.59, 0.16], side: [0.6, 0.34, 0.13], fog: "#e1b17c", sky: "#b7c8e3",
+    rarity: "Incomum", weight: 8, block: "ambar", color: "#ffbf50",
+  },
+};
+
+export const CORE_BIOMES: (BiomeDef & { id: CoreBiomeId })[] = [
   {
     id: "floresta",
     name: "Floresta",
@@ -110,6 +165,8 @@ export const BIOMES: BiomeDef[] = [
     sky: "#c98a72",
   },
 ];
+
+export const BIOMES: BiomeDef[] = [...CORE_BIOMES, ...FRONTIER_IDS.map(id => FRONTIERS[id])];
 
 export type BlockId =
   | "terra"
@@ -231,6 +288,7 @@ export function blockIndex(id: BlockId): number {
 }
 
 export function biomeDrop(id: BiomeId): BlockId {
+  if (isFrontier(id)) return FRONTIERS[id].block;
   switch (id) {
     case "deserto":
       return "areia";

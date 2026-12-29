@@ -7,6 +7,8 @@ import {
   BIOMES,
   BLOCKS,
   biomeDrop,
+  coreBiome,
+  type CoreBiomeId,
   blockIndex,
   WATER_BLOCK,
   LAVA_BLOCK,
@@ -43,7 +45,6 @@ import { CLASSES, MONSTER_KINDS, RANK_COLOR, STAGES, defOf, lootOf, mobXp, stage
 import { Horde, type Mob } from "@/game/horde";
 import { capacity, facing, hunts, offset, refuge, stage, type Source } from "./hunts/rules";
 import type { Mode } from "./hunts/encounters";
-import type { BiomeId } from "./content";
 import { Works, type Done, type Target } from "@/game/works";
 import { dropGroup } from "@/game/props";
 import { classById } from "@/game/classes";
@@ -629,7 +630,7 @@ export class NascenteEngine {
     save.hotbar = quickSlots(save.bag, save.hotbar);
     this.block = save.hotbar.find(i => i >= 0 && save.bag[i] > 0) ?? 0;
     this.onHud = onHud;
-    this.world = new World(save.seed, save.landmarks === true, save.skyIslands === true || isDeveloper(save.soul));
+    this.world = new World(save.seed, save.landmarks === true, save.skyIslands === true || isDeveloper(save.soul), save.frontiers === true);
     this.depths=new GoldenDepths(this.scene,this.world);
     this.fields=new FarmView(this.scene);
     this.travelers = new TravelersView(this.scene);
@@ -2959,7 +2960,7 @@ export class NascenteEngine {
     // Quem mata um herói evolui na hora.
     if (!killer?.alive || killer.boss || this.horde.hunts.custom(killer)) return;
     this.horde.heroFell(killer);
-    const region = this.horde.hunts.active?.region ?? killer.def.biome;
+    const region = this.horde.hunts.active?.region ?? coreBiome(killer.def.biome);
     const rivals = this.save.rivals ??= {};
     if (!rivals[region] || this.horde.hunts.active?.mode === "rival") {
       rivals[region] = { kind:killer.kind, rank:killer.rank, level:killer.level, x:killer.x, z:killer.z, name:rivals[region]?.name ?? `${killer.name} · Cicatriz ${killer.id}` };
@@ -3106,7 +3107,7 @@ export class NascenteEngine {
         if (y === null) continue;
       }
       // Dentro da muralha dos homens é lugar seguro, e ninguém nasce na água.
-      if (y < WATER - 1 || (y < WATER && this.world.biomeId(x, z) !== "pantano") || this.world.placeAt(x, z)?.id === "cidade") continue;
+      if (y < WATER - 1 || (y < WATER && coreBiome(this.world.biomeId(x, z)) !== "pantano") || this.world.placeAt(x, z)?.id === "cidade") continue;
       if (Math.hypot(x - SPAWN_X, z - SPAWN_Z) < CAMP_R + 2 || this.world.lampNear(x, y, z, LAMP_CALM)) continue;
       if (this.works.landAt(x, z)) continue;
       if (this.mobs.some((m) => m.alive && Math.hypot(m.x - x, m.z - z) < 5)) continue;
@@ -4643,6 +4644,10 @@ export class NascenteEngine {
 
   private mouthList: { x: number; z: number }[] | null = null;
 
+  frontierStops() {
+    return this.world.frontierStops();
+  }
+
   /** O que o mapa grande precisa para se desenhar. */
   mapView() {
     return { islands: this.world.useSky ? SKY_ISLANDS : [], paint: this.terrain.drawAtlas.bind(this.terrain), caves: (this.mouthList ??= this.world.entrances()), x: this.player.x, z: this.player.z, yaw: this.player.yaw };
@@ -4657,7 +4662,7 @@ export class NascenteEngine {
     return this.horde.lairs();
   }
 
-  async startHunt(region: BiomeId, mode: Mode) {
+  async startHunt(region: CoreBiomeId, mode: Mode) {
     const p = this.player;
     if (p.dead || this.horde.rival() || !refuge(p,CAMP)) return;
     if (mode === "training" && !this.save.victories?.includes("sagrado")) return;
@@ -4721,7 +4726,7 @@ export class NascenteEngine {
     this.say(result || "De volta à fogueira");
   }
 
-  useRelic(region: BiomeId) {
+  useRelic(region: CoreBiomeId) {
     if (!this.build || this.t < this.relicReady || !this.save.victories?.includes(region)) return;
     const p=this.player;
     const q=offset(p,p.yaw,2);

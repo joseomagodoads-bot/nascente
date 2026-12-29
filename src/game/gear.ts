@@ -42,6 +42,13 @@ const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
   agua: "Encha um balde de ferro em um rio, lago ou nascente. Despejar a água ou usá-la em uma receita devolve o balde vazio.",
   lava: "O fluxo quente causa dano. Despeje em um espaço seco ou use como combustível para recuperar o balde de ferro.",
   magma: "Rocha quente do fundo do mundo. Ilumina de leve.",
+  serrapilheira_densa: "Folhas e musgo cobrem o solo escuro da Floresta Densa.",
+  ardosia_azul: "Rocha do Mar de Pedra. Faixas azuladas marcam as camadas da pedra.",
+  cristal_prismatico: "Forma o piso e as agulhas do Vale dos Cristais. As facetas brilham sem iluminar o entorno.",
+  ocre: "Terra alaranjada da Savana Ocre. As placas secas conservam o desenho das fendas.",
+  turfa_azul: "Fibras de raízes entrelaçadas no solo úmido do Manguezal Azul.",
+  sal_gema: "Crosta mineral das Salinas Rosadas. Os grãos formam placas brancas de bordas rosadas.",
+  ambar: "Resina endurecida do Bosque de Âmbar. Pequenas bolhas ficaram presas nos veios dourados.",
 };
 
 const REGION: Partial<Record<OreId, string>> = {

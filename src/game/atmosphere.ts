@@ -22,11 +22,15 @@ export type Air = {
   drift: [number, number, number];
   moteSize: number;
   moteAlpha: number;
+  /** Silhueta das serras ao longe e cobertura de neve nos picos. */
+  ridge?: number;
+  snow?: number;
 };
 
 /** Ar de cada bioma ao meio-dia. A hora do dia escurece e esquenta estas cores. */
 export const AIR: Record<BiomeId, Air> = {
   floresta: {
+    ridge: 1,
     fog: 0xb6cde7, zenith: 0x2355a0, near: 16, far: 400, sun: 0xfff1d8, sunPower: 5.55,
     hemiSky: 0x9bb8e8, hemiGround: 0x867455, hemiPower: 1.47, cover: 0.405, mote: 0xf4efb0, drift: [0.25, 0.05, 0.12], moteSize: 0.05, moteAlpha: 0.6,
   },
@@ -35,10 +39,12 @@ export const AIR: Record<BiomeId, Air> = {
     hemiSky: 0xa9bcae, hemiGround: 0x4a4c34, hemiPower: 1.8, cover: 0.75, mote: 0xb8e08a, drift: [0.1, 0.12, 0.06], moteSize: 0.07, moteAlpha: 0.75,
   },
   deserto: {
+    ridge: 0.38, snow: 0,
     fog: 0xecd2a4, zenith: 0x3d86c6, near: 34, far: 390, sun: 0xffe8bc, sunPower: 5.2,
     hemiSky: 0xd8dce0, hemiGround: 0xa07a4a, hemiPower: 1.6, cover: 0.14, mote: 0xf2dcae, drift: [2.6, 0.1, 0.7], moteSize: 0.045, moteAlpha: 0.55,
   },
   gelo: {
+    ridge: 1, snow: 1,
     fog: 0xc2d8ef, zenith: 0x355e9e, near: 14, far: 330, sun: 0xfff6ea, sunPower: 4.1,
     hemiSky: 0xbcd6f4, hemiGround: 0x8296ac, hemiPower: 1.6, cover: 0.5, mote: 0xffffff, drift: [0.9, -1.5, 0.4], moteSize: 0.075, moteAlpha: 0.9,
   },
@@ -47,12 +53,48 @@ export const AIR: Record<BiomeId, Air> = {
     hemiSky: 0xa292d0, hemiGround: 0x5c4878, hemiPower: 3, cover: 0.82, mote: 0xb48af0, drift: [0.1, 0.35, 0.1], moteSize: 0.06, moteAlpha: 0.8,
   },
   sagrado: {
+    ridge: 0.72,
     fog: 0xf0e2c2, zenith: 0x64a4dc, near: 34, far: 400, sun: 0xfff2cc, sunPower: 4.5,
     hemiSky: 0xe6ecf4, hemiGround: 0xa89a74, hemiPower: 1.6, cover: 0.36, mote: 0xffe9a0, drift: [0.05, 0.4, 0.05], moteSize: 0.07, moteAlpha: 0.9,
   },
   vulcao: {
     fog: 0x7d4a3c, zenith: 0x33232a, near: 12, far: 240, sun: 0xffb184, sunPower: 4.2,
     hemiSky: 0xe0aa94, hemiGround: 0x8a4a30, hemiPower: 2.6, cover: 0.8, mote: 0xff8a3c, drift: [0.4, 1.1, 0.2], moteSize: 0.06, moteAlpha: 1,
+  },
+  mata: {
+    fog: 0x819e86, zenith: 0x356378, near: 8, far: 178, sun: 0xffedbf, sunPower: 3.95,
+    hemiSky: 0xb6d8cf, hemiGround: 0x677944, hemiPower: 2.12, cover: 0.64, ridge: 0.48, snow: 0,
+    mote: 0xd3f780, drift: [0.11, 0.08, -0.04], moteSize: 0.058, moteAlpha: 0.7,
+  },
+  pedral: {
+    fog: 0xb2bdc9, zenith: 0x385c8c, near: 27, far: 405, sun: 0xf0f4ff, sunPower: 4.35,
+    hemiSky: 0xb6cce4, hemiGround: 0x718397, hemiPower: 1.82, cover: 0.44, ridge: 1, snow: 0.14,
+    mote: 0xd9dde2, drift: [1.85, -0.22, 0.58], moteSize: 0.033, moteAlpha: 0.42,
+  },
+  prisma: {
+    fog: 0xb7c6ec, zenith: 0x413f90, near: 22, far: 338, sun: 0xe9f8ff, sunPower: 3.68,
+    hemiSky: 0xa2dfff, hemiGround: 0x7866bd, hemiPower: 1.78, cover: 0.21, ridge: 0.77, snow: 0.32,
+    mote: 0x9affff, drift: [-0.07, 0.46, 0.06], moteSize: 0.065, moteAlpha: 0.92,
+  },
+  savana: {
+    fog: 0xedcea4, zenith: 0x346eaa, near: 28, far: 373, sun: 0xffdfa6, sunPower: 4.96,
+    hemiSky: 0xdde4e9, hemiGround: 0xb37742, hemiPower: 1.55, cover: 0.22, ridge: 0.25, snow: 0,
+    mote: 0xffd276, drift: [1.26, 0.03, 0.41], moteSize: 0.049, moteAlpha: 0.65,
+  },
+  brejoazul: {
+    fog: 0x86b5b5, zenith: 0x24657b, near: 7, far: 186, sun: 0xdff5ef, sunPower: 3.32,
+    hemiSky: 0xa7e0ec, hemiGround: 0x426b6b, hemiPower: 2.04, cover: 0.69,
+    mote: 0x85f6e4, drift: [0.16, 0.16, 0.24], moteSize: 0.051, moteAlpha: 0.79,
+  },
+  salinas: {
+    fog: 0xf5d5d3, zenith: 0x598fc0, near: 33, far: 388, sun: 0xfff3e9, sunPower: 3.48,
+    hemiSky: 0xdcdff2, hemiGround: 0xdbaab0, hemiPower: 1.32, cover: 0.1,
+    mote: 0xffe8ef, drift: [1.64, 0.09, -0.37], moteSize: 0.041, moteAlpha: 0.56,
+  },
+  outono: {
+    fog: 0xe1b17c, zenith: 0x5c728a, near: 14, far: 278, sun: 0xffda95, sunPower: 4.6,
+    hemiSky: 0xe7d9cb, hemiGround: 0x975127, hemiPower: 1.64, cover: 0.37, ridge: 0.64, snow: 0.19,
+    mote: 0xffaa37, drift: [0.48, -0.61, 0.19], moteSize: 0.091, moteAlpha: 0.83,
   },
 };
 
@@ -97,6 +139,13 @@ const SEA: Partial<Record<BiomeId, { fog: number; far: number }>> & { rest: { fo
   trevas: { fog: 0x23204e, far: 28 },
   sagrado: { fog: 0x2f94a0, far: 60 },
   vulcao: { fog: 0x4a3a34, far: 22 },
+  mata: { fog: 0x245442, far: 29 },
+  pedral: { fog: 0x2b516b, far: 52 },
+  prisma: { fog: 0x3169a0, far: 67 },
+  savana: { fog: 0x656441, far: 27 },
+  brejoazul: { fog: 0x105566, far: 20 },
+  salinas: { fog: 0xa16b82, far: 37 },
+  outono: { fog: 0x685335, far: 33 },
 };
 
 const DAWN = 9.2;
@@ -413,9 +462,8 @@ export class Atmosphere {
     if (this.deep < 0.01 && !sunk) this.deep = 0;
     sky.uDeep.value = this.deep;
     sky.uFirmament.value.y = (1 - dark) * (1 - this.deep);
-    const ridge = id === "gelo" || id === "floresta" ? 1 : id === "sagrado" ? 0.72 : id === "deserto" ? 0.38 : 0;
-    this.ridgeCover += (ridge - this.ridgeCover) * k;
-    this.snow += ((id === "gelo" ? 1 : id === "deserto" ? 0 : 0.55) - this.snow) * k;
+    this.ridgeCover += ((air.ridge ?? 0) - this.ridgeCover) * k;
+    this.snow += ((air.snow ?? 0.55) - this.snow) * k;
     sky.uRidge.value.set(this.ridgeCover * sky.uFirmament.value.y, this.snow);
     const twilight = Math.exp(-((lift / 0.215) ** 2)) * sky.uFirmament.value.y * (1 - veil);
     sky.uTwilight.value.set(Math.cos(a), twilight, Math.cos(a), Math.sin(a));

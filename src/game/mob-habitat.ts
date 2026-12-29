@@ -96,6 +96,12 @@ export function habitatWeight(def: MonsterDef, h: Habitat): number {
     return light <= 7 ? 1.5 * h.moon : 0;
   }
   if (def.kind === "slimeCristal") return h.slime ? 2.7 : 0.4;
+  if (def.kind === "oncaLiquen") return light <= 8 ? 1.6 : 0.75;
+  if (def.kind === "bocaCipo") return h.floor === M.MULCH ? 1.55 : 0.4;
+  if (def.kind === "tatuLaje") return h.floor === M.BLUE_SLATE ? 1.4 : 0.7;
+  if (def.kind === "quebraFalha") return h.floor === M.GRANITE ? 1.9 : 0.8;
+  if (def.kind === "vespaVidro") return light >= 9 ? 1.5 : 0.6;
+  if (def.kind === "espelhoVivo") return h.floor === M.PRISM || h.glow > 0 ? 1.6 : 0.6;
   if (canSwim(def.kind)) return h.shore ? 2.4 : 0.55;
   if (def.kind === "verme" || def.kind === "escorpiao") return h.floor === M.SAND ? 1.8 : 0.35;
   if (def.kind === "arvore" || def.kind === "planta") return h.floor === M.GRASS || h.floor === M.MUD || h.floor === M.DIRT ? 1 : 0;

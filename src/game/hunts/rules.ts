@@ -1,5 +1,5 @@
 import type { Rank } from "../bestiary";
-import type { BiomeId } from "../content";
+import type { CoreBiomeId } from "../content";
 export type MonsterKind = string;
 type MonsterDef = {
   kind: string;
@@ -150,9 +150,9 @@ export const hunts = {
     effect: "Cria um bloco que absorve um sopro.",
   },
 } as const;
-export const regions = Object.keys(hunts) as BiomeId[];
+export const regions = Object.keys(hunts) as CoreBiomeId[];
 export const wolf = (kind: MonsterKind) => kind === "lobo" || kind === "loboDemon";
-export type HuntBoss = (typeof hunts)[BiomeId]["kind"];
+export type HuntBoss = (typeof hunts)[CoreBiomeId]["kind"];
 const rituals: Record<HuntBoss, string> = {
   galhardo: "Raízes em leque · entre pelos vãos",
   avo: "Brejo fechado · saia pelo vão",

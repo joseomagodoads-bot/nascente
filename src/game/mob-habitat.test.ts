@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
-import { Scene } from "three";
+import { Scene, SkinnedMesh } from "three";
 import type { Stage } from "./horde.ts";
 
 // O motor usa enums e propriedades de construtor. Transformar os módulos do jogo
@@ -23,7 +23,12 @@ registerHooks({
 
 const { World, WATER } = await import("./world.ts");
 const { M } = await import("./blocks.ts");
-const { defOf } = await import("./bestiary.ts");
+const { defOf, SPAWNS, CAVE_SPAWNS, BOSSES, MONSTERS, MONSTER_KINDS, lootOf } = await import("./bestiary.ts");
+const { FRONTIER_IDS, isFrontier } = await import("./content.ts");
+const { regions } = await import("./hunts/rules.ts");
+const { bake, makeMonster } = await import("./monster-kit.ts");
+const { poseMonster } = await import("./monster-pose.ts");
+const { ORES } = await import("./ores.ts");
 const { Horde } = await import("./horde.ts");
 const { moonlight } = await import("./sky-clock.ts");
 const { habitat, habitatWeight, safeFloor, daylight } = await import("./mob-habitat.ts");
@@ -240,6 +245,82 @@ test("o comum não surge embaixo do bloco que alguém acabou de colocar", (t) =>
   world.solid = (_x, y) => y <= 0;
   h.spawnWild(true);
   assert.ok(h.wildCount() >= 1);
+});
+
+test("os sete biomas recebem fauna de superfície sem abrir novos covis ou caçadas", (t) => {
+  for (const id of FRONTIER_IDS) {
+    const { h, world } = field();
+    t.after(() => h.dispose());
+    world.biomeId = () => id;
+    assert.ok(!Object.hasOwn(BOSSES, id) && !regions.some(region => String(region) === id));
+    const rows = SPAWNS[id];
+    assert.ok(rows.every(row => row.weight > 0 && MONSTERS[row.kind]), id);
+    assert.ok(rows.some(row => habitatWeight(defOf(row.kind), { ...clearing, sun: 0 }) > 0), id);
+    h.spawnWild(true);
+    const wild = h.mobs.find(m => m.alive && m.team === "wild");
+    assert.ok(wild && !wild.boss && rows.some(row => row.kind === wild.kind), id);
+  }
+});
+
+test("as seis espécies exclusivas só nascem no próprio bioma e têm espólio próprio", () => {
+  const special = Object.values(MONSTERS).filter(d => isFrontier(d.biome));
+  assert.equal(special.length, 6);
+  for (const biome of ["mata", "pedral", "prisma"])
+    assert.equal(special.filter(d => d.biome === biome).length, 2);
+  for (const def of special) {
+    const from = Object.entries(SPAWNS).filter(([, rows]) => rows.some(r => r.kind === def.kind));
+    assert.deepEqual(from.map(([id]) => id), [def.biome]);
+    assert.ok(!Object.values(CAVE_SPAWNS).flat().some(r => r.kind === def.kind));
+    assert.ok(MONSTER_KINDS.indexOf(def.kind) > MONSTER_KINDS.indexOf("fornalha"));
+    assert.equal(def.skills.length, 4);
+    assert.ok(def.ore && ORES[def.ore]);
+    assert.deepEqual(lootOf(def, "C", 0, null, () => 0), [{ ore: def.ore, n: 1 }]);
+    assert.deepEqual(lootOf(def, "S", 0, null, () => 0), [{ ore: def.ore, n: 2 }]);
+    assert.deepEqual(lootOf(def, "S", 0, null, () => 0.99), []);
+    assert.ok(!habitatWeight(def, { ...clearing, water: true, pool: true }));
+  }
+  assert.deepEqual(lootOf(defOf("lobo"), "S", 0, null, () => 0), []);
+});
+
+test("o abrigo, a luz e os pisos locais favorecem espécies distintas", () => {
+  const weight = (kind: string, floor: number, sun = 15) => habitatWeight(defOf(kind), { ...clearing, floor, sun });
+  assert.ok(weight("oncaLiquen", M.MULCH, 2) > weight("oncaLiquen", M.MULCH));
+  assert.ok(weight("vespaVidro", M.PRISM) > weight("vespaVidro", M.PRISM, 2));
+  for (const [kind, floor] of [["bocaCipo", M.MULCH], ["quebraFalha", M.GRANITE], ["tatuLaje", M.BLUE_SLATE], ["espelhoVivo", M.PRISM]] as const)
+    assert.ok(weight(kind, floor) > weight(kind, M.GRASS), kind);
+});
+
+test("os modelos locais mantêm ossos e animações válidos nas duas resoluções", () => {
+  for (const def of Object.values(MONSTERS).filter(d => isFrontier(d.biome))) {
+    const { kind, look } = def;
+    bake(kind, look);
+    bake(kind, look);
+    const rig = makeMonster(kind, look);
+    try {
+      assert.ok(rig.joints.length >= 7, kind);
+      for (const near of [true, false]) {
+        rig.near(near);
+        for (const anim of [...def.hits, ...def.skills.map(move => move.anim)]) {
+          poseMonster(rig, { t: 1, dt: 1 / 60, id: 4, phase: 1, speed: 1, flying: !!def.fly, alert: true,
+            anim, wind: 0.3, hit: 0.7, since: 0.2, hurt: 0, daze: 0, dead: 0, asleep: 0 });
+          rig.group.updateMatrixWorld(true);
+          for (const j of rig.joints) assert.ok(j.o.matrixWorld.elements.every(Number.isFinite), kind);
+        }
+        let vertices = 0;
+        rig.group.traverseVisible(node => {
+          if (!(node instanceof SkinnedMesh)) return;
+          const positions = node.geometry.getAttribute("position");
+          vertices += positions.count;
+          assert.ok(positions.array.every(Number.isFinite), kind);
+          const indices = node.geometry.getAttribute("skinIndex");
+          assert.ok(indices.array.every((i: number) => i < rig.joints.length), kind);
+        });
+        assert.ok(vertices > 100, kind);
+      }
+    } finally {
+      rig.dispose();
+    }
+  }
 });
 
 test("tecelã escala três blocos e interrompe a subida se o jogador fechar a saída", (t) => {

@@ -661,7 +661,20 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
   // Manchas contínuas cruzam bordas dos pedaços. As faixas de relva curta
   // e as flores usam ruídos distintos para evitar a repetição de fileiras.
   const patch = smooth(x * 0.095, z * 0.095, s + 321);
-  if ((top === M.GRASS || top === M.PODZOL) && biome === 0) {
+  if (biome === 7 && (top === M.MULCH || top === M.MOSS || top === M.PODZOL)) {
+    if (roll < 0.13 + patch * 0.16)
+      tuft(px, y, pz, 1.28, 0.6 + rnd(5) * 0.58, spin, SPRITE.fern, c, light);
+    else if (roll > 0.97) tuft(px, y, pz, 0.86, 0.52, spin, FLORA.bluebell, flower, light);
+  } else if (biome === 10 && (top === M.OCHRE || top === M.GRASS)) {
+    if (roll < 0.24 + patch * 0.48)
+      tuft(px, y, pz, 1.16, 0.34 + patch * 0.7, spin, SPRITE.tall, c, light);
+    else if (roll > 0.97) tuft(px, y, pz, 0.95, 0.65, spin, FLORA.brush, flower, light);
+  } else if (biome === 11 && (top === M.BLUE_PEAT || top === M.MUD)) {
+    if (roll < 0.21) tuft(px, y, pz, 1.08, 1.1 + rnd(5) * 0.8, spin, SPRITE.reed, [0.6, 1, 0.92], light);
+  } else if (biome === 13 && (top === M.PODZOL || top === M.REDDIRT)) {
+    if (roll < 0.34) tuft(px, y, pz, 1.06, 0.34 + rnd(5) * 0.42, spin, SPRITE.grass, c, light);
+    else if (roll > 0.95) tuft(px, y, pz, 0.81, 0.62, spin, FLORA.yarrow, flower, light);
+  } else if ((top === M.GRASS || top === M.PODZOL) && biome === 0) {
     const lush = fbm(x * 0.07, z * 0.07, s + 61);
     const meadow = smooth(x * 0.045, z * 0.045, s + 64);
     const high = lushness > 0.5;
@@ -843,6 +856,8 @@ export function paintTile(world: World, tx: number, tz: number): Uint8Array {
 }
 
 const MAP_COLOR: Record<number, number[]> = {
+  [M.MULCH]: [65,105,48], [M.BLUE_SLATE]: [100,123,146], [M.PRISM]: [99,219,238],
+  [M.OCHRE]: [205,121,54], [M.BLUE_PEAT]: [53,111,121], [M.SALT]: [245,231,219], [M.AMBER]: [232,151,41],
   [M.REDSAND]: [194,103,66], [M.BLACKSAND]: [53,48,48], [M.WHITESAND]: [229,215,178],
   [M.PEAT]: [75,57,36], [M.PODZOL]: [113,84,48],
   76: [128, 124, 118], 77: [150, 156, 162], 2: [120, 88, 58], 3: [122, 122, 120], 4: [214, 180, 120], 5: [186, 134, 84], 6: [232, 240, 248], 7: [160, 208, 230],

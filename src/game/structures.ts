@@ -1,5 +1,5 @@
 import { M } from "@/game/blocks";
-import type { BiomeId } from "@/game/content";
+import type { BiomeId, CoreBiomeId } from "@/game/content";
 import { rng } from "@/game/noise";
 
 /** Célula que a construção esvazia mesmo onde havia chão. */
@@ -870,8 +870,174 @@ const spire = (m: number, light: number) => (b: Blueprint, rnd: () => number) =>
   b.set(0, 1, 0, light);
 };
 
+/** Obras menores das fronteiras. A primeira de cada par é a mais frequente. */
+const nursery = (b: Blueprint, rnd: () => number) => {
+  b.ring(0, 0, 0, 10, 0, 0, M.MULCH);
+  house(b, 0, -3, 4, 3, 1, { wall: M.PINEPLANK, beam: M.LOG, roof: M.MOSS, foot: M.MOSSBRICK }, 0, rnd);
+  b.box(0, 4, -6, 0, 4, 0, M.BEAM);
+  for (const x of [-4, 4]) {
+    b.box(x-1, 1, 3, x+1, 1, 7, M.BEAM);
+    b.box(x, 1, 4, x, 1, 6, M.MULCH);
+    for (const z of [4, 6]) b.set(x, 2, z, rnd() < 0.6 ? M.HEDGE : M.GLOW);
+    b.tree(x*2, -1, 1, 8, M.LOG, M.LEAF);
+  }
+};
+const treetop = (b: Blueprint, rnd: () => number) => {
+  b.ring(0, 0, 0, 12, 0, 0, M.MULCH);
+  b.box(-6, 8, -6, 6, 8, 4, M.PINEPLANK);
+  for (let y = 1; y <= 8; y++) b.box(-1, 0, 12-y, 1, y, 12-y, M.LOG);
+  for (const x of [-5, 5]) for (const z of [-5, 3]) {
+    b.box(x, 1, z, x, 14, z, M.LOG);
+    b.tree(x, z, 14, 4 + Math.floor(rnd()*4), M.LOG, M.LEAF);
+    b.set(x, 12, z, M.GLOW);
+  }
+  b.box(-6, 15, -6, 6, 15, 4, M.MOSS);
+  b.box(-3, 9, -4, 3, 10, -4, M.SHELF);
+};
+const quarry = (b: Blueprint, rnd: () => number) => {
+  b.ring(0, 0, 0, 9, 0, 0, M.BLUE_SLATE);
+  for (let x = -6; x <= 6; x += 3) {
+    b.box(x-1, 1, -6, x+1, 2+Math.floor(rnd()*4), -3, M.BLUE_SLATE);
+    b.box(x-1, 1, -2, x+1, 1, 0, M.SLATEBRICK);
+  }
+  for (const x of [-5, 5]) b.box(x, 1, 3, x, 7, 3, M.BEAM);
+  b.box(-7, 8, 3, 7, 8, 3, M.BEAM);
+  b.box(2, 4, 3, 2, 7, 3, M.IRONBLOCK);
+  b.box(1, 2, 2, 3, 3, 4, M.BLUE_SLATE);
+  b.set(-5, 6, 4, M.LAMP);
+};
+const tollgate = (b: Blueprint) => {
+  b.box(-2, 0, -14, 2, 0, 14, M.BLUE_SLATE);
+  for (const x of [-8, 8]) {
+    b.ring(x, 0, 0, 5, 0, 0, M.BLUE_SLATE);
+    b.tower(x, 0, 4, 16, M.GNEISSBRICK, M.GLASS, M.BLUE_SLATE, 6);
+    b.box(x-1, 1, 2, x+1, 4, 5, CARVE);
+    b.lampPost(x/2, 5, M.CARVED);
+  }
+  for (let i = 0; i < 4; i++) b.box(-6+i, 6+i, -2, 6-i, 6+i, 2, M.BLUE_SLATE);
+  b.box(-2, 6, -2, 2, 8, 2, CARVE);
+  b.set(0, 9, 2, M.GOLD);
+};
+const facets = (b: Blueprint, rnd: () => number) => {
+  obelisks(M.QUARTZBRICK, M.PRISM)(b);
+  for (const x of [-4, 4]) for (const z of [-4, 4]) {
+    b.cone(x, z, 2, 1, 5+Math.floor(rnd()*6), M.PRISM);
+    b.set(x, 1, z+2, M.AMETHYST);
+  }
+};
+const lens = (b: Blueprint) => {
+  b.ring(0, 0, 0, 12, 0, 0, M.ONYXBRICK);
+  for (const x of [-8, 8]) {
+    b.ring(x, 0, 0, 2, 1, 12, M.QUARTZBRICK);
+    b.ring(x, 0, 0, 2, 13, 13, M.GOLD);
+  }
+  // A lente se vê de frente ao chegar pelo sul.
+  for (let x = -9; x <= 9; x++) for (let y = -9; y <= 9; y++) {
+    const d = Math.hypot(x, y);
+    if (d <= 9) b.box(x, y+14, -1, x, y+14, 1, d > 7.4 ? M.GOLD : d < 3 ? M.AMETHYST : M.PRISM);
+  }
+  b.ring(0, 0, 0, 3, 1, 1, M.PRISM);
+  b.set(0, 2, 0, M.HOLYLAMP);
+};
+const roundhouses = (b: Blueprint, rnd: () => number) => {
+  b.ring(0, 0, 0, 11, 0, 0, M.OCHRE);
+  for (const x of [-5, 5]) {
+    const h = rnd() < 0.5 ? 4 : 6;
+    b.ring(x, -2, 3, 4, 1, h, M.OCHRE);
+    b.ring(x, -2, 3, 4, h-1, h-1, M.REDBRICK);
+    b.box(x-1, 1, 0, x+1, 3, 3, CARVE);
+    b.cone(x, -2, 5, h+1, 5, M.HAY);
+    b.set(x, h, -2, M.LAMP);
+  }
+  well(b, 0, 6);
+};
+const granary = (b: Blueprint) => {
+  b.box(-9, 0, -6, 9, 0, 6, M.OCHRE);
+  for (let y = 1; y <= 4; y++) b.box(-2, 0, 10-y, 2, y, 10-y, M.SANDBRICK);
+  b.box(-9, 4, -6, 9, 4, 5, M.PLANK);
+  for (const x of [-8, 0, 8]) for (const z of [-5, 5]) {
+    b.box(x, 1, z, x, 10, z, M.LOG);
+    b.set(x, 8, z, M.LAMP);
+  }
+  for (const x of [-5, 5]) b.box(x-2, 5, -4, x+2, 7, 2, M.HAY);
+  for (let t = 0; t <= 6; t++) b.box(-10, 11+t, -7+t, 10, 11+t, 7-t, t%2 ? M.OCHRE : M.CLAY);
+};
+const fishery = (b: Blueprint, rnd: () => number) => {
+  b.ring(0, 0, 0, 10, 0, 0, M.BLUE_PEAT);
+  b.box(-7, 0, -5, 7, 0, 5, M.FOUNT);
+  stilts(b, rnd);
+  b.box(0, 8, -3, 0, 8, 3, M.MANGROVE);
+  for (const x of [-6, 6]) {
+    b.box(x, 4, 5, x, 8, 5, M.MANGROVE);
+    b.set(x, 9, 5, M.GLOW);
+    b.box(x, 6, 0, x, 6, 4, M.BEAM);
+    b.box(x, 1, 0, x, 5, 0, M.MANGROVE);
+  }
+};
+const beacon = (b: Blueprint) => {
+  b.ring(0, 0, 0, 11, 0, 0, M.BLUE_PEAT);
+  for (let y = 0; y < 18; y++) {
+    const r = 6 - Math.floor(y/6);
+    b.ring(0, 0, r-1, r, y, y, y%6 < 3 ? M.MANGROVEPLANK : M.MBRICK);
+  }
+  b.box(-1, 1, 4, 1, 5, 7, CARVE);
+  b.ring(0, 0, 0, 6, 18, 18, M.MANGROVEPLANK);
+  b.ring(0, 0, 4, 4, 19, 23, M.GLASS);
+  b.ring(0, 0, 0, 1, 19, 23, M.GLOW);
+  b.cone(0, 0, 6, 24, 5, M.ROOFBLUE);
+  for (const x of [-5, 5]) b.lampPost(x, 7, M.MANGROVE, M.GLOW);
+};
+const weighhouse = (b: Blueprint, rnd: () => number) => {
+  house(b, 0, -3, 6, 3, 1, { wall: M.SALT, beam: M.BEAM, roof: M.ROOFRED, foot: M.TILE }, 0, rnd);
+  b.box(0, 4, -6, 0, 4, 0, M.BEAM);
+  for (const x of [-5, 5]) {
+    b.box(x-2, 0, 3, x+2, 1, 7, M.TILE);
+    b.cone(x, 5, 2, 2, rnd() < 0.5 ? 2 : 4, M.SALT);
+  }
+  b.lampPost(2, 2, M.BEAM);
+};
+const saltGallery = (b: Blueprint) => {
+  b.box(-7, 0, -11, 7, 0, 11, M.SALT);
+  for (const x of [-5, 5]) b.box(x-1, 0, -9, x+1, 0, 9, M.FOUNT);
+  for (const z of [-9, -3, 3, 9]) {
+    for (const s of [-1, 1]) {
+      b.box(s*7-1, 1, z-1, s*7+1, 7, z+1, M.SALT);
+      for (let h = 0; h < 7; h++) b.box(s*(7-h)-1, 8+h, z-1, s*(7-h)+1, 8+h, z+1, M.QUARTZBRICK);
+    }
+    b.set(0, 13, z, M.HOLYLAMP);
+  }
+  b.box(-1, 15, -10, 1, 15, 10, M.SALT);
+};
+const teaHouse = (b: Blueprint, rnd: () => number) => {
+  house(b, 0, -2, 5, 4, 1, { wall: M.PLASTER, beam: M.BEAM, roof: M.ROOFRED, foot: M.AMBER }, 0, rnd);
+  b.box(0, 4, -6, 0, 4, 2, M.BEAM);
+  for (const x of [-6, 6]) {
+    b.tree(x, 5, 1, 7, M.BIRCH, M.GOLDLEAF);
+    b.box(x/2, 1, 4, x/2, 1, 8, M.OAKPANEL);
+    b.set(x/2, 2, 6, M.LAMP);
+  }
+};
+const amberGarden = (b: Blueprint, rnd: () => number) => {
+  b.ring(0, 0, 0, 13, 0, 0, M.MOSS);
+  b.ring(0, 0, 4, 7, 0, 0, M.FOUNT);
+  b.box(-1, 1, 3, 1, 1, 8, M.BEAM);
+  b.tree(0, 0, 1, 14, M.HOLYLOG, M.GOLDLEAF);
+  for (const x of [-9, 9]) for (const z of [-6, 6]) b.tree(x, z, 1, 6+Math.floor(rnd()*5), M.BIRCH, M.GOLDLEAF);
+  for (const x of [-3, 3]) b.box(x, 0, 9, x, 8, 9, M.AMBER);
+  b.box(-5, 8, 9, 5, 8, 9, M.BEAM);
+  b.box(-6, 9, 8, 6, 9, 10, M.ROOFRED);
+  b.set(0, 7, 9, M.HOLYLAMP);
+};
+
 /** Mini construções sorteadas pelo mundo, por bioma. */
 export const MINIS: Record<BiomeId, Mini[]> = {
+  mata: [mini("Viveiro de ervas", 12, 15, M.MULCH, nursery), mini("Mirante do dossel", 13, 26, M.LOG, treetop)],
+  pedral: [mini("Pedreira azul", 10, 10, M.BLUE_SLATE, quarry), mini("Portão dos canteiros", 15, 28, M.BLUE_SLATE, tollgate)],
+  prisma: [mini("Pátio das facetas", 10, 13, M.QUARTZBRICK, facets), mini("Lente de ametista", 13, 25, M.ONYXBRICK, lens)],
+  savana: [mini("Povoado de barro", 12, 14, M.OCHRE, roundhouses), mini("Celeiro da estação seca", 13, 19, M.OCHRE, granary)],
+  brejoazul: [mini("Pesqueiro de turfa", 11, 20, M.MANGROVE, fishery), mini("Farol da maré azul", 12, 31, M.BLUE_PEAT, beacon)],
+  salinas: [mini("Casa da balança", 11, 15, M.SALT, weighhouse), mini("Galeria de sal", 15, 17, M.SALT, saltGallery)],
+  outono: [mini("Casa de chá", 12, 15, M.COBBLE, teaHouse), mini("Jardim do âmbar", 15, 19, M.MOSSBRICK, amberGarden)],
   floresta: [mini("Vila", 21, 20, M.COBBLE, village), mini("Cabana", 9, 14, M.COBBLE, cabin), mini("Torre de vigia", 7, 32, M.COBBLE, watch(M.COBBLE, M.WINDOW, M.ROOFRED)), mini("Ruína", 7, 12, M.COBBLE, ruin(M.COBBLE, M.BRICK, M.LAMP)), mini("Círculo de pedra", 8, 12, M.STONE, obelisks(M.STONE, M.CRYSTAL))],
   pantano: [mini("Palafita", 9, 22, M.DEADLOG, stilts), mini("Cemitério", 9, 6, M.COBBLE, graves), mini("Ruína afundada", 7, 12, M.COBBLE, ruin(M.COBBLE, M.COBBLE, M.LAMP))],
   deserto: [mini("Pirâmide", 15, 18, M.SANDSTONE, pyramid), mini("Oásis", 12, 12, M.SAND, oasis), mini("Ruína do deserto", 7, 12, M.SANDSTONE, ruin(M.SANDSTONE, M.SANDSTONE, M.LAMP)), mini("Obeliscos", 8, 12, M.SANDSTONE, obelisks(M.LIME, M.GOLD))],
@@ -1059,7 +1225,7 @@ const smelter = (b: Blueprint, rnd: () => number) => {
 };
 
 /** Tabela separada para nunca mudar o sorteio original de MINIS. */
-export const LANDMARKS: Record<BiomeId, Mini> = {
+export const LANDMARKS: Record<CoreBiomeId, Mini> = {
   floresta: mini("Forte do Carvalho", 16, 24, M.COBBLE, fort),
   pantano: mini("Moinho do Brejo", 10, 15, M.DEADLOG, mill),
   deserto: mini("Pouso das Caravanas", 11, 12, M.SANDSTONE, caravan),
