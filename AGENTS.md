@@ -98,6 +98,17 @@ verified `context.userId`** — never a client-sent id, never a demo/mock user.
 
 ---
 
+## Codex co-authorship
+
+When Codex contributes to a change, include the following trailer once in the
+commit message, including when committing via GitHub or preparing a squash
+commit. Leave a blank line before the trailer block and preserve the original
+author and all other co-authors. Omit this credit for changes Codex only reviewed.
+
+```text
+Co-authored-by: Codex <noreply@openai.com>
+```
+
 ## Project instructions
 
 If `AGENTS.project.md` exists, it holds the user's project instructions. Follow
