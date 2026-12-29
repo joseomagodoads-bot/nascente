@@ -368,8 +368,8 @@ export type HudSnap = {
   banner: Banner | null;
   ail: string;
   build: boolean;
-  atFeet: boolean;
-  facingLiquid: boolean;
+  buildAction: "Colocar" | "Subir" | "Abrir" | "Encher" | "Despejar" | "Plantar";
+  digging: boolean;
   block: number;
   bag: number[];
   dead: boolean;

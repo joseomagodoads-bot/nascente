@@ -750,3 +750,116 @@ test("segurar pular sobe pela lava sem criar piso nem atravessar o teto", () => 
   assert.equal(player.y,y);
   assert.ok(player.grounded);
 });
+
+const { BuildFace } = await import("./build-face.ts");
+const { Color } = await import("three");
+
+// Exercita o desenho com a câmera e os blocos reais, sem criar um contexto WebGL.
+function sightTunnel() {
+  const t = tunnel();
+  const { engine } = t;
+  Object.assign(engine, {
+    mouseControls: false,
+    faceMarker: new BuildFace(),
+    blockOutline: Object.assign(new Object3D(), { material: { color: new Color() } }),
+    buildSight: { dataset: {}, style: {} },
+  });
+  engine.drawBuildAim();
+  return t;
+}
+
+test("a mira do celular mostra o destino antes do toque e o botão coloca exatamente ali", () => {
+  const { engine, world, tick, save } = sightTunnel();
+  assert.equal(engine.buildSight.dataset.state, "place");
+  assert.equal(engine.ghost.visible, true);
+  assert.equal(engine.faceMarker.root.visible, true);
+  const dest = engine.aimPlace;
+  assert.deepEqual(engine.ghost.position.toArray(), [dest.x+.5, dest.y+.5, dest.z+.5]);
+  engine.pressBuildButton("place", true);
+  engine.pressBuildButton("place", false);
+  tick(2);
+  assert.equal(world.placed.get(cellKey(dest.x, dest.y, dest.z)), dirt);
+  assert.equal(save.bag[dirt], 3);
+  engine.drawBuildAim();
+  assert.equal(engine.buildSight.dataset.state, "blocked", "o cubo seguinte ocuparia o personagem");
+  assert.equal(engine.ghost.visible, false);
+  engine.pressBuildButton("dig", true);
+  tick(2);
+  engine.drawBuildAim();
+  assert.equal(engine.buildSight.dataset.state, "dig");
+  assert.equal(engine.ghost.visible, false);
+  engine.pressBuildButton("dig", false);
+  tick(60);
+  assert.equal(engine.dig, null);
+  assert.equal(world.placed.get(cellKey(dest.x, dest.y, dest.z)), dirt);
+});
+
+test("o toque direto move a mira, mas o botão lateral cancela esse toque e conserva o centro", () => {
+  const { engine, tick, save } = sightTunnel();
+  engine.startBuildStroke(startStroke(8, 200, 627, 239, screen));
+  engine.drawBuildAim();
+  assert.equal(engine.buildSight.style.left, "75%");
+  engine.pressBuildButton("dig", true);
+  engine.endBuildStroke(false, 250);
+  engine.startBuildStroke(touch(300));
+  engine.drawBuildAim();
+  assert.equal(engine.buildSight.style.left, "");
+  assert.equal(engine.stroke, undefined);
+  tick(2);
+  assert.equal(engine.dig.z, z-2);
+  assert.equal(save.bag[dirt], 4);
+  engine.resetConstruction();
+  tick(45);
+  assert.equal(engine.centerButton, null);
+  assert.equal(engine.dig, null);
+});
+
+test("a divisa permite pôr um bloco fora do terreno, mas impede cavar dentro dele", () => {
+  const { engine, save } = sightTunnel();
+  save.gear.plots.push({id:"p",owner:"outro",ownerName:"Lia",x,y,z:z-9,r:7,friends:[]});
+  engine.drawBuildAim();
+  assert.equal(engine.buildSight.dataset.state, "place");
+  engine.pressBuildButton("dig", true);
+  engine.drawBuildAim();
+  assert.equal(engine.buildSight.dataset.state, "blocked");
+  assert.match(engine.denied, /Lia/);
+  assert.equal(engine.ghost.visible, false);
+  engine.pressBuildButton("dig", false);
+  engine.drawBuildAim();
+  assert.equal(engine.denied, "");
+});
+
+test("sem alvo ou sem estoque nunca sobra um cubo verde, e a cruz permanece no vazio", () => {
+  const { engine, world, save, look } = sightTunnel();
+  save.bag[dirt] = 0;
+  engine.drawBuildAim();
+  assert.equal(engine.buildSight.dataset.state, "blocked");
+  assert.equal(engine.ghost.visible, false);
+  for (let i = 1; i <= 8; i++) world.breakCell(x + i, y + 1, z);
+  look(655, 0);
+  engine.drawBuildAim();
+  assert.equal(engine.buildSight.dataset.state, "idle");
+  assert.equal(engine.ghost.visible || engine.blockOutline.visible || engine.faceMarker.root.visible, false);
+  assert.equal(engine.denied, "");
+});
+
+test("a prévia da bancada e do apoio sob os pés nunca promete pôr um cubo na frente", () => {
+  const { engine, world, save, look } = sightTunnel();
+  engine.onCraft = noop;
+  world.breakCell(x, y+1, z-2);
+  save.gear.stations.push({ kind:"bancada", x, y:y+1, z:z-2 });
+  engine.drawBuildAim();
+  assert.equal(engine.aimBreak.z, z-2);
+  assert.equal(engine.buildAction, "Abrir");
+  assert.equal(engine.ghost.visible, false);
+  assert.equal(engine.excavation().name, "Bancada");
+  look(0, 990);
+  engine.drawBuildAim();
+  assert.equal(engine.buildAction, "Subir");
+  assert.equal(engine.ghost.visible, false);
+  assert.equal(engine.buildSight.dataset.state, "use");
+  assert.ok(world.placeCell(x,y+2,z,dirt));
+  engine.drawBuildAim();
+  assert.equal(engine.buildSight.dataset.state, "blocked");
+  assert.match(engine.denied,/cabeça/);
+});

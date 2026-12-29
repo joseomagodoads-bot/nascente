@@ -1,6 +1,6 @@
 # Nascente — Paths of Valdória
 
-## Nascente 2.6.1
+## Nascente 2.6.2
 
 Android, iPhone and desktop share one campaign. Check the version on the title screen or in Settings. Automatic graphics adapt the 3D scene to the device. Controls follow touch, mouse or keyboard input. WebGL 2 is required.
 
@@ -34,7 +34,7 @@ Boss bodies have separate geometry for moving components such as feathers, tails
 
 ## Building by touch or mouse
 
-Leave the protected camp area, tap the hammer or press **B**, then choose a block from the bar. Tap the exact face where you want to place it. On desktop, aim at the face and click. Hold your finger or the left mouse button down to dig through successive blocks. Each block has its own progress bar. Release to stop. Dragging before mining begins turns the camera.
+Leave the protected camp area, tap the hammer or press **B**, then choose a block from the bar. A white crosshair centers on the target. Corner marks identify the face, a green transparent cube shows the destination, and a red X indicates a blocked action. On touch screens, drag to aim and use **Colocar** to place or hold **Quebrar** to mine. Direct taps and holds on the world still work. On desktop, right-click or tap the left button to place, and hold the left button to dig through successive blocks. An amber ring tracks each break. Each block has its own progress bar. Release to stop. Dragging before mining begins turns the camera.
 
 Look down at the block supporting your feet. Hold to dig down or tap once with a solid block selected to jump and build under your feet. Clear space above your head first. Walk over fallen blocks, logs and ores to collect them. Overflow goes into the saddlebags. If those fill up, the remaining items stay on the ground across saves.
 

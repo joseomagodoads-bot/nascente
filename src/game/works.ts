@@ -926,6 +926,13 @@ export class Works {
 
   /* ----------------------------- estações ---------------------------- */
 
+  // O raio de construção percorre várias células por quadro. Evite montar
+  // uma cópia de todas as estações a cada consulta.
+  stationAt(x: number, y: number, z: number): Station | undefined {
+    for (const s of this.publicStations) if (s.x === x && s.y === y && s.z === z) return s;
+    for (const s of this.gear.stations) if (s.x === x && s.y === y && s.z === z) return s;
+  }
+
   stations(): Station[] {
     return [...this.publicStations, ...this.gear.stations];
   }

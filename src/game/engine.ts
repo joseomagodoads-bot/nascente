@@ -17,9 +17,9 @@ import {
 import { createAudio, type AudioBus } from "@/game/audio";
 import { adjacentSlot, bindSlot, buildBar, carefulStep, quickSlots, repeatable, SLOT_COUNT } from "@/game/hotbar";
 import { guardPercent, weaponLife } from "@/game/kit";
-import { ARMS, weaponName, itemDef, countOf, give, STACK, toolLeft, type Arm, type ItemId } from "@/game/gear";
+import { STATION_NAME, ARMS, weaponName, itemDef, countOf, give, STACK, toolLeft, type Arm, type ItemId } from "@/game/gear";
 import { GoldenDepths, FarmView, lostInVoid } from "@/game/depths-view";
-import { growth, harvest, plant } from "@/game/homestead";
+import { growth, harvest, plant, soilForWheat, MAX_FIELDS } from "@/game/homestead";
 import { digRate, followSeam, sameDig, type Dig } from "@/game/mining";
 import { Pace } from "@/game/pace";
 import { autoQuality, drawsOnCpu, sceneDensity, TIERS, tierOf } from "@/game/quality";
@@ -63,6 +63,7 @@ import { Crack } from "@/game/crack";
 import { Flow, MAX_SPRINGS } from "@/game/flow";
 import { sulfurPass, sulfurTick } from "@/game/geysers";
 import { contact, coolLava, footing, lavaDepth } from "@/game/thermal";
+import { BuildFace } from "./build-face";
 import { traceBlock } from "@/game/block-target";
 import { isPlaceTap, moveStroke, startStroke, triggerBreak, type BuildPoint, type BuildStroke } from "@/game/build-gesture";
 import { skyLabel } from "@/game/sky-clock";
@@ -178,6 +179,10 @@ export class NascenteEngine {
   /** O toque no cenário pode mirar fora do centro, mesmo com o manche em uso. */
   private stroke?: BuildStroke;
   private tappedPoint?: BuildPoint;
+  private centerButton: "place" | "dig" | null = null;
+  private buildAction: HudSnap["buildAction"] = "Colocar";
+  // A cruz acompanha o raio a cada quadro, mesmo quando a ficha atualiza a 10 Hz.
+  buildSight: SVGSVGElement | null = null;
   onCraft: (() => void) | null = null;
   holdDig = false;
   holdPlace = false;
@@ -459,7 +464,11 @@ export class NascenteEngine {
   private awe = 0;
   private readonly ring: THREE.Mesh;
   private readonly reach: THREE.Mesh;
-  private readonly ghost: THREE.Mesh;
+  private readonly faceMarker = new BuildFace();
+  private readonly ghostEdges = new THREE.LineBasicMaterial({
+    color: 0x91ffcf, transparent: true, opacity: .9, depthWrite: false, toneMapped: false,
+  });
+  private readonly ghost: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
   private readonly blockOutline = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(1.012, 1.012, 1.012)),
     new THREE.LineBasicMaterial({ color: 0xfff3c9, transparent: true, opacity: .98, depthWrite: false }),
@@ -787,12 +796,16 @@ export class NascenteEngine {
     this.scene.add(this.lockMark);
 
     this.ghost = new THREE.Mesh(
-      new THREE.BoxGeometry(1.02, 1.02, 1.02),
-      new THREE.MeshBasicMaterial({ color: 0xf3ead7, transparent: true, opacity: 0.32, depthWrite: false }),
+      new THREE.BoxGeometry(.99, .99, .99),
+      new THREE.MeshBasicMaterial({ color: 0x91ffcf, transparent: true, opacity: .18, depthWrite: false, toneMapped: false }),
     );
     this.ghost.visible = false;
     this.blockOutline.visible = false;
-    this.scene.add(this.ghost, this.blockOutline);
+    // Contorno do volume futuro, distinto do bloco que já existe.
+    const frame = new THREE.LineSegments(this.blockOutline.geometry, this.ghostEdges);
+    frame.scale.setScalar(.98);
+    this.ghost.add(frame);
+    this.scene.add(this.ghost, this.blockOutline, this.faceMarker.root);
 
     this.combat = new Combat({
       portalShot: (shot, dt) => {
@@ -1225,7 +1238,7 @@ export class NascenteEngine {
   }
 
   private startBuildStroke(stroke: BuildStroke) {
-    if (!this.build || this.paused || this.veiled || this.player.dead || this.holdPlace) return;
+    if (!this.build || this.paused || this.veiled || this.player.dead || this.holdPlace || this.centerButton) return;
     this.endBuildStroke(true);
     this.stroke = stroke;
   }
@@ -1377,7 +1390,26 @@ export class NascenteEngine {
     }
   }
 
+  /** O botão lateral usa o centro mesmo se outro dedo já tocava o cenário.
+   * Esse dedo continua podendo virar a câmera, sem gerar um segundo comando. */
+  pressBuildButton(action: "place" | "dig", on: boolean) {
+    if (on) {
+      if (!this.build || this.paused || this.veiled || this.player.dead || this.centerButton) return;
+      this.endBuildStroke(true);
+      this.tappedPoint = undefined;
+      this.req.place = false;
+      this.cancelDig();
+      this.centerButton = action;
+    } else {
+      if (this.centerButton !== action) return;
+      this.centerButton = null;
+    }
+    if (action === "place") this.pressPlace(on);
+    else this.pressDig(on, !on);
+  }
+
   private resetConstruction() {
+    this.centerButton = null;
     this.stroke = this.tappedPoint = undefined;
     this.verticalTap = this.verticalHeld = null;
     this.tower = null;
@@ -1413,6 +1445,7 @@ export class NascenteEngine {
     this.dig = this.aimBreak = this.aimPlace = null;
     this.holdPlace = this.holdDig = this.holdMain = this.holdSteady = false;
     this.denied = "";
+    this.buildAction = "Colocar";
     this.lock = -1;
     this.build = on;
     if (this.flight) {
@@ -1620,6 +1653,11 @@ export class NascenteEngine {
     this.canvas.removeEventListener("contextmenu", this.onContext);
     this.ro.disconnect();
     if (window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
+    this.buildSight = null;
+    this.faceMarker.dispose();
+    this.ghost.geometry.dispose();
+    this.ghost.material.dispose();
+    this.ghostEdges.dispose();
     this.blockOutline.geometry.dispose();
     this.blockOutline.material.dispose();
     this.groundView.dispose();
@@ -1858,9 +1896,8 @@ export class NascenteEngine {
     }
     if ((this.edge("KeyB") || this.req.build) && !this.player.dead) {
       this.setBuild(!this.build);
-      this.say(!this.build ? "Combate" : this.mouseControls
-        ? "Clique para colocar · Segure para quebrar"
-        : "Toque para colocar · Segure para quebrar · Arraste para olhar");
+      if (!this.build) this.say("Combate");
+      else if (!this.mouseControls) this.say("Arraste para mirar. Use os botões à direita.");
       this.pushHud(true);
     }
     if (this.build && this.edge("KeyF")) this.toggleBuildView();
@@ -3237,6 +3274,14 @@ export class NascenteEngine {
     }
   }
 
+  private stationIssue({ x, y, z }: Cell): string {
+    const p = this.player;
+    if (this.world.cell(x,y,z) === M.FURNACE)
+      return this.works.kiln(cellKey(x,y,z)) ? "" : "Chegue mais perto desta fornalha.";
+    return Math.hypot(x + .5 - p.x, z + .5 - p.z) >= 3.6 || Math.abs(y - p.y) >= 2.5
+      ? "Chegue mais perto da estação." : "";
+  }
+
   private stepConstruction(dt: number) {
     const p = this.player;
     if (this.paused || this.veiled || p.dead) return this.resetConstruction();
@@ -3276,14 +3321,12 @@ export class NascenteEngine {
     }
     if (this.req.place && this.onCraft && this.aimBreak && this.solidSelected && !this.steadyStep()) {
       const { x, y, z } = this.aimBreak;
-      const station = this.works.stations().find(s => s.x === x && s.y === y && s.z === z);
+      const station = this.works.stationAt(x,y,z);
       const furnace = this.world.cell(x, y, z) === M.FURNACE;
       if (station || furnace) {
         this.req.place = this.holdPlace = false;
-        if (station && (Math.hypot(x + .5 - p.x, z + .5 - p.z) >= 3.6 || Math.abs(y - p.y) >= 2.5))
-          return this.refuse("Chegue mais perto da estação.");
-        if (furnace && !this.works.kiln(cellKey(x, y, z)))
-          return this.refuse("Chegue mais perto desta fornalha.");
+        const issue = this.stationIssue(this.aimBreak);
+        if (issue) return this.refuse(issue);
         this.works.workshopFocus = furnace ? cellKey(x, y, z) : station?.kind;
         this.onCraft();
         return;
@@ -3347,37 +3390,47 @@ export class NascenteEngine {
       cell.y >= Math.floor(p.y) && cell.y <= Math.floor(p.y + 1.85);
   }
 
+  private placementIssue(cell: Cell, tower = false): string {
+    const { x, y, z } = cell;
+    if (!tower && this.occupiedByHero(cell)) return "Dê um passo para trás.";
+    const bucket = this.block === WATER_BLOCK || this.block === LAVA_BLOCK;
+    const law = this.works.may(bucket ? "water" : "place", x, y, z);
+    if (!law.ok) return law.why;
+    if (this.save.crops?.some(row => row.key === cellKey(x,y-1,z))) return "Colha o trigo antes de construir aqui.";
+    if (!this.save.bag[this.block]) {
+      if (this.block === LAVA_BLOCK) return "Use um balde de ferro em uma fonte de lava.";
+      if (this.block === WATER_BLOCK) return "Encha um balde em um rio, lago ou nascente.";
+      return "Sem blocos. Escolha outro material.";
+    }
+    if (bucket) {
+      if (countOf(this.save, "balde") >= STACK) return "Libere espaço para o balde vazio.";
+      const lava = this.block === LAVA_BLOCK;
+      const flow = lava ? this.lava : this.flow;
+      if (flow.mine.size >= MAX_SPRINGS) return lava ? "Recolha uma fonte de lava primeiro." : "Recolha uma das suas nascentes primeiro.";
+      if ((lava && this.flow.look(x,y,z)) || !flow.canAdd(x,y,z)) return "Mire em um espaço livre e seco.";
+    } else if (this.world.moltenAt?.(x,y,z)) return "Recolha a lava com o balde ou resfrie a fonte com água.";
+    return "";
+  }
+
   private doPlace(cell: Cell | null = this.aimPlace) {
     if (this.block === blockIndex("sementes")) return this.sow();
     if (!cell) return this.refuse("Mire na face de um bloco próximo.");
-    if (this.occupiedByHero(cell)) return this.refuse("Dê um passo para trás.");
-    const law = this.works.may(this.block === WATER_BLOCK || this.block === LAVA_BLOCK ? "water" : "place", cell.x, cell.y, cell.z);
-    if (!law.ok) return this.refuse(law.why);
-    if(this.save.crops?.some(row=>row.key===cellKey(cell.x,cell.y-1,cell.z)))return this.refuse("Colha o trigo antes de construir aqui.");
-    if ((this.save.bag[this.block] ?? 0) <= 0) {
-      this.say(this.block === LAVA_BLOCK ? "Use um balde de ferro em uma fonte de lava." : this.block === WATER_BLOCK ? "Encha um balde em um rio, lago ou nascente." : "Sem blocos.");
-      return;
-    }
+    const issue = this.placementIssue(cell);
+    if (issue) return this.refuse(issue);
     if (this.block === LAVA_BLOCK) {
-      if (countOf(this.save, "balde") >= STACK) return this.refuse("Libere espaço para o balde vazio.");
-      if (this.lava.mine.size >= MAX_SPRINGS) return this.refuse("Recolha uma fonte de lava primeiro.");
-      if (this.flow.look(cell.x, cell.y, cell.z) || !this.lava.add(cell.x, cell.y, cell.z)) return this.refuse("Mire em um espaço livre e seco.");
+      if (!this.lava.add(cell.x, cell.y, cell.z)) return this.refuse("Mire em um espaço livre e seco.");
       this.save.bag[LAVA_BLOCK]--;
       give(this.save, "balde", 1);
       this.audio.block(MATTER[M.MAGMA], 0.7);
       return;
     }
     if (this.block === WATER_BLOCK) {
-      if (countOf(this.save, "balde") >= STACK) return this.refuse("Libere espaço para o balde vazio.");
-      if (this.flow.mine.size >= MAX_SPRINGS) return this.refuse("Recolha uma das suas nascentes primeiro.");
       if (!this.flow.add(cell.x, cell.y, cell.z)) return this.refuse("Mire em um espaço livre e seco.");
       this.save.bag[this.block] -= 1;
       give(this.save, "balde", 1);
       this.audio.splash(0.4);
       return;
     }
-    if (this.world.moltenAt?.(cell.x,cell.y,cell.z))
-      return this.refuse("Recolha a lava com o balde ou resfrie a fonte com água.");
     if (!this.world.placeCell(cell.x, cell.y, cell.z, this.block)) return;
     this.save.bag[this.block] -= 1;
     this.terrain.touch(cell.x, cell.z);
@@ -3402,6 +3455,11 @@ export class NascenteEngine {
 
   private excavation(): HudSnap["excavation"] {
     if (!this.build || this.player.dead) return null;
+    if (this.buildAction === "Abrir" && this.aimBreak && !this.digHeld) {
+      const { x,y,z } = this.aimBreak;
+      const s = this.works.stationAt(x,y,z);
+      return { name: s ? STATION_NAME[s.kind] : "Fornalha", tool: "Abrir", why: "", progress: 0 };
+    }
     const use = this.mouseControls ? "Clique" : "Toque";
     if (this.block === LAVA_BLOCK) {
       const filled = this.save.bag[LAVA_BLOCK] > 0;
@@ -3847,7 +3905,7 @@ export class NascenteEngine {
     }
 
     const targetMob = p.dead ? null : this.focusMob();
-    this.sightOn = this.build ? (this.denied ? "nao" : this.aimBreak ? "bloco" : "") :
+    if (!this.build) this.sightOn =
       s.hunting ? aimJoint(s.path,this.camera.position,this.camera.getWorldDirection(this.skyAim))>=0?"cria":"" : this.aimedMob(this.combat.basic.shot ? this.combat.basic.range : 5) ? "cria" : this.works.target ? "bloco" : "";
     this.ring.visible = targetMob !== null;
     if (targetMob) {
@@ -3880,32 +3938,11 @@ export class NascenteEngine {
     }
 
     this.runFlow(dt, x, y, z);
-    this.blockOutline.visible = false;
-    // No toque não há uma segunda mira no centro brigando com o dedo.
-    // Evita calcular seleção e autorização de obra quando ele só caminha.
-    const aiming = this.build && !p.dead && (this.mouseControls || !!this.directAim() || this.digHeld || this.holdPlace);
-    if (aiming) {
-      this.aim();
-      const target = this.aimBreak;
-      if (target) {
-        this.blockOutline.position.set(target.x + .5, target.y + .5, target.z + .5);
-        this.blockOutline.visible = true;
-      }
-    } else {
-      this.ghost.visible = false;
-      this.aimBreak = this.aimPlace = null;
-    }
+    this.drawBuildAim();
     if (this.dig) this.crack.show(this.dig.x, this.dig.y, this.dig.z, this.dig.progress);
     else this.crack.hide();
-    const law = this.build && this.aimPlace ? this.works.may(this.block === WATER_BLOCK || this.block === LAVA_BLOCK ? "water" : "place", this.aimPlace.x, this.aimPlace.y, this.aimPlace.z) : null;
-    this.denied = law && !law.ok ? law.why : "";
-    this.blockOutline.material.color.setHex(this.denied ? 0xff6a4d : 0xfff3c9);
     this.works.draw(dt, this.t, this.build);
     this.groundView.draw(this.works.drops, p);
-    if (this.ghost.visible && this.aimPlace) {
-      if (!this.atFeet && !this.facingLiquid && (this.occupiedByHero(this.aimPlace) || !this.save.bag[this.block])) this.ghost.visible = false;
-      (this.ghost.material as THREE.MeshBasicMaterial).color.set(this.denied ? 0xe04a38 : (BLOCKS[this.block]?.color ?? 0xf3ead7));
-    }
 
     // Fora da qualidade alta a sombra anda em quadros alternados.
     const shadow = this.air.sun.shadow;
@@ -4399,12 +4436,10 @@ export class NascenteEngine {
     return this.stroke?.phase === "look" ? undefined : this.stroke?.direct?.point;
   }
 
-  private aim(point = this.directAim()) {
+  private aim(point = this.directAim(), preview = false) {
+    this.ghost.visible = false;
     if (this.lookingDown && !point) {
       this.aimBelow();
-      const cell = this.aimBreak;
-      this.ghost.visible = !!cell && !this.dig;
-      if (cell) this.ghost.position.set(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5);
       return;
     }
     this.ndc.set(point?.x ?? 0, point?.y ?? 0);
@@ -4414,21 +4449,99 @@ export class NascenteEngine {
     const dist = this.eyeView ? 0 : Math.min(this.camReal, o.distanceTo(this.focus));
     // Bancadas são objetos da cena, não blocos de terreno. Na interação
     // curta precisam interceptar o raio antes da parede atrás delas.
-    const stations = this.onCraft && this.req.place && this.solidSelected && !this.steadyStep()
-      ? this.works.stations() : undefined;
+    const stations = this.onCraft && (this.req.place || (preview && !this.digHeld))
+      && this.solidSelected && !this.steadyStep();
     const hit = traceBlock(o, d, this.eyeView ? 0 : Math.max(0.5, dist - 0.4), dist + 7,
       (x,y,z) => y >= MIN_Y && y < MAX_Y && (this.world.solid(x,y,z) ||
-        !!stations?.some(s => s.x === x && s.y === y && s.z === z)),
+        !!(stations && this.works.stationAt(x,y,z))),
       this.block === WATER_BLOCK ? (x,y,z) => this.world.waterSurface(x,y,z) ?? this.flow.surfaceAt(x,y,z)
         : this.block === LAVA_BLOCK ? (x,y,z) => this.lava.surfaceAt(x,y,z) : undefined);
     this.aimBreak = hit?.hit ?? null;
     const face = hit?.face;
     this.aimPlace = face && this.world.inBounds(face.x, face.y, face.z) ? face : null;
-    const preview = this.digHeld ? null : this.atFeet || this.facingLiquid ? this.aimBreak : this.aimPlace;
-    if (preview) {
+  }
+
+  private get actionAtAim(): HudSnap["buildAction"] {
+    if (this.block === WATER_BLOCK || this.block === LAVA_BLOCK) return this.facingLiquid ? "Encher" : "Despejar";
+    if (this.block === blockIndex("sementes")) return "Plantar";
+    const c = this.aimBreak;
+    if (c && this.onCraft && !this.steadyStep() &&
+        (this.works.stationAt(c.x,c.y,c.z) || this.world.cell(c.x,c.y,c.z) === M.FURNACE)) return "Abrir";
+    return this.atFeet ? "Subir" : "Colocar";
+  }
+
+  /** A permissão vale para a célula que vai mudar. Ela pode ficar do outro
+   * lado da divisa em relação ao bloco atingido pela mira. */
+  private buildIssue(hit: Cell, face: Cell | null, action: HudSnap["buildAction"], digging: boolean): string {
+    const { x, y, z } = hit;
+    if (digging) {
+      const crop = this.save.crops?.some(row => row.key === cellKey(x,y,z));
+      const law = crop ? this.works.may("place",x,y+1,z) : this.works.may("dig",x,y,z);
+      return law.ok ? "" : law.why;
+    }
+    if (action === "Abrir") return this.stationIssue(hit);
+    if (action === "Encher") {
+      if (!countOf(this.save, "balde")) return "Precisa de um balde vazio.";
+      const water = this.block === WATER_BLOCK;
+      if (water && this.waterKind(hit) === "stream") return "Siga até a nascente.";
+      if (!water && this.world.cell(x,y,z) !== M.LAVA && this.lava.source(x,y,z) !== "player") return "Siga a lava até a fonte.";
+      if (this.save.bag[this.block] >= STACK) return "Pilha cheia.";
+      if (!water && this.world.cell(x,y,z) === M.LAVA && this.world.carved.size >= MAX_CARVED) return "Limite de escavações atingido.";
+      const law = this.works.may("water",x,y,z);
+      return law.ok ? "" : law.why;
+    }
+    if (action === "Plantar") {
+      const law = this.works.may("place",x,y+1,z);
+      if (!law.ok) return law.why;
+      if (!soilForWheat(this.world.cell(x,y,z))) return "Mire em terra ou grama.";
+      if (!this.world.inBounds(x,y+1,z) || this.world.solid(x,y+1,z) || this.flow.look(x,y+1,z) || this.lava.look(x,y+1,z)) return "Deixe espaço sobre a terra.";
+      if (this.save.crops?.some(c => c.key === cellKey(x,y,z))) return "Já há trigo aqui.";
+      if ((this.save.crops?.length ?? 0) >= MAX_FIELDS) return "Colha uma das plantações primeiro.";
+      return this.save.bag[this.block] ? "" : "Sem sementes.";
+    }
+    if (!face) return "Mire em uma face livre.";
+    if (action === "Subir") {
+      if (this.swim.afloat) return "Apoie os pés no chão.";
+      if (!this.world.inBounds(x,face.y+1,z)) return "Limite de altura atingido.";
+      if (this.world.solid(x,face.y+2,z)) return "Libere espaço acima da cabeça.";
+    }
+    return this.placementIssue(face, action === "Subir");
+  }
+
+  private drawBuildAim() {
+    this.blockOutline.visible = this.ghost.visible = false;
+    this.faceMarker.hide();
+    this.denied = "";
+    if (!this.build || this.player.dead || this.paused || this.veiled) {
+      this.aimBreak = this.aimPlace = null;
+      return;
+    }
+    const point = this.directAim();
+    this.aim(point, true);
+    const hit = this.aimBreak, face = this.aimPlace;
+    const action = this.buildAction = this.actionAtAim;
+    const digging = this.digHeld && this.block !== WATER_BLOCK && this.block !== LAVA_BLOCK;
+    if (hit) this.denied = this.buildIssue(hit, face, action, digging);
+    const state = !hit ? "idle" : this.denied ? "blocked" : digging ? "dig" :
+      action === "Colocar" || action === "Despejar" ? "place" : "use";
+    this.sightOn = this.denied ? "nao" : hit ? "bloco" : "";
+    const sight = this.buildSight;
+    if (sight) {
+      if (sight.dataset.state !== state) sight.dataset.state = state;
+      if (point || sight.style.left) {
+        sight.style.left = point ? (point.x + 1) * 50 + "%" : "";
+        sight.style.top = point ? (1 - point.y) * 50 + "%" : "";
+      }
+    }
+    if (!hit) return;
+    this.blockOutline.position.set(hit.x + .5, hit.y + .5, hit.z + .5);
+    this.blockOutline.visible = true;
+    this.blockOutline.material.color.setHex(this.denied ? 0xff7867 : digging ? 0xffc25e : 0xfff5df);
+    this.faceMarker.show(hit, face, state === "idle" ? "use" : state);
+    if (face && state === "place") {
+      this.ghost.position.set(face.x + .5, face.y + .5, face.z + .5);
       this.ghost.visible = true;
-      this.ghost.position.set(preview.x + 0.5, preview.y + 0.5, preview.z + 0.5);
-    } else this.ghost.visible = false;
+    }
   }
 
   private floatAt(x: number, y: number, z: number, text: string, color: string) {
@@ -4860,8 +4973,8 @@ export class NascenteEngine {
       banner: this.horde.banner,
       ail: this.horde.ailWord(),
       build: this.build,
-      atFeet: this.atFeet,
-      facingLiquid: this.build && this.facingLiquid,
+      buildAction: this.buildAction,
+      digging: this.build && !!this.dig,
       block: this.block,
       bag: this.save.bag.slice(),
       dead: p.dead,

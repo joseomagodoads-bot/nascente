@@ -6,7 +6,7 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
-## Nascente 2.6.1
+## Nascente 2.6.2
 
 Android, iPhone e computador usam a mesma campanha. A versão aparece na tela inicial e em **Configurações**. Em **Imagem**, o modo automático ajusta a cena 3D ao desempenho do aparelho. Os controles acompanham o toque, o mouse ou o teclado. É preciso ter WebGL 2.
 
@@ -40,17 +40,19 @@ Os 18 modelos em `src/game/bosses` têm esqueleto, texturas, repouso e ataque. S
 
 ## Construção por toque e mouse
 
-Saia da área protegida da fogueira, ative **Construir** e escolha um bloco na barra.
+Saia da área protegida da fogueira, ative **Construir** e escolha um bloco na barra. Arraste para mover a câmera no celular ou mova o mouse no computador.
+
+A cruz branca marca a mira. Os quatro cantos mostram a face atingida e o cubo verde transparente indica onde o bloco entrará. Um X vermelho indica que a ação está bloqueada. O motivo aparece no alto da tela. Ao segurar para quebrar, o arco âmbar mostra o progresso no bloco atual.
 
 | Ação | Celular | Mouse e teclado |
 | --- | --- | --- |
 | Entrar ou sair da construção | Toque no martelo | Clique na roda ou pressione **B** |
 | Escolher material | Toque no bloco da barra | Gire a roda ou use **1 a 9** |
 | Virar a câmera | Arraste no cenário | Mova o mouse |
-| Colocar um bloco | Toque na face desejada | Mire na face e clique |
-| Quebrar em sequência | Mantenha o dedo no bloco | Segure o botão esquerdo ou **X** |
+| Colocar um bloco | Mire e toque em **Colocar** ou toque na face | Clique com o direito ou dê um clique curto com o esquerdo |
+| Quebrar em sequência | Segure **Quebrar** ou mantenha o dedo no bloco | Segure o botão esquerdo ou **X** |
 | Passo seguro nas bordas | Toque duas vezes no manche para ativar ou desativar | Segure **Shift** |
-| Abrir a oficina | Toque na bancada ou fornalha próxima | Mire nela e clique |
+| Abrir a oficina | Mire e toque em **Abrir** ou toque na estação | Mire nela e clique |
 
 Para **descer**, olhe para os pés e segure o bloco de apoio. Para **subir**, selecione um bloco sólido e dê um toque ou clique curto nesse apoio. O personagem salta e coloca o bloco sob os pés. Se o teto estiver baixo, abra espaço acima da cabeça antes de subir. Para abrir um túnel, mantenha a pressão. Cada bloco começa com sua própria barra de progresso. Soltar interrompe a quebra e arrastar antes de começar a cavar só gira a câmera.
 

@@ -40,6 +40,7 @@ import {
   Bird,
   Bomb,
   Bone,
+  Box,
   BrickWall,
   CircleDashed,
   Coins,
@@ -83,7 +84,7 @@ import { Birth } from "@/game/birth";
 import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
 import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
-import { BlockBar, Breath, BuildTarget, DeskHud, Sight, Key, Vitals } from "@/game/desk-hud";
+import { BlockBar, Breath, BuildSight, BuildTarget, DeskHud, Sight, Key, Vitals } from "@/game/desk-hud";
 import { useDevice } from "@/game/device";
 import { loadPrefs, type Prefs } from "@/game/prefs";
 import { raceById } from "@/game/races";
@@ -497,7 +498,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       </header>
 
       {panel === "visit" && engineRef.current && <VisitPanel engine={engineRef.current} onClose={closePanel} />}
-      {panel === "none" && !sheet && !birth && hud?.contact && !(hud.stormLift && hud.toast) && (
+      {panel === "none" && !sheet && !birth && hud?.contact && !hud.build && !(hud.stormLift && hud.toast) && (
         <VisitPrompt id={hud.contact} station={atStation} desk={desk} onOpen={() => openPanel("visit")} />
       )}
       {panel === "map" && engineRef.current && <WorldMap engine={engineRef.current} onClose={closePanel} />}
@@ -515,8 +516,8 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       {hud?.banner && <BannerView banner={hud.banner} />}
       {hud?.ail && !hud.dead && <p className="pointer-events-none absolute top-52 left-3 text-xs font-semibold text-accent sm:top-28">{hud.ail}</p>}
 
-      {hud?.toast && (
-        <p style={desk && hud.build ? { top: 12, maxWidth: "min(20rem, 35vw)" } : undefined} className="nv-feedback pointer-events-none absolute top-64 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
+      {hud?.toast && !hud.build && (
+        <p className="nv-feedback pointer-events-none absolute top-64 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
           {hud.toast}
         </p>
       )}
@@ -554,12 +555,12 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
           <progress aria-label="Travessia" max={1} value={hud.rift} />
         </div>
       )}
-      {hud?.build && !hud.rift && panel === "none" && !sheet && !birth && <BuildTarget hud={hud} />}
-      {hud?.denied && !hud.toast && <p style={desk && hud.build ? { top: 12, maxWidth: "min(20rem, 35vw)" } : undefined} className="nv-feedback pointer-events-none absolute top-64 left-1/2 w-64 -translate-x-1/2 rounded-lg bg-bg/85 px-3 py-2 text-center text-sm text-fg">{hud.denied}</p>}
-
       {hud && !hud.dead && panel === "none" && !sheet && !birth && (
         <>
-          {(desk || !hud.build) && <Sight on={hud.aimAt} />}
+          {hud.build ? !hud.rift && engineRef.current && <>
+            <BuildSight engine={engineRef.current} hud={hud} />
+            <BuildTarget hud={hud} />
+          </> : <Sight on={hud.aimAt} />}
           {hud.breath < 0.99 && <Breath value={hud.breath} />}
           {!!hud.burn && <div className="nv-burn pointer-events-none absolute inset-0">
             <span><Flame size={15} fill="currentColor" />{hud.burn < 0 ? "Lava" : `Em chamas · ${hud.burn}s`}</span>
@@ -877,18 +878,36 @@ function hold(down: () => void, up: () => void) {
   };
 }
 
-/** O próprio cenário recebe a construção. Aqui só ficam movimentos. */
+/** A mão direita usa a mira sem cobrir o ponto de encaixe. */
 function TouchBuilder({ hud, engine }: { hud: HudSnap; engine: NascenteEngine }) {
+  const action = hud.buildAction;
+  const bucket = action === "Encher" || action === "Despejar";
+  const Icon = bucket ? Droplets : action === "Abrir" ? Anvil : action === "Subir" ? ChevronsRight :
+    action === "Plantar" ? Flower2 : Box;
+  const buildButton = (kind: "place" | "dig") => hold(
+    () => engine.pressBuildButton(kind, true),
+    () => engine.pressBuildButton(kind, false),
+  );
   return <div className="nv-touch-build">
-    {(hud.swim || hud.flying) && <button type="button" aria-label={hud.flying ? "Descer e pousar" : "Mergulhar"}
-      {...hold(() => { if (engine.flying) engine.pressDescent(true); else engine.holdRun = true; },
-        () => { engine.pressDescent(false); engine.holdRun = false; })}>
-      <ArrowDown size={23} />
-    </button>}
-    <button type="button" aria-label={hud.swim ? "Nadar" : hud.flying ? "Subir em voo" : (isDeveloper(engine.save.soul) || hud.stormLift) ? "Pular. Segure para voar" : "Pular"}
-      {...hold(() => engine.pressJump(true), () => engine.pressJump(false))}>
-      <ArrowUp size={25}/>
-    </button>
+    <div className="nv-build-tools">
+      {!bucket && <button type="button" aria-label="Segurar para quebrar na mira" {...buildButton("dig")}>
+        <Pickaxe size={21} /><span>Quebrar</span>
+      </button>}
+      <button type="button" className="nv-place" aria-label={action + " na mira"} {...buildButton("place")}>
+        <Icon size={22} style={action === "Subir" ? { transform: "rotate(-90deg)" } : undefined}/><span>{action}</span>
+      </button>
+    </div>
+    <div className="nv-build-move">
+      <button type="button" aria-label={hud.swim ? "Nadar" : hud.flying ? "Subir em voo" : (isDeveloper(engine.save.soul) || hud.stormLift) ? "Pular. Segure para voar" : "Pular"}
+        {...hold(() => engine.pressJump(true), () => engine.pressJump(false))}>
+        <ArrowUp size={23}/>
+      </button>
+      {(hud.swim || hud.flying) && <button type="button" aria-label={hud.flying ? "Descer e pousar" : "Mergulhar"}
+        {...hold(() => { if (engine.flying) engine.pressDescent(true); else engine.holdRun = true; },
+          () => { engine.pressDescent(false); engine.holdRun = false; })}>
+        <ArrowDown size={23} />
+      </button>}
+    </div>
   </div>;
 }
 
