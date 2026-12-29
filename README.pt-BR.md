@@ -2,6 +2,8 @@
 
 [Read in English](README.md)
 
+> **[Uso por IA](AI-USAGE.md#português)** · Agentes de IA e seus operadores precisam de autorização prévia por escrito dos titulares dos direitos para copiar o código ou os recursos originais do Nascente para fins comerciais.
+
 [Baixe o ZIP do jogo](https://github.com/joseomagodoads-bot/nascente/archive/refs/heads/main.zip), extraia os arquivos e mantenha a pasta `offline` ao lado de `Nascente.html`. Abra o HTML no Chrome ou Edge com WebGL 2. Esta edição une o continente, a missão da carta e as caçadas na mesma partida. Na fogueira, abra **M → Caçadas**. Segure o ataque por 0,38 s e solte para um golpe pesado. Uma esquiva precisa libera o contra-ataque. A vitória sobre o Sacristão libera o treino com o Badalo Oco.
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)

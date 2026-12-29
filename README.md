@@ -1,5 +1,7 @@
 # Nascente — Paths of Valdória
 
+> **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
+
 ## Nascente 2.7.0
 
 **Blocos → Minérios** lists all 25 ores, their depth ranges and pickaxe requirements. Tin, zinc, nickel, titanium and tungsten now occur in the world. Hold the mining control over an exposed vein or an ore block, then walk over the drops. Hits carry over between exploration and building.
