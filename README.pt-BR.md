@@ -10,12 +10,13 @@
 
 ### Mineração e fundição
 
-O Atlas em **Blocos → Minérios** mostra os 24 minérios, as faixas de altura, a picareta mínima e o caminho até o bloco refinado. Para encontrar as novas jazidas em rocha, procure nestas faixas.
+O Atlas em **Blocos → Minérios** mostra os 25 minérios, as faixas de altura, a picareta mínima e o caminho até o bloco refinado. Para encontrar as novas jazidas em rocha, procure nestas faixas.
 
 | Minério | Altura Y | Picareta mínima |
 | --- | --- | --- |
 | Estanho | 18 a 75 | Pedra, nível 1 |
 | Zinco | 6 a 45 | Cobre, nível 2 |
+| Níquel | 4 a 32 | Ferro, nível 3 |
 | Titânio | −115 a −22 | Mitril, nível 4 |
 | Tungstênio | −185 a −78 | Adamantita, nível 5 |
 
@@ -94,7 +95,7 @@ Abra **Blocos** no menu inicial ou acrescente `?materiais=1` ao endereço do jog
 5. **Plante trigo.** Selecione sementes e plante sobre terra ou grama. Sem água, o trigo amadurece em 120 segundos na terra comum e em 60 segundos na terra arada. Com água próxima no plantio, a terra arada leva 36 segundos. Mantenha o dedo ou o botão esquerdo pressionado na base do trigo dourado para receber dois trigos e duas sementes. Asse três trigos com um carvão para obter dois pães. Tanto o cultivo como a fornalha continuam contando o tempo com a partida fechada.
 6. **Explore em segurança.** As 12 camadas de cavernas chegam a Y −224. O Limiar Dourado reflete o relevo e exibe uma floresta ao fundo. O reflexo não tem colisão. Cair pelo vão mata o personagem.
 
-O catálogo tem 24 minérios e oito níveis de ferramentas. Os índices do inventário antigo foram mantidos. O jogo dá três sementes e três blocos de terra arada ao criar um mundo ou abrir pela primeira vez uma mochila anterior a esta versão.
+O catálogo tem 25 minérios e oito níveis de ferramentas. Os índices do inventário antigo foram mantidos. O jogo dá três sementes e três blocos de terra arada ao criar um mundo ou abrir pela primeira vez uma mochila anterior a esta versão.
 
 Referências técnicas consultadas para trabalhar com regiões de terreno e o tempo da fornalha incluem [Godot Voxel](https://github.com/Zylann/godot_voxel) e [a fornalha do Luanti](https://github.com/luanti-org/minetest_game/blob/master/mods/default/furnace.lua). A implementação de Nascente usa TypeScript e Three.js.
 

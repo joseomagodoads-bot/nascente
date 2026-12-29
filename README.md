@@ -2,7 +2,7 @@
 
 ## Nascente 2.7.0
 
-**Blocos → Minérios** lists all 24 ores, their depth ranges and pickaxe requirements. Tin, zinc, titanium and tungsten now occur in the world. Hold the mining control over an exposed vein or an ore block, then walk over the drops. Hits carry over between exploration and building.
+**Blocos → Minérios** lists all 25 ores, their depth ranges and pickaxe requirements. Tin, zinc, nickel, titanium and tungsten now occur in the world. Hold the mining control over an exposed vein or an ore block, then walk over the drops. Hits carry over between exploration and building.
 
 The workbench packs four raw units into a block and unpacks them without loss. In **Fabricar → Fundir**, smelt one raw metal into one bar or turn coal into coke. Choose the fuel and queue up to four batches per furnace. The queue keeps running offline. Collect batches in order. The anvil turns two refined units into two building blocks, each recyclable in the furnace for one refined unit.
 
