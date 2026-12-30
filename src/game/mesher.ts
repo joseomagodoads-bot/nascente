@@ -853,7 +853,11 @@ export function paintTile(world: World, tx: number, tz: number): Uint8Array {
       const x = x0 + i * STEP;
       const z = z0 + j * STEP;
       const { h, top } = world.farTop(x, z, 0);
-      const c = h < WATER ? [44, 132 - (WATER - h) * 3, 158 - (WATER - h) * 3] : (MAP_COLOR[top] ?? world.tintAt(x, z).map((v) => Math.sqrt(v * 0.75) * 255));
+      // Os lagos antigos só alcançavam oito blocos. A partir daí a cor
+      // converge para o azul profundo sem estourar o byte de verde.
+      const deep = step01(8, 47, WATER - h);
+      const c = h < WATER - 8 ? [44 - deep * 36, 108 - deep * 77, 134 - deep * 67]
+        : h < WATER ? [44, 132 - (WATER - h) * 3, 158 - (WATER - h) * 3] : (MAP_COLOR[top] ?? world.tintAt(x, z).map((v) => Math.sqrt(v * 0.75) * 255));
       const m = h < WATER ? 1 : clamp(0.9 + (h - WATER) * 0.005 + (h * 2 - above[i] - left) * 0.055, 0.55, 1.4);
       const o = (i + j * PAINT) * 4;
       for (let q = 0; q < 3; q++) out[o + q] = Math.min(255, c[q] * m);

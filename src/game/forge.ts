@@ -21,7 +21,7 @@ export type Made = { job: Job; chunk?: Chunk; meshes?: ChunkMeshes; mesh?: Mesh 
 
 /** O que o lado de lá recebe. `n` conta as mudanças já enviadas. */
 export type Order =
-  | { t: "start"; seed: number; useLandmarks: boolean; useSky?: boolean; useFrontiers?: boolean; ruined?: boolean; placed: { k: number; t: number }[]; carved: number[]; felled: number[]; crops: number[] }
+  | { t: "start"; seed: number; useLandmarks: boolean; useSky?: boolean; useFrontiers?: boolean; useBoreal?: boolean; ruined?: boolean; placed: { k: number; t: number }[]; carved: number[]; felled: number[]; crops: number[] }
   | { t: "edit"; edits: Edit[]; n: number }
   | { t: "forget"; x: number; z: number; keep: number }
   | { t: "job"; job: Job };
@@ -70,7 +70,7 @@ export class Forge {
       crew.onerror = () => this.solo();
       const { placed, carved } = world.exportEdits();
       this.crew = crew;
-      this.send({ t: "start", seed: world.seed, useLandmarks: world.useLandmarks, useSky: world.useSky, useFrontiers: world.useFrontiers, ruined: world.ruined, placed, carved, felled: [...world.felled], crops: [...world.crops] });
+      this.send({ t: "start", seed: world.seed, useLandmarks: world.useLandmarks, useSky: world.useSky, useFrontiers: world.useFrontiers, useBoreal: world.useBoreal, ruined: world.ruined, placed, carved, felled: [...world.felled], crops: [...world.crops] });
       world.onEdit = (e) => this.edits.push(e);
     } catch {
       this.solo();

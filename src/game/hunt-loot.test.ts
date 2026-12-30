@@ -14,8 +14,8 @@ registerHooks({
 const { MONSTERS, BOSS_BY_KIND } = await import("./bestiary.ts");
 const { DRAGON } = await import("./tempest.ts");
 
-const opponents: Record<string, { name: string }> = { ...MONSTERS, ...BOSS_BY_KIND, canglong: { name: DRAGON } };
-const bosses = [...Object.keys(BOSS_BY_KIND), ...Object.values(hunts).map(h => h.kind), "canglong"];
+const opponents: Record<string, { name: string }> = { ...MONSTERS, ...BOSS_BY_KIND, canglong: { name: DRAGON }, orvath: { name: "Orvath" } };
+const bosses = [...Object.keys(BOSS_BY_KIND), ...Object.values(hunts).map(h => h.kind), "canglong", "orvath"];
 
 test("cada espécie e chefe tem uma tabela própria, sem espólio para ecos invocados", () => {
   assert.deepEqual(Object.keys(HUNT_TABLE).sort(), Object.keys(opponents).sort());

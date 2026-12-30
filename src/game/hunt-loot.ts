@@ -181,6 +181,8 @@ boss("secretoDemonio", "Azhgorath", "presa", "Mandíbula do abismo", 0xf04759, 0
 boss("secretoGelo", "Ysmir", "cristal", "Prisma do zero", 0xb9f9ff, 0.35, { dmg: 0.15, speed: 0.02 });
 boss("canglong", "Canglong", "escama", "Pérola do trovão", 0x55dfff, 0.5, { dmg: 0.08, speed: 0.12 });
 
+boss("orvath", "Orvath", "cristal", "Íris do eclipse", 0x82fff2, 0.5, { dmg: 0.12, thirst: 0.035 });
+
 const pct = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
 export function relicEffect({ dmg, speed, thirst, ignite }: Relic): string {
   return [

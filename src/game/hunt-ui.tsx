@@ -21,7 +21,7 @@ const journal = Object.entries(HUNT_TABLE).map(([kind, { primary, extra }]) => {
   const name = relic?.boss ?? mob.name;
   const region = BIOMES.find(b => b.id === mob.biome)?.name ?? "";
   const caves = ([1,2,3] as const).filter(i => CAVE_SPAWNS[i].some(row => row.kind === kind));
-  const site = kind === "canglong" ? "Céu · Tempestade" :
+  const site = kind === "orvath" ? "Lago do Eclipse · Lua nova" : kind === "canglong" ? "Céu · Tempestade" :
     caves.length ? caves.map(i => CAVE_LAYERS[i]).join(" / ") :
     BOSS_BY_KIND[kind] ? (BOSS_BY_KIND[kind].secret ? "Covil secreto" : "Covil") + " · " + region :
     hunts[coreBiome(mob.biome)].kind === kind ? "Caçada · " + region :

@@ -2,6 +2,14 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.9.0 • Lago do Eclipse
+
+**Português** · Nos mundos novos, atravesse a passagem de neve a nordeste ou escolha **Lago do Eclipse** no mapa (N). Há 11 placas de gelo pela margem sul. O lago tem cerca de 740 blocos de largura. Os mapas anteriores mantêm o terreno e as construções.
+
+Na lua nova, entre 18h48 e 5h12 do jogo, chegue a até 114 blocos do centro para despertar **Orvath**. A luta continua depois do amanhecer se você ficar na arena. Qualquer classe pode disparar o arpão segurando o ataque. Pressione R para soltar ou travar a mira. Saia do círculo da mordida. Mergulhe com C ou ↓ para passar sob a maré de gelo e abrir sete segundos de dano quadruplicado. Suba com Espaço ou ↑ para escapar do redemoinho. A primeira vitória de cada lua nova rende 18.000 XP e uma chance de obter a Íris do Eclipse.
+
+**English** · In new worlds, follow the snowy pass northeast or select **Lago do Eclipse** on the map (N). Orvath awakens within 114 blocks of the center on new moon nights from 18:48 until 05:12. Hold attack to launch harpoons. Press R to toggle target lock. Leave the bite circle, dive below the wave (C or ↓) for seven seconds of quadruple damage, then surface (Space or ↑) before the vortex hits. Each new moon offers one reward. Earlier worlds keep their original terrain.
+
 ## Nascente 2.8.0
 
 **Blocos → Minérios** lists all 25 ores, their depth ranges and pickaxe requirements. Tin, zinc, nickel, titanium and tungsten now occur in the world. Hold the mining control over an exposed vein or an ore block, then walk over the drops. Hits carry over between exploration and building.

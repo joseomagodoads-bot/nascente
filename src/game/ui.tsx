@@ -95,7 +95,8 @@ import { Options } from "@/game/options";
 import { parseSeed, randomSeed, switchWorld, worldShelf, type Archive } from "@/game/seed";
 import { PLUMAGE, safePlumage } from "./flight";
 import { DEV_NAME, OWNER_EDITION, isDeveloper } from "./developer";
-import { chooseSoul, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
+import { BOREAL_LANDING } from "./boreal-lake";
+import { chooseSoul, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
 import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
@@ -202,6 +203,10 @@ export function NascenteApp() {
           {shelf ? (
             <Gate
               existing={shelf.save}
+              onEclipseTrial={OWNER_EDITION ? () => {
+                setError("");
+                enter(eclipseTrial(existing?.seed ?? 860304646, BOREAL_LANDING.x + .5, BOREAL_LANDING.z + .5));
+              } : undefined}
               onDeveloper={OWNER_EDITION ? () => {
                 try {
                   const world = loadDeveloperWorld(existing?.seed ?? parseSeed(seed) ?? 860304646);
@@ -476,7 +481,7 @@ function World({ save, arrival, onCross, onWorlds }: {
               {hud.flightStats.state}<span className="nv-flight-readout">Y {hud.flightStats.y} · {hud.flightStats.speed} m/s</span>
             </> : <>{hud?.biome ?? "…"}<span>{hud?.build ? "Construção" : hud?.cls}</span></>}
           </p>
-          <p className="nv-zone">{hud?.flying && !hud.build ? hud.biome : hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>
+          <p className="nv-zone">{hud?.boss?.name==="Orvath" ? (desk ? "C mergulha · Espaço sobe" : "↓ Mergulhar · ↑ Subir") : hud?.flying && !hud.build ? hud.biome : hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>
           {hud && (!desk || hud.build) && <Vitals hud={hud}/>}
           {hud && !hud.build && hud.mech.max > 0 && (
             <p className="mt-1.5 flex items-center gap-1.5 text-xs text-fg/90">
@@ -496,7 +501,7 @@ function World({ save, arrival, onCross, onWorlds }: {
           </button>
           {desk ? (
             <div className="flex gap-1.5">
-              <DeskChip k={hud?.build ? "B" : "Clique na roda"} on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
+              {hud?.boss?.name !== "Orvath" && <><DeskChip k={hud?.build ? "B" : "Clique na roda"} on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
                 {hud?.build ? "Combate" : "Construir"}
               </DeskChip>
               <DeskChip k="E" onClick={() => openPanel("mochila")}>
@@ -505,6 +510,7 @@ function World({ save, arrival, onCross, onWorlds }: {
               {!hud?.build && <DeskChip k="N" onClick={() => openPanel("map")}>
                 Mapa
               </DeskChip>}
+              </>}
               <DeskChip k="M" onClick={() => openPanel("menu")}>
                 Menu
               </DeskChip>
@@ -555,7 +561,7 @@ function World({ save, arrival, onCross, onWorlds }: {
             </button>
           </div>
           )}
-          {desk && held && !hud?.build && <span className="rounded-md bg-bg/75 px-2 py-1 text-xs text-fg">Segure a roda do mouse para soltar o cursor</span>}
+          {desk && held && !hud?.build && !hud?.boss && <span className="rounded-md bg-bg/75 px-2 py-1 text-xs text-fg">Segure a roda do mouse para soltar o cursor</span>}
         </div>
       </header>
 
@@ -622,7 +628,7 @@ function World({ save, arrival, onCross, onWorlds }: {
           {hud.build ? !hud.rift && engineRef.current && <>
             <BuildSight engine={engineRef.current} hud={hud} />
             <BuildTarget hud={hud} />
-          </> : <Sight on={hud.aimAt} />}
+          </> : !(hud.locked && hud.boss?.name==="Orvath") && <Sight on={hud.aimAt} />}
           {hud.breath < 0.99 && <Breath value={hud.breath} />}
           {!!hud.burn && <div className="nv-burn pointer-events-none absolute inset-0">
             <span><Flame size={15} fill="currentColor" />{hud.burn < 0 ? "Lava" : `Em chamas · ${hud.burn}s`}</span>
@@ -1306,6 +1312,17 @@ function Menu({
           <p>Segure o pulo a céu aberto e suba até Y 134. Mire na cabeça e segure o ataque. A mira trava ao se aproximar. Use o comando de alvo para soltá-la.</p>
           <p>Saia das marcas antes da descarga. Mergulhe abaixo de Y 112 para fugir.</p>
         </div>}
+        {isEclipseTrial(save) && engine && !hud?.under && <section className="nv-building-options">
+          <h3>Lago do Eclipse · Treino</h3>
+          <button type="button" className="nv-line" disabled={!!hud?.hunt || hud?.dead}
+            onClick={() => {engine.restartEclipse(); onClose();}}>Reiniciar batalha</button>
+          <p className="text-sm text-muted">Sessão temporária, sem recompensas. Desvie da mordida, mergulhe sob a onda e suba no redemoinho.</p>
+        </section>}
+        {save.boreal && <div className="nv-wing-help">
+          <p>Na lua nova, siga as placas de gelo até o centro do Lago do Eclipse. Cada arma lança um arpão de luz durante a luta.</p>
+          <p>{desk ? "Segure C para mergulhar e Espaço para subir. Pressione R para alternar a mira." : "Segure ↓ para mergulhar e ↑ para subir. Toque na mira para soltá-la."} Cruze a onda por baixo para causar quatro vezes mais dano.</p>
+          {!!save.eclipse?.wins && <p>Vitórias sobre Orvath · {save.eclipse.wins}</p>}
+        </div>}
         {!!save.dragonKills && <p className="text-sm text-muted">Vitórias sobre Canglong · {save.dragonKills}</p>}
         {isDeveloper(save.soul) && engine && !hud?.hunt && <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold text-fg">Teste do Mundo Invertido</h3>
@@ -1325,7 +1342,7 @@ function Menu({
         </section>}
         <button type="button" onClick={() => setFailed(!onWorlds())}
           className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg">
-          <LogOut className="size-4" /> Salvar e voltar aos mundos
+          <LogOut className="size-4" /> {isEclipseTrial(save) ? "Sair do treino" : "Salvar e voltar aos mundos"}
         </button>
         {failed && <p role="alert" className="text-sm text-[#ff957a]">Falha ao salvar. A partida continua aberta. Verifique o espaço e o acesso ao armazenamento deste aparelho.</p>}
 

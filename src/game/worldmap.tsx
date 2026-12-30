@@ -3,6 +3,8 @@ import { LocateFixed, Minus, Plus, X } from "lucide-react";
 import { FRONTIERS } from "@/game/content";
 import { RANK_COLOR } from "@/game/bestiary";
 import { SITE_COLOR, type NascenteEngine } from "@/game/engine";
+import { isEclipseTrial } from "./save";
+import { BOREAL_LAKE, BOREAL_LANDING } from "./boreal-lake";
 import { GATES } from "@/game/crossroads";
 import { drawSkyMarker } from "./sky-islands";
 import { SITES } from "@/game/structures";
@@ -49,6 +51,11 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
       tx: x + 0.5, tz: z + r + 3.5, yaw: 0, weight: biome.weight,
     };
   }).sort((a, b) => b.weight - a.weight), [engine]);
+  const eclipse = useMemo(() => engine.below || !engine.save.boreal ? [] : [{
+    name: "Lago do Eclipse", color: "#72eadb", x: BOREAL_LAKE.x, z: BOREAL_LAKE.z,
+    tx: BOREAL_LANDING.x + .5, tz: BOREAL_LANDING.z + .5, yaw: 0,
+    line: engine.eclipseHint(),
+  }], [engine]);
   const bosses = useMemo(
     () =>
       engine.lairs().map(({ x, z, r, boss, wins, awake }) => ({
@@ -103,7 +110,7 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
         ctx.fillStyle = "#14100c";
         ctx.fill();
       }
-      for (const s of [...STOPS, ...frontiers]) {
+      for (const s of [...STOPS, ...frontiers, ...eclipse]) {
         if (X(s.x) < -16 || X(s.x) > SIZE+16 || Z(s.z) < -16 || Z(s.z) > SIZE+16) continue;
         ctx.save();
         ctx.translate(X(s.x), Z(s.z));
@@ -169,7 +176,7 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
       window.clearInterval(id);
       engine.closeAtlas();
     };
-  }, [engine, bosses, frontiers]);
+  }, [engine, bosses, frontiers, eclipse]);
 
   const zoom = (f: number) => {
     const v = view.current;
@@ -195,7 +202,8 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
   };
 
   const go = (s: Stop) => () => {
-    engine.travel(s.tx, s.tz, s.yaw);
+    if (s === eclipse[0] && isEclipseTrial(engine.save)) engine.restartEclipse();
+    else engine.travel(s.tx, s.tz, s.yaw);
     onClose();
   };
 
@@ -238,6 +246,7 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
             ? "Mundo Invertido · Viaje até a fogueira e reacenda a chama para voltar a Valdória."
             : "Anéis finos marcam portais, círculos grossos indicam chefes e arcos escuros são cavernas. No minimapa, os pontos claros são moradores."}</p>
           {engine.mapView().islands.length > 0 && <p className="text-xs text-[#92f8e3]">As asas marcam as ilhas. Aproxime o mapa para ver a altura de pouso.</p>}
+          {eclipse.map(s => <Row key={s.name} stop={s} onGo={go(s)} />)}
           {STOPS.map((s) => (
             <Row key={s.name} stop={s} onGo={go(s)} />
           ))}

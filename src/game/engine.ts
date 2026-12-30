@@ -29,6 +29,10 @@ import { autoQuality, drawsOnCpu, sceneDensity, TIERS, tierOf } from "@/game/qua
 import { loadPrefs, savePrefs, type Prefs } from "@/game/prefs";
 import { isDeveloper, DEV_NAME } from "./developer";
 import { Tempest, DRAGON, DRAGON_HP, aimJoint } from "./tempest";
+import { EclipseFight, ECLIPSE_NAME, LEVIATHAN, SUMMON_RADIUS, eclipseNight } from "./boreal";
+import { BOREAL_LAKE, BOREAL_LANDING, inBorealLake } from "./boreal-lake";
+import { EclipseView } from "./boreal-view";
+import { isEclipseTrial } from "./save";
 import { TempestFX } from "./tempest-fx";
 import { TempestDragon } from "./tempest-dragon";
 import { TempestWeather } from "./tempest-weather";
@@ -347,6 +351,9 @@ export class NascenteEngine {
   holdJump = false;
   private wingTime = 0;
   private flight?: Flight;
+  private eclipse?: EclipseFight;
+  private lakeView?: EclipseView;
+  private rehearseEclipse = false;
   private readonly tempest: Tempest;
   private readonly rainView: TempestWeather;
   private dragonView?: TempestDragon;
@@ -701,7 +708,8 @@ export class NascenteEngine {
     this.block = save.hotbar.find(i => i >= 0 && save.bag[i] > 0) ?? 0;
     this.onHud = onHud;
     this.below = save.under?.on === true;
-    this.world = new World(save.seed, save.landmarks === true, save.skyIslands === true || isDeveloper(save.soul), save.frontiers === true, this.below);
+    this.world = new World(save.seed, save.landmarks === true, save.skyIslands === true || isDeveloper(save.soul), save.frontiers === true, this.below, save.boreal === true);
+    this.rehearseEclipse = isEclipseTrial(save);
     this.depths=new GoldenDepths(this.scene,this.world);
     this.fields=new FarmView(this.scene);
     this.travelers = new TravelersView(this.scene);
@@ -888,7 +896,7 @@ export class NascenteEngine {
       immersed: (x, y, z) => this.swim.immersed(x, y, z),
       canReach: (m) => this.inSight(m),
       aim: (range) => this.facePrey(range),
-      conduct: (power,kind) => this.skyAttack(power,kind),
+      conduct: (power,kind) => this.eclipse?.active ? this.harpoon(power,kind) : this.skyAttack(power,kind),
       hurtMob: (m, dmg, kx, kz, basic, heavy) => this.hurtMob(m, dmg, kx, kz, basic, heavy),
       pushMob: (m, dx, dz) => this.pushMob(m, dx, dz),
       slide: (dx, dz) => this.slide(this.player, dx, dz, HERO_R),
@@ -1389,7 +1397,7 @@ export class NascenteEngine {
   }
   beginAttack() {
     if (this.paused || this.player.dead || this.build) return;
-    if (this.tempest?.hunting || this.workInView()) this.requestAttack();
+    if (this.tempest?.hunting || this.eclipse?.active || this.workInView()) this.requestAttack();
     else this.chargeStart ??= this.t;
   }
   releaseAttack(cancel = false) {
@@ -1753,6 +1761,7 @@ export class NascenteEngine {
     this.biomeDetails.dispose();
     this.terrain.dispose();
     this.flightSky?.dispose();
+    this.lakeView?.dispose();
     this.rainView.dispose();
     this.dragonView?.dispose();
     this.stormFX?.dispose();
@@ -2014,7 +2023,7 @@ export class NascenteEngine {
     // Cursor solto encostado na borda continua girando.
     if (this.mouseEdge !== 0 && this.lock < 0) this.owedYaw -= this.mouseEdge * 2.4 * this.prefs.look * dt;
 
-    if (!this.build && (this.holdWork || this.holdMain || this.held("KeyF")) && this.player.poseT <= 0 && (this.tempest?.hunting || this.workInView())) this.req.attack = true;
+    if (!this.build && (this.holdWork || this.holdMain || this.held("KeyF")) && this.player.poseT <= 0 && (this.tempest?.hunting || this.eclipse?.active || this.workInView())) this.req.attack = true;
 
     if (this.build && this.edge("KeyT") && !this.works.mine()) this.claimHere();
 
@@ -2069,10 +2078,11 @@ export class NascenteEngine {
     if (this.below) this.stepUnder(dt);
     else {
       this.scorchMobs(dt);
+      if (this.world.useBoreal) this.stepEclipse(dt);
       const pursuing = this.tempest.hunting;
       this.tempest.step(dt, this.air.day, this.air.hour, {
         x:p.x, y:p.y, z:p.z, yaw:this.camYaw, flying:this.flying, dead:p.dead,
-        blocked:!!this.horde.hunts.active || !!this.pendingReturn,
+        blocked:!!this.horde.hunts.active || !!this.pendingReturn || !!this.eclipse?.active,
       });
       if (this.tempest.hunting && !pursuing) {
         this.lock=-1;
@@ -2249,7 +2259,7 @@ export class NascenteEngine {
       up: this.held("Space") || this.holdJump,
       down: this.held("KeyC") || (this.touch && this.holdRun),
       leap,
-      pitch: this.camPitch,
+      pitch: this.eclipse?.locked ? 0 : this.camPitch,
       speed: pace,
       fast: this.sprinting || (this.touch && inp.len > 0.92),
     });
@@ -2307,7 +2317,7 @@ export class NascenteEngine {
         this.held("ShiftLeft") || this.held("ShiftRight") || this.descending,
         this.build || (p.poseT > 0 && !target && !this.tempest?.hunting), p.y, !!target, returning);
     }
-    const swimPace = RUN_SPEED * race.spd * this.combat.speed * this.horde.drag() * (p.poseT > 0 ? 0.6 : 1);
+    const swimPace = RUN_SPEED * race.spd * this.combat.speed * this.horde.drag() * (p.poseT > 0 && !this.eclipse?.active ? 0.6 : 1);
     if (this.paddle(dt, inp, swimPace)) {
       if (this.flying || this.wingTime) this.foldWings();
       this.planar = Math.hypot(p.x - ox, p.z - oz) / dt;
@@ -2374,7 +2384,7 @@ export class NascenteEngine {
       else if (this.sprinting) max *= SPRINT;
       // Travado no alvo, recuar e andar de lado é mais lento que avançar.
       else if (target) max *= 0.74 + Math.max(0, inp.y) * 0.2 - Math.max(0, -inp.y) * 0.12;
-      if (p.poseT > 0 && !this.tempest?.hunting) max *= p.poseT < CANCEL_AT || this.combat.casting ? this.moving : 0.55;
+      if (p.poseT > 0 && !this.tempest?.hunting && !this.eclipse?.active) max *= p.poseT < CANCEL_AT || this.combat.casting ? this.moving : 0.55;
       if (this.moltenDepth > 0 && !this.flying) max *= 1 - Math.min(0.68, this.moltenDepth * 0.66);
       if (p.hurt > 0.1) max *= 0.45;
       const n = this.flying && target ? (inp.len || 1) : Math.hypot(dir.x, dir.z) || 1;
@@ -2836,7 +2846,7 @@ export class NascenteEngine {
   /** Arma o golpe. O dano só sai quando a lâmina passa, em `landStrike`. */
   private basicAttack(charged = false): boolean {
     const p = this.player;
-    if (!this.tempest?.hunting && this.workInView()) return this.startWork();
+    if (!this.tempest?.hunting && !this.eclipse?.active && this.workInView()) return this.startWork();
     if (p.attackCd > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || this.combat.casting || this.combat.arts.busy) return false;
     // Sem fôlego não se levanta a espada; magia não pede fôlego.
     if (p.stamina <= 0 && this.combat.basic.stam[0] > 0) return false;
@@ -2860,7 +2870,7 @@ export class NascenteEngine {
     this.audio.swing(blow.heavy || charged);
     this.toil = null;
     p.striking = true;
-    p.lunge = basic.shot || this.tempest?.hunting ? 0 : aim.dist < see ? Math.max(0, Math.min(1.4, aim.dist - basic.range * 0.55)) : 0.45;
+    p.lunge = basic.shot || this.tempest?.hunting || this.eclipse?.active ? 0 : aim.dist < see ? Math.max(0, Math.min(1.4, aim.dist - basic.range * 0.55)) : 0.45;
     if (counter && !basic.shot) p.lunge += 0.75;
     p.lunge *= Math.cos(aim.pitch);
     p.lungeX = aim.fx;
@@ -2884,6 +2894,155 @@ export class NascenteEngine {
     this.lock=-1;
     this.resetIntent();
     return true;
+  }
+
+  private atLake() {
+    const p = this.player;
+    return (
+      this.world?.useBoreal &&
+      p.y > 10 &&
+      p.y < 148 &&
+      inBorealLake(p.x, p.z) &&
+      (p.y >= SURFACE - 8 || this.swim?.afloat || this.world.waterSurface(p.x, p.y, p.z) !== null)
+    );
+  }
+
+  eclipseHint() {
+    const night = eclipseNight(this.air.day, this.air.hour);
+    if (isEclipseTrial(this.save)) return "Treino · Reiniciar batalha com Orvath";
+    if (this.eclipse?.active) return "Orvath · Combate em andamento";
+    if (night === null) return "Gelo · Orvath desperta nas noites de lua nova.";
+    return this.save.eclipse?.night === night
+      ? "Orvath já foi derrotado nesta noite."
+      : "Orvath está acordado · Chegar à ilha central";
+  }
+
+  private leaveEclipse() {
+    if (this.eclipse?.practice && this.eclipse.active) this.rehearseEclipse = true;
+    this.eclipse = undefined;
+    this.lakeView?.dispose();
+    this.lakeView = undefined;
+  }
+
+  restartEclipse() {
+    if (!isEclipseTrial(this.save) || this.player.dead || this.below || this.horde.hunts.active) return;
+    if (this.horde.rival()) return this.say("A névoa não deixa sair");
+    this.travel(BOREAL_LANDING.x + 0.5, BOREAL_LANDING.z + 0.5, 0);
+    this.combat.adopt();
+    this.player.hp = this.player.maxHp;
+    this.player.skillCd.fill(0);
+    this.air.day = 3;
+    this.air.hour = 17.8;
+    this.rehearseEclipse = true;
+  }
+
+  private stepEclipse(dt: number) {
+    const p = this.player;
+    if (!this.atLake() || p.dead || this.horde.hunts.active || this.pendingReturn || this.tempest.hunting) {
+      if (this.lakeView) this.leaveEclipse();
+      return;
+    }
+    if (!this.lakeView) {
+      this.lakeView = new EclipseView(this.scene);
+      if (!this.rehearseEclipse) this.say(this.eclipseHint());
+    }
+    const dist = Math.hypot(p.x - BOREAL_LAKE.x, p.z - BOREAL_LAKE.z);
+    if (dist > 166 || p.y > 96 || this.eclipse?.finished) {
+      if (this.eclipse?.practice && this.eclipse.active) this.rehearseEclipse = true;
+      this.eclipse = undefined;
+    }
+    if (!this.eclipse && dist <= SUMMON_RADIUS && p.y < 76 && (p.y >= SURFACE - 2 || this.swim.afloat)) {
+      const night = eclipseNight(this.air.day, this.air.hour);
+      const trial = this.rehearseEclipse;
+      if (!trial && (isEclipseTrial(this.save) || night === null || night === this.save.eclipse?.night))
+        return;
+      this.rehearseEclipse = false;
+      this.lock = -1;
+      this.resetIntent();
+      if (this.build) this.setBuild(false);
+      this.eclipse = new EclipseFight(p, BOREAL_LAKE, SURFACE, night ?? -1, trial, {
+        signal: (event, at) => {
+          if (event === "charge") {
+            this.audio.warn();
+            this.audio.drum(true);
+            return;
+          }
+          if (event === "phase") {
+            this.audio.roar(0.18);
+            this.audio.snap();
+            return;
+          }
+          if (event === "expose") {
+            this.audio.stagger();
+            this.say("Íris exposta · dano ×4 por 7 s");
+            return;
+          }
+          if (event === "rise") {
+            this.audio.roar(0.05);
+            this.audio.splash(2);
+          } else {
+            this.lakeView?.fx.impact(at.x, at.z, event);
+            this.audio.splash(2);
+            this.audio.boom(event === "bite" ? 0.76 : 0.49);
+            if (event === "death") this.audio.triumph();
+          }
+          this.pool.ripple(at.x, at.z, 2);
+          this.shake = Math.max(this.shake, event === "rise" ? 0.22 : 0.58);
+        },
+        damage: (scale, move) => {
+          if (!this.rollSafe())
+            this.hurtPlayer(Math.ceil(p.maxHp * scale), null, false, LEVIATHAN + " · " + move);
+        },
+        blocked: (a, b) => !lineOfSight(this.world, a, b),
+        pull: (dx, dz) => {
+          if (this.swim.afloat && !this.rollSafe()) this.slide(p, dx, dz, HERO_R);
+        },
+      });
+    }
+    this.eclipse?.step(dt, p);
+  }
+
+  /** O arpão conduz o golpe pago pela classe, inclusive para armas corpo a corpo. */
+  private harpoon(power: number, kind: "basic" | "skill" | "ult") {
+    const f = this.eclipse,
+      view = this.lakeView,
+      p = this.player;
+    if (!f?.fighting || !view || this.build || p.dead) return;
+    const aim = view.aim(this.camera, f.locked);
+    if (!aim) return;
+    const from = { x: p.x, y: p.y + 1.4, z: p.z };
+    const hit = f.strike(from, aim, power, kind, isDeveloper(this.save.soul));
+    if (!hit) return;
+    const q = aim.at;
+    view.beamTo(from, q, hit.critical);
+    this.audio.shot();
+    this.bursts.emit(q.x, q.y, q.z, {
+      n: hit.killed ? 38 : 9,
+      color: hit.critical ? 0xffdb89 : 0x65fffa,
+      size: 0.34,
+      speed: 8,
+      life: 0.48,
+      up: 1.7,
+      spread: 2,
+    });
+    this.floatAt(
+      q.x,
+      q.y + 2,
+      q.z,
+      (hit.critical ? "✦ " : "") + hit.damage.toLocaleString("pt-BR"),
+      hit.critical ? "#ffe197" : "#affdff",
+    );
+    if (!hit.killed) return;
+    if (f.practice) {
+      this.say("Orvath derrotado · treino concluído");
+      return;
+    }
+    this.save.kills++;
+    this.save.eclipse = { night: f.night, wins: (this.save.eclipse?.wins ?? 0) + 1 };
+    this.gainXp(18000);
+    const prize = this.works.treasure("orvath", q.x, q.y, q.z, true);
+    this.say("Orvath · +18.000 XP · " + prize);
+    this.persist();
   }
 
   private skyAttack(power:number,kind:"basic"|"skill"|"ult") {
@@ -3141,16 +3300,20 @@ export class NascenteEngine {
     const p = this.player;
     p.dead = false;
     p.hp = p.maxHp;
-    this.putPlayer(SPAWN_X, SPAWN_Z);
-    this.terrain.warm(p.x, p.z, p.y);
-    this.combat.adopt();
-    p.skillCd.fill(0);
+    const trial = isEclipseTrial(this.save);
+    if (!trial) {
+      this.putPlayer(SPAWN_X, SPAWN_Z);
+      this.terrain.warm(p.x, p.z, p.y);
+      this.combat.adopt();
+      p.skillCd.fill(0);
+    }
     p.riseT = 0;
     this.horde.heroBack();
+    if (trial) this.restartEclipse();
     this.horde.clearAround(p.x, p.z, CAMP_R);
     p.invuln = 2.2;
     p.killer = -1;
-    this.say("A fogueira ainda está acesa.");
+    if (!trial) this.say("A fogueira ainda está acesa.");
   }
 
   private pushMob(m: Mob, dx: number, dz: number) {
@@ -3977,6 +4140,7 @@ export class NascenteEngine {
       frame.steady = this.prefs.steady;
       frame.altitude = skyHeight(y);
     }
+    this.lakeView?.pose(this.eclipse, this.tier >= 2);
     this.poseBody(dt, x, y, z);
     this.placeCamera(dt, x, y, z);
     const depth = this.world.caveAt(p.x, p.y + 0.5, p.z);
@@ -3984,6 +4148,7 @@ export class NascenteEngine {
     this.air.update(dt, this.t, biome.id, this.camera.position, x, y, z, this.camSnap, depth, this.terrain.sight, underwater);
     const s=this.tempest, low=this.tier>=2, steady=this.prefs.steady;
     this.rainView.update(this.camera,dt,this.t,s,low,steady,this.cameraRoof);
+    this.lakeView?.update(this.air,dt,this.t,p,this.eclipse,low,steady);
     if(s.head && !this.dragonView) this.dragonView=new TempestDragon(this.scene);
     this.dragonView?.update(s.path,this.t,steady?0:s.flash,s.charge,low);
     if((s.spell || s.arcs.length) && !this.stormFX) this.stormFX=new TempestFX(this.scene);
@@ -4057,6 +4222,7 @@ export class NascenteEngine {
 
     const targetMob = p.dead ? null : this.focusMob();
     if (!this.build) this.sightOn =
+      this.eclipse?.active ? (this.lakeView?.aim(this.camera,this.eclipse.locked) ? "cria" : "") :
       s.hunting ? aimJoint(s.path,this.camera.position,this.camera.getWorldDirection(this.skyAim))>=0?"cria":"" : this.aimedMob(this.combat.basic.shot ? this.combat.basic.range : 5) ? "cria" : this.works.target ? "bloco" : "";
     this.ring.visible = targetMob !== null;
     if (targetMob) {
@@ -4263,7 +4429,7 @@ export class NascenteEngine {
     const rx = Math.cos(this.camYaw);
     const rz = -Math.sin(this.camYaw);
     // No duelo a câmera sai de trás da nuca e deixa o centro livre para o disparo.
-    const want = skyDuel ? (this.camera.aspect < .9 ? .97 : 1.92) : flight ? .12 : this.camera.aspect < 0.9 ? 0.36 : 0.55;
+    const want = this.eclipse?.active ? (this.camera.aspect < .9 ? .87 : 1.55) : skyDuel ? (this.camera.aspect < .9 ? .97 : 1.92) : flight ? .12 : this.camera.aspect < 0.9 ? 0.36 : 0.55;
     const f = this.focus;
     let side = 0;
     while (side < want && !this.nearWall(f.x + rx * (side + 0.1), f.y, f.z + rz * (side + 0.1))) side += 0.1;
@@ -4274,7 +4440,7 @@ export class NascenteEngine {
 
     // Alvo grande pede mais distância; a queda também se afasta um pouco.
     const tall = foe ? foe.crown * foe.scale : 0;
-    const wingRoom = skyDuel ? (this.camera.aspect < .9 ? 4.7 : 3.2) : flight ? (this.camera.aspect < .9 ? 3.5 : 1.15) + .8 * fast : 0;
+    const wingRoom = this.eclipse?.active ? 4.2 : skyDuel ? (this.camera.aspect < .9 ? 4.7 : 3.2) : flight ? (this.camera.aspect < .9 ? 3.5 : 1.15) + .8 * fast : 0;
     const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9)
       + (p.dead ? 1.2 : this.rival >= 0 ? 1.45 : 0) + Math.max(wingRoom, this.spectacle.lens.want * 5);
     this.camFar += (far - this.camFar) * ease(3);
@@ -4345,7 +4511,7 @@ export class NascenteEngine {
     // Um único enquadramento para o impulso e a técnica, sem somar os dois zooms.
     this.punch = Math.max(this.punch * Math.exp(-dt * 7), this.spectacle.takeKick());
     const wind = this.prefs.steady ? 0 : Math.max(fast * 14 + (flight?.rush ?? 0) * 7, orbit * 11);
-    const fov = this.baseFov + this.prefs.fov - (this.puppets?.hang ?? 0) * 7 + Math.max(wind, this.awe * 14)
+    const fov = this.baseFov + this.prefs.fov + (this.eclipse?.active ? 19 : 0) - (this.puppets?.hang ?? 0) * 7 + Math.max(wind, this.awe * 14)
       + (this.sprinting && !this.prefs.steady ? 5 : 0) - this.punch * 9;
     if (Math.abs(fov - this.camera.fov) > 0.02) {
       this.camera.fov += (fov - this.camera.fov) * ease(5);
@@ -4360,9 +4526,20 @@ export class NascenteEngine {
         Math.abs(Math.atan2(p.y+1.2-tracked.y,Math.hypot(p.x-tracked.x,p.z-tracked.z))-this.camPitch)<.21)
         this.look.copy(target);
     }
+    const lakeTarget = this.eclipse?.locked && !this.build && this.lakeView?.target;
+    if (lakeTarget) {
+      // Na mordida, manter o horizonte estável quando a cabeça passa pelo jogador.
+      const d = Math.hypot(x-lakeTarget.x,z-lakeTarget.z);
+      this.look.lerp(lakeTarget, THREE.MathUtils.smoothstep(d,3,11));
+      // A mira segue os olhos. O enquadramento reserva espaço para o herói
+      // e a marca de impacto mesmo quando a criatura fica quase vertical.
+      const gap=Math.hypot(this.look.x-this.camera.position.x,this.look.z-this.camera.position.z);
+      this.look.y=Math.min(this.look.y,this.camera.position.y+gap*.31);
+      this.look.y=Math.max(this.look.y,this.camera.position.y-gap*.44);
+    }
     this.camera.lookAt(this.look);
     // Abaixo do chão a câmera não passa: dali para cima quem gira é o olhar, até o céu.
-    if (this.camPitch < floorPitch) this.camera.rotateX(floorPitch - this.camPitch);
+    if (!lakeTarget && this.camPitch < floorPitch) this.camera.rotateX(floorPitch - this.camPitch);
     if (flight && !this.prefs.steady) this.camera.rotateZ(flight.bank * .095);
     // Ao olhar para os pés, passe do ombro para a visão em primeira pessoa.
     // A rotação explícita preserva o rumo mesmo olhando exatamente a 90 graus.
@@ -4375,17 +4552,28 @@ export class NascenteEngine {
     this.hero.group.visible = this.camReal > 1 && down < 0.45;
     this.heroView.value.set(x, y + 1, z).applyMatrix4(this.camera.matrixWorldInverse);
 
-    this.lockMark.visible = foe !== null || !!tracked;
-    if (foe || tracked) {
+    const eyeLock=lakeTarget && this.eclipse?.fighting && this.lakeView?.eye;
+    if (eyeLock) this.lockAt.copy(eyeLock);
+    this.lockMark.visible = foe !== null || !!tracked || !!eyeLock;
+    if (foe || tracked || eyeLock) {
       this.lockMark.position.copy(this.lockAt);
       this.lockMark.quaternion.copy(this.camera.quaternion);
-      this.lockMark.scale.setScalar(Math.max(0.6, this.camera.position.distanceTo(this.lockAt) * 0.13));
+      this.lockMark.scale.setScalar(Math.max(0.6, this.camera.position.distanceTo(this.lockAt) * (eyeLock ? .085 : .13)));
     }
   }
 
   /** Gira a câmera: arrasto do dedo, volta para trás do herói ou alvo travado. */
   private turnCamera(ease: (rate: number) => number, foe: Mob | null) {
     const p = this.player;
+    const lake = this.eclipse?.locked && !this.build && this.lakeView?.target;
+    if (lake) {
+      this.owedYaw=this.owedPitch=this.orbitPitch=0;
+      this.recenter=false;
+      const dx=p.x-lake.x, dz=p.z-lake.z, d=Math.hypot(dx,dz);
+      this.camYaw+=wrapAngle(Math.atan2(dx,dz)-this.camYaw)*ease(6)*THREE.MathUtils.smoothstep(d,3,10);
+      this.camPitch+=(THREE.MathUtils.clamp(Math.atan2(p.y+1.5-lake.y,d),-.078,.35)-this.camPitch)*ease(5);
+      return;
+    }
     const h=!this.build && this.tempest?.locked && this.tempest.head;
     if(h) {
       this.owedYaw=this.owedPitch=this.orbitPitch=0;
@@ -4503,6 +4691,11 @@ export class NascenteEngine {
   }
 
   private toggleLock() {
+    if (this.eclipse?.active && !this.build) {
+      this.eclipse.locked=!this.eclipse.locked;
+      if(this.eclipse.locked) this.audio.lock();
+      return;
+    }
     if(this.tempest?.hunting && !this.build) {
       this.tempest.locked=!this.tempest.locked;
       if(this.tempest.locked) this.audio.lock();
@@ -4749,7 +4942,8 @@ export class NascenteEngine {
     const top = 78;
     const bottom = Math.min(h - 36, h * 0.72);
     const ranked = this.mobs
-      .filter((m) => m.alive && m.team === "wild" && (this.rival < 0 || m.id === this.rival) && m.asleep <= 0)
+      .filter((m) => m.alive && m.team === "wild" && (this.rival < 0 || m.id === this.rival) && m.asleep <= 0
+        && (!this.eclipse?.active || m.aggro || m.boss))
       .map((m) => ({ m, d: this.lockDistance(m) }))
       .filter((o) => o.d < 40)
       .sort((a, b) => a.d - b.d);
@@ -4817,6 +5011,13 @@ export class NascenteEngine {
       if (this.calmAt(p) && this.save.victories?.includes("floresta") && m.kind.startsWith("lobo")) {
         ctx.strokeStyle="#ffcd87";ctx.beginPath();ctx.moveTo(w/2,w/2);ctx.lineTo((m.x-left)*k,(m.z-top)*k);ctx.stroke();
       }
+    }
+    if (this.eclipse?.active && this.lakeView) {
+      const eye=this.lakeView.eye;
+      ctx.fillStyle="#78ffed";
+      ctx.beginPath();
+      ctx.arc((eye.x-left)*k,(eye.z-top)*k,4,0,Math.PI*2);
+      ctx.fill();
     }
     const dragon=this.tempest?.head;
     if(dragon && this.flying) {
@@ -5030,6 +5231,7 @@ export class NascenteEngine {
       this.say("A névoa não deixa sair");
       return;
     }
+    this.leaveEclipse();
     this.combat.clear();
     for (const bolt of this.bolts) bolt.alive = false;
     this.terrain.warm(x, z, y);
@@ -5323,6 +5525,7 @@ export class NascenteEngine {
     const isle = this.world.useSky ? islandHere(p) : undefined;
     const airspeed = this.flying ? Math.round(this.flight!.frame.speed) : 0;
     const front=this.tempest;
+    const lakeFight=this.eclipse?.active && !p.dead ? this.eclipse : undefined;
     const stormFight=front?.hunting && !p.dead;
     const move=stormFight ? front.spell : undefined;
     const clock=skyLabel(this.air.day,this.air.hour);
@@ -5335,7 +5538,7 @@ export class NascenteEngine {
       weaponLife: equipped ? 1 - (equipped.wear ?? 0) / weaponLife(equipped) : null,
       defense: guardPercent(this.save.gear),
       refuge:this.calmAt(p),hunt:duel?({training:"Treino",lesson:"Duelo",boss:"Caçada",rival:"Revanche"})[duel.mode]:"",
-      warning:stormFight ? "" : warning,
+      warning:stormFight || lakeFight ? "" : warning,
       flash:!!hunter && hunter.signal>0,
       charge:this.chargeStart===null?0:Math.min(1,(this.t-this.chargeStart)/0.38),rollCd:p.rollCd,counter:this.precision>this.t,
       hp: Math.max(0, p.hp),
@@ -5343,7 +5546,7 @@ export class NascenteEngine {
       stamina: p.stamina / this.combat.stamMax,
       stamMax: this.combat.stamMax,
       hue: `#${this.combat.cls.hue.toString(16).padStart(6, "0")}`,
-      locked: this.lock >= 0 || !!front?.locked,
+      locked: this.lock >= 0 || !!front?.locked || !!lakeFight?.locked,
       level: p.level,
       xp: p.xp,
       xpNeed: xpNeed(p.level),
@@ -5352,7 +5555,7 @@ export class NascenteEngine {
         fire: this.relighting ? Math.min(1, this.relit / RELIGHT) : 0, near: !p.dead && !this.relighting && !this.puppeteer?.alive && this.byFire(),
       } : null,
       turning: this.crossed ? 1 : this.turning, inward: this.inward,
-      biome: this.below ? "Mundo Invertido" : this.flying ? (this.build ? airName + " · Y " + Math.floor(p.y) : airName)
+      biome: this.below ? "Mundo Invertido" : this.atLake() && !this.flying ? ECLIPSE_NAME + (this.build ? " · Y " + Math.floor(p.y) : "") : this.flying ? (this.build ? airName + " · Y " + Math.floor(p.y) : airName)
         : isle ? isle.name + (this.build ? " · Y " + Math.floor(p.y) : "") : caveLayer(p.y + 0.5)
         ? CAVE_NAME[caveLayer(p.y + 0.5)] + " · Y " + Math.floor(p.y)
         : (this.world.placeAt(p.x, p.z)?.name ?? biome.name) + (this.build ? " · Y " + Math.floor(p.y) : ""),
@@ -5375,7 +5578,7 @@ export class NascenteEngine {
             stage: STAGES[stageIndex(target.level)].name, skills: CLASSES[target.rank].skills,
           }
         : null,
-      boss: stormFight ? {
+      boss: lakeFight ? lakeFight.hud(p) : stormFight ? {
         name:DRAGON,title:front.furious?"Fúria celeste":"Senhor do Trovão",rank:"SSS+",
         hp:front.hp,max:DRAGON_HP,charging:true,strain:front.charge,dazed:false,
         cue:move ? move.name+" · "+move.left.toFixed(1).replace(".",",")+" s · "+(move.marks.length>1?"Suba ou mergulhe":"Saia da marca") : "",

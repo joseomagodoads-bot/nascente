@@ -388,3 +388,10 @@
   .nv-run[data-device=desk] .nv-pilot {flex-direction:column}
 }
 .nv-run:has(.nv-hintbox [aria-expanded=true]) .nv-pilot {display:none}
+
+/* O dorso sobe até o céu. A faixa do lago fica junto à borda do quadro. */
+@media (min-width: 835px) {
+  .nv-run[data-device=desk] .nv-skybar[data-lake=true] {top:12px;left:50%}
+}
+.nv-skybar[data-lake=true] .nv-sky-health i {background:#69e1ce}
+.nv-skybar[data-lake=true] .nv-sky-charge i {background:#ffbd70}

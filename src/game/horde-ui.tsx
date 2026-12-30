@@ -33,11 +33,11 @@ export function TargetBar({ target, desk }: { target: HudTarget; desk: boolean }
 
 export function BossBar({ boss, desk }: { boss: HudBoss; desk: boolean }) {
   if (boss.charging) return (
-    <div className="nv-skybar" role="group" aria-label={boss.name}>
+    <div className="nv-skybar" data-lake={boss.name==="Orvath"} role="group" aria-label={boss.name}>
       <div><strong>{boss.name} <span>· {boss.title}</span></strong><em>{boss.rank}</em></div>
-      <div className="nv-sky-health" role="meter" aria-label="Vida de Canglong" aria-valuemin={0}
+      <div className="nv-sky-health" role="meter" aria-label={"Vida de " + boss.name} aria-valuemin={0}
         aria-valuemax={boss.max} aria-valuenow={boss.hp}><i style={{width:100*boss.hp/boss.max+"%"}} /></div>
-      <div className="nv-sky-charge" role="meter" aria-label="Carga elétrica" aria-valuemin={0}
+      <div className="nv-sky-charge" role="meter" aria-label={boss.name === "Canglong" ? "Carga elétrica" : "Tempo até o golpe"} aria-valuemin={0}
         aria-valuemax={100} aria-valuenow={Math.round(boss.strain*100)}><i style={{width:100*boss.strain+"%"}} /></div>
       <p data-danger={!!boss.cue}>{boss.cue || boss.form}</p>
     </div>

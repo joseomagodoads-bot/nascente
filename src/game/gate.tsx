@@ -20,6 +20,7 @@ import { Wordmark } from "./wordmark";
 
 type Screen = "developer" | "materials" | "new" | "library" | "same" | "options" | "guide" | Archive;
 type Props = {
+  onEclipseTrial?: () => void;
   onDeveloper?: () => string | void;
   existing: Save | null; copies: Archive[]; seed: string;
   onSeed: (seed: string) => void; onRestore: (copy: Archive) => void;
@@ -116,7 +117,7 @@ function PrivateHero({ enter, desk }: { enter: () => string | void; desk: boolea
   </div>;
 }
 
-export function Gate({ onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
+export function Gate({ onEclipseTrial, onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
   const [screen, show] = useState<Screen | null>(null);
   useEffect(()=>{
     if(new URLSearchParams(location.search).get("materiais")==="1"){
@@ -214,6 +215,7 @@ export function Gate({ onDeveloper, existing, copies, seed, onSeed, onRestore, o
           onClick={() => existing ? onContinue() : candidate === null ? show("new") : onBorn(false)}>
           <span>{existing ? "Continuar" : "Entrar no mundo"}</span>
         </button>
+        {onEclipseTrial && <button type="button" data-sound="confirm" onClick={onEclipseTrial}><Waves />Treinar com Orvath</button>}
         {existing && <p className="nv-current">{existing.unborn ? "Escolher classe" : classById(existing.soul.cls).name + " · " + raceById(existing.soul.race).name} · Nv. {existing.level}</p>}
         <button type="button" onClick={() => show("new")}><Compass />{existing ? "Novo mundo" : "Escolher semente"}</button>
         {(existing || copies.length > 0) && <button type="button" onClick={() => show("library")}><Map />Meus mundos</button>}

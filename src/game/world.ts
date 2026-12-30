@@ -1,3 +1,4 @@
+import { BOREAL_LAKE, BOREAL_LANDING, BOREAL_OPEN_RADIUS, borealElevation, borealWeight, inBorealLake } from "@/game/boreal-lake";
 import { UnderRuins, type RuinKind, type RuinSpot } from "@/game/under-ruins";
 import { SKY_ISLANDS, skyPlan, islandHere } from "@/game/sky-islands";
 import { Frontiers, LOT as GRID } from "@/game/frontiers";
@@ -290,6 +291,7 @@ export class World {
   readonly useLandmarks: boolean;
   readonly useSky: boolean;
   readonly useFrontiers: boolean;
+  readonly useBoreal: boolean;
   private readonly frontier?: Frontiers;
   /** O Mundo Invertido: o mesmo relevo, muito mais velho. Ver `ruins.ts`. */
   readonly ruined: boolean;
@@ -358,7 +360,8 @@ export class World {
   private readonly pW: Float32Array;
   private readonly keepW: Float32Array;
 
-  constructor(seed: number, useLandmarks = false, useSky = false, useFrontiers = false, ruined = false) {
+  constructor(seed: number, useLandmarks = false, useSky = false, useFrontiers = false, ruined = false, useBoreal = false) {
+    this.useBoreal = useBoreal && !ruined;
     this.useFrontiers = useFrontiers;
     if (useFrontiers) this.frontier = new Frontiers(seed);
     this.pW = new Float32Array(useFrontiers ? BIOMES.length : CORE_BIOMES.length);
@@ -510,8 +513,27 @@ export class World {
     return h + BASE;
   }
 
+  /** Recorta uma enseada de terra firme ao redor de uma eventual cidade da fronteira. */
+  private lakeWeight(x: number, z: number) {
+    const weight = borealWeight(x, z);
+    if (!weight || !this.frontier) return weight;
+    const city = this.frontier.nearby(x, z);
+    return city.id ? weight * step01(78, 128, Math.hypot(x - city.x, z - city.z)) : weight;
+  }
+
   /** Altura final do terreno em (x, z), com estrada, clareira e mar. */
   private probe(x: number, z: number) {
+    const lake = this.useBoreal ? this.lakeWeight(x, z) : 0;
+    if (lake === 1) {
+      // Sem construções ou poços sobre o espelho. Dispensa o relevo comum
+      // também no horizonte, onde milhares de pontos são consultados.
+      this.pW.fill(0);
+      this.pW[B.gelo] = 1;
+      this.pB = B.gelo;
+      this.pRoad = 99;
+      this.pH = WATER + Math.floor(borealElevation(x, z, this.seed));
+      return;
+    }
     this.climate(x, z);
     let h = this.shape(x, z);
     const wild = beyond(x, z) > 60;
@@ -553,8 +575,14 @@ export class World {
       const city = Math.hypot(x - CITY.x, z - CITY.z);
       if (city > CITY_WALL + 1.5 && city < CITY_WALL + 10) h = BASE + 15.5;
     }
-    // O leito mais fundo fica acima do teto das cavernas, que é desenhado à parte.
-    this.pH = clamp(Math.floor(h), CAVE_TOP + 2, MAX_Y - 26);
+    if (lake > 0) {
+      if (lake >= 0.5) this.pB = B.gelo;
+      for (let i = 0; i < this.pW.length; i++) this.pW[i] *= 1 - lake;
+      this.pW[B.gelo] += lake;
+      h += (WATER + borealElevation(x, z, this.seed) - h) * lake;
+    }
+    // Só o lago profundo ocupa o espaço das três primeiras galerias.
+    this.pH = clamp(Math.floor(h), lake > 0 ? 1 : CAVE_TOP + 2, MAX_Y - 26);
   }
 
   private roadY = 0;
@@ -604,6 +632,17 @@ export class World {
     }
     const steep = drop >= 3;
     const patch = smooth(x * 0.11, z * 0.11, s + 33);
+    if (this.useBoreal && this.pB === B.gelo && inBorealLake(x, z)) {
+      // A pedra escura marca o leito. O azul do gelo se prolonga pelos
+      // flancos e, à noite, quatro cristais marcam o ponto de chegada.
+      const dx = Math.abs(x - BOREAL_LANDING.x), dz = Math.abs(z - BOREAL_LANDING.z);
+      const light = (dx === 5 && dz === 0) || (dx === 0 && dz === 4);
+      out[0] = light ? M.GLOWSTONE : h < WATER - 8 ? (patch < 0.3 ? M.HAIL : M.BLUE_SLATE)
+        : h > WATER + 2 && !steep ? M.SNOW : M.ICE;
+      out[1] = h < WATER - 8 ? M.SLATE : M.HAIL;
+      out[2] = h < WATER - 8 ? M.DEEP : M.ICE;
+      return;
+    }
     if (b === B.floresta) {
       out[0] = steep ? M.STONE : h <= WATER + 1 ? M.SAND : patch > 0.86 ? M.DIRT : M.GRASS;
       if (out[0] === M.GRASS && patch < 0.19) out[0] = M.PODZOL;
@@ -735,12 +774,17 @@ export class World {
     return [out[0] * m * (0.86 + n * 0.3), out[1] * m, out[2] * m];
   }
 
+  /** O lago mantém água livre até no coração do bioma de gelo. */
+  private frozen(x: number, z: number) {
+    return this.pB === B.gelo && !(this.useBoreal && inBorealLake(x, z));
+  }
+
   /** Topo do horizonte: altura e material, sem gerar o pedaço. */
   farTop(x: number, z: number, drop: number): { h: number; top: number; sub: number } {
     this.probe(x, z);
     const m: [number, number, number] = [0, 0, 0];
     this.surface(x, z, this.pH, drop, m);
-    if (this.pB === B.gelo && this.pH < WATER) return { h: WATER, top: M.ICE, sub: M.STONE };
+    if (this.pH < WATER && this.frozen(x, z)) return { h: WATER, top: M.ICE, sub: M.STONE };
     return { h: this.pH, top: m[0], sub: drop > 1 ? m[2] : m[1] };
   }
 
@@ -800,6 +844,7 @@ export class World {
       const ok =
         // A antiga beira do mapa fica vazia: pode haver casa de jogador ali.
         Math.abs(beyond(x, z) + 32) > 42 &&
+        (!this.useBoreal || (!inBorealLake(x, z, kind.r + 18) && !borealWeight(x, z))) &&
         (swamp || y > WATER + 1) &&
         y < BASE + 60 &&
         far(SPAWN_X, SPAWN_Z, 40) &&
@@ -838,6 +883,7 @@ export class World {
     const margin = kind.r + 10;
     const near = (cx: number, cz: number, r: number) => Math.hypot(x - cx, z - cz) <= margin + r;
     if (
+      (this.useBoreal && (inBorealLake(x, z, margin) || borealWeight(x, z))) ||
       (this.pB === B.pantano ? y < WATER - 3 : y < WATER + 2) ||
       y > BASE + 60 ||
       near(SPAWN_X, SPAWN_Z, 40) ||
@@ -998,7 +1044,7 @@ export class World {
   }
 
   inArena(x: number, z: number) {
-    if (beyond(x, z) > 0) return false;
+    if (beyond(x, z) > 0) return this.useBoreal && inBorealLake(x, z, BOREAL_OPEN_RADIUS - BOREAL_LAKE.r);
     for (const l of this.lairs) if ((x - l.x) ** 2 + (z - l.z) ** 2 < (l.r + 1) ** 2) return true;
     for (const l of this.secretLairs) if ((x - l.x) ** 2 + (z - l.z) ** 2 < (l.r + 1) ** 2) return true;
     return false;
@@ -1023,7 +1069,7 @@ export class World {
   private livingTree(x: number, z: number): Tree | null {
     const s = this.seed;
     const luck = hash01(x, z, s + 99);
-    if (luck > 0.026) return null;
+    if (luck > 0.026 || (this.useBoreal && this.lakeWeight(x, z) === 1)) return null;
     const wild = beyond(x, z) > 40;
     if (!wild) {
       for (const t of SITES) if (Math.hypot(x - t.x, z - t.z) < t.flat + (t.id === "cidade" ? 6 : 2)) return null;
@@ -1336,6 +1382,11 @@ export class World {
       x = m.x;
       z = m.z;
     }
+    // A espiral entre os andares antigos surgiria no meio da água.
+    if (this.useBoreal && k <= 3 && (inBorealLake(x, z, 24) || (k === 0 && borealWeight(x, z)))) {
+      this.links.set(key, null);
+      return null;
+    }
     let link: Link | null = null;
     if (Math.abs(beyond(x, z) + 36) > 46 && (first || hash01(gx, gz, s + 2) < (k ? 0.85 : 0.66))) {
       const bot = this.rawFloor(k, x, z);
@@ -1435,6 +1486,7 @@ export class World {
   private cTop = 0;
   /** A camada `k` está aberta em (x, z)? Deixa piso e teto em cFloor e cTop. */
   private caveCol(k: number, x: number, z: number, ends: { x: number; z: number; y: number }[]): boolean {
+    if (this.useBoreal && k < 3 && inBorealLake(x, z)) return false;
     const s = this.seed + 740 + k * 20;
     let y = this.rawFloor(k, x, z);
     let wide = 0;
@@ -1916,7 +1968,7 @@ export class World {
       this.pW.set(w.subarray(i * this.pW.length, (i + 1) * this.pW.length));
       this.surface(x0 + x, z0 + z, h, drop, mat);
       // No gelo a água congela e dá para andar por cima.
-      const frozen = bio[i] === B.gelo && h < WATER;
+      const frozen = h < WATER && this.frozen(x0 + x, z0 + z);
       if (frozen) {
         for (let y = h; y < WATER - 1; y++) vox[i + y * 256] = M.STONE;
         h = WATER;
@@ -2005,16 +2057,20 @@ export class World {
     }
     c.high = high;
     let low = MAX_Y;
+    let bottom = CAVE_TOP;
     for (let i = 0; i < 256; i++) {
+      // O mergulho não carrega a malha de caverna. Inclua o leito no
+      // pedaço de superfície, mesmo se ele estiver abaixo do andar 50.
       let y = Math.min(c.col[i], high);
       while (y > 1 && !c.vox[i + (y - 1) * 256]) y--;
+      if (c.col[i] <= CAVE_TOP) bottom = Math.min(bottom, y - 1);
       low = Math.min(low, y);
       for (let q = CAVE_TOP; q < y - 1; q++) if (!c.vox[i + q * 256]) {
         low = Math.min(low, q);
         break;
       }
     }
-    c.low = Math.max(CAVE_TOP, low - 1);
+    c.low = Math.max(1, bottom, low - 1);
     this.surveyLights(c);
   }
 
@@ -2061,6 +2117,7 @@ export class World {
     const iz = Math.floor(z);
     const c = this.chunks.get(chunkId(ix >> 4, iz >> 4));
     if (c) return c.bio[(ix & 15) + (iz & 15) * CHUNK];
+    if (this.useBoreal && this.lakeWeight(ix, iz) >= 0.5) return B.gelo;
     this.climate(ix, iz);
     return this.pB;
   }
@@ -2070,6 +2127,7 @@ export class World {
   }
 
   biomeName(x: number, z: number): string {
+    if (this.useBoreal && inBorealLake(x, z) && this.lakeWeight(x, z) >= 0.5) return "Lago do Eclipse";
     return BIOMES[this.biomeIndex(x, z)].name;
   }
 
@@ -2176,12 +2234,13 @@ export class World {
   }
 
   private naturalWater(k: number): boolean {
-    if (k < (CAVE_TOP + 2) * SLICE || k >= WATER * SLICE || this.placed.has(k)) return false;
+    if (k < 0 || k >= WATER * SLICE || this.placed.has(k)) return false;
     const [x, y, z] = cellAt(k);
+    if (y < CAVE_TOP + 2 && !(this.useBoreal && inBorealLake(x, z))) return false;
     // Evita gerar todos os pedaços distantes de uma partida ao rever túneis secos.
     if (!this.has(x, z)) {
       this.probe(x, z);
-      if (this.pH > y || this.pB === B.gelo) return false;
+      if (this.pH > y || this.frozen(x, z)) return false;
     }
     return y >= this.groundColumn(x, z) && !this.cell(x, y, z);
   }

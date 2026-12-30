@@ -190,7 +190,7 @@ export class Terrain {
     this.far = blockMaterial(shared, false, true);
     this.leaves = spriteMaterial(shared, true);
     this.grass = spriteMaterial(shared, false);
-    this.waterMat = waterMaterial(sky, this.depth, this.rich, this.loaded, this.waterField.texture);
+    this.waterMat = waterMaterial(sky, this.depth, this.rich, this.loaded, this.waterField.texture, this.world.useBoreal);
     this.water = new THREE.Mesh(poolGeometry(), this.waterMat);
     this.water.frustumCulled = false;
     this.water.renderOrder = 8;

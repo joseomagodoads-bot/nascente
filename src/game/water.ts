@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { BOREAL_LAKE } from "@/game/boreal-lake";
 import { WaterReflection } from "@/game/water-reflection";
 import { CLOUD_FIELD } from "@/game/clouds";
 import type { SkyUniforms } from "@/game/atmosphere";
@@ -31,12 +32,18 @@ export class WaterField {
     for (const id of this.dirty) {
       const x0 = chunkX(id) * CHUNK;
       const z0 = chunkZ(id) * CHUNK;
-      const ready = near.has(id) && world.has(x0, z0);
+      const chunk = near.has(id) && world.has(x0, z0) ? world.chunk(chunkX(id), chunkZ(id)) : null;
       for (let z = z0; z < z0 + CHUNK; z++) {
         const row = (z & (WATER_SIDE - 1)) * WATER_SIDE;
         for (let x = x0; x < x0 + CHUNK; x++) {
           let depth = 0;
-          if (ready) while (depth < WATER && world.isWater(x, WATER - 1 - depth, z)) depth++;
+          if (chunk) {
+            // Acima do bloco mais alto e do leito original há só água.
+            // Mesmo com uma barragem, só a faixa inferior exige teste célula a célula.
+            const bed = chunk.col[(x - x0) + (z - z0) * CHUNK];
+            depth = Math.max(0, WATER - Math.max(bed, chunk.high));
+            while (depth < WATER && world.isWater(x, WATER - 1 - depth, z)) depth++;
+          }
           this.cells[row + (x & (WATER_SIDE - 1))] = depth;
         }
       }
@@ -59,7 +66,15 @@ float waterDepth(vec2 pos) {
     float depth = texelFetch(uWaterCells, cell, 0).r * 255.0;
     return depth < 0.5 ? -2.0 : depth;
   }
-  return (texture2D(uDepth, fract(pos / ${WORLD}.0)).r * 255.0 - 40.0) / 28.0;
+  float coarse = (texture2D(uDepth, fract(pos / ${WORLD}.0)).r * 255.0 - 40.0) / 28.0;
+  #ifdef BOREAL_WATER
+    // Ao carregar o horizonte, zero é um quadro ainda sem dados. A água
+    // da arena precisa ir até a névoa mesmo na qualidade mínima. Uma
+    // célula local seca já retornou acima e nunca é coberta por este atalho.
+    vec2 lake = pos - vec2(${BOREAL_LAKE.x}.0, ${BOREAL_LAKE.z}.0);
+    if (coarse < -1.3 && dot(lake, lake) < 275.0 * 275.0) return 8.0;
+  #endif
+  return coarse;
 }
 // Distância às duas bordas mais próximas, só onde uma célula muda de seco para molhado.
 float bankGap(vec2 pos, bool inWater) {
@@ -150,8 +165,9 @@ export function poolGeometry(): THREE.BufferGeometry {
 }
 
 /** Água vista dos dois lados: por cima reflete o céu, por baixo abre a janela de luz. */
-export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: { value: number }, loaded: THREE.DataTexture, cells: THREE.DataTexture) {
+export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: { value: number }, loaded: THREE.DataTexture, cells: THREE.DataTexture, boreal = false) {
   return new THREE.ShaderMaterial({
+    defines: boreal ? { BOREAL_WATER: 1 } : {},
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,

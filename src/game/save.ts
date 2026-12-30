@@ -18,6 +18,18 @@ const DEV_KEYS = { game: "nascente-dev-save-v1", edits: "nascente-dev-obras-v1",
 // Só o carregador privado associa a sessão às chaves de teste. O JSON da
 // campanha e os mundos arquivados nunca podem selecionar essas chaves.
 const privateWorlds = new WeakSet<Save>();
+// Um ensaio é uma sessão descartável. Nem a campanha nem o mundo particular
+// recebem alterações, mesmo ao fechar a janela no meio de um ataque.
+const rehearsals = new WeakSet<Save>();
+export const isEclipseTrial = (save: Save) => rehearsals.has(save);
+export function eclipseTrial(seed: number, x: number, z: number): Save {
+  if (!OWNER_EDITION) throw Error("Treino indisponível nesta edição.");
+  const save = freshSave(seed, developerSoul(), x, 61, z);
+  save.level = 30;
+  save.clock = { day: 3, hour: 17.8 };
+  rehearsals.add(save);
+  return save;
+}
 
 export function loadDeveloperWorld(seed: number): Save {
   if (!OWNER_EDITION) throw Error("Personagem indisponível nesta edição.");
@@ -50,6 +62,8 @@ export type Save = {
   inFlight?: boolean;
   tempest?: import("./tempest").TempestSave;
   dragonKills?: number;
+  boreal?: boolean;
+  eclipse?: { wins: number; night: number };
 
   /** Mundo Invertido: se está lá e o que já aconteceu. */
   under?: Under;
@@ -219,6 +233,7 @@ type Edits = { seed: number; placed: number[]; carved: number[]; flooded: number
 
 /** `built`: houve obra desde a última vez. As obras moram numa chave à parte, que pesa mais. */
 export function writeSave(save: Save, built = true) {
+  if (isEclipseTrial(save)) return true;
   try {
     const privateWorld = privateWorlds.has(save);
     if (privateWorld !== isDeveloper(save.soul)) return false;
@@ -298,6 +313,7 @@ let seenSeed = -1;
 
 /** Por onde se andou fora do continente, para o mapa lembrar. */
 export function loadSeen(seed: number, save?: Save): number[] {
+  if (save && isEclipseTrial(save)) return [];
   try {
     const raw = JSON.parse(localStorage.getItem(save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY) ?? "null") as { seed: number; ids: number[] } | null;
     return raw && raw.seed === seed && Array.isArray(raw.ids) ? raw.ids.filter(Number.isFinite) : [];
@@ -307,6 +323,7 @@ export function loadSeen(seed: number, save?: Save): number[] {
 }
 
 export function saveSeen(seed: number, seen: Set<number>, save?: Save) {
+  if (save && isEclipseTrial(save)) return true;
   const key = save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY;
   if (seen === seenRef && seen.size === seenSize && key === seenKey && seenSeed === seed) return true;
   try {
@@ -354,6 +371,7 @@ export function freshSave(seed: number, soul: Soul, x: number, y: number, z: num
     landmarks: true,
     skyIslands: true,
     frontiers: true,
+    boreal: true,
     seed,
     soul,
     level: 1,
