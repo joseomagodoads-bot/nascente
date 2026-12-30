@@ -12,6 +12,9 @@ import type { Plot } from "@/game/rules";
 export type { BarId } from "@/game/ores";
 export type ItemId = HuntId | ComponentId | ArmorId | Infusion | "frasco" | "balde" | "amuleto" | "fio" | OreId | BarId | "coque" | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
 
+/** A arma de classe usa -1. As demais usam seu número de série, inclusive o zero em partidas antigas. */
+export type EquipmentId = number | ArmorId | "amuleto";
+
 export type ItemDef = { id: ItemId; name: string; color: number; group: "caca" | "defesa" | "bloco" | "minerio" | "barra" | "uso"; text: string };
 
 const BLOCK_TEXT: Partial<Record<BlockId, string>> = {

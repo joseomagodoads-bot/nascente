@@ -259,6 +259,25 @@
 .nv-bag .nv-swatch .nv-glyph { image-rendering: pixelated; }
 .nv-bag .nv-types button { flex: none; }
 
+/* A confirmação da forja leva à peça exata, inclusive quando há duas armas iguais. */
+.bag-made { display: flex; align-items: center; gap: 8px; flex: none; }
+.bag-made span { flex: 1; line-height: 1.3; }
+.bag-made button { white-space: nowrap; }
+.bag-stats { display: flex; justify-content: space-around; gap: 4px; }
+.bag-stats span { display: grid; gap: 2px; color: var(--color-muted); font-size: 13px; text-align: center; }
+.bag-stats b { color: var(--color-stamina); white-space: nowrap; font-size: 16px; font-weight: 550; }
+.bag-dock[data-equipment=true] .bag-guide span { color: var(--color-stamina); }
+@media (max-width:740px), (max-height:560px) {
+  .bag-stats span { font-size: 12px; gap: 1px; line-height: 1.25; }
+  .bag-stats b { font-size: 13px; }
+  .bag-made button { padding: 0 7px; font-size: 13px; }
+}
+@media (max-width:480px) {
+  .bag-made { gap: 5px; }
+  .bag-made span { font-size: 12px; }
+  .bag-made button { font-size: 12px; padding: 0 5px; }
+}
+
 /* Atalhos. O material esgotado mantém sua posição e aparece em tom apagado. */
 .bag-dock {
   grid-column: 1 / -1; display: grid; align-items: center;

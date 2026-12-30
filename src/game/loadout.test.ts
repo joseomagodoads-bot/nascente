@@ -138,3 +138,76 @@ test("armas de ofício novas preservam a especialidade, e peças antigas continu
   assert.ok(bard.works.canEquipWeapon(legacy.weapons[0]));
   assert.ok(works.canEquipWeapon(saved));
 });
+
+test("trocar pela mochila conserva os atributos, a peça guardada e a seleção no salvamento real", async t => {
+  const { writeSave, loadSave } = await import("./save.ts");
+  const storage = new Map<string, string>();
+  const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  } });
+  t.after(() => {
+    if (desc) Object.defineProperty(globalThis, "localStorage", desc);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  });
+
+  const { save, works } = shop(t, "guerreiro");
+  for (const metal of ["cobre", "ferro"] as const) {
+    give(save, `barra_${metal}`, 10);
+    assert.ok(works.craft(`peitoral_${metal}`).ok);
+    assert.ok(works.craft(`arma_${metal}`).ok);
+  }
+  const [copper, iron] = save.gear.weapons;
+  assert.ok(works.wearing(iron.id));
+  assert.ok(works.wearing("peitoral_cobre"));
+  assert.equal(works.protect(100), 95);
+  const damage = works.arm()!.dmg;
+  for (let tap = 0; tap < 2; tap++) {
+    assert.ok(works.setEquipment(copper.id, true).ok);
+    assert.ok(works.setEquipment("peitoral_ferro", true).ok);
+  }
+  assert.ok(works.wearing(copper.id));
+  assert.ok(works.wearing("peitoral_ferro"));
+  assert.ok(works.arm()!.dmg < damage);
+  assert.equal(works.protect(100), 92);
+  assert.equal(works.setEquipment(999, true).ok, false);
+  assert.equal(works.setEquipment("elmo_ferro", true).ok, false);
+  assert.ok(works.setEquipment(iron.id, false).ok, "um comando atrasado não deve retirar a arma atual");
+  assert.ok(works.setEquipment("peitoral_cobre", false).ok);
+  assert.ok(writeSave(save));
+  const restored = loadSave()!;
+  assert.equal(restored.gear.equipped, copper.id);
+  assert.deepEqual(restored.gear.weapons, [copper, iron]);
+  assert.equal(restored.gear.kit.worn.peitoral, "peitoral_ferro");
+  assert.equal(restored.gear.kit.pieces.peitoral_cobre?.wear, 1);
+  assert.equal(restored.gear.kit.pieces.peitoral_ferro?.wear, 1);
+  assert.equal(guardPercent(restored.gear), 8);
+  const loaded = shop(t, "guerreiro", restored.gear);
+  assert.equal(loaded.works.arm()!.dmg, works.arm()!.dmg);
+  for (let tap = 0; tap < 2; tap++) {
+    loaded.works.setEquipment(copper.id, false);
+    loaded.works.setEquipment("peitoral_ferro", false);
+  }
+  assert.ok(loaded.works.wearing(-1));
+  assert.equal(loaded.works.arm(), null);
+  assert.equal(loaded.works.protect(100), 100);
+  assert.equal(loaded.save.gear.items.peitoral_ferro, 1);
+});
+
+test("a confirmação da forja respeita amuleto, escudo, classe e durabilidade", t => {
+  const { works, save, change } = shop(t, "guerreiro");
+  for (const id of ["amuleto", "escudo_cobre", "escudo_ferro"] as const) give(save, id, 1);
+  assert.ok(works.setEquipment("escudo_cobre", true).ok);
+  save.gear.kit.pieces.escudo_ferro!.wear = 210;
+  assert.ok(!works.setEquipment("escudo_ferro", true).ok);
+  assert.ok(works.wearing("escudo_cobre"));
+  for (let i = 0; i < 2; i++) assert.ok(works.setEquipment("amuleto", true).ok);
+  assert.ok(!works.wearing("escudo_cobre"));
+  assert.ok(works.wearing("amuleto"));
+  change("arqueiro");
+  assert.ok(!works.setEquipment("escudo_cobre", true).ok);
+  assert.ok(works.wearing("amuleto"));
+  assert.ok(works.setEquipment("amuleto", false).ok);
+  assert.ok(!works.wearing("amuleto"));
+});

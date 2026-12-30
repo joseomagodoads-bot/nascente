@@ -1034,10 +1034,9 @@ export class NascenteEngine {
       if (e.pointerType === "mouse") {
         // O primeiro clique também conta quando o navegador troca a captura
         // do cursor e não envia o mousedown correspondente.
-        if (this.build && e.button === 0 && !this.choosingWithMouse) {
+        if (this.build && (e.button === 0 || e.button === 2) && !this.choosingWithMouse) {
           if (!this.mouseHeld) this.grabMouse(true);
-          this.startBuildStroke(startStroke(e.pointerId, inputTime(e)));
-          e.preventDefault();
+          this.pressBuildMouse(e.button, e.pointerId, inputTime(e));
           return;
         }
         // Com o mouse preso, quem responde é `onMouseDown`.
@@ -1049,7 +1048,7 @@ export class NascenteEngine {
           return;
         }
         this.grabMouse(true);
-        // Na construção, o mousedown já executa a ação mesmo antes da captura.
+        // A construção usa o ponto central, sem o gesto de toque do cenário.
         if (this.mouseFree || this.build) return;
         if (e.button !== 0 && e.button !== 2) return;
       } else {
@@ -1118,7 +1117,10 @@ export class NascenteEngine {
           moveStroke(this.stroke, e.clientX - f.x, e.clientY - f.y);
         this.endBuildStroke(cancelled, inputTime(e));
       }
-      if (cancelled && e.pointerType === "mouse") this.holdPlace = false;
+      if (e.pointerType === "mouse" && (cancelled || e.button === 2)) {
+        this.holdPlace = false;
+        if (cancelled) this.resetConstruction();
+      }
       if (!f) return;
       this.fingers.delete(e.pointerId);
       this.dragging = this.fingers.size > 0;
@@ -1144,7 +1146,6 @@ export class NascenteEngine {
     };
     this.onMouseDown = (e) => {
       if (this.paused || this.veiled || this.player.dead) return;
-      if (this.build && e.button !== 0) this.endBuildStroke(true);
       // Evita a rolagem automática do navegador, inclusive no primeiro clique.
       if (e.button === 1) {
         e.preventDefault();
@@ -1164,14 +1165,14 @@ export class NascenteEngine {
         }, 450);
         return;
       }
-      if (this.build && e.button === 0) {
+      if (this.build && (e.button === 0 || e.button === 2)) {
         e.preventDefault();
-        if (!this.stroke && !this.holdPlace) this.startBuildStroke(startStroke(-1, inputTime(e)));
+        // Alguns navegadores só enviam mousedown. A mesma pressão não se repete.
+        this.pressBuildMouse(e.button, -1, inputTime(e));
         return;
       }
       if (e.button === 0) this.holdMain = true;
       if (!this.build && !this.mouseHeld && !this.mouseFree) return;
-      if (this.build && e.button === 2) this.holdPlace = true;
       e.preventDefault();
       if (e.button === 0 && !this.build) {this.beginAttack();return;}
       this.mouseAct(e.button);
@@ -1307,7 +1308,9 @@ export class NascenteEngine {
   private mouseAct(button: number) {
     if (button === 1) this.requestBuild();
     else if (button === 0) {
-      if (this.build) this.req.brk = true;
+      if (this.build) {
+        if (this.block !== WATER_BLOCK && this.block !== LAVA_BLOCK) this.requestBreak();
+      }
       else this.req.attack = true;
     } else if (button === 2) {
       if (this.build) this.req.place = true;
@@ -1315,10 +1318,20 @@ export class NascenteEngine {
     }
   }
 
+  /** O primeiro botão pressionado controla a ação até ser solto. */
+  private pressBuildMouse(button: number, id: number, since: number) {
+    if (this.stroke || this.holdPlace || this.centerButton || this.choosingWithMouse) return;
+    if (button === 0) {
+      if (this.block !== WATER_BLOCK && this.block !== LAVA_BLOCK)
+        this.startBuildStroke(startStroke(id, since));
+    } else if (button === 2) this.pressPlace(true);
+  }
+
   private startBuildStroke(stroke: BuildStroke) {
     if (!this.build || this.paused || this.veiled || this.player.dead || this.holdPlace || this.centerButton) return;
     this.endBuildStroke(true);
     this.stroke = stroke;
+    if (!stroke.direct) this.beginMouseDig();
   }
 
   private endBuildStroke(cancel: boolean, now = performance.now()) {
@@ -1328,8 +1341,8 @@ export class NascenteEngine {
     if (stroke.phase === "break") {
       this.holdDig = this.holdMain = false;
       this.cancelDig();
-    } else if (!cancel && this.build && !this.paused && !this.veiled && !this.player.dead && isPlaceTap(stroke, now)) {
-      this.tappedPoint = stroke.direct?.point;
+    } else if (!cancel && stroke.direct && this.build && !this.paused && !this.veiled && !this.player.dead && isPlaceTap(stroke, now)) {
+      this.tappedPoint = stroke.direct.point;
       this.requestPlace();
     }
   }
@@ -1413,8 +1426,8 @@ export class NascenteEngine {
   requestJump() {
     this.req.jump = true;
   }
-  get swimming() {
-    return this.swim.afloat;
+  get diveControl() {
+    return this.swim.afloat || !!this.eclipse?.active;
   }
   /** Dedo no botão de pular: na água, segurar sobe. */
   pressJump(on: boolean) {
@@ -1554,6 +1567,13 @@ export class NascenteEngine {
     if (!Number.isInteger(i) || !BLOCKS[i]) return;
     this.setBuild(true);
     this.selectBlock(i);
+    this.pushHud(true);
+  }
+
+  /** A arma deve estar na mão ao voltar da mochila, mesmo se um bloco estava selecionado. */
+  enterCombat() {
+    if (!this.build) return;
+    this.setBuild(false);
     this.pushHud(true);
   }
 
@@ -3567,10 +3587,7 @@ export class NascenteEngine {
     if (this.paused || this.veiled || p.dead) return this.resetConstruction();
     const point = this.tappedPoint;
     this.tappedPoint = undefined;
-    if (this.stroke && triggerBreak(this.stroke, performance.now())) {
-      if (this.stroke.direct) this.pressDig(true);
-      else this.beginMouseDig();
-    }
+    if (this.stroke?.direct && triggerBreak(this.stroke, performance.now())) this.pressDig(true);
     const tap = this.verticalTap;
     this.verticalTap = null;
     this.towerWait = Math.max(0, this.towerWait - dt);

@@ -183,7 +183,6 @@
 .nv-touch-build button>* {pointer-events:none}
 .nv-building-options {display:grid;gap:8px}
 .nv-build-help,.nv-build-target {pointer-events:none}
-.nv-run[data-mode=build] [data-stick] {width:140px;height:140px}
 .nv-run[data-mode=build][data-device=touch] .nv-nav {max-width:none}
 .nv-run[data-mode=build][data-device=touch] .nv-touch-nav {display:flex;gap:5px}
 .nv-run[data-mode=build][data-device=touch] .nv-touch-nav button[hidden],
@@ -308,7 +307,6 @@
   }
 }
 @media(orientation:landscape) and (max-width:680px) {
-  .nv-run[data-device=touch][data-mode=build] [data-stick] {transform-origin:left bottom;transform:scale(.74)}
   .nv-run[data-device=touch][data-mode=build] .touch-bar {bottom:92px}
   .nv-run[data-device=touch][data-mode=build] .nv-touch-build {bottom:4px;right:6px;gap:5px}
   .nv-run[data-device=touch][data-mode=build] .nv-build-tools button {width:66px;height:48px;font-size:12px}
@@ -322,7 +320,6 @@
 @media(orientation:landscape) and (min-width:681px) and (max-width:810px) {
   .nv-run[data-device=touch][data-mode=build] .nv-build-tools button {width:66px}
   .nv-run[data-device=touch][data-mode=build] .nv-quick-touch {width:calc(100% - 280px)}
-  .nv-run[data-device=touch][data-mode=build] [data-stick] {transform-origin:left bottom;transform:scale(.9)}
 }
 
 /* Uma faixa por duelo, com a contagem de descarga no lugar da distância. */

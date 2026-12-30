@@ -412,3 +412,56 @@ test("o Mundo Invertido preserva os itens no chão e as bancadas de Valdória ap
   t.after(() => returned.dispose());
   assert.deepEqual(returned.nearStations(), ["bancada"]);
 });
+
+test("uma partida nova permite fabricar pela grade sem marco e sem oficina, inclusive depois de salvar", async t => {
+  const { SPAWN_X, SPAWN_Y, SPAWN_Z } = await import("./world.ts");
+  const { sample, recognize, benchRecipes } = await import("./patterns.ts");
+  const { works, player, save } = field();
+  t.after(() => works.dispose());
+  Object.assign(player, { x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z });
+  assert.deepEqual(works.nearStations(), []);
+  const build = (id: string) => {
+    const recipe = recognize(sample(benchRecipes.find(r => r.id === id)!))!;
+    assert.equal(recipe.id, id);
+    assert.ok(works.hasWorkshop(recipe));
+    assert.ok(works.craft(recipe.id).ok);
+  };
+  build("picareta_pedra");
+  build("machado_pedra");
+  assert.equal(works.craft("picareta_pedra").ok, false);
+  assert.equal(countOf(save, "b:pedra"), 8);
+  assert.equal(countOf(save, "b:madeira"), 12);
+  build("arma_pedra");
+  assert.equal(works.equipped()?.metal, "pedra");
+  assert.equal(countOf(save, "b:pedra"), 0);
+  assert.equal(works.craft("pa_pedra").ok, false);
+  assert.equal(countOf(save, "b:madeira"), 10);
+  assert.ok(works.craft("b_painel_carvalho", .5, 2).ok);
+  assert.equal(countOf(save, "b:painel_carvalho"), 8);
+  assert.equal(countOf(save, "b:madeira"), 2);
+  give(save, "b:cascalho", 4);
+  build("b_pedra");
+  build("pa_pedra");
+  const loaded = unpackSave(JSON.stringify(save), null)!;
+  assert.deepEqual(loaded.gear.tools, { picareta: 1, machado: 1, pa: 1 });
+  assert.equal(loaded.gear.weapons.length, 1);
+  assert.equal(loaded.gear.weapons[0].id, loaded.gear.equipped);
+  assert.equal(countOf(loaded, "b:madeira"), 0);
+  assert.equal(countOf(loaded, "b:painel_carvalho"), 8);
+});
+
+test("a fabricação manual não substitui a bancada, a fundição ou a bigorna", t => {
+  const { works, save } = field();
+  t.after(() => works.dispose());
+  assert.equal(works.craft("b_fornalha").ok, false);
+  give(save, "barra_cobre", 8);
+  give(save, "barra_ferro", 8);
+  give(save, "cobre", 2);
+  give(save, "carvao", 2);
+  for (const id of ["picareta_cobre", "elmo_cobre", "balde", "fundir_cobre", "arma_ferro"])
+    assert.equal(works.craft(id).ok, false, id);
+  assert.equal(countOf(save, "barra_cobre"), 8);
+  assert.equal(countOf(save, "barra_ferro"), 8);
+  assert.equal(countOf(save, "cobre"), 2);
+  assert.equal(countOf(save, "carvao"), 2);
+});

@@ -228,7 +228,6 @@
 .nv-run>header>div:first-child {text-shadow:0 1px 3px #000b;}
 .nv-run>header button {box-shadow:0 2px 6px #020a1180;}
 .nv-run>header button:not([aria-label="Abrir o mapa"]) {border-radius:10px;}
-.touch-bar [data-stick] {max-width:43vw;}
 .nv-birth section>.safe-b button {margin-bottom:0;}
 @media(orientation:landscape) and (max-height:500px) {
   .nv-birth section>.safe-b {padding-top:6px;padding-bottom:max(6px,env(safe-area-inset-bottom));}
@@ -241,7 +240,7 @@
   .nv-run:has(.touch-bar) .hunt-button {left:152px;bottom:max(22px,env(safe-area-inset-bottom));min-height:42px;max-width:30vw;z-index:22;}
 }
 @media(orientation:landscape) and (max-height:340px) {
-  .touch-bar .relative.h-44>.absolute:not([data-stick]) {transform-origin:bottom right;scale:.88;}
+  .touch-bar .relative.h-44>.absolute {transform-origin:bottom right;scale:.88;}
   .nv-run>header.safe-t {padding-top:max(5px,env(safe-area-inset-top));}
   .nv-run header button[aria-label="Abrir o mapa"] canvas {width:44px;height:44px;}
   .touch-bar {padding-bottom:max(5px,env(safe-area-inset-bottom));}

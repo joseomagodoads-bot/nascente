@@ -47,6 +47,7 @@ import {
   type ArmCharm,
   type CharmId,
   type Cost,
+  type EquipmentId,
   type Family,
   type Gear,
   type ItemId,
@@ -528,6 +529,21 @@ export class Works {
   reconcileLoadout() {
     if (!this.equipped()) this.gear.equipped = -1;
     if (!this.canShield()) delete this.gear.kit.worn.escudo;
+  }
+
+  wearing(id: EquipmentId): boolean {
+    if (typeof id === "number") return (this.equipped()?.id ?? -1) === id;
+    if (id === "amuleto") return this.gear.kit.amulet;
+    const a = armorFor(id);
+    return !!a && this.gear.kit.worn[a.slot] === id;
+  }
+
+  /** O painel envia a intenção explícita. Repetir o toque, soltar no espaço
+   * ou receber uma confirmação atrasada nunca inverte a troca anterior. */
+  setEquipment(id: EquipmentId, wear: boolean): Done {
+    if (this.wearing(id) === wear) return done(wear ? "Já está em uso." : "Já está na mochila.");
+    if (typeof id === "number") return this.equip(wear ? id : -1);
+    return id === "amuleto" ? this.amulet() : this.dress(id);
   }
 
   dress(id: ArmorId): Done {
@@ -1093,9 +1109,20 @@ export class Works {
     return result;
   }
 
+  /** A primeira ferramenta precisa ser possível antes de encontrar uma oficina.
+   * As receitas continuam usando os mesmos custos e moldes da bancada. */
+  byHand(r: Recipe): boolean {
+    if (r.at !== "bancada") return false;
+    const m = r.make;
+    if (m.kind === "tool") return m.level === 1;
+    if (m.kind === "weapon") return m.metal === "pedra" && !m.model;
+    if (m.kind === "station") return m.station === "bancada";
+    return r.id.startsWith("serrar_") || r.id.startsWith("aparar_") ||
+      ["b_pedra", "b_painel_carvalho", "b_tronco", "b_terra_arada", "b_sementes", "debulhar"].includes(r.id);
+  }
+
   hasWorkshop(r: Recipe, near = this.nearStations(), oven?: boolean): boolean {
-    return (r.make.kind === "station" && r.make.station === "bancada") || near.includes(r.at) ||
-      (kilnRecipe(r) && (oven ?? !!this.kiln()));
+    return this.byHand(r) || near.includes(r.at) || (kilnRecipe(r) && (oven ?? !!this.kiln()));
   }
 
   private nearestStation(kind: StationKind, reach: number) {

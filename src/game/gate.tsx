@@ -52,13 +52,13 @@ export function Guide({ desk }: { desk: boolean }) {
     <p>Procure Lia na fogueira e pegue a carta. Cruze o portal para o Castelo de Valdória e entregue a carta a Dário, junto ao arco.</p>
     <h3><Gamepad2 /> Movimento</h3>
     <p>{desk ? "Ande com WASD e mova a câmera com o mouse. Pressione V para conversar e N para abrir o mapa." :
-      "Use o manche esquerdo para andar e arraste o cenário para olhar em volta. Toque no minimapa para viajar. Para conversar, toque no nome que aparece ao se aproximar."}</p>
+      "Segure uma seta para andar. Para andar na diagonal, combine duas setas vizinhas ou deslize entre elas. Arraste o cenário para olhar em volta. Toque no minimapa para viajar. Para conversar, toque no nome que aparece ao se aproximar."}</p>
     <h3><Swords /> Combate</h3>
     <p>{desk ? "Clique para atacar. Segure e solte para um golpe pesado. Use Shift para rolar e o botão direito para travar a mira." :
-      "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque duas vezes no manche para rolar."} Esquive no instante do golpe para contra-atacar. Contra inimigos voadores, espere o rasante e ataque enquanto eles estão baixos.</p>
+      "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque duas vezes na mesma seta para rolar."} Esquive no instante do golpe para contra-atacar. Contra inimigos voadores, espere o rasante e ataque enquanto eles estão baixos.</p>
     <h3><MapPinned /> Coleta e construção</h3>
-    <p>Chegue perto de árvores ou veios e segure o ataque. Na ferraria da fogueira, use a bancada para fabricar ferramentas. A fogueira é protegida. Caminhe até uma área livre para começar a obra.</p>
-    <p>{desk ? "Pressione B ou clique na roda do mouse para construir. Gire a roda ou use 1 a 9 para escolher o material. Clique para colocar e segure para quebrar em sequência. O botão direito também coloca blocos." : "Toque no martelo e escolha o material na barra. Arraste para mirar. Toque em Colocar ou segure Quebrar. Você também pode tocar ou segurar diretamente no bloco. Toque duas vezes no manche para andar sem cair da borda."}</p>
+    <p>Chegue perto de árvores ou veios e segure o ataque. {desk ? "Pressione C fora da água" : "Abra Mochila e toque em Fabricar"} para ver as receitas. Faça ferramentas de pedra à mão. A fogueira é protegida. Caminhe até uma área livre para começar a obra.</p>
+    <p>{desk ? "Pressione B ou clique na roda do mouse para construir. Gire a roda ou use 1 a 9 para escolher o material. Segure o botão esquerdo para quebrar. Use o direito para colocar um bloco, plantar, usar o balde ou abrir uma oficina. Segure o direito para colocar vários blocos." : "Toque no martelo e escolha o material na barra. Arraste para mirar. Toque em Colocar ou segure Quebrar. Você também pode tocar ou segurar diretamente no bloco. Toque duas vezes na mesma seta para andar sem cair da borda."}</p>
     <p>Os cantos marcam a face atingida. O cubo verde mostra onde o bloco vai ficar. Um X vermelho indica uma ação bloqueada. Olhe para os pés para cavar o chão ou colocar um bloco sob você. Abra a mochila, selecione um material e toque na posição que quiser na barra de baixo. No celular, deslize a barra para ver os demais blocos.</p>
     <p>Os materiais caem no chão. Passe sobre eles para recolher e guardar na mochila.</p>
     <p>A mira livre segue a altura da câmera. Para acertar um alvo voando, olhe para cima. Desative a trava para escolher um ângulo livre.</p>

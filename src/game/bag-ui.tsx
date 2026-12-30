@@ -1,6 +1,6 @@
 import { DEV_NAME, isDeveloper } from "./developer";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type DragEvent, type ReactNode } from "react";
-import { Anvil as AnvilIcon, Backpack, BookOpen, Check, Flame, Hammer, House, LockKeyhole, Minus, Plus, Search, Shield, X, ArrowDownAZ, Box, ChevronDown, Trash2, PackageOpen } from "lucide-react";
+import { Anvil as AnvilIcon, Grid3X3, List, Backpack, BookOpen, Check, Flame, Hammer, House, LockKeyhole, Minus, Plus, Search, Shield, X, ArrowDownAZ, Box, ChevronDown, Trash2, PackageOpen } from "lucide-react";
 import { ArmorIcon, ToolIcon, WeaponIcon } from "./bag-gear-icons";
 import { SupplyIcon } from "./bag-supplies";
 import { Compass, DawnSeal, Ridge } from "./bag-ornaments";
@@ -57,6 +57,7 @@ import {
   weaponStats,
   type CharmId,
   type Cost,
+  type EquipmentId,
   type ItemDef,
   type ItemId,
   type Recipe,
@@ -102,22 +103,54 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
   }, [tab]);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [forging, setForging] = useState<Recipe | null>(null);
+  const [crafted, setCrafted] = useState<EquipmentId | null>(null);
   const [target, setTarget] = useState<RecipeTarget | null>(null);
   const browse: Browse = (tab, term = "", ingredient) => {
+    setCrafted(null);
     setTarget({ tab, term, ingredient });
     setNote(null);
     setTab("fabricar");
   };
 
   useEffect(() => {
-    if (!note || (tab !== "mochila" && tab !== "fabricar")) return;
+    if (!note || crafted !== null || (tab !== "mochila" && tab !== "fabricar")) return;
     const timer = setTimeout(() => setNote(null), 2600);
     return () => clearTimeout(timer);
-  }, [note, tab]);
+  }, [note, tab, crafted]);
+
+  useEffect(() => {
+    const switchPage = (e: KeyboardEvent) => {
+      if (forging || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
+          e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement ||
+          e.target instanceof HTMLSelectElement) return;
+      const next = e.code === "KeyC" ? "fabricar" : e.code === "KeyE" || e.code === "KeyI" ? "mochila" : null;
+      if (!next) return;
+      e.preventDefault();
+      if (next === tab) return onClose();
+      if (next !== "mochila" || tab !== "fabricar") setCrafted(null);
+      setTarget(null);
+      setNote(null);
+      setAtlasItem(null);
+      setTab(next);
+    };
+    window.addEventListener("keydown", switchPage);
+    return () => window.removeEventListener("keydown", switchPage);
+  }, [tab, forging, onClose]);
 
   function tell(res: { ok: boolean; text: string }) {
+    setCrafted(null);
     setNote({ ...res });
   }
+
+  function seeCrafted() {
+    setTarget(null);
+    setTab("mochila");
+    setNote(null);
+  }
+
+  const ready = tab === "fabricar" && crafted !== null && !!note;
+  const inUse = ready && engine.works.wearing(crafted);
+  const canWear = ready && !(typeof crafted === "string" && armorFor(crafted)?.slot === "escudo" && !engine.works.canShield());
 
   return (
     <div className="nv-bag-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -140,6 +173,7 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
                 aria-selected={tab === t}
                 onClick={() => {
                   setTarget(null);
+                  if (t !== "mochila" || tab !== "fabricar") setCrafted(null);
                   if (t !== "atlas") setAtlasItem(null);
                   setTab(t);
                   setNote(null);
@@ -153,16 +187,24 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
             <kbd>Esc</kbd><X className="size-5" />
           </button>
         </div>
-        <p role="status" className={`px-4 text-sm ${note ? "pt-2" : ""} ${note?.ok === false ? "text-[#ffa298]" : "text-[#e9b367]"}`}>
-          {note?.text}
+        <p role="status" className={`px-4 text-sm ${ready ? "bag-made" : ""} ${note ? "pt-2" : ""} ${note?.ok === false ? "text-[#ffa298]" : "text-[#e9b367]"}`}>
+          {ready ? <>
+            <span>{note?.text}</span>
+            {canWear && (!inUse || (building && typeof crafted === "number")) &&
+              <button type="button" className={go} onClick={() => {
+                const result = wearGear(engine, crafted, true);
+                tell(result);
+              }}>{inUse ? "Empunhar" : "Equipar"}</button>}
+            <button type="button" className={act} onClick={seeCrafted}>Ver na mochila</button>
+          </> : note?.text}
         </p>
         <div className="flex min-h-0 flex-1 flex-col">
           {(tab === "mochila" || (tab === "atlas" && atlasItem)) &&
             <div className="bag-pack" hidden={tab !== "mochila"}>
-              <Pack engine={engine} tell={tell} browse={browse} onClose={onClose} building={building}
+              <Pack initial={crafted} engine={engine} tell={tell} browse={browse} onClose={onClose} building={building}
                 activeBlock={activeBlock} seeInAtlas={seeInAtlas} />
             </div>}
-          {tab === "fabricar" && <Craft engine={engine} tell={tell} target={target} onForge={setForging} onClose={onClose} />}
+          {tab === "fabricar" && <Craft onEquipment={setCrafted} engine={engine} tell={tell} target={target} onForge={setForging} onClose={onClose} />}
           {tab === "atlas" && <div className="bag-atlas">
             {atlasItem && <button type="button" className="bag-return" onClick={() => {
               setTab("mochila");
@@ -180,7 +222,9 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
           recipe={forging}
           engine={engine}
           onDone={(score) => {
-            tell(engine.act((w) => w.craft(forging.id, score), "forge"));
+            const result = engine.act((w) => w.craft(forging.id, score), "forge");
+            tell(result);
+            if (result.ok) setCrafted(engine.save.gear.weapons.at(-1)?.id ?? null);
             setForging(null);
           }}
           onCancel={() => setForging(null)}
@@ -222,7 +266,20 @@ const HARVEST = new Set(["b:sementes", "b:terra_arada", "trigo", "b:feno", "b:gr
 const samePick = (a: Pick | null, b: Pick) => a?.kind === b.kind && a.id === b.id;
 const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name, "pt-BR", { numeric: true });
 
-function Pack({ engine, tell, browse, onClose, building, activeBlock, seeInAtlas }: {
+function equipmentId(p?: Pick): EquipmentId | null {
+  if (p?.kind === "weapon") return p.id;
+  if (p?.kind !== "item") return null;
+  return p.id === "amuleto" ? p.id : armorFor(p.id)?.id ?? null;
+}
+
+function wearGear(engine: NascenteEngine, id: EquipmentId, wear: boolean) {
+  const result = engine.act(w => w.setEquipment(id, wear));
+  if (result.ok && typeof id === "number") engine.enterCombat();
+  return result;
+}
+
+function Pack({ initial, engine, tell, browse, onClose, building, activeBlock, seeInAtlas }: {
+  initial: EquipmentId | null;
   seeInAtlas: (id: ItemId) => void;
   building: boolean; activeBlock?: number;
   engine: NascenteEngine; tell: Tell; browse: Browse; onClose: () => void;
@@ -230,7 +287,8 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock, seeInAtlas
   const { save, works } = engine;
   const { gear } = save;
   const { kit } = gear;
-  const [group, setGroup] = useState<Group>(building ? "bloco" : "tudo");
+  const [group, setGroup] = useState<Group>(initial !== null ?
+    typeof initial === "number" ? "arma" : "defesa" : building ? "bloco" : "tudo");
   const [source, setSource] = useState<number | null>(null);
   const [detail, setDetail] = useState(false);
   const detailButton = useRef<HTMLButtonElement>(null);
@@ -240,7 +298,8 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock, seeInAtlas
   const dragged = useRef<{ pick: Pick; from?: number } | null>(null);
   const slots = engine.quickSlots();
   const [slot, setSlot] = useState<Slot | null>(null);
-  const [pick, setPick] = useState<Pick | null>(null);
+  const [pick, setPick] = useState<Pick | null>(initial === null ? null :
+    typeof initial === "number" ? { kind: "weapon", id: initial } : { kind: "item", id: initial });
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("type");
   const list = useRef<HTMLDivElement>(null);
@@ -389,12 +448,10 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock, seeInAtlas
   }
 
   function quickAction(p: Pick) {
-    if (p.kind === "weapon") return tell(engine.act((w) => w.equip(p.id)));
+    const id = equipmentId(p);
+    if (id !== null) return tell(wearGear(engine, id, true));
     if (p.kind === "tool") return selectTool(p.id);
-    const a = armorFor(p.id);
-    if (a) return tell(engine.act((w) => w.dress(a.id)));
-    if (p.id === "amuleto") return tell(engine.act((w) => w.amulet()));
-    if (p.id.startsWith("b:")) build(p.id);
+    if (p.kind === "item" && p.id.startsWith("b:")) build(p.id);
   }
 
   function recipes() {
@@ -462,7 +519,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock, seeInAtlas
     const entry = owned.find(i => samePick(i.pick, p));
     if (entry && typeof target === "string" && (target === "arma" ? p.kind === "weapon" && !entry.locked : fitsSlot(entry, target))) {
       choose(p);
-      if (!entry.active) quickAction(p);
+      if (!entry.active || (building && p.kind === "weapon")) quickAction(p);
       return;
     }
     tell({ ok: false, text: typeof target === "number" ? "Só blocos vão na barra de construção." : "Esta peça não cabe nesse espaço." });
@@ -492,8 +549,29 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock, seeInAtlas
   const targetPart = chosen?.pick.kind === "item"
     ? chosen.pick.id === "amuleto" ? "escudo" : armorFor(chosen.pick.id)?.slot
     : undefined;
-  const isEquipment = !!chosen && (chosen.pick.kind === "weapon" || !!targetPart);
-  const isBase = chosen?.pick.kind === "weapon" && chosen.pick.id === -1;
+  const current = equipmentId(chosen?.pick);
+  const gearView = current !== null || group === "arma" || group === "defesa";
+  const selectingWeapon = typeof current === "number";
+  const canDraw = selectingWeapon && chosen?.active && building;
+  const occupied = selectingWeapon ? !!arm :
+    targetPart && (kit.worn[targetPart] || (targetPart === "escudo" && kit.amulet));
+  const wearLabel = canDraw ? "Empunhar" : chosen?.active ? "Desequipar" : occupied ? "Trocar" : "Equipar";
+  const activeStats = works.arm();
+  const currentDefense = guardPercent(gear);
+  const chosenWeapon = selectingWeapon ? gear.weapons.find(w => w.id === current) : null;
+  const afterStats = chosenWeapon ? weaponStats(chosenWeapon) : null;
+  let afterDefense = currentDefense;
+  if (canEquip && targetPart && typeof current === "string") {
+    const worn = { ...kit.worn };
+    if (current === "amuleto") delete worn.escudo;
+    else worn[targetPart] = current;
+    afterDefense = guardPercent({ ...gear, kit: { ...kit, worn } });
+  }
+  const compare = (now: number, next: number) => now === next ? now + "%" : now + "% → " + next + "%";
+  const stat = (key: "dmg" | "speed") => {
+    const now = Math.round((activeStats?.[key] ?? 1) * 100);
+    return compare(now, selectingWeapon && canEquip ? Math.round((afterStats?.[key] ?? 1) * 100) : now);
+  };
   const usable = chosen?.pick.kind === "item" &&
     (isBrew(chosen.pick.id) || ["fruta", "pao", "torta", "pocao", "tonico"].includes(chosen.pick.id))
     ? chosen.pick.id : null;
@@ -504,8 +582,9 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock, seeInAtlas
     showTransfer ? "Escolha uma posição na barra" :
     chosen?.locked ? "Incompatível com sua classe" :
     chosen?.life === 0 ? "Precisa de reparo" :
-    chosen?.active ? "Em uso" : targetPart ? (targetPart === "escudo" ? offhand : SLOT_NAMES[targetPart]) :
-    chosen ? "Na mochila" : "Selecione um bloco e escolha um atalho";
+    canDraw ? "Voltar ao combate" : chosen?.active ? "Em uso" : selectingWeapon ? "Arma da classe" : targetPart ? (targetPart === "escudo" ? offhand : SLOT_NAMES[targetPart]) :
+    chosen ? "Na mochila" : gearView ? (entries.length ? "Escolha uma peça para equipar" : "Veja os materiais para fabricar") :
+    "Selecione um bloco e escolha um atalho";
   const detailCaption = shown?.active ? "Em uso" : shown?.locked ? "Classe incompatível" :
     depleted ? "Sem estoque" : shown && shortcut(shown.pick) ? "Na barra · " + shortcut(shown.pick) :
     shown ? GROUPS.find(([id]) => id === shown.group)?.[1] : "Detalhes";
@@ -524,13 +603,14 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock, seeInAtlas
           <span className="bag-defense"><Shield size={14} aria-hidden />{guardPercent(gear)}% <span>defesa</span></span>
         </div>
         <div className="bag-rack">
-          <button type="button" aria-label={"Arma · " + equipped.name + " em uso"} title={equipped.name}
+          <button type="button" aria-label={canEquip && chosen.pick.kind === "weapon" ?
+              "Equipar " + chosen.name : "Arma · " + equipped.name + " em uso"} title={equipped.name}
             {...dropProps("arma")} data-ready={canEquip && chosen.pick.kind === "weapon"}
             aria-pressed={group === "arma"} onClick={() =>
               canEquip && chosen.pick.kind === "weapon" ? quickAction(chosen.pick) : filter("arma", null, equipped.pick)}>
             {equipped.icon}
             <span>Arma</span>
-            <small>{arm ? metalName(arm.metal) : base.name}</small>
+            <small>{canEquip && chosen.pick.kind === "weapon" ? "Equipar" : arm ? metalName(arm.metal) : base.name}</small>
             {equipped.life != null && <Life part={equipped.life} />}
           </button>
           {SLOTS.map((part) => {
@@ -695,28 +775,38 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock, seeInAtlas
         </> : <p className="bag-footnote">Selecione outra categoria para ver os detalhes de um item.</p>}
       </section>
 
-      <section className="bag-dock" aria-label="Barra de construção" data-moving={pending !== null}>
+      <section className="bag-dock" aria-label={gearView ? "Equipamento selecionado" : "Barra de construção"}
+        data-equipment={gearView} data-moving={pending !== null}>
         <div className="bag-transfer">
           <div aria-live="polite" className="bag-guide">
-            {selected ? <b>{selected.name}{collect ? " · Coletar" : " × " + qtySelected}</b> : chosen ? <b>{chosen.name}</b> : <b>Barra de construção</b>}
+            {selected ? <b>{selected.name}{collect ? " · Coletar" : " × " + qtySelected}</b> : chosen ? <b>{chosen.name}</b> : <b>{gearView ? slotName || (group === "arma" ? "Armas" : "Armadura") : "Barra de construção"}</b>}
             <span>{hint}</span>
           </div>
           {source !== null && <button type="button" className="bag-unpin" onClick={() => remove(source)}>Retirar</button>}
           {showTransfer && pending !== null && (qtySelected > 0 || collect) && (
             <button type="button" className="bag-confirm" onClick={() => { engine.equipBlock(pending); onClose(); }}>{collect ? "Usar balde" : "Construir"}</button>
           )}
-          {chosen && !chosen.locked && isEquipment && (chosen.life ?? 1) > 0 && !(isBase && chosen.active) && (
-            <button type="button" className="bag-confirm" data-compact="" onClick={() => quickAction(chosen.pick)}>
-              {chosen.active ? "Tirar" : "Equipar"}
+          {chosen && current !== null && !chosen.locked && (chosen.life ?? 1) > 0 && (current !== -1 || !chosen.active || building) && (
+            <button type="button" className="bag-confirm" onClick={() => tell(wearGear(engine, current, !!canDraw || !chosen.active))}>
+              {wearLabel}
             </button>
           )}
+          {gearView && (!chosen || chosen.locked || (current === -1 && chosen.active && !building)) &&
+            <button type="button" className="bag-confirm" onClick={() => current === null ? recipes() :
+              browse(selectingWeapon ? "armas" : "defesa", selectingWeapon ? "" : "Amuleto")}>
+              {selectingWeapon ? "Forjar arma" : "Fabricar"}
+            </button>}
           {usable && <button type="button" className="bag-confirm" data-compact=""
             onClick={() => tell(isBrew(usable) ? engine.act(w => w.drink(usable)) : engine.use(usable))}>
             {usable === "fruta" || usable === "pao" || usable === "torta" ? "Comer" : "Beber"}
           </button>}
           {allowDetails && <button type="button" ref={detailButton} className="bag-info" onClick={() => setDetail(true)}>Detalhes</button>}
         </div>
-        <div className="bag-pins">
+        {gearView ? <div className="bag-stats" aria-label="Atributos do equipamento">
+          <span>Dano <b>{stat("dmg")}</b></span>
+          <span>Ritmo <b>{stat("speed")}</b></span>
+          <span>Defesa <b>{compare(currentDefense, afterDefense)}</b></span>
+        </div> : <div className="bag-pins">
           {slots.map((id, i) => {
             const block = BLOCKS[id];
             const qty = save.bag[id] ?? 0;
@@ -732,7 +822,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock, seeInAtlas
               </> : <Plus size={14} className="bag-vacant" aria-hidden />}
             </button>;
           })}
-        </div>
+        </div>}
       </section>
     </div>
   );
@@ -782,7 +872,7 @@ function ArmorDetail({ engine, a, tell }: { engine: NascenteEngine; a: Armor; te
     <p className="mt-1 text-sm text-muted">{itemDef(a.id).text}</p>
     {blocked && <p className="mt-2 text-sm text-[#ffcf98]">{classById(save.soul.cls).name} usa amuleto no lugar do escudo.</p>}
     <div className="mt-3 flex flex-wrap gap-2">
-      <button type="button" className={go} disabled={blocked || piece.wear >= a.life} onClick={() => tell(engine.act((w) => w.dress(a.id)))}>
+      <button type="button" className={go} disabled={blocked || piece.wear >= a.life} onClick={() => tell(wearGear(engine, a.id, !held))}>
         {held ? "Desequipar" : worn ? "Trocar peça" : a.slot === "escudo" && kit.amulet ? "Trocar amuleto pelo escudo" : "Equipar"}
       </button>
       {!held && <button type="button" className={act} onClick={() => tell(engine.act((w) => w.recycle(a.id), "forge"))}>
@@ -842,7 +932,7 @@ function Detail({ engine, pick, tell, browse, build, selectTool, seeInAtlas }: {
         <p className="mt-1 text-sm text-[#efcc92]">Arma de classe · {cls.name}</p>
         <p className="mt-2 text-sm text-muted">Esta arma não se desgasta. Ela volta à sua mão quando você guarda uma arma forjada.</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          {works.equipped() && <button type="button" className={go} onClick={() => tell(engine.act((w) => w.equip(-1)))}>Equipar</button>}
+          {works.equipped() && <button type="button" className={go} onClick={() => tell(wearGear(engine, -1, true))}>Equipar</button>}
           <button type="button" className={works.equipped() ? act : go} onClick={() => browse("armas")}>Forjar arma da classe</button>
           <button type="button" className={act} onClick={() => browse("defesa")}>Fabricar armadura</button>
         </div>
@@ -867,7 +957,7 @@ function Detail({ engine, pick, tell, browse, build, selectTool, seeInAtlas }: {
         <p className="mt-1 text-sm text-muted">{EDGE[w.metal].text}</p>
         {!fits && <p className="mt-2 text-sm text-[#ffcf98]">{cls.name} usa {arm.toLowerCase()}. Esta arma pertence a outra classe.</p>}
         <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className={go} disabled={!fits || (w.wear ?? 0) >= weaponLife(w)} onClick={() => tell(engine.act((k) => k.equip(w.id)))}>
+          <button type="button" className={go} disabled={!fits || (w.wear ?? 0) >= weaponLife(w)} onClick={() => tell(wearGear(engine, w.id, !held))}>
             {!fits ? "Incompatível com a classe" : held ? "Desequipar" : works.equipped() ? "Trocar arma" : "Equipar"}
           </button>
           {!fits && <button type="button" className={act} onClick={() => browse("armas")}>Ver armas da classe</button>}
@@ -901,7 +991,7 @@ function Detail({ engine, pick, tell, browse, build, selectTool, seeInAtlas }: {
   if (def.id === "amuleto") return <>
     <p className="font-display text-lg text-fg">{def.name}</p>
     <p className="my-2 text-sm text-muted">{def.text}</p>
-    <button type="button" className={go} disabled={n <= 0} onClick={() => tell(engine.act((w) => w.amulet()))}>
+    <button type="button" className={go} disabled={n <= 0} onClick={() => tell(wearGear(engine, "amuleto", !save.gear.kit.amulet))}>
       {save.gear.kit.amulet ? "Desequipar" : save.gear.kit.worn.escudo ? "Trocar escudo pelo amuleto" : "Equipar amuleto"}
     </button>
   </>;
@@ -1110,10 +1200,11 @@ function heatGroup(r: Recipe): HeatTab {
   return "Blocos";
 }
 
-function Craft({ engine, tell, onForge, target, onClose }: {
+function Craft({ engine, tell, onForge, onEquipment, target, onClose }: {
   engine: NascenteEngine;
   tell: Tell;
   onForge: (r: Recipe) => void;
+  onEquipment?: (id: ArmorId | "amuleto") => void;
   target: RecipeTarget | null;
   onClose: () => void;
 }) {
@@ -1138,12 +1229,16 @@ function Craft({ engine, tell, onForge, target, onClose }: {
     if (target) return target.tab;
     if (focus === "bigorna") return "armas";
     if (focus === "mesa") return "defesa";
-    if (focus === "bancada") return "oficinas";
-    return furnace || (forge && !near.includes("bancada")) || focus === "forja" ? "fundir" : "oficinas";
+    if (focus === "bancada") return "agora";
+    return furnace || (forge && !near.includes("bancada")) || focus === "forja" ? "fundir" : "agora";
   });
+  const [grid, setGrid] = useState<{ guide?: Recipe } | null>(null);
+  const [madeBlock, setMadeBlock] = useState<ItemId | null>(null);
   const [batch, setBatch] = useState<{ id: string; times: number } | null>(null);
   const scroll = useRef<HTMLUListElement>(null);
   const change = (id: CraftTab) => {
+    setGrid(null);
+    setMadeBlock(null);
     setTab(id);
     selectHeat("Tudo");
     setBatch(null);
@@ -1151,10 +1246,32 @@ function Craft({ engine, tell, onForge, target, onClose }: {
     setIngredient(undefined);
     scroll.current?.scrollTo(0, 0);
   };
-  const useBlock = () => {
-    if (!countOf(save, "b:fornalha")) return;
-    engine.equipBlock(blockIndex("fornalha"));
+  const useBlock = (id: ItemId) => {
+    if (!id.startsWith("b:") || !countOf(save, id)) return;
+    engine.equipBlock(blockIndex(id.slice(2) as BlockId));
     onClose();
+  };
+  // A lista e a grade concluem a mesma transação. Só o motor consome itens.
+  const makeRecipe = (r: Recipe, times: number) => {
+    setMadeBlock(null);
+    const m = r.make;
+    if (m.kind === "weapon") {
+      onForge(r);
+      return;
+    }
+    const result = engine.act(w => w.craft(r.id, 0.5, times, { at: device, fuel, enqueue: !!furnace?.burn }),
+      r.at === "bancada" ? "place" : "forge");
+    tell(result);
+    setBatch(null);
+    if (!result.ok) return;
+    if (m.kind === "item") {
+      const armor = armorFor(m.id);
+      if (armor || m.id === "amuleto") onEquipment?.(armor?.id ?? "amuleto");
+      if (furnace && kilnRecipe(r)) {
+        if (tab === "fundir") scroll.current?.scrollTo(0, 0);
+        else change("fundir");
+      } else if (m.id.startsWith("b:")) setMadeBlock(m.id);
+    }
   };
   const family = ARMS[works.held()].name;
   const q = normalizeTerm(query);
@@ -1168,7 +1285,18 @@ function Craft({ engine, tell, onForge, target, onClose }: {
       (r.make.kind !== "station" || site.ok);
     return { r, max, cost: recipe.cost, reachable, canMake };
   });
+  // A picareta vem antes de gastar a pedra inicial em decoração ou armas.
+  const rank = (r: Recipe) => r.id === "picareta_pedra" ? 0 : r.make.kind === "tool" ? 1 :
+    r.make.kind === "weapon" && r.make.metal === "pedra" ? 2 : r.id === "b_fornalha" ? 3 : 4;
   const now = entries.filter(entry => entry.canMake);
+  const gridOptions = entries.filter(({ r }) => r.at === "bancada")
+    .sort((a,b) => Number(b.canMake) - Number(a.canMake) || rank(a.r) - rank(b.r));
+  const showGrid = (guide?: Recipe) => {
+    setMadeBlock(null);
+    setBatch(null);
+    setGrid({ guide });
+    scroll.current?.scrollTo(0, 0);
+  };
   const list = entries.filter(({ r, cost, canMake }) => {
     if (ingredient) return cost.some(([id]) => id === ingredient);
     const m = r.make;
@@ -1188,15 +1316,20 @@ function Craft({ engine, tell, onForge, target, onClose }: {
     const first = near.includes("bancada") || countOf(save, "b:fornalha") ? "b_fornalha" : "c_bancada";
     list.sort((a,b) => Number(b.r.id === first) - Number(a.r.id === first));
   } else {
-    list.sort((a,b) => Number(b.canMake) - Number(a.canMake) ||
+    list.sort((a,b) => Number(b.canMake) - Number(a.canMake) || rank(a.r) - rank(b.r) ||
       Number(a.r.id.startsWith("reciclar_")) - Number(b.r.id.startsWith("reciclar_")));
   }
-  const tabs = [...TABS, { id: "agora" as const, name: "Fazer agora (" + now.length + ")" }];
+  const tabs = [{ id: "agora" as const, name: "Fazer agora (" + now.length + ")" }, ...TABS];
   const heating = tab === "fundir" || list.some(({ r }) => kilnRecipe(r));
   const workshop = tab === "oficinas" && !q && !ingredient;
   return (
     <>
       <div className="work-toolbar">
+        <button type="button" className="work-grid-toggle" aria-pressed={!!grid} aria-label={grid ? "Receitas" : "Grade 3 × 3"}
+          onClick={() => grid ? setGrid(null) : showGrid(list.find(({ r }) => r.at === "bancada")?.r ?? gridOptions[0]?.r)}>
+          {grid ? <><List size={17} aria-hidden />Receitas</> : <><Grid3X3 size={17} aria-hidden />3 × 3</>}
+        </button>
+        {grid ? <span className="work-mode">Grade de fabricação</span> : <>
         <div className="work-tabs" role="group" aria-label="Categorias de receitas">
           {tabs.map(t => (
             <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => change(t.id)} className={chip(tab === t.id)}>
@@ -1210,11 +1343,20 @@ function Craft({ engine, tell, onForge, target, onClose }: {
         {ingredient ? <button type="button" className="work-tag" onClick={() => change(tab)}>
           Com {itemDef(ingredient).name.toLowerCase()} <X size={16} aria-label="Limpar filtro" />
         </button> : <label className="nv-find"><Search size={16} aria-hidden />
-          <input type="search" aria-label="Buscar receita" placeholder="Item ou ingrediente" value={query}
+          <input type="search" aria-label="Buscar receita" placeholder="Buscar" value={query}
             onChange={e => { setQuery(e.target.value); setBatch(null); scroll.current?.scrollTo(0, 0); }} />
         </label>}
+        </>}
       </div>
-      <ul ref={scroll} className="work-list">
+      {madeBlock && countOf(save, madeBlock) > 0 && <div className="work-made">
+        <ItemIcon item={itemDef(madeBlock)} />
+        <span className="work-made-name">{itemDef(madeBlock).name} ×{countOf(save, madeBlock)}</span>
+        <button type="button" className={go} onClick={() => useBlock(madeBlock)}>Construir</button>
+        <button type="button" className={act} aria-label="Ocultar resultado" onClick={() => setMadeBlock(null)}><X size={16} /></button>
+      </div>}
+      {grid ? <div className="work-list">
+        <CraftGrid ItemIcon={ItemIcon} engine={engine} onMake={makeRecipe} initial={grid.guide} options={gridOptions} />
+      </div> : <ul ref={scroll} className="work-list">
         {heating && (ovens.length || forge) ? <li className="work-heat">
           <div className="work-select">
             <label>Estação
@@ -1243,14 +1385,16 @@ function Craft({ engine, tell, onForge, target, onClose }: {
           {fuel === "b:lava" && <p className="text-xs text-accent">O balde volta vazio ao acender. Reserve espaço na pilha de baldes.</p>}
         </li> : heating ? <li className="work-help">
           {countOf(save, "b:fornalha") ?
-            <><span>Equipe a fornalha e toque no chão. Depois toque nela para usar.</span><button className={go} type="button" onClick={useBlock}>Equipar</button></> :
+            <><span>Equipe a fornalha e coloque-a no chão. Use o botão direito ou toque nela para abrir.</span><button className={go} type="button" onClick={() => useBlock("b:fornalha")}>Equipar</button></> :
             <><span>Faça uma fornalha na bancada ou use a forja perto da fogueira.</span><button type="button" className={act} onClick={() => change("oficinas")}>Oficinas</button></>}
         </li> : !q && !ingredient && <li className="work-help">
           {workshop && !near.includes("bancada") && !works.mine() ?
             <><span>Use a bancada pública perto da fogueira ou finque um marco em terreno livre para montar a sua.</span>
               <button type="button" className={act} onClick={() => tell(engine.act(w => w.claim(), "place"))}>Fincar marco</button></> :
             <span>{near.length ? "Ao alcance · " + near.map(s => STATION_NAME[s]).join(", ") :
+              tab === "agora" ? "À mão · Para mais receitas, vá à bancada perto da fogueira." :
               works.mine() ? "Monte a bancada no seu terreno, de frente para um espaço livre." : "Há uma ferraria perto da fogueira e outra em Valdória."}</span>}
+          {!workshop && !near.includes("bancada") && <button type="button" className={act + " work-to-stations"} onClick={() => change("oficinas")}>Oficinas</button>}
           {workshop && (ovens.length > 0 || forge) && <button type="button" className={act} onClick={() => change("fundir")}>Fundir</button>}
         </li>}
         {tab === "fundir" && !q && !ingredient && <li className="work-filters">
@@ -1268,23 +1412,12 @@ function Craft({ engine, tell, onForge, target, onClose }: {
           <span>Combine dois materiais iguais na bancada. Consulte o Atlas para encontrar as criaturas.</span>
           <button type="button" onClick={() => change("armas")}>Ver armas</button>
         </li>}
-        {!q && !ingredient && (tab === "blocos" || tab === "ferramentas" || tab === "caca") && <li><CraftGrid ItemIcon={ItemIcon} engine={engine} tell={tell} onForge={onForge} /></li>}
         {list.map(({ r, cost, max, reachable, canMake }) => {
           const m = r.make;
           const open = canMake && max > 1 && batch?.id === r.id;
           const times = open ? Math.min(batch.times, max) : 1;
           const full = m.kind === "item" && countOf(save, m.id) + m.n > itemLimit(m.id);
           const adjust = (n: number) => setBatch({ id: r.id, times: Math.max(1, Math.min(max, n)) });
-          const make = () => {
-            if (m.kind === "weapon") return onForge(r);
-            const result = engine.act(w => w.craft(r.id, 0.5, times, { at: device, fuel, enqueue: !!furnace?.burn }), r.at === "bancada" ? "place" : "forge");
-            tell(result);
-            if (result.ok && (r.id === "b_fornalha" || (furnace && kilnRecipe(r)))) {
-              if (r.id === "b_fornalha" || tab !== "fundir") change(r.id === "b_fornalha" ? "oficinas" : "fundir");
-              else scroll.current?.scrollTo(0, 0);
-            }
-            setBatch(null);
-          };
           const needsHand = m.kind === "item" && armorFor(m.id)?.slot === "escudo" && !works.canShield();
           let icon: ReactNode;
           let name: string;
@@ -1307,7 +1440,7 @@ function Craft({ engine, tell, onForge, target, onClose }: {
             if (itemDef(m.id).group === "uso" || itemDef(m.id).group === "defesa") text = itemDef(m.id).text;
             if (m.id.startsWith("liga:")) text = itemDef(cost[0][0]).text.split(". ")[0] + ".";
             if (r.id === "assar_pao") text = "Recupera 40% da vida por pão.";
-            if (r.id === "b_fornalha") text = "Equipe e toque no chão para colocar. Toque nela para cozinhar, fundir ou queimar blocos.";
+            if (r.id === "b_fornalha") text = "Coloque no chão para cozinhar, fundir ou queimar blocos.";
             if (r.id === "tonico") text = "Recupera 60% do fôlego.";
             if (r.id.startsWith("reciclar_")) text = "Recuperar metal do bloco.";
             if (r.id === "reciclar_coque") text = "Recuperar coque do bloco.";
@@ -1322,13 +1455,13 @@ function Craft({ engine, tell, onForge, target, onClose }: {
             text = m.station === "bancada" ? "Monte à mão em um espaço livre à sua frente." : "Monta na sua frente, dentro do seu terreno.";
           }
           return (
-            <li key={r.id} className="work-recipe flex flex-wrap items-center gap-2 border-b border-line py-3 sm:gap-3">
+            <li key={r.id} data-ready={canMake} className="work-recipe flex flex-wrap items-center gap-2 border-b border-line py-3 sm:gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-line/40">{icon}</span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-fg">{m.kind === "weapon" && <RarityLabel weapon={forgedWeapon(m, works.held())} />}{name}</span>
                 {text && <span className="block text-xs leading-snug text-muted">{text}</span>}
                 {furnace && kilnRecipe(r) && <span className="block text-xs text-accent">{queued >= KILN_CAPACITY ? "Fila cheia. Recolha o primeiro lote." : kilnSeconds(r, times, fuel) + " s na fornalha"}</span>}
-                <CostLine engine={engine} cost={cost.map(([id,n]) => [id,n * times])} />
+                <CostLine engine={engine} cost={cost.map(([id,n]) => [id,n * times])} icons />
                 {!reachable && <span className="block text-xs text-accent">Requer {kilnRecipe(r) ? "fornalha ou forja" : STATION_NAME[r.at].toLowerCase()}.</span>}
                 {!max && !full && canPay(save, cost) && cost.some(([id]) => id === "b:agua" || id === "b:lava") && <span className="block text-xs text-[#ffa298]">Libere espaço para os baldes vazios.</span>}
                 {needsHand && <span className="block text-xs text-[#ffcd8d]">Sua classe pode usar amuleto, mas não escudo.</span>}
@@ -1341,12 +1474,14 @@ function Craft({ engine, tell, onForge, target, onClose }: {
                   type="button"
                   className={go}
                   disabled={!canMake}
-                  onClick={make}
+                  onClick={() => makeRecipe(r, times)}
                 >
                   {queued && kilnRecipe(r) ? "Enfileirar" : r.id.startsWith("descompactar_") ? "Desmontar" : r.id.startsWith("assar_") ? "Assar" : m.kind === "item" && m.id === "carvao" ? "Queimar" : r.id.startsWith("reciclar_") ? "Reciclar" : kilnRecipe(r) ? "Fundir" : m.kind === "weapon" ? "Forjar" : m.kind === "station" ? "Montar" : "Fazer"}
                 </button>
-                {r.id === "b_fornalha" && countOf(save, "b:fornalha") > 0 &&
-                  <button type="button" className={act} onClick={useBlock}>Equipar ({countOf(save, "b:fornalha")})</button>}
+                {r.at === "bancada" && <button type="button" className="work-show-grid" aria-label={"Abrir na grade · " + name}
+                  onClick={() => showGrid(r)}><Grid3X3 size={15} aria-hidden />Grade</button>}
+                {r.id === "b_fornalha" && madeBlock !== "b:fornalha" && countOf(save, "b:fornalha") > 0 &&
+                  <button type="button" className={act} onClick={() => useBlock("b:fornalha")}>Equipar ({countOf(save, "b:fornalha")})</button>}
                 {canMake && max > 1 && (
                   <button type="button" aria-expanded={open} className="h-11 px-2 text-sm text-[#e9b367]" onClick={() => open ? setBatch(null) : adjust(2)}>
                     {open ? "Cancelar" : "Em lote"}
@@ -1366,19 +1501,19 @@ function Craft({ engine, tell, onForge, target, onClose }: {
           );
         })}
         {!list.length && <li className="py-4 text-sm text-muted">{q || ingredient ? "Nenhuma receita encontrada." : "Veja nas outras abas quais materiais e oficinas você precisa."}</li>}
-        {workshop && <li><CraftGrid ItemIcon={ItemIcon} engine={engine} tell={tell} onForge={onForge} /></li>}
-      </ul>
+      </ul>}
     </>
   );
 }
 
-function CostLine({ engine, cost }: { engine: NascenteEngine; cost: Cost }) {
+function CostLine({ engine, cost, icons }: { engine: NascenteEngine; cost: Cost; icons?: boolean }) {
   return (
     <span className="mt-1 flex flex-wrap gap-x-3 text-xs">
       {cost.map(([id, n]) => {
         const had = countOf(engine.save, id);
         return (
           <span key={id} className={had >= n ? "text-[#a7cd83]" : "text-[#ffa298]"}>
+            {icons && <span className="work-ingredient"><ItemIcon item={itemDef(id)} /></span>}
             {itemDef(id).name} {had}/{n}
           </span>
         );
@@ -1441,8 +1576,8 @@ function Anvil({ recipe, engine, onDone, onCancel }: { recipe: Recipe; engine: N
   return (
     <div role="dialog" aria-modal="true" aria-label="Forjar arma" className="absolute inset-0 z-50 flex items-center justify-center bg-bg/85 p-3">
       <div className="max-h-full w-full max-w-sm overflow-y-auto rounded-lg border border-line bg-bg px-5 py-5 text-center">
-        <h3 className="font-display text-2xl text-fg">Bata no meio</h3>
-        <p className="mt-1 text-sm text-muted">Três marteladas decidem a qualidade da peça de {metalName(metal).toLowerCase()}.</p>
+        <h3 className="font-display text-2xl text-fg">{recipe.make.kind === "weapon" && weaponName(forgedWeapon(recipe.make, engine.works.held()), engine.works.held())}</h3>
+        <p className="mt-1 text-sm text-muted">Acerte o centro três vezes para melhorar a qualidade da peça de {metalName(metal).toLowerCase()}.</p>
         <div className="relative mt-6 h-12 overflow-hidden rounded-lg border border-line" style={{ background: "linear-gradient(90deg,#241d16,#5a2c14 30%,#d06a32 44%,#ffe2a8 50%,#d06a32 56%,#5a2c14 70%,#241d16)" }}>
           <span ref={bar} className="absolute inset-y-0 w-1 -translate-x-1/2 bg-fg shadow-[0_0_0_2px_#14120e]" />
         </div>
@@ -1453,7 +1588,7 @@ function Anvil({ recipe, engine, onDone, onCancel }: { recipe: Recipe; engine: N
             </span>
           ))}
         </div>
-        <button type="button" onPointerDown={blow} onClick={(e) => e.detail === 0 && blow()} className="mt-4 h-16 w-full touch-none rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.98]">
+        <button type="button" onPointerDown={e => { if (e.button === 0 && e.isPrimary) blow(); }} onClick={(e) => e.detail === 0 && blow()} className="mt-4 h-16 w-full touch-none rounded-lg bg-accent text-lg font-semibold text-bg active:scale-[0.98]">
           Martelar
         </button>
         <button type="button" onClick={onCancel} className="mt-2 h-11 w-full text-sm text-muted">

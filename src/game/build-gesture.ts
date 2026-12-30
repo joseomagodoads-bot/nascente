@@ -24,7 +24,9 @@ function normalize(value: number, start: number, extent: number) {
 export function startStroke(id: number, since: number, x = 0, y = 0, bounds?: Bounds): BuildStroke {
   const point = bounds && { x: normalize(x, bounds.left, bounds.width), y: -normalize(y, bounds.top, bounds.height) };
   return {
-    id, since, phase: "waiting", dx: 0, dy: 0,
+    // Só o toque precisa decidir entre mirar, colocar e quebrar.
+    // O esquerdo já entra em mineração, inclusive enquanto move a mira.
+    id, since, phase: point ? "waiting" : "break", dx: 0, dy: 0,
     direct: bounds && point ? { bounds, point, x, y } : null,
   };
 }
@@ -62,5 +64,5 @@ export function triggerBreak(stroke: BuildStroke, now: number): boolean {
 }
 
 export function isPlaceTap(stroke: BuildStroke, now: number): boolean {
-  return stroke.phase === "waiting" && now - stroke.since < BREAK_HOLD_MS;
+  return !!stroke.direct && stroke.phase === "waiting" && now - stroke.since < BREAK_HOLD_MS;
 }

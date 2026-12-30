@@ -1,0 +1,96 @@
+/* A mão esquerda usa uma cruz fixa. A área da direita fica livre para pulo e dons. */
+.nv-dpad {
+  position: absolute;
+  left: 9px;
+  bottom: 10px;
+  width: clamp(105px, calc(100% - 218px), 153px);
+  aspect-ratio: 1;
+  display: grid;
+  grid-template: ". up ." 1fr "left hub right" 1fr ". down ." 1fr / 1fr 1fr 1fr;
+  touch-action: none;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+.nv-dpad::before {
+  content: "";
+  grid-area: hub;
+  place-self: center;
+  width: 30%;
+  aspect-ratio: 1;
+  transform: rotate(45deg);
+  border: 1px solid var(--metal);
+  background: #0b1418c9;
+  box-shadow:
+    inset 0 0 0 4px #0b1418,
+    inset 0 0 0 8px var(--metal);
+  pointer-events: none;
+}
+.nv-dpad button {
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  position: relative;
+  color: var(--paper);
+  background: #0b1921df;
+  border: 1px solid var(--metal);
+  border-radius: 10px;
+  box-shadow:
+    inset 0 -3px #0005,
+    inset 0 0 0 2px #f2c98812,
+    0 2px 4px #0007;
+}
+.nv-dpad button:nth-child(1) {
+  grid-area: up;
+}
+.nv-dpad button:nth-child(2) {
+  grid-area: left;
+}
+.nv-dpad button:nth-child(3) {
+  grid-area: right;
+}
+.nv-dpad button:nth-child(4) {
+  grid-area: down;
+}
+.nv-dpad button svg {
+  width: 54%;
+  pointer-events: none;
+}
+.nv-dpad button[aria-pressed="true"] {
+  color: #101411;
+  background: var(--gold);
+  border-color: var(--paper);
+  box-shadow:
+    inset 0 2px 3px #63411e50,
+    0 0 9px #f2c98866;
+}
+.nv-dpad button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .nv-dpad {
+    width: 138px;
+  }
+}
+@media (min-height: 501px) {
+  .nv-run[data-device="touch"] .hunt-button {
+    bottom: calc(175px + max(12px, env(safe-area-inset-bottom)));
+  }
+}
+@media (orientation: landscape) and (min-width: 681px) {
+  .nv-run[data-mode="build"] .nv-dpad {
+    width: 138px;
+  }
+}
+@media (orientation: landscape) and (min-width: 681px) and (max-width: 810px) {
+  .nv-run[data-mode="build"] .nv-dpad {
+    width: 126px;
+  }
+}
+@media (orientation: landscape) and (max-width: 680px) {
+  .nv-run[data-mode="build"] .nv-dpad {
+    width: clamp(105px, 32vh, 132px);
+    bottom: 4px;
+  }
+}

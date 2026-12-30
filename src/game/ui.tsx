@@ -87,6 +87,7 @@ import { NascenteEngine } from "@/game/engine";
 import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
 import { BlockBar, Breath, BuildSight, BuildTarget, DeskHud, Sight, Key, Vitals } from "@/game/desk-hud";
 import { useDevice } from "@/game/device";
+import { DirectionPad } from "./direction-pad";
 import { loadPrefs, type Prefs } from "@/game/prefs";
 import { raceById } from "@/game/races";
 import { gameAudio } from "@/game/audio";
@@ -315,14 +316,18 @@ function World({ save, arrival, onCross, onWorlds }: {
   const [full, setFull] = useState(false);
   const [held, setHeld] = useState(false);
   const [look] = useState(() => lookFrom((dx, dy) => engineRef.current?.dragLook(dx, dy)));
+  const move = useCallback((x: number, y: number) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.stick.x = x;
+    engine.stick.y = y;
+  }, []);
   const device = useDevice();
   const desk = device === "desk";
   const deskRef = useRef(desk);
   deskRef.current = desk;
 
   const atStation = (hud?.stations.length ?? 0) > 0 || !!hud?.kiln;
-  const near = useRef(false);
-  near.current = atStation || !!hud?.hasPlot;
   const dead = useRef(false);
   dead.current = hud?.dead ?? false;
 
@@ -400,7 +405,7 @@ function World({ save, arrival, onCross, onWorlds }: {
       if (e.code === "Tab" && (panel !== "none" || sheet)) return;
       const bag = panel === "mochila" || panel === "fabricar";
       // Na água o C afunda, não abre a bancada.
-      if (e.code === "KeyC" && engineRef.current?.swimming) return;
+      if (!bag && e.code === "KeyC" && engineRef.current.diveControl) return;
       if (e.code === "KeyV" && panel === "none" && engineRef.current?.below) {
         engineRef.current.relight();
         return;
@@ -409,9 +414,9 @@ function World({ save, arrival, onCross, onWorlds }: {
       if (!want) return;
       if (want === "visit" && panel !== "visit" && (panel !== "none" || !engineRef.current?.nearby())) return;
       e.preventDefault();
-      // Tab abre a mochila. Dentro dela, Tab navega entre os botões.
-      const same = panel === want || (bag && (want === "mochila" || want === "fabricar"));
-      if (!same && want === "fabricar" && !near.current) return;
+      // A mochila conhece a aba ativa, que pode ter mudado por clique.
+      if (bag && e.code !== "Escape" && (want === "mochila" || want === "fabricar")) return;
+      const same = panel === want;
       if (!same && want !== "menu" && (sheet || dead.current)) return;
       if (same) closePanel();
       else openPanel(want);
@@ -507,6 +512,9 @@ function World({ save, arrival, onCross, onWorlds }: {
               <DeskChip k="E" onClick={() => openPanel("mochila")}>
                 Mochila
               </DeskChip>
+              {!engineRef.current?.diveControl && <DeskChip k="C" onClick={() => openPanel("fabricar")}>
+                Fabricar
+              </DeskChip>}
               {!hud?.build && <DeskChip k="N" onClick={() => openPanel("map")}>
                 Mapa
               </DeskChip>}
@@ -656,14 +664,10 @@ function World({ save, arrival, onCross, onWorlds }: {
       {!desk && panel === "none" && !sheet && !birth && !hud?.dead && (
       <div className="touch-bar safe-b pointer-events-none absolute inset-x-0 bottom-0 z-20">
         <div className="relative h-44" {...look}>
-          <Stick
-            onChange={(x, y) => {
-              const engine = engineRef.current;
-              if (!engine) return;
-              engine.stick.x = x;
-              engine.stick.y = y;
-            }}
-            onRoll={(x, y) => {
+          <DirectionPad
+            key={hud?.build ? "build" : "fight"}
+            onChange={move}
+            onDoubleTap={(x, y) => {
               if (hud?.build) engineRef.current?.pressSteady(!hud.precisionStep);
               else engineRef.current?.requestDodge(x, y);
             }}
@@ -895,7 +899,7 @@ function DeskChip({ k, on, onClick, children }: { k: string; on?: boolean; onCli
 
 /**
  * Botão de luta: responde no toque, não na soltura. Com o polegar esquerdo no
- * manche o celular não gera `click` para o segundo dedo, então `onClick` falha.
+ * direcional o celular não gera `click` para o segundo dedo, então `onClick` falha.
  * O `click` só vale quando veio do teclado (detail 0).
  */
 function press(run: () => void) {
@@ -913,16 +917,15 @@ function press(run: () => void) {
 }
 
 /**
- * Arrasto que começa em cima de um botão, ou ao lado do polegar que já segura o
- * manche: o botão continua valendo e o dedo também gira a câmera.
+ * Arrastar um botão de ação também gira a câmera. No direcional cada dedo
+ * controla apenas o movimento, mesmo durante uma diagonal com dois dedos.
  */
 function lookFrom(turn: (dx: number, dy: number) => void) {
   const fingers = new Map<number, { x: number; y: number; moved: number }>();
   const drop = (e: PointerEvent) => void fingers.delete(e.pointerId);
   return {
     onPointerDownCapture: (e: PointerEvent) => {
-      const stick = (e.target as Element).closest("[data-stick]");
-      if (e.pointerType === "mouse" || (stick && !stick.hasAttribute("data-held"))) return;
+      if (e.pointerType === "mouse" || (e.target as Element).closest(".nv-dpad")) return;
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0 });
     },
     onPointerMoveCapture: (e: PointerEvent) => {
@@ -1051,123 +1054,6 @@ function SkillButton({
   );
 }
 
-const STICK = 128;
-
-/**
- * O polegar pode cair em qualquer ponto do canto: perto da base, usa a base;
- * longe dela, a base vai até o dedo.
- */
-function Stick({ onChange, onRoll }: { onChange: (x: number, y: number) => void; onRoll: (x: number, y: number) => void }) {
-  const base = useRef<HTMLDivElement>(null);
-  const [knob, setKnob] = useState({ x: 0, y: 0 });
-  const [shift, setShift] = useState({ x: 0, y: 0 });
-  const [held, setHeld] = useState(false);
-  const cur = useRef({ x: 0, y: 0 });
-  const center = useRef({ x: 0, y: 0 });
-  const press = useRef({ id: -1, at: 0 });
-  const tap = useRef({ at: 0, x: 0, y: 0 });
-  const change = useRef(onChange);
-  change.current = onChange;
-
-  function move(clientX: number, clientY: number) {
-    let dx = clientX - center.current.x;
-    let dy = clientY - center.current.y;
-    const max = STICK * 0.34;
-    const len = Math.hypot(dx, dy) || 1;
-    if (len > max) {
-      dx = (dx / len) * max;
-      dy = (dy / len) * max;
-    }
-    cur.current = { x: dx / max, y: -dy / max };
-    setKnob({ x: dx, y: dy });
-    change.current(cur.current.x, cur.current.y);
-  }
-
-  function rest() {
-    press.current.id = -1;
-    setHeld(false);
-    cur.current = { x: 0, y: 0 };
-    setKnob({ x: 0, y: 0 });
-    setShift({ x: 0, y: 0 });
-    change.current(0, 0);
-  }
-
-  // Trocar de app com o dedo no manche não pode deixar o herói andando sozinho.
-  useEffect(() => {
-    window.addEventListener("blur", rest);
-    document.addEventListener("visibilitychange", rest);
-    return () => {
-      window.removeEventListener("blur", rest);
-      document.removeEventListener("visibilitychange", rest);
-    };
-  }, []);
-
-  function begin(e: PointerEvent<HTMLDivElement>) {
-    e.stopPropagation();
-    if (press.current.id !== -1 || !base.current) return;
-    const now = performance.now();
-    press.current = { id: e.pointerId, at: now };
-    setHeld(true);
-    const r = base.current.getBoundingClientRect();
-    const home = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    const off = { x: e.clientX - home.x, y: e.clientY - home.y };
-    const far = Math.hypot(off.x, off.y);
-    // No toque duplo a direção é sempre lida da base, mesmo que ela se mova.
-    const aim = { x: off.x / Math.max(1, far), y: -off.y / Math.max(1, far) };
-    const again = tap.current.at > 0 && now - tap.current.at < 300;
-    const floats = far > STICK * 0.62;
-    center.current = floats ? { x: e.clientX, y: e.clientY } : home;
-    setShift(floats ? off : { x: 0, y: 0 });
-    move(e.clientX, e.clientY);
-    if (again) {
-      const dir = far > STICK * 0.12 ? aim : tap.current;
-      onRoll(dir.x, dir.y);
-      tap.current = { at: 0, x: 0, y: 0 };
-    } else tap.current = { at: 0, x: aim.x, y: aim.y };
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      /* o primeiro toque já vale */
-    }
-  }
-
-  function end(e: PointerEvent<HTMLDivElement>) {
-    if (e.pointerId !== press.current.id) return;
-    const now = performance.now();
-    // Só um toque curto conta como o primeiro do toque duplo.
-    tap.current.at = now - press.current.at < 220 ? now : 0;
-    rest();
-  }
-
-  return (
-    <div
-      data-stick
-      data-held={held || undefined}
-      className="pointer-events-auto absolute bottom-0 left-0 size-48 touch-none"
-      onPointerDown={begin}
-      onPointerMove={(e) => {
-        if (e.pointerId === press.current.id) move(e.clientX, e.clientY);
-      }}
-      onPointerUp={end}
-      onPointerCancel={end}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {/* A base fica parada para medir; o desenho é que anda até o dedo. */}
-      <div ref={base} className="pointer-events-none absolute bottom-2 left-2" style={{ width: STICK, height: STICK }}>
-        <div
-          className="absolute inset-0 rounded-full border border-line bg-bg/60"
-          style={{ transform: `translate(${shift.x}px, ${shift.y}px)` }}
-        >
-          <span
-            className="absolute top-1/2 left-1/2 size-12 rounded-full bg-accent"
-            style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose: () => void }) {
   const race = raceById(save.soul.race);
   const cls = classById(save.soul.cls);
@@ -1205,7 +1091,7 @@ function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose
         <p className="mt-3 text-sm leading-snug text-muted">
           {desk
             ? "WASD anda e o mouse olha em volta. Bater com arma gasta fôlego; dons e golpes de mago gastam mana. Shift rola, gasta fôlego e te deixa intocável por um instante; segurar corre. O botão direito trava a câmera na cria à frente."
-            : "O manche anda pra qualquer lado. O corpo vira junto. Arrastar qualquer ponto da tela gira a câmera, até o céu. Bater com arma gasta fôlego; dons e golpes de mago gastam mana. Rolar gasta fôlego e te deixa intocável por um instante. Segurar o botão de rolar corre. A mira trava a câmera na cria à frente; deslizar o dedo troca de alvo."}
+            : "Segure uma seta à esquerda para andar. Deslize entre duas setas ou pressione ambas para andar na diagonal. Arraste o cenário para olhar em volta. Toque duas vezes na mesma seta para rolar. Segure o botão de rolar enquanto avança para correr. Rolar e atacar com arma gastam fôlego. Dons e golpes de mago gastam mana. Use a mira para travar no alvo e deslize para trocar."}
         </p>
       </div>
       <button
@@ -1299,13 +1185,13 @@ function Menu({
               }}><i style={{backgroundColor:"#"+color.toString(16).padStart(6,"0")}}/></button>)}</div>
           </section>
           <div className="nv-wing-help">
-            <p>{desk ? "Segure Espaço para subir e Shift para mergulhar. Mantenha W para ganhar velocidade." : "Segure ↑ para subir e ↓ para mergulhar. Leve o manche ao máximo para acelerar."}</p>
+            <p>{desk ? "Segure Espaço para subir e Shift para mergulhar. Mantenha W para ganhar velocidade." : "À direita, segure ↑ para subir e ↓ para mergulhar. Para acelerar, segure a seta para a frente à esquerda."}</p>
             <p>Solte para pairar. Mantenha a subida para sair da atmosfera. Acima das nuvens o impulso chega a 420 m/s. Olhe para cima ou para baixo ao avançar para mudar de altitude.</p>
             <p>O Arco do Vento fica 35 blocos ao norte da fogueira, na altura Y 105. Siga as arraias celestes até as outras ilhas.</p>
           </div>
         </>}
         {(isDeveloper(save.soul) || hud?.stormLift) && <div className="nv-wing-help">
-          <p>{desk ? "T suspende ou libera o voo. Use X com uma direção para desviar." : "Toque em Frear para parar no ar e em Soltar para voltar a se mover. Toque em Esquiva com o manche ou as setas para desviar."} Você pode atacar enquanto paira.</p>
+          <p>{desk ? "T suspende ou libera o voo. Use X com uma direção para desviar." : "Toque em Frear para parar no ar e em Soltar para voltar a se mover. Segure uma direção e toque em Esquiva para desviar."} Você pode atacar enquanto paira.</p>
           <p>Com a mira travada, mova-se de lado para circular o alvo. Solte a mira para voltar à velocidade máxima.</p>
         </div>}
         {hud?.stormLift && <div className="nv-wing-help">

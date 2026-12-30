@@ -118,8 +118,8 @@ function shaft(jumpV = 8.4) {
       current: () => null,
       immersed: () => false,
     },
-    flow: { look: () => null },
-    lava: { look: () => null },
+    flow: { look: () => null, surfaceAt: () => undefined },
+    lava: { look: () => null, surfaceAt: () => undefined },
     terrain: { touch: noop },
     bursts: { emit: noop },
     portals: { changed: noop },
@@ -605,11 +605,24 @@ for (const mouse of [false, true]) {
   const input = mouse ? "mouse" : "toque";
   const stroke = (at: number) => mouse ? startStroke(1, at) : touch(at);
 
-  test(input + " coloca uma vez ao soltar cedo e cava continuamente ao segurar", () => {
+  test(input + " mantém colocação e escavação separadas", () => {
     const { world, engine, tick, save } = tunnel();
     engine.mouseControls = mouse;
-    engine.startBuildStroke(stroke(200));
-    engine.endBuildStroke(false, 290);
+    if (mouse) {
+      const left = stroke(200);
+      assert.equal(isPlaceTap(left, 201), false);
+      engine.startBuildStroke(left);
+      assert.equal(engine.req.brk, true, "o esquerdo começa sem esperar pelo gesto de toque");
+      engine.endBuildStroke(false, 290);
+      tick(30);
+      assert.ok(!world.solid(x, y + 1, z - 1));
+      assert.equal(save.bag[dirt], 4);
+      engine.pressBuildMouse(2, 1, 300);
+      engine.pressPlace(false);
+    } else {
+      engine.startBuildStroke(stroke(200));
+      engine.endBuildStroke(false, 290);
+    }
     tick(30);
     assert.equal(world.placed.get(cellKey(x, y + 1, z - 1)), dirt);
     assert.equal(save.bag[dirt], 3);
@@ -651,6 +664,47 @@ for (const mouse of [false, true]) {
     assert.equal(save.bag[dirt], 4);
   });
 }
+
+test("mouse ignora a segunda pressão e não coloca ao soltar o esquerdo nem diante da oficina", () => {
+  const { engine, tick, save, world } = tunnel();
+  let opened = 0;
+  engine.onCraft = () => opened++;
+  world.breakCell(x, y + 1, z - 2);
+  assert.ok(world.placeCell(x, y + 1, z - 2, blockIndex("fornalha")));
+  engine.pressBuildMouse(0, 1, 10);
+  engine.pressBuildMouse(0, -1, 10); // mousedown posterior ao pointerdown
+  engine.pressBuildMouse(2, -1, 16);
+  assert.equal(engine.stroke.id, 1);
+  assert.equal(engine.req.place, false);
+  tick(2);
+  engine.endBuildStroke(false, 75);
+  tick(90);
+  assert.equal(opened, 0);
+  assert.equal(save.bag[dirt], 4);
+  assert.ok(world.solid(x, y + 1, z - 2));
+  engine.pressBuildMouse(2, 1, 90);
+  engine.pressBuildMouse(0, -1, 92);
+  assert.equal(engine.req.brk, false);
+  tick(2);
+  assert.equal(opened, 1);
+  assert.equal(save.bag[dirt], 4);
+});
+
+test("esquerdo nunca planta, usa o balde ou ergue uma coluna", () => {
+  for (const material of [WATER_BLOCK, LAVA_BLOCK, blockIndex("sementes"), dirt]) {
+    const { engine, tick, save, jumps, look } = mouseShaft();
+    engine.block = material;
+    save.bag[material] = 3;
+    look(0, 400);
+    engine.pressBuildMouse(0, 1, 10);
+    if (material === WATER_BLOCK || material === LAVA_BLOCK) assert.equal(engine.req.brk, false);
+    engine.endBuildStroke(false, 80);
+    tick(60);
+    assert.equal(jumps(), 0);
+    assert.equal(save.bag[material], 3);
+    assert.equal(save.crops?.length ?? 0, 0);
+  }
+});
 
 test("no toque, olhar para os pés e segurar desce, tocar no apoio sobe e erguer a mira alcança o teto", () => {
   const { world, engine, tick, player, save, camera } = mouseShaft();

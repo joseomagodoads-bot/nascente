@@ -2,6 +2,10 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.9.1
+
+In build mode, hold the left mouse button to break blocks and use the right button to place them or interact. On phones, use the four arrows to move. Press **C** on dry land or open **Mochila → Fabricar** to craft by hand or use a nearby workshop. Select **Equipar** to put on armor or switch weapons.
+
 ## Nascente 2.9.0 • Lago do Eclipse
 
 **Português** · Nos mundos novos, atravesse a passagem de neve a nordeste ou escolha **Lago do Eclipse** no mapa (N). Há 11 placas de gelo pela margem sul. O lago tem cerca de 740 blocos de largura. Os mapas anteriores mantêm o terreno e as construções.
@@ -75,11 +79,11 @@ Boss bodies have separate geometry for moving components such as feathers, tails
 
 ## Building by touch or mouse
 
-Leave the protected camp area, tap the hammer or press **B**, then choose a block from the bar. A white crosshair centers on the target. Corner marks identify the face, a green transparent cube shows the destination, and a red X indicates a blocked action. On touch screens, drag to aim and use **Colocar** to place or hold **Quebrar** to mine. Direct taps and holds on the world still work. On desktop, right-click or tap the left button to place, and hold the left button to dig through successive blocks. An amber ring tracks each break. Each block has its own progress bar. Release to stop. Dragging before mining begins turns the camera.
+Leave the protected camp area, tap the hammer or press **B**, then choose a block from the bar. A white crosshair centers on the target. Corner marks identify the face, a green transparent cube shows the destination, and a red X indicates a blocked action. On touch screens, drag to aim and use **Colocar** to place or hold **Quebrar** to mine. Direct taps and holds on the world still work. On desktop, hold the left button to dig through successive blocks. Right-click to place or use a block. An amber ring tracks each break. Each block has its own progress bar. Release to stop. Dragging before mining begins turns the camera.
 
-Look down at the block supporting your feet. Hold to dig down or tap once with a solid block selected to jump and build under your feet. Clear space above your head first. Walk over fallen blocks, logs and ores to collect them. Overflow goes into the saddlebags. If those fill up, the remaining items stay on the ground across saves.
+Look down at the block supporting your feet. Hold the left button or press and hold on touch to dig down. Right-click or tap once with a solid block selected to jump and build under your feet. Clear space above your head first. Walk over fallen blocks, logs and ores to collect them. Overflow goes into the saddlebags. If those fill up, the remaining items stay on the ground across saves.
 
-Craft a bucket at the workbench with three iron bars. Select **Água** or **Lava**, then tap or click a source to fill one empty bucket. Tap or click a dry face to pour and recover the bucket. Water recipes also return the empty bucket.
+Craft a bucket at the workbench with three iron bars. Select **Água** or **Lava**, then tap or right-click a source to fill one empty bucket. Tap or right-click a dry face to pour and recover the bucket. Water recipes also return the empty bucket.
 
 ## Inventory and equipment
 
@@ -87,7 +91,7 @@ Open **Mochila** from the top of the screen or press **E** or **I**. Tap or clic
 
 Under **Arma e armadura**, the six slots hold a weapon, helmet, chest piece, greaves, boots and either a shield or an amulet. Select an item and tap its matching slot or **Equipar**. Select a worn item and choose **Tirar** to remove it. Class restrictions apply to weapons and shields. The pack holds 48 weapons and up to 400 units per material stack, with 24 overflow stacks in the saddlebags. Incompatible equipment returns to your pack when you change class.
 
-Tap or click a nearby workbench or furnace in build mode to open **Fabricar**. Check the recipe for the required station and materials. After crafting a piece, return to **Mochila** to equip it.
+Press **C** out of water or select **Mochila → Fabricar** to see recipes anywhere. You can make stone tools and your class’s stone weapon by hand. Tap or right-click a nearby workbench or furnace in build mode for its recipes. Choose **Fazer agora** for available recipes. **Grade** previews a recipe in the 3 × 3 grid. Choose **Limpar** to arrange ingredients by hand. Choose **Equipar** after crafting a piece or select it later in **Mochila**. Equipping a weapon returns you to combat.
 
 ## V2.2 · Building and the Golden Threshold
 
@@ -219,7 +223,7 @@ The installer is written to `desktop/saida/`. On Linux this step needs Wine.
 | Right click or `R` | Lock on to a target in combat |
 | `Shift` | Dodge (hold to run) |
 | `Space` | Jump (hold to swim up) |
-| `C` | Dive in water, or open crafting near a station or with a land claim |
+| `C` | Dive in water or open crafting on land |
 | `Z` | Eat or drink to heal |
 | `1` `2` `3` | Use gifts |
 | `4` | Ultimate |
@@ -233,7 +237,7 @@ The installer is written to `desktop/saida/`. On Linux this step needs Wine.
 | `H` | Show or hide controls for the current mode |
 | Mouse wheel | Select a material in build mode or zoom in combat |
 
-Building starts in first person. Press `F` to switch cameras. Hold `Shift` to stop at ledges while walking. Click to place a block or hold the left button to dig. Holding the right button repeats placement, including under your feet when looking down.
+Building starts in first person. Press `F` to switch cameras. Hold `Shift` to stop at ledges while walking. Hold the left button to dig. Right-click to place a block. Holding the right button repeats placement, including under your feet when looking down.
 
 Scroll or press `1` to `9` to select a material. Use Page Up and Page Down to switch pages. Hold `Ctrl` and click the wheel to select a block you already carry. Press `U` for water or `L` for lava.
 
@@ -241,9 +245,9 @@ Scroll or press `1` to `9` to select a material. Use Page Up and Page Down to sw
 
 | Input | Action |
 |---|---|
-| Stick, halfway / all the way | Walk / run |
-| Double tap on the stick | Dodge in combat or toggle safe walking near edges in build mode |
-| Hold the dodge button | Sprint |
+| Four directional buttons | Hold one to move, press two adjacent arrows or slide between them to move diagonally |
+| Double tap the same arrow | Dodge in combat or toggle safe walking near edges in build mode |
+| Hold the dodge button while moving | Sprint |
 | Drag anywhere on the screen | Turn the camera |
 | Orange button | Tap to attack, hold and release to charge, or hold to harvest a resource |
 | Crosshair button | Lock on, or center the camera |

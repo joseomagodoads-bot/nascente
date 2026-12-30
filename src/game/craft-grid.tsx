@@ -1,157 +1,152 @@
 import { useState, type ComponentType } from "react";
-import { ChevronDown, Eraser, Grid3X3 } from "lucide-react";
+import { Eraser, Hammer, RotateCcw } from "lucide-react";
 import type { NascenteEngine } from "@/game/engine";
+import { ToolIcon, WeaponIcon } from "@/game/bag-gear-icons";
 import {
-  ARMS, batchLimit, canPay, countOf, itemDef, metalName, STATION_NAME, TOOL_METALS, TOOL_NAME, WEAPON_CAP,
+  ARMS, countOf, itemDef, metalColor, metalName, STATION_NAME, TOOL_METALS, TOOL_NAME, WEAPON_CAP,
   type ItemDef, type ItemId, type Recipe,
 } from "@/game/gear";
-import { benchRecipes, blankGrid, matches, materials, put, sample, shaped } from "@/game/patterns";
+import { blankGrid, matches, materials, put, sample, shaped } from "@/game/patterns";
+import "./craft-grid.css";
 
 type Props = {
   engine: NascenteEngine;
-  tell: (result: { ok: boolean; text: string }) => void;
-  onForge: (r: Recipe) => void;
+  initial?: Recipe;
+  options: { r: Recipe; max: number; reachable: boolean; canMake: boolean }[];
+  onMake: (recipe: Recipe, times: number) => void;
   ItemIcon: ComponentType<{ item: ItemDef }>;
 };
 
 function title(r: Recipe, engine: NascenteEngine, times = 1) {
   const m = r.make;
-  if (m.kind === "item") return itemDef(m.id).name + (m.n * times > 1 ? " ×" + m.n * times : "") +
-    (r.tab === "caca" ? " · " + itemDef(r.cost[0][0]).name : "");
+  if (m.kind === "item") return itemDef(m.id).name + (m.n * times > 1 ? " ×" + m.n * times : "");
   if (m.kind === "station") return STATION_NAME[m.station];
   if (m.kind === "weapon") return ARMS[engine.works.held()].name + " de " + metalName(m.metal).toLowerCase();
   return TOOL_NAME[m.tool] + " de " + metalName(TOOL_METALS[m.level]!).toLowerCase();
 }
 
-const field = "h-11 w-full min-w-0 rounded-md border border-line bg-bg px-2 text-sm text-fg";
-const button = "min-h-11 rounded-md border border-line px-2 text-sm font-medium text-fg enabled:hover:border-[#dfaa61] disabled:opacity-50";
-
-export function CraftGrid({ engine, tell, onForge, ItemIcon }: Props) {
+/** O preenchimento é uma prévia. Tanto um modelo quanto o desenho manual
+ * passam pelo reconhecimento e pelos mesmos limites da lista de receitas. */
+export function CraftGrid({ engine, initial, options, onMake, ItemIcon }: Props) {
   const { works, save } = engine;
-  const [cells, setCells] = useState(blankGrid);
-  const [material, pick] = useState<ItemId | null>("b:pedra");
-  const [guide, select] = useState<Recipe | null>(() => benchRecipes.find(r => r.id === "b_fornalha") ?? null);
+  const held = materials.filter(id => countOf(save, id) > 0);
+  const [cells, setCells] = useState(() => initial ? sample(initial) : blankGrid());
+  const [selected, pick] = useState<ItemId | null>(initial?.cost[0][0] ?? held[0] ?? null);
+  const material = selected && !held.includes(selected) ? held[0] ?? null : selected;
+  const [guide, select] = useState<Recipe | null>(initial ?? null);
   const [amount, setAmount] = useState(1);
-  const ghosts = guide ? sample(guide) : blankGrid();
-  const options = matches(cells);
-  const recipe = options.find(r => r === guide) ?? options[0];
+  const possible = matches(cells);
+  const recipe = possible.find(r => r === guide) ?? possible[0];
   const shown = recipe ?? guide;
-  const near = works.nearStations().includes("bancada");
-  const max = recipe ? batchLimit(save, recipe) : 0;
+  const entry = options.find(e => e.r === recipe);
+  const max = entry?.max ?? 0;
   const times = Math.max(1, Math.min(amount, max));
+  const missing = shown?.cost.some(([id, n]) => countOf(save, id) < n * times);
+  const m = shown?.make;
+  const color = m && (m.kind === "tool" || m.kind === "weapon") ?
+    "#" + metalColor(m.kind === "tool" ? TOOL_METALS[m.level]! : m.metal).toString(16).padStart(6, "0") : "";
   const reason = () => {
-    if (!near && !(shown && works.hasWorkshop(shown))) return "Chegue perto da bancada para fabricar.";
-    if (!recipe) return cells.some(Boolean) ? "Ainda não há uma receita completa." : "Monte uma receita para ver o resultado.";
-    const m = recipe.make;
-    if (m.kind === "tool" && save.gear.tools[m.tool] >= m.level) return "A sua ferramenta já é igual ou melhor.";
-    if (m.kind === "weapon" && save.gear.weapons.length >= WEAPON_CAP) return "Mochila de armas cheia.";
-    if (!canPay(save, recipe.cost)) return "Faltam materiais na mochila.";
-    if (!max) return "Libere espaço para o resultado e os recipientes vazios.";
-    if (m.kind === "station") {
+    if (!recipe) return cells.some(Boolean) ? "O desenho ainda não forma uma receita." : "Escolha um modelo ou monte uma receita.";
+    if (m?.kind === "tool" && save.gear.tools[m.tool] >= m.level) return "Você já tem uma ferramenta igual ou melhor.";
+    if (m?.kind === "weapon" && save.gear.weapons.length >= WEAPON_CAP) return "Mochila de armas cheia.";
+    if (!entry?.reachable) return "Aproxime-se da bancada para fabricar.";
+    if (m?.kind === "station") {
       const site = works.stationSite();
       if (!site.ok) return site.why;
     }
+    if (missing) return "Faltam os materiais em vermelho.";
+    if (!max) return "Libere espaço para o resultado e os recipientes vazios.";
     return "";
   };
   const why = reason();
-  const make = () => {
-    if (!recipe || why || !works.hasWorkshop(recipe)) return;
-    if (recipe.make.kind === "weapon") return onForge(recipe);
-    tell(engine.act(w => w.craft(recipe.id, 0.5, times), "place"));
-    setAmount(1);
-  };
 
-  return (
-    <details className="group my-2 rounded-lg border border-[#80613f] bg-line/10 text-sm text-fg">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3">
-        <Grid3X3 className="size-4 text-[#e9b367]" />
-        <span className="font-semibold">Bancada 3 × 3</span>
-        <span className="ml-auto text-xs text-muted">{near ? "Ao alcance" : "Ver receitas"}</span>
-        <ChevronDown className="size-4 group-open:rotate-180" />
-      </summary>
-      <div className="px-2 pb-3 sm:px-3">
-        <div className="mb-2 flex min-w-0 items-center gap-2">
-          <select aria-label="Modelo de receita" className={field + " flex-1"} value={guide?.id ?? ""} onChange={e => {
-            const next = benchRecipes.find(r => r.id === e.target.value) ?? null;
-            select(next);
-            setCells(blankGrid());
-            setAmount(1);
-            pick(next?.cost[0][0] ?? "b:pedra");
-          }}>
-            <option value="">Montagem livre</option>
-            {benchRecipes.map(r => <option key={r.id} value={r.id}>{title(r, engine)}</option>)}
-          </select>
-          <button type="button" className={button} disabled={!guide} onClick={() => {
-            if (guide) setCells(sample(guide));
-            setAmount(1);
-          }}>Preencher</button>
-        </div>
-        <p className="mb-2 text-sm text-muted">Escolha um material e toque nas casas. Toque de novo para somar. A mochila só muda ao fabricar.</p>
-        <div className="flex min-w-0 flex-wrap items-start gap-3">
-          <div role="group" aria-label="Grade da bancada" className="grid grid-cols-3 gap-1">
-            {cells.map((cell,i) => {
-              const c = cell ?? ghosts[i];
-              const name = c ? (cell ? "" : "modelo de ") + itemDef(c.id).name + " ×" + c.n : "vazia";
-              return (
-                <button key={i} type="button" title={name} aria-label={`Linha ${Math.floor(i/3)+1}, coluna ${i%3+1}, ${name}`}
-                  className={`relative flex size-11 items-center justify-center rounded border bg-bg hover:border-[#dfaa61] sm:size-12 ${cell ? "border-[#b38b53]" : "border-line"}`}
-                  onClick={() => { setCells(old => put(old, i, material)); setAmount(1); }}>
-                  {c ? <span className={cell ? "" : "opacity-35"}>
-                    <ItemIcon item={itemDef(c.id)} />
-                    {c.n > 1 && <span className="absolute bottom-0.5 right-0.5 rounded-sm bg-bg px-0.5 text-xs font-bold text-fg">×{c.n}</span>}
-                  </span> : <span className="text-muted">+</span>}
-                </button>
-              );
-            })}
-          </div>
-          <div className="min-w-[7rem] flex-1">
-            <select aria-label="Material da bancada" className={field} value={material ?? ""} onChange={e => pick(e.target.value ? e.target.value as ItemId : null)}>
-              <option value="">Apagar casa</option>
-              {materials.map(id => <option key={id} value={id}>{itemDef(id).name} ({countOf(save,id)})</option>)}
-            </select>
-            <div className="mt-1 flex flex-wrap gap-1">
-              <button type="button" aria-pressed={material === null} aria-label="Apagar casa" title="Apagar casa"
-                className={button + " flex min-w-11 items-center justify-center aria-pressed:bg-[#80613f]"}
-                onClick={() => pick(material ? null : guide?.cost[0][0] ?? "b:pedra")}><Eraser className="size-4" /></button>
-              <button type="button" className={button} onClick={() => { setCells(blankGrid()); setAmount(1); }}>Limpar</button>
-            </div>
-            {shown && <p className="mt-1 text-xs text-muted">{shaped(shown) ? "Pode deslocar ou espelhar o desenho." : "Em qualquer posição."}</p>}
-          </div>
-        </div>
-        {options.length > 1 && <select aria-label="Escolha o resultado" className={field + " mt-2"}
-          value={recipe.id} onChange={e => {
-            select(options.find(r => r.id === e.target.value) ?? null);
-            setAmount(1);
-          }}>
-          {options.map(r => <option key={r.id} value={r.id}>{title(r, engine)}</option>)}
-        </select>}
-        {shown && <div className="mt-2 flex flex-wrap gap-1">
-          {shown.cost.map(([id, n]) => {
-            const have = countOf(save,id);
-            return <button key={id} type="button" aria-pressed={material === id} onClick={() => pick(id)}
-              className={button + " aria-pressed:border-[#dfaa61]"}>
-              {itemDef(id).name} <span className={have < n * times ? "text-[#ffa298]" : "text-[#ffdb9a]"}>{have}/{n * times}</span>
-            </button>;
-          })}
-        </div>}
-        {!why && max > 1 && <div className="mt-2 flex flex-wrap items-center gap-1">
-          <span className="mr-auto text-xs text-muted">Lotes</span>
-          <button type="button" aria-label="Diminuir lote" className={button + " min-w-11"} disabled={times === 1}
-            onClick={() => setAmount(times - 1)}>−</button>
-          <span className="min-w-8 text-center tabular-nums">{times}</span>
-          <button type="button" aria-label="Aumentar lote" className={button + " min-w-11"} disabled={times === max}
-            onClick={() => setAmount(times + 1)}>+</button>
-          <button type="button" className={button} disabled={times === max} onClick={() => setAmount(max)}>Máx.</button>
-        </div>}
-        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
-          <div className="min-w-[7rem] flex-1" aria-live="polite">
-            <strong>{recipe ? title(recipe, engine, times) : "Resultado"}</strong>
-            {why && <p className="text-sm text-muted">{why}</p>}
-          </div>
-          <button type="button" className="h-11 rounded-md bg-[#e9b367] px-3 font-semibold text-bg disabled:bg-line disabled:text-muted"
-            disabled={!!why} onClick={make}>{recipe?.make.kind === "weapon" ? "Forjar" : "Fabricar"}</button>
-        </div>
+  function fill(next: Recipe | null) {
+    select(next);
+    setCells(next ? sample(next) : blankGrid());
+    pick(next?.cost[0][0] ?? held[0] ?? null);
+    setAmount(1);
+  }
+  function edit(index: number, id: ItemId | null) {
+    setCells(old => put(old, index, id));
+    setAmount(1);
+    // A edição livre mostra somente o que foi montado nas casas.
+    select(null);
+  }
+  function make() {
+    if (!recipe || why || !entry?.canMake) return;
+    onMake(recipe, times);
+    setAmount(1);
+  }
+
+  return <div className="craft-board">
+    <div className="craft-head">
+      <select aria-label="Modelo de receita" value={guide?.id ?? ""} onChange={e =>
+        fill(options.find(o => o.r.id === e.target.value)?.r ?? null)}>
+        <option value="">Montagem livre</option>
+        {guide && !options.some(o => o.r === guide) && <option disabled value={guide.id}>{title(guide, engine)}</option>}
+        {options.map(({r, canMake}) => <option key={r.id} value={r.id}>
+          {canMake ? "✓ " : ""}{title(r, engine)}{r.make.kind === "item" ? " · " + itemDef(r.cost[0][0]).name : ""}
+        </option>)}
+      </select>
+      <button type="button" onClick={() => fill(null)}><RotateCcw size={15} aria-hidden />Limpar</button>
+    </div>
+    <section className="craft-assembly" aria-label="Montagem">
+      <div role="group" aria-label="Grade da bancada" className="craft-cells">
+        {cells.map((cell,i) => {
+          const name = cell ? itemDef(cell.id).name + " ×" + cell.n : "vazia";
+          const short = cell && cells.reduce((n, c) => c?.id === cell.id ? n + c.n : n, 0) > countOf(save, cell.id);
+          return <button key={i} type="button" title={name} aria-label={`Linha ${Math.floor(i/3)+1}, coluna ${i%3+1}, ${name}`}
+            data-short={!!short} onClick={() => edit(i, material)}
+            onContextMenu={e => { e.preventDefault(); edit(i, null); }}>
+            {cell ? <><ItemIcon item={itemDef(cell.id)} />
+              {cell.n > 1 && <b>×{cell.n}</b>}</> : "+"}
+          </button>;
+        })}
       </div>
-    </details>
-  );
+      <div className="craft-product" aria-live="polite">
+        <div className="craft-title">
+          {m?.kind === "item" ? <ItemIcon item={itemDef(m.id)} /> :
+            m?.kind === "tool" ? <ToolIcon kind={m.tool} color={color} /> :
+            m?.kind === "weapon" ? <WeaponIcon family={works.family()} kind={works.held()} color={color} /> :
+            <Hammer size={24} aria-hidden />}
+          <strong>{shown ? title(shown, engine, times) : "Resultado"}</strong>
+        </div>
+        {possible.length > 1 && <select aria-label="Escolha o resultado" value={recipe.id}
+          onChange={e => { select(possible.find(r => r.id === e.target.value) ?? null); setAmount(1); }}>
+          {possible.map(r => <option key={r.id} value={r.id}>{title(r, engine)}</option>)}
+        </select>}
+        {shown && <small>{works.byHand(shown) ? "À mão" : "Bancada"} · {shaped(shown) ? "Molde espelhável" : "Ordem livre"}</small>}
+        {shown?.cost.map(([id,n]) => {
+          const have = countOf(save,id);
+          return <span key={id} data-short={have < n * times}>{itemDef(id).name} {have}/{n * times}</span>;
+        })}
+        {why && <p>{why}</p>}
+        <button type="button" className="craft-make" disabled={!!why || !entry?.canMake} onClick={make}>
+          {m?.kind === "weapon" ? "Forjar" : m?.kind === "station" ? "Montar" : "Fabricar"}
+        </button>
+      </div>
+    </section>
+    {!why && max > 1 && <div className="craft-batches">
+      <span>Lotes</span>
+      <button type="button" aria-label="Diminuir lote" disabled={times === 1} onClick={() => setAmount(times - 1)}>−</button>
+      <output>{times}</output>
+      <button type="button" aria-label="Aumentar lote" disabled={times === max} onClick={() => setAmount(times + 1)}>+</button>
+      <button type="button" disabled={times === max} onClick={() => setAmount(max)}>Máx. {max}</button>
+    </div>}
+    <div className="craft-supplies">
+      <h3>Materiais da mochila</h3>
+      <button type="button" aria-pressed={material === null} onClick={() => pick(null)}>
+        <Eraser size={16} aria-hidden />Apagar casa
+      </button>
+      <p>Escolha um material e toque em uma casa. Repita para somar. Os itens só são gastos ao fabricar.</p>
+      <div role="group" aria-label="Materiais da mochila">
+        {held.map(id => <button key={id} type="button" aria-pressed={material === id} onClick={() => pick(id)}>
+          <ItemIcon item={itemDef(id)} />
+          <span>{itemDef(id).name}</span>
+          <b>{countOf(save,id)}</b>
+        </button>)}
+        {!held.length && <p>Recolha madeira, pedra ou outros ingredientes.</p>}
+      </div>
+    </div>
+  </div>;
 }

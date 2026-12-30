@@ -1,6 +1,7 @@
 export const BUILD_KEYS: [string[], string][] = [
-  [["Clique esquerdo"], "Clique para colocar ou segure para quebrar"],
-  [["Clique direito"], "Colocar bloco ou usar o balde"],
+  [["Clique esquerdo"], "Segurar para quebrar ou colher"],
+  [["Clique direito"], "Colocar, plantar, abrir oficina ou usar balde"],
+  [["C"], "Abrir as receitas fora da água"],
   [["1 a 9", "Girar a roda"], "Escolher material"],
   [["PgUp", "PgDn"], "Trocar de página"],
   [["Ctrl", "Clique na roda"], "Selecionar o bloco da mira"],

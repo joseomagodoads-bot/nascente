@@ -8,7 +8,7 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
-## Nascente 2.8.0
+## Nascente 2.9.1
 
 ### Mineração e fundição
 
@@ -63,9 +63,9 @@ Na campanha, segure o pulo a céu aberto durante a passagem de Canglong. O perso
 | --- | --- | --- |
 | Decolar e subir | Segure Espaço | Segure ↑ |
 | Mergulhar e pousar | Shift | ↓ |
-| Acelerar até 420 m/s em altitude | Mantenha W | Avance com o manche até o fim |
+| Acelerar até 420 m/s em altitude | Mantenha W | Segure a seta para frente |
 | Frear, mirar parado e retomar | T | Frear ou Soltar |
-| Esquivar oito blocos | X com uma direção | Esquiva com o manche ou as setas |
+| Esquivar oito blocos | X com uma direção | Esquiva com uma direção pressionada |
 | Travar ou soltar o alvo | R ou clique direito | Botão de mira |
 
 Com a mira travada, A e D circulam o alvo, e a subida e a descida continuam independentes. Sem direção, a esquiva sai para a direita. O freio permite continuar atacando e não impede dano. A esquiva libera o freio e recarrega em 1,15 s. A construção mantém o voo lento.
@@ -118,14 +118,14 @@ A cruz branca marca a mira. Os quatro cantos mostram a face atingida e o cubo ve
 | Entrar ou sair da construção | Toque no martelo | Clique na roda ou pressione **B** |
 | Escolher material | Toque no bloco da barra | Gire a roda ou use **1 a 9** |
 | Virar a câmera | Arraste no cenário | Mova o mouse |
-| Colocar um bloco | Mire e toque em **Colocar** ou toque na face | Clique com o direito ou dê um clique curto com o esquerdo |
+| Colocar um bloco | Mire e toque em **Colocar** ou toque na face | Clique com o botão direito |
 | Quebrar em sequência | Segure **Quebrar** ou mantenha o dedo no bloco | Segure o botão esquerdo ou **X** |
-| Passo seguro nas bordas | Toque duas vezes no manche para ativar ou desativar | Segure **Shift** |
-| Abrir a oficina | Mire e toque em **Abrir** ou toque na estação | Mire nela e clique |
+| Passo seguro nas bordas | Toque duas vezes na mesma seta para ativar ou desativar | Segure **Shift** |
+| Abrir a oficina | Mire e toque em **Abrir** ou toque na estação | Mire nela e clique com o botão direito |
 
-Para **descer**, olhe para os pés e segure o bloco de apoio. Para **subir**, selecione um bloco sólido e dê um toque ou clique curto nesse apoio. O personagem salta e coloca o bloco sob os pés. Se o teto estiver baixo, abra espaço acima da cabeça antes de subir. Para abrir um túnel, mantenha a pressão. Cada bloco começa com sua própria barra de progresso. Soltar interrompe a quebra e arrastar antes de começar a cavar só gira a câmera.
+Para **descer**, olhe para os pés e segure o bloco de apoio. Para **subir**, selecione um bloco sólido e toque nesse apoio ou clique nele com o botão direito. O personagem salta e coloca o bloco sob os pés. Se o teto estiver baixo, abra espaço acima da cabeça antes de subir. Para abrir um túnel, mantenha a pressão. Cada bloco começa com sua própria barra de progresso. Soltar interrompe a quebra. No celular, arrastar antes de começar a cavar gira a câmera.
 
-No PC, o botão direito também coloca blocos e repete enquanto estiver pressionado. **F** alterna a câmera. **Ctrl** + clique na roda seleciona o bloco da mira se houver estoque. Segure a roda para liberar o cursor e clique no cenário para voltar à mira. **PgUp** e **PgDn** mudam a página da barra.
+No PC, segure o esquerdo para quebrar e o direito para colocar blocos em sequência. **F** alterna a câmera. **Ctrl** + clique na roda seleciona o bloco da mira se houver estoque. Segure a roda para liberar o cursor e clique no cenário para voltar à mira. **PgUp** e **PgDn** mudam a página da barra.
 
 Passe sobre os blocos, troncos e minérios que caíram no chão para recolhê-los. O excedente vai para o alforje. Se ele estiver cheio, o restante fica no chão, inclusive ao salvar e voltar.
 
@@ -134,7 +134,7 @@ Passe sobre os blocos, troncos e minérios que caíram no chão para recolhê-lo
 1. Abra **Mochila** pelo ícone no topo ou com **E** ou **I**. Toque ou clique em um bloco e depois em um dos **nove espaços da barra inferior**. No PC também dá para arrastar. Os atalhos apontam para a pilha da mochila, sem consumir itens.
 2. Para mudar um atalho, selecione a posição atual e depois o destino. **Retirar** libera o espaço. Use **Construir** para voltar ao mundo com o material escolhido.
 3. Em **Arma e armadura**, os seis espaços recebem arma, elmo, peitoral, grevas, botas e escudo ou amuleto. Selecione uma peça e toque no espaço indicado ou em **Equipar**. Para liberar o espaço, selecione a peça em uso e toque em **Tirar**. Armas e escudos dependem da classe. Ao trocar de classe, as peças incompatíveis voltam à mochila com a durabilidade preservada.
-4. Para produzir equipamento, abra **Fabricar** perto da estação da receita, reúna os materiais e faça a peça. Volte à mochila para equipá-la.
+4. Abra **Mochila → Fabricar** ou pressione **C** fora da água. Faça ferramentas e a arma de pedra da classe à mão. As demais receitas indicam os materiais e a estação necessária. Escolha **Equipar** após fabricar a peça ou selecione-a depois na mochila. Empunhar uma arma volta ao combate.
 
 ## Construção e Limiar Dourado, versão 2.2
 
@@ -143,7 +143,7 @@ Abra **Blocos** no menu inicial ou acrescente `?materiais=1` ao endereço do jog
 1. **Teste a mira.** Solte a trava de alvo, aponte para cima e dispare uma flecha. Repita mirando para baixo. A assistência dá prioridade à criatura na mira. Golpes de alcance curto continuam dependendo da distância até o corpo do alvo.
 2. **Escolha a ferramenta.** Na bancada junto à fogueira, faça uma picareta de pedra com duas pedras e duas madeiras. Extraia cobre e faça uma picareta de cobre para conseguir ferro. Na mochila, toque na pá para fixá-la e tente cavar terra e depois pedra. Selecione a picareta para continuar ou escolha **Automático** para trocar de ferramenta conforme o bloco.
 3. **Corte uma árvore.** Compare um tronco fino com um tronco de seção 2 × 2. A altura, a espessura, a dureza e o machado alteram o tempo até a queda. Serre os troncos para obter tábuas.
-4. **Acenda a fornalha.** Na bancada, use oito pedras e uma madeira. Selecione a fornalha na mochila e coloque-a em terreno livre fora da área protegida. Toque ou clique nela de perto e abra **Fundir**, escolha uma receita e recolha o lote quando ficar pronto. Recolha o conteúdo antes de desmontar a fornalha.
+4. **Acenda a fornalha.** Na bancada, use oito pedras e uma madeira. Selecione a fornalha na mochila e coloque-a em terreno livre fora da área protegida. Toque nela ou clique com o direito de perto e abra **Fundir**, escolha uma receita e recolha o lote quando ficar pronto. Recolha o conteúdo antes de desmontar a fornalha.
 5. **Plante trigo.** Selecione sementes e plante sobre terra ou grama. Sem água, o trigo amadurece em 120 segundos na terra comum e em 60 segundos na terra arada. Com água próxima no plantio, a terra arada leva 36 segundos. Mantenha o dedo ou o botão esquerdo pressionado na base do trigo dourado para receber dois trigos e duas sementes. Asse três trigos com um carvão para obter dois pães. Tanto o cultivo como a fornalha continuam contando o tempo com a partida fechada.
 6. **Explore em segurança.** As 12 camadas de cavernas chegam a Y −224. O Limiar Dourado reflete o relevo e exibe uma floresta ao fundo. O reflexo não tem colisão. Cair pelo vão leva ao Mundo Invertido.
 
@@ -171,8 +171,8 @@ Com as dependências instaladas, `node scripts/modelos.mjs` gera 41 arquivos GLB
 
 ## Como testar a atualização
 
-- **Oficina**. Abra Fabricar junto da bancada. Em **Bancada 3 × 3**, escolha um modelo e use **Preencher** ou monte o desenho. A grade aceita desenhos espelhados e deslocados e também misturas de ordem livre.
-- Para recolher **lava**, selecione **Lava** com um balde vazio e toque ou clique na fonte. Toque ou clique em uma face seca para despejar e recuperar o balde. A água transforma a fonte despejada em obsidiana e o fluxo em basalto.
+- Em **Fabricar**, selecione **Fazer agora** para ver o que pode produzir. Toque em **Grade** ao lado de uma receita ou em **3 × 3** e escolha um modelo. A prévia preenche as casas sem gastar os ingredientes. Use **Limpar** para montar o desenho à mão. A grade aceita desenhos espelhados e deslocados e também misturas de ordem livre.
+- Para recolher **lava**, selecione **Lava** com um balde vazio e toque ou clique com o direito na fonte. Toque ou clique com o direito em uma face seca para despejar e recuperar o balde. A água transforma a fonte despejada em obsidiana e o fluxo em basalto.
 - **Travessia**. Molhe um bloco de magma para formar um jato. Observe a diferença entre andar na lama e frear no gelo. A hora e a Lua aparecem no menu de pausa. No vulcão, afaste-se do gás amarelo antes que o gêiser entre em erupção.
 - **Sobrevivência**. Use a bigorna para fazer proteções e a mesa para encantá-las. O encanto Fogo mantém o alvo em chamas por 4, 8 ou 12 segundos, até entrar na água. O amuleto da alvorada ocupa o lugar do escudo. Em um golpe fatal, ele se desfaz e recupera 30% da vida. A habilidade de classe que evita a morte tem prioridade.
 - **Alforje**. Parte dos materiais recebidos com a pilha cheia vai para o alforje da mochila. Cada pilha comporta até 400 unidades. Há espaço para 24 pilhas extras no alforje e para 48 armas na mochila.
@@ -185,7 +185,7 @@ Abra **Configurações → Som → Testar som**. Cada toque alterna entre espada
 
 Fora da área protegida, abra **Mochila → Terreno → Fincar marco aqui**. Com dez blocos de madeira, olhe para um espaço livre no seu terreno e abra **Mochila → Fabricar → Casa e poções**. Monte a bancada à mão. Perto dela, monte outras estações e prepare kits de reparo. Cada kit recupera até 35% da durabilidade da ferramenta. A forja permite reciclar blocos de metal.
 
-Na bancada, faça um balde com três barras de ferro. Na construção, selecione **Água** ou **Lava** na barra. No PC também há as teclas **U** e **L**, respectivamente. Toque ou clique na fonte, no rio ou no lago para encher um balde vazio por coleta. Toque ou clique em uma face seca para despejar e receber o balde de volta. Usar água em uma receita também devolve o balde. Nas cachoeiras, procure a origem da correnteza. Para desviar um rio, cave abaixo da linha da água. Feche o canal com blocos para secar o trecho que ficou sem entrada.
+Na bancada, faça um balde com três barras de ferro. Na construção, selecione **Água** ou **Lava** na barra. No PC também há as teclas **U** e **L**, respectivamente. Toque ou clique com o direito na fonte, no rio ou no lago para encher um balde vazio por coleta. Toque ou clique com o direito em uma face seca para despejar e receber o balde de volta. Usar água em uma receita também devolve o balde. Nas cachoeiras, procure a origem da correnteza. Para desviar um rio, cave abaixo da linha da água. Feche o canal com blocos para secar o trecho que ficou sem entrada.
 
 O encantamento **Ressonância** segue o veio de minério pelas faces vizinhas. **Maré** ajuda a cavar debaixo d’água. Para escapar de criaturas, quebre a linha de visão e evite correr perto delas. Os arqueiros podem mudar de posição para encontrar um ângulo de tiro.
 
@@ -206,15 +206,15 @@ npm install
 npm run dev
 ```
 
-Abre em `http://127.0.0.1:8080`. No telefone, use o manche para andar e o botão laranja para atacar.
+Abre em `http://127.0.0.1:8080`. No telefone, use as quatro setas para andar e o botão laranja para atacar.
 
-No combate pelo celular, mova o manche até a metade para andar e até a borda para correr. Toque duplo no manche (ou Shift) rola na direção; sem direção, dá um salto para trás. Rolar e bater com arma gastam fôlego; dons e golpes de mago gastam mana. Segurar o botão de rolar com o manche apontado corre. A mira (ou R) trava a câmera na cria à frente, e deslizar o dedo troca de alvo; sem ninguém por perto, ela põe a câmera atrás do herói. Arrastar qualquer ponto da tela gira a câmera, até em cima dos botões, e para cima ela olha o céu. Sensibilidade e inversão ficam no menu.
+No celular, segure uma seta para andar. Pressione duas setas vizinhas ou deslize entre elas para andar na diagonal. Toque duas vezes na mesma seta para rolar. Segure o botão de rolar enquanto anda para correr. Rolar e bater com arma gastam fôlego. Dons e golpes de mago gastam mana. A mira (ou R) trava a câmera na cria à frente, e deslizar o dedo troca de alvo; sem ninguém por perto, ela põe a câmera atrás do herói. Arrastar qualquer ponto da tela gira a câmera, até em cima dos botões, e para cima ela olha o céu. Sensibilidade e inversão ficam no menu.
 
 No PC, use **WASD** para andar e o mouse para olhar em volta. Em combate, o clique esquerdo ataca, o direito trava o alvo e a roda ajusta a câmera. Pressione **Shift** para rolar ou segure para correr. **Espaço** pula ou sobe na água e **C** mergulha. As teclas **1 a 3** usam os dons, **4** ativa a habilidade suprema e **Z** consome um item de cura.
 
 Clique na rodinha ou pressione **B** para construir. **E** ou **I** abre a mochila, **N** abre o mapa, **M** abre o menu e **H** mostra ou oculta os controles do modo atual. Quando o navegador impede a captura do mouse, a câmera acompanha o cursor e continua girando na borda da tela. O jogo alterna entre mouse e toque automaticamente. Para fixar um tipo de comando, abra **Menu → Controles**.
 
-Mineração e forja: perto de um veio ou de uma árvore, o botão laranja (ou F) vira picareta ou machado, e segurar repete. A ferraria ao lado da fogueira (e a de Valdória) tem bancada, forja e bigorna para fazer ferramentas, fundir minério e forjar armas. A mochila abre no botão do topo (ou com E ou I), e C abre a fabricação perto de uma bancada.
+Mineração e forja: perto de um veio ou de uma árvore, o botão laranja (ou F) vira picareta ou machado, e segurar repete. A ferraria ao lado da fogueira (e a de Valdória) tem bancada, forja e bigorna para fazer ferramentas, fundir minério e forjar armas. A mochila abre no botão do topo (ou com E ou I), e C abre as receitas em qualquer lugar fora da água.
 
 Construa fora das áreas protegidas. No celular, o dedo escolhe diretamente a face do bloco. No PC, a mira fica no centro da tela. "Fincar marco aqui" abre um terreno, onde só o dono mexe. Fogueira, ferraria e terreno alheio não quebram; veios e árvores renascem. As regras ficam em `src/game/rules.ts`, sem depender da tela, para um servidor de multiplayer aplicar as mesmas.
 
