@@ -1,3 +1,5 @@
+import { HUNT_ITEMS, RELICS, type HuntId } from "@/game/hunt-loot";
+import { COMPONENTS, DESIGNS, HUNT_RECIPES, boundTo, readDesign, type ComponentId, type Model } from "@/game/hunting-forge";
 import { DEFS, MATTER, PLACED } from "@/game/blocks";
 import { armorFor, KIT_ITEMS, KIT_RECIPES, readKit, weaponLife, type ArmorId, type Infusion, type Kit } from "@/game/kit";
 import type { Weapon as ClassWeapon } from "@/game/classes";
@@ -8,9 +10,9 @@ import type { Plot } from "@/game/rules";
 /* ------------------------------- itens ------------------------------- */
 
 export type { BarId } from "@/game/ores";
-export type ItemId = ArmorId | Infusion | "frasco" | "balde" | "amuleto" | OreId | BarId | "coque" | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
+export type ItemId = HuntId | ComponentId | ArmorId | Infusion | "frasco" | "balde" | "amuleto" | OreId | BarId | "coque" | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
 
-export type ItemDef = { id: ItemId; name: string; color: number; group: "defesa" | "bloco" | "minerio" | "barra" | "uso"; text: string };
+export type ItemDef = { id: ItemId; name: string; color: number; group: "caca" | "defesa" | "bloco" | "minerio" | "barra" | "uso"; text: string };
 
 const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
   bloco_coque: "Coque compactado. Recicle na fornalha para recuperar o combustível.",
@@ -79,6 +81,8 @@ export const ITEMS: ItemDef[] = [
   { id: "amuleto", name: "Amuleto da alvorada", color: 0xf8c25f, group: "defesa", text: "Ocupa o lugar do escudo. Ao sofrer dano fatal, o amuleto se desfaz e restaura 30% da vida. Protege de golpes por 2 s." },
   { id: "balde", name: "Balde de ferro", color: 0xa3acb7, group: "uso", text: "Em Construir, selecione Água ou Lava e mire na fonte. Cada balde leva uma unidade e volta vazio ao despejar." },
   ...KIT_ITEMS,
+  ...HUNT_ITEMS,
+  ...COMPONENTS,
   ...ORE_IDS.map((id): ItemDef => ({
     id,
     name: id === "carvao" ? "Carvão bruto" : `Minério bruto de ${ORES[id].name.toLowerCase()}`,
@@ -231,7 +235,7 @@ export const QUALITY = [
   { name: "Tosca", mul: 0.94, color: "#a89880" },
   { name: "Comum", mul: 1, color: "#f3ead7" },
   { name: "Boa", mul: 1.07, color: "#8fb56a" },
-  { name: "Rara", mul: 1.15, color: "#6aa8d6" },
+  { name: "Excelente", mul: 1.15, color: "#6aa8d6" },
   { name: "Obra-prima", mul: 1.25, color: "#e2b341" },
 ];
 
@@ -280,6 +284,9 @@ export type Weapon = {
   family: Family;
   /** Armas de ofício antigas não registravam qual instrumento foi forjado. */
   specialty?: ClassWeapon;
+  model?: Model;
+  /** Identificador do chefe. Uma só relíquia por arma, separada do encantamento. */
+  relic?: string;
   metal: Metal;
   quality: number;
   plus: number;
@@ -292,23 +299,27 @@ export const PLUS_MAX = 5;
 
 export function weaponStats(w: Weapon): Arm {
   const e = EDGE[w.metal];
+  const design = w.model && DESIGNS[w.model];
+  const gem = w.relic ? RELICS[w.relic] : undefined;
   const charm = (id: ArmCharm) => (w.charm?.id === id ? w.charm.level : 0);
   const shines = w.metal !== "pedra" && ORES[w.metal].glow;
   return {
-    dmg: e.dmg * QUALITY[w.quality].mul * (1 + w.plus * 0.06) * (1 + charm("fio") * 0.05),
-    speed: e.speed * (1 + charm("impeto") * 0.04),
-    color: metalColor(w.metal),
-    glow: Math.min(1, (shines ? 0.3 : 0) + w.plus * 0.08 + (w.charm ? 0.2 : 0)),
+    dmg: e.dmg * QUALITY[w.quality].mul * (1 + w.plus * 0.06) * (1 + charm("fio") * 0.05)
+      * (1 + (design?.dmg ?? 0)) * (1 + (gem?.dmg ?? 0)),
+    speed: e.speed * (1 + charm("impeto") * 0.04) * (1 + (design?.speed ?? 0)) * (1 + (gem?.speed ?? 0)),
+    color: gem?.color ?? design?.color ?? metalColor(w.metal),
+    glow: Math.min(1, (gem ? .65 : design ? .4 : shines ? .3 : 0) + w.plus * .08 + (w.charm ? .2 : 0)),
     perk: e.perk,
-    thirst: charm("sede") * 0.02,
-    ignite: Math.max(e.perk === "brasa" ? 3 : 0, 4 * charm("fogo")),
+    thirst: charm("sede") * .02 + (gem?.thirst ?? 0),
+    ignite: Math.max(e.perk === "brasa" ? 3 : 0, 4 * charm("fogo")) + (gem?.ignite ?? 0),
   };
 }
 
 /** `held` é a arma da classe de quem olha: na mão certa, a peça leva o nome dela. */
 export function weaponName(w: Weapon, held: ClassWeapon): string {
   const name = w.specialty ? ARMS[w.specialty].name : ARMS[held].family === w.family ? ARMS[held].name : FAMILY_NAME[w.family];
-  return `${name} de ${metalName(w.metal).toLowerCase()}${w.plus ? ` +${w.plus}` : ""}`;
+  const suffix = w.model ? DESIGNS[w.model].name : "de " + metalName(w.metal).toLowerCase();
+  return (boundTo(w.model) ? suffix : name + " " + suffix) + (w.plus ? " +" + w.plus : "");
 }
 
 /* ------------------------------- receitas ------------------------------ */
@@ -320,17 +331,33 @@ export type Cost = [ItemId, number][];
 export type Make =
   | { kind: "item"; id: ItemId; n: number }
   | { kind: "tool"; tool: ToolKind; level: number }
-  | { kind: "weapon"; metal: Metal }
+  | { kind: "weapon"; metal: Metal; model?: Model }
   | { kind: "station"; station: StationKind };
+
+export type WeaponMake = Extract<Make, { kind: "weapon" }>;
+
+export function availableTo(r: Recipe, held: ClassWeapon): boolean {
+  const bound = r.make.kind === "weapon" && boundTo(r.make.model);
+  return !bound || bound === held;
+}
+
+/** A prévia, o minijogo e a peça gerada consultam o mesmo molde. */
+export function forgedWeapon(m: WeaponMake, held: ClassWeapon, id = -1, score = .5): Weapon {
+  const family = ARMS[held].family;
+  const w: Weapon = { id, family, metal: m.metal, quality: qualityOf(score), plus: 0 };
+  if (m.model) w.model = m.model;
+  if (family === "oficio" || boundTo(m.model)) w.specialty = held;
+  return w;
+}
 
 /** heat indica quanto do carvão do custo pode ser substituído por outro combustível.
  * Omitido na forja, todo o carvão fornece calor. Fora dela é sempre ingrediente. */
-export type Recipe = { id: string; heat?: number; at: StationKind; tab: "defesa" | "ferramentas" | "armas" | "fundir" | "blocos" | "casa"; make: Make; cost: Cost };
+export type Recipe = { id: string; heat?: number; at: StationKind; tab: "caca" | "defesa" | "ferramentas" | "armas" | "fundir" | "blocos" | "casa"; make: Make; cost: Cost };
 
 const metalCost = (m: Metal, n: number): Cost => (m === "pedra" ? [["b:pedra", n * 2]] : [[`barra_${m}`, n]]);
 
 function buildRecipes(): Recipe[] {
-  const out: Recipe[] = [...KIT_RECIPES];
+  const out: Recipe[] = [...KIT_RECIPES, ...HUNT_RECIPES];
   for (const tool of TOOL_KINDS) {
     TOOL_METALS.forEach((m, level) => {
       if (!m) return;
@@ -586,9 +613,11 @@ export function readGear(raw: Partial<Gear> | undefined): Gear {
     const quality = Number.isInteger(w.quality) && QUALITY[w.quality] ? w.quality : 1;
     const plus = Number.isInteger(w.plus) ? Math.min(PLUS_MAX, Math.max(0, w.plus)) : 0;
     const item: Weapon = { id, family: w.family, metal: w.metal, quality, plus };
-    if (w.family === "oficio" && w.specialty && Object.hasOwn(ARMS, w.specialty) && ARMS[w.specialty].family === "oficio") {
+    if (w.specialty && Object.hasOwn(ARMS, w.specialty) && ARMS[w.specialty].family === w.family &&
+        (w.family === "oficio" || (w.model === w.specialty && DESIGNS[w.model].metal === w.metal))) {
       item.specialty = w.specialty;
     }
+    readDesign(w, item);
     if (Number.isSafeInteger(w.wear) && w.wear! > 0) item.wear = Math.min(weaponLife(item), w.wear!);
     const charm = w.charm;
     if (charm && CHARMS[charm.id]?.on === "arma" && Number.isInteger(charm.level) && charm.level > 0) {

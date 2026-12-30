@@ -91,8 +91,10 @@ test("cada selo rende itens uma vez por partida e a coleção pode terminar em q
   for (const last of VAULTS) {
     const save = start();
     for (const v of VAULTS.filter((v) => v !== last)) {
+      // A classe escolhida pode trazer parte desses itens no kit inicial.
+      const beforeVault = structuredClone(save);
       assert.ok(transact(v, save, v.answer).ok);
-      for (const [id, n] of v.loot) assert.equal(countOf(save, id), n);
+      for (const [id, n] of v.loot) assert.equal(countOf(save, id), countOf(beforeVault, id) + n);
     }
     const bonus = "b:lampiao_solar";
     assert.equal(countOf(save, bonus), 0);

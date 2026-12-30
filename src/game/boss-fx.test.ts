@@ -1,13 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Group, type Mesh, Scene } from "three";
-import { BossFx } from "./boss-fx.ts";
+import { registerHooks } from "node:module";
 import { Zs } from "./zone-shape.ts";
 import type { Mob, Zone } from "./horde";
 import type { Hunter } from "./hunts/encounters";
 import { hunts, plan, regions } from "./hunts/rules.ts";
 import { makeCreature, poseCreature } from "./hunts/creatures.ts";
 import { disposeModel } from "./hunts/sculpt.ts";
+
+// BossFx consulta o bioma de origem das criaturas das fronteiras.
+registerHooks({
+  resolve(spec, context, next) {
+    if (spec === "./content") spec += ".ts";
+    return next(spec.startsWith("@/") ? new URL(`../${spec.slice(2)}.ts`, import.meta.url).href : spec, context);
+  },
+});
+const { BossFx } = await import("./boss-fx.ts");
 
 function fixture() {
   const scene = new Scene();

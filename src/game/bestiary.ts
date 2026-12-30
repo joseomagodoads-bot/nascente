@@ -740,10 +740,14 @@ const CAVE_LOOT: Record<1 | 2 | 3, OreId[]> = { 1: ["carvao", "cobre", "ferro"],
 const BOSS_LOOT: Record<CoreBiomeId, OreId> = { floresta: "ferro", pantano: "prata", deserto: "ouro", gelo: "gelaria", trevas: "umbrita", sagrado: "solarita", vulcao: "draconita" };
 
 /** `deep` é a camada da caverna, 0 na superfície. Classe alta carrega mais. */
+export function surfaceOreChance(rank: Rank) {
+  return 0.25 + 0.04 * rankIndex(rank);
+}
+
 export function lootOf(def: MonsterDef, rank: Rank, deep: 0 | 1 | 2 | 3, boss: BossDef | null, rng: () => number = Math.random): { ore: OreId; n: number }[] {
   if (boss) return boss.secret ? [{ ore: BOSS_LOOT[boss.biome], n: 12 }, { ore: "adamante", n: 6 }] : [{ ore: BOSS_LOOT[boss.biome], n: 6 }];
   const r = rankIndex(rank);
-  if (!deep) return def.ore && rng() < 0.25 + 0.04 * r ? [{ ore: def.ore, n: r >= 5 ? 2 : 1 }] : [];
+  if (!deep) return def.ore && rng() < surfaceOreChance(rank) ? [{ ore: def.ore, n: r >= 5 ? 2 : 1 }] : [];
   // O Veio Faminto e os de minério sempre têm algo na barriga.
   const sure = def.look.a === "veio" || def.kind === "golemMinerio" || def.kind === "vermeMitril";
   if (!sure && rng() > 0.25 + r * 0.05) return [];

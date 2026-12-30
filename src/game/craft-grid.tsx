@@ -16,7 +16,8 @@ type Props = {
 
 function title(r: Recipe, engine: NascenteEngine, times = 1) {
   const m = r.make;
-  if (m.kind === "item") return itemDef(m.id).name + (m.n * times > 1 ? " ×" + m.n * times : "");
+  if (m.kind === "item") return itemDef(m.id).name + (m.n * times > 1 ? " ×" + m.n * times : "") +
+    (r.tab === "caca" ? " · " + itemDef(r.cost[0][0]).name : "");
   if (m.kind === "station") return STATION_NAME[m.station];
   if (m.kind === "weapon") return ARMS[engine.works.held()].name + " de " + metalName(m.metal).toLowerCase();
   return TOOL_NAME[m.tool] + " de " + metalName(TOOL_METALS[m.level]!).toLowerCase();

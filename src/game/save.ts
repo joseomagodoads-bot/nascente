@@ -1,12 +1,13 @@
 import { OWNER_EDITION, developerSoul, isDeveloper } from "@/game/developer";
 import { MONSTER_KINDS, OLD_KINDS, type Rank } from "@/game/bestiary";
 import type { CoreBiomeId } from "@/game/content";
-import { emptyGear, leaveWorld, readGear, type Gear } from "@/game/gear";
-import { CLASSES } from "@/game/classes";
+import { emptyGear, give, leaveWorld, readGear, stow, type Gear } from "@/game/gear";
+import { CLASSES, classById } from "@/game/classes";
+import { CLASS_GIFTS } from "@/game/class-gifts";
 import type { Portal } from "@/game/portals";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION, rekey } from "@/game/world";
 import { readHomestead, type Crop, type Burn } from "@/game/homestead";
-import { readDrops, type GroundDrop } from "@/game/ground-drops";
+import { GroundItems, readDrops, type GroundDrop } from "@/game/ground-drops";
 import { RELIQUARIES } from "@/game/structures";
 import { BLOCKS, blockIndex, mendSoul, type BlockId, type Soul } from "@/game/content";
 
@@ -311,8 +312,34 @@ export function saveSeen(seed: number, seen: Set<number>, save?: Save) {
   }
 }
 
+function packSupplies(save: Save) {
+  if (save.soul.developer) return;
+  const { weapon } = classById(save.soul.cls);
+  for (const [id, amount] of CLASS_GIFTS[weapon].supplies) {
+    let left = amount - give(save, id, amount);
+    if (left) left -= stow(save.gear, id, left);
+    if (left) new GroundItems(save).spawn(id, left, save.x, save.y + 0.4, save.z);
+  }
+}
+
+/** Uma campanha já iniciada herda a mochila. Só quem ainda não tinha
+ * classe recebe o kit ao fazer a escolha, nunca ao carregar o mundo. */
+export function chooseSoul(save: Save, soul: Soul): Save {
+  const next = { ...save, soul, unborn: false };
+  if (save.unborn) {
+    // Uma tentativa de trocar o mundo pode falhar. Preserve a cópia anterior.
+    next.bag = save.bag.slice();
+    next.gear = readGear(save.gear);
+    next.groundDrops = save.groundDrops?.slice();
+    packSupplies(next);
+  }
+  const version = versions.get(save);
+  if (version) versions.set(next, version);
+  return next;
+}
+
 export function freshSave(seed: number, soul: Soul, x: number, y: number, z: number): Save {
-  return {
+  const save: Save = {
     v: 1,
     map: WORLD_VERSION,
     landmarks: true,
@@ -336,6 +363,8 @@ export function freshSave(seed: number, soul: Soul, x: number, y: number, z: num
     deaths: 0,
     gear: emptyGear(),
   };
+  packSupplies(save);
+  return save;
 }
 
 export function blockIdAt(index: number): BlockId {
