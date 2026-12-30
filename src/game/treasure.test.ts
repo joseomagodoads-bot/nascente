@@ -35,12 +35,12 @@ const noop = () => {};
 
 // O motor calcula dano e morte. Mantemos a mochila, a queda, a coleta
 // e os registros de vitória, sem renderização, áudio ou reações da IA.
-function field(t: TestContext, kind = "lobo") {
+function field(t: TestContext, kind = "lobo", below = false) {
   const player = { x: 520.5, y: 64, z: 530.5, yaw: 0 };
   const soul = rollSoul(() => 0.5);
   soul.race = "humano";
   const save = freshSave(17, soul, player.x, player.y, player.z);
-  const world = new World(save.seed, true);
+  const world = new World(save.seed, true, true, true, below);
   const messages: string[] = [];
   const say = (s: string) => messages.push(s);
   const works = new Works({
@@ -59,7 +59,7 @@ function field(t: TestContext, kind = "lobo") {
     on: { save, audio: { triumph: noop }, shake: noop }, fx: { bursts: { emit: noop }, pillar: noop },
   });
   const engine = Object.assign(Object.create(NascenteEngine.prototype), {
-    player, world, save, works, horde, say, audio: { hit: noop }, combat: { killed: noop },
+    player, world, save, works, horde, say, below, audio: { hit: noop }, combat: { killed: noop },
     gainXp: noop, floatAt: noop, pushMob: noop, bursts: { emit: noop }, persist: noop,
   });
   const attack = () => engine.hurtMob(enemy, enemy.max, 1, 0);
@@ -213,5 +213,26 @@ test("as seis espécies de fronteira preservam o minério regional como único b
     works.treasure(kind, 0, 64, 0, true, () => .25, "S");
     assert.equal(countOf(save, ore), before + 2);
     assert.equal(countOf(save, `caca:${material}`), 1);
+  }
+});
+
+test("abates nas ruínas entram na mochila e preservam o espólio do mundo vivo", t => {
+  t.mock.method(Math, "random", () => 0.01);
+  for (const [kind, expected] of Object.entries({
+    caoOssario: ["osso", "presa"], sineiroOco: ["malha", "espectro"],
+    mariposaLuto: ["membrana", "seda"], titereiro: ["espectro"],
+  })) {
+    const { save, attack, works, engine } = field(t, kind, true);
+    works.drop("b:pedra", 2, SPAWN_X, 64, SPAWN_Z);
+    save.groundDrops = structuredClone(save.underDrops);
+    const ground = structuredClone(save.groundDrops);
+    const underGround = structuredClone(save.underDrops);
+    assert.equal(engine.below, true);
+    assert.ok(attack() > 0);
+    assert.equal(attack(), 0);
+    for (const item of expected) assert.equal(countOf(save, `caca:${item}`), 1, kind);
+    assert.equal(countOf(save, "fio"), 0, "o fio é entregue apenas na conclusão da cena");
+    assert.deepEqual(save.groundDrops, ground);
+    assert.deepEqual(save.underDrops, underGround);
   }
 });

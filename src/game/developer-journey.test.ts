@@ -289,9 +289,12 @@ test("a esquiva conserva os oito blocos, respeita paredes, recarga e o eixo vert
     e.flight = new Flight();
     e.resumeFlight({inFlight:true,x:2.5,y:85,z:2.5});
     e.airDodge(-1,0);
+    const dodgeAt = e.t;
+    assert.equal(e.rolledAt, dodgeAt, "a esquiva aérea conta para a cena do fantoche");
     frame(Math.ceil(.2*hz),hz);
     assert.ok(Math.abs(player.x + 5.5)<1e-5);
     e.airDodge(1,0);
+    assert.equal(e.rolledAt, dodgeAt, "a recarga não concede outra esquiva");
     frame(hz,hz);
     assert.ok(Math.abs(player.x + 5.5)<1e-5);
     e.airDodge(0,1);
@@ -340,4 +343,25 @@ test("a trava aérea não busca nem conserva inimigos muito abaixo do jogador", 
   e.lock=5;
   e.keepLock(1/60);
   assert.equal(e.lock,-1);
+});
+
+test("uma falha ao salvar interrompe a travessia sem gastar a queda nem mudar o mundo", () => {
+  for (const at of [1, 2, 3]) {
+    const { e } = rig(false);
+    let saves = 0, crossed = 0, returned = false;
+    Object.assign(e, {
+      below: false, turning: .9, inward: true, crossed: false,
+      persist: () => ++saves !== at, putPlayer: () => { returned = true; },
+      pushHud() {}, onCross: () => { crossed++; },
+    });
+    e.save.under = { on: false, falls: 1, scenes: 0, wins: 0 };
+    e.turnOver(10);
+    const success = at === 3;
+    assert.equal(e.save.under.on, success);
+    assert.equal(e.save.under.falls, success ? 2 : 1);
+    assert.equal(crossed, success ? 1 : 0);
+    assert.equal(e.crossed, success);
+    assert.equal(returned, !success);
+    if (!success) assert.equal(e.turning, 0);
+  }
 });

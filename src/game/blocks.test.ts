@@ -8,7 +8,7 @@ registerHooks({
   },
 });
 const { World, cellKey } = await import("./world.ts");
-const { M, PLACED } = await import("./blocks.ts");
+const { M, DEFS, PLACED, TEX, TEX_COUNT } = await import("./blocks.ts");
 const { BLOCKS, LAVA_BLOCK, WATER_BLOCK, blockIndex, shelf, shelfPage } = await import("./content.ts");
 const { RECIPES, itemDef } = await import("./gear.ts");
 const { pour } = await import("./flow.ts");
@@ -52,6 +52,22 @@ test("todo bloco da mochila tem célula, e quebrar devolve o mesmo bloco", () =>
 
 test("toda receita usa e produz coisas que existem", () => {
   for (const r of RECIPES.filter((r) => r.tab === "blocos")) for (const [id] of r.cost) assert.ok(itemDef(id), id);
+});
+
+test("os cinco materiais das ruínas não ocupam espaço na mochila nem nas tabelas de edição", () => {
+  const ruins = [M.CHARBRICK, M.BONESTONE, M.BLIGHT, M.RIFT, M.CINDERLOG];
+  assert.equal(new Set(ruins).size, 5);
+  assert.equal(M.DARKPANEL, 154);
+  assert.equal(TEX.panel, 98);
+  assert.equal(new Set(Object.values(TEX)).size, TEX_COUNT);
+  assert.ok(TEX_COUNT <= 256 && DEFS.length <= 255, "um byte por camada e célula, 255 reservado para escavação");
+  for (const id of ruins) {
+    const def = DEFS[id];
+    assert.ok(def && !def.clear && !def.loose && !def.ore && !def.light);
+    assert.ok(!PLACED.some((m) => m === id));
+  }
+  assert.equal(DEFS[M.CINDERLOG].top, TEX.cinderEnd);
+  assert.equal(DEFS[M.CINDERLOG].side, TEX.cinderLog);
 });
 
 test("a roda alcança o bloco na mão e os dois líquidos, mesmo com os baldes vazios", () => {

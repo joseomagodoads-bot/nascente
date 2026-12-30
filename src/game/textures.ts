@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { FLORA, LEAF_SIZE, paintPlant } from "@/game/foliage";
-import { TEX, TEX_COUNT, TINT_LAYERS, type Rgb } from "@/game/blocks";
+import { BASE_TEX_COUNT, TEX, TEX_COUNT, TINT_LAYERS, type Rgb } from "@/game/blocks";
 import { clamp, hash01, rng, step01 } from "@/game/noise";
 
 /**
@@ -168,7 +168,7 @@ export type BlockPixels = { size: number; color: Uint8Array<ArrayBuffer>; relief
 
 /** Geração independente do WebGL. As duas matrizes podem ser transferidas
  * diretamente da linha de trabalho para o renderizador. */
-export function bakeBlockPixels(hd: boolean): BlockPixels {
+export function bakeBlockPixels(hd: boolean, ruins = true): BlockPixels {
   // A resolução vale só para este lote. O ruído do céu e os recortes das árvores
   // têm dimensões próprias. Cada camada ocupa 128 KiB nos dois mapas (512 em alta).
   const N = hd ? HD_TEX_SIZE : TEX_SIZE;
@@ -994,11 +994,73 @@ export function bakeBlockPixels(hd: boolean): BlockPixels {
     return { c: mul([1, 0.98, 0.9], groove ? tone * 0.58 : tone), h: (groove ? 0.15 : frame ? 0.83 : 0.46) + 0.085 * grain, gloss: 0.47 };
   };
 
-  const a = new Uint8Array(N * N * 4 * TEX_COUNT);
-  const r = new Uint8Array(N * N * 4 * TEX_COUNT);
+  // Mundo Invertido. O rejunte escureceu, mas as lascas expõem a argila debaixo da fuligem.
+  paint[TEX.charBrick] = (i, u, v) => {
+    const p = hewn(i, u, v, 2, 4, [0.15, 0.13, 0.16], [0.49, 0.44, 0.42], [0.07, 0.06, 0.08], 103);
+    const flake = step01(0.61, 0.76, fine[i] * 0.6 + mid[i] * 0.4 + tooth[i] * 0.18);
+    const clay = flake * step01(0.24, 0.46, p.h) * (1 - hairline[i]);
+    return { c: mix(p.c, mul([0.57, 0.26, 0.16], 0.65 + grit[i] * 0.6), clay), h: p.h - clay * 0.12, gloss: 0.06 };
+  };
+  // Coluna fossilizada em diagonal. As costelas se arqueiam para trás e
+  // vão desaparecendo sob o calcário nas pontas quebradas.
+  paint[TEX.boneStone] = (i, u, v) => {
+    const stone = rockPx(i, [0.34, 0.31, 0.3], [0.78, 0.74, 0.63]);
+    const x = u - 0.5 + 0.03 * (mid[i] - 0.5), y = v - 0.5 + 0.025 * (fine[i] - 0.5);
+    const along = 0.8 * x + 0.6 * y;
+    const side = Math.abs(0.8 * y - 0.6 * x + 0.036 * Math.sin(along * 9));
+    const axis = 1 - step01(0.032, 0.052, side + 0.018 * wave(11 * along));
+    const span = 0.32 - along * along * 2.5 + 0.09 * (mid[i] - 0.5);
+    const arch = along * 11 + side * side * 18;
+    const width = 0.29 - 0.62 * side;
+    const rib = (1 - step01(width - 0.1, width, Math.abs(arch - Math.round(arch)))) *
+      (1 - step01(span - 0.04, span, side));
+    const bone = Math.max(axis, rib) * (1 - step01(0.33, 0.39, Math.abs(along))) * (1 - 0.81 * hairline[i]);
+    const ivory = mul([1, 0.93, 0.78], 0.8 + 0.21 * fine[i] + 0.12 * tooth[i]);
+    return { c: mix(stone.c, ivory, bone), h: stone.h * 0.75 + bone * 0.39, gloss: 0.03 + 0.21 * bone };
+  };
+  paint[TEX.blight] = (i, u, v) => {
+    const earth = dirtPx(i);
+    const bend = soft[i] * 0.95 + mid[i] * 0.25 + fine[i] * 0.046;
+    const stem = wave(2 * u - v + bend);
+    const fork = wave(3 * v + u - bend * 1.7);
+    const root = Math.max(step01(0.895, 1, stem), step01(0.966, 1, fork) * step01(0.36, 0.66, mid[i]));
+    const side = mix([0.1, 0.04, 0.065], [0.62, 0.19, 0.16], root * (0.58 + 0.55 * fine[i]));
+    const dirt = mul(earth.c, 0.48 + 0.32 * mid[i]);
+    return { c: mix(dirt, side, step01(0, 0.42, root)), h: earth.h * 0.69 + root * 0.42, gloss: 0.04 + root * 0.49 };
+  };
+  paint[TEX.rift] = (i) => {
+    const stone = rockPx(i, [0.06, 0.055, 0.08], [0.36, 0.3, 0.32], 1.3);
+    const gap = crack.edge[warp[i]] + tooth[i] * 0.09;
+    const lip = 1 - step01(0.025, 0.235, gap);
+    const core = (1 - step01(0.01, 0.102, gap)) * step01(0.23, 0.56, mid[i] + 0.12 * tooth[i]);
+    const ember = mix([0.38, 0.04, 0.055], [1, 0.18 + fine[i] * 0.29, 0.11], core);
+    return { c: mix(stone.c, ember, lip), h: stone.h * (1 - 0.76 * lip), glow: 0.49 * core, gloss: 0.15 * lip };
+  };
+  paint[TEX.cinderLog] = (i, u) => {
+    const j = warp[i];
+    const grain = wave(31 * u + soft[i] * 1.6 + mid[i] * 0.44);
+    const raised = step01(0.03, 0.35, bark.edge[j]);
+    const ash = 0.32 * grain + 0.45 * bark.id[j] + 0.23 * grit[i];
+    const wood = mix([0.12, 0.075, 0.065], [0.43, 0.4, 0.38], ash);
+    return { c: mul(wood, 0.33 + 0.72 * raised), h: 0.15 + raised * 0.42 + grain * 0.12 + 0.15 * ash, gloss: 0.22 * raised };
+  };
+  paint[TEX.cinderEnd] = (i, u, v) => {
+    const x = u - 0.48, y = v - 0.52;
+    const r = Math.hypot(x, y) + (fine[i] - 0.5) * 0.035 + (mid[i] - 0.5) * 0.06;
+    const core = 1 - step01(0.19, 0.45, r);
+    const ring = wave(r * 13);
+    const split = step01(0.975, 1, wave(Math.atan2(y, x) * 3 / Math.PI + soft[i] * 0.3)) * step01(0.13, 0.31, r);
+    const wood = mix([0.16, 0.14, 0.14], [0.62, 0.32, 0.17], core);
+    return { c: mul(wood, 0.64 + ring * 0.4 - 0.58 * split + grit[i] * 0.2), h: 0.49 + ring * 0.15 - 0.41 * split };
+  };
+
+  // A campanha viva não precisa alocar nem pintar as camadas das ruínas.
+  const layers = ruins ? TEX_COUNT : BASE_TEX_COUNT;
+  const a = new Uint8Array(N * N * 4 * layers);
+  const r = new Uint8Array(N * N * 4 * layers);
   const height = new Float32Array(N * N);
   const strength = hd ? 1.72 : 1.15;
-  for (let layer = 0; layer < TEX_COUNT; layer++) {
+  for (let layer = 0; layer < layers; layer++) {
     const base = layer * N * N * 4;
     const masked = MASKED.includes(layer);
     const sample = paint[layer];
@@ -1027,13 +1089,14 @@ export function bakeBlockPixels(hd: boolean): BlockPixels {
   return { size: N, color: a, relief: r };
 }
 
-export function makeBlockTextures(aniso: number, hd = false): BlockTextures {
-  return blockTexturesFromPixels(aniso, bakeBlockPixels(hd));
+export function makeBlockTextures(aniso: number, hd = false, ruins = true): BlockTextures {
+  return blockTexturesFromPixels(aniso, bakeBlockPixels(hd, ruins));
 }
 
 export function blockTexturesFromPixels(aniso: number, data: BlockPixels): BlockTextures {
-  const albedo = arrayTexture(data.color, data.size, TEX_COUNT, aniso, true);
-  const relief = arrayTexture(data.relief, data.size, TEX_COUNT, 1, false);
+  const layers = data.color.length / (data.size * data.size * 4);
+  const albedo = arrayTexture(data.color, data.size, layers, aniso, true);
+  const relief = arrayTexture(data.relief, data.size, layers, 1, false);
   return {
     albedo,
     relief,

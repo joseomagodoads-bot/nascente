@@ -893,6 +893,11 @@ function Detail({ engine, pick, tell, browse, build, selectTool, seeInAtlas }: {
   if (armor) return <ArmorDetail engine={engine} a={armor} tell={tell} />;
   const def = itemDef(pick.id);
   const n = countOf(save, def.id);
+  if (def.id === "fio") return <>
+    <p className="font-display text-lg text-fg">{def.name} <span className="text-sm text-muted">{n} / {itemLimit(def.id)}</span></p>
+    <p className="my-2 text-sm text-muted">{def.text}</p>
+    <p className="text-sm text-accent">Ativa sozinho. Na cena do fantoche, só a esquiva salva.</p>
+  </>;
   if (def.id === "amuleto") return <>
     <p className="font-display text-lg text-fg">{def.name}</p>
     <p className="my-2 text-sm text-muted">{def.text}</p>
@@ -935,7 +940,7 @@ function Detail({ engine, pick, tell, browse, build, selectTool, seeInAtlas }: {
           onClick={() => tell(engine.act((w) => w.drink(def.id)))}>
           {save.gear.kit.wait > 0 ? `Espere ${Math.ceil(save.gear.kit.wait)} s` : "Beber infusão"}
         </button>}
-        {def.group === "uso" && !isBrew(def.id) && !["reparo", "frasco", "balde", "trigo", "fio"].includes(def.id) && (
+        {def.group === "uso" && !isBrew(def.id) && !["reparo", "frasco", "balde", "trigo"].includes(def.id) && (
           <button type="button" className={go} disabled={n <= 0} onClick={() => tell(engine.use(def.id))}>
             Usar
           </button>

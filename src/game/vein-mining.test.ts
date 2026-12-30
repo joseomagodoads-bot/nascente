@@ -346,8 +346,10 @@ test("a mira alcança a ponta exposta do veio e não atravessa uma parede comple
   engine.aim();
   assert.deepEqual(engine.aimBreak, { x, y, z });
   assert.equal(engine.excavation().why, "");
+  assert.equal(engine.buildIssue(engine.aimBreak, engine.aimPlace, "Colocar", true), "");
   const vein = works.veinAt(x, y, z)!;
   assert(world.placeCell(x, y + 1, z + 1, wall));
+  assert.match(engine.buildIssue(engine.aimBreak, engine.aimPlace, "Colocar", true), /atrás de um bloco/);
   assert.equal(works.strike({ kind: "vein", vein, x, y, z }, true, engine.raycaster.ray.direction), null);
   assert.equal(works.planAt(x, y, z).vein?.done, 0);
   assert.equal(world.breakCell(x, y + 1, z + 1), wall);

@@ -124,7 +124,7 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
         ctx.fillText(s.name, x, Z(s.z) + 44);
       }
       ctx.save();
-      for (const gate of GATES) {
+      if (!engine.below) for (const gate of GATES) {
         ctx.beginPath();
         ctx.arc(X(gate.x), Z(gate.z), 8, 0, Math.PI * 2);
         ctx.lineWidth = 4;
@@ -233,8 +233,10 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
               <X className="size-5" />
             </button>
           </div>
-          {engine.save.dispatch === "levando" && <p className="text-sm text-[#ffd28f]">Leve a carta a Dário no castelo. Use o portal ao lado da fogueira.</p>}
-          <p className="text-xs text-muted">Anéis finos marcam portais, círculos grossos indicam chefes e arcos escuros são cavernas. No minimapa, os pontos claros são moradores.</p>
+          {!engine.below && engine.save.dispatch === "levando" && <p className="text-sm text-[#ffd28f]">Leve a carta a Dário no castelo. Use o portal ao lado da fogueira.</p>}
+          <p className="text-xs text-muted">{engine.below
+            ? "Mundo Invertido · Viaje até a fogueira e reacenda a chama para voltar a Valdória."
+            : "Anéis finos marcam portais, círculos grossos indicam chefes e arcos escuros são cavernas. No minimapa, os pontos claros são moradores."}</p>
           {engine.mapView().islands.length > 0 && <p className="text-xs text-[#92f8e3]">As asas marcam as ilhas. Aproxime o mapa para ver a altura de pouso.</p>}
           {STOPS.map((s) => (
             <Row key={s.name} stop={s} onGo={go(s)} />
@@ -245,7 +247,7 @@ export function WorldMap({ engine, onClose }: { engine: NascenteEngine; onClose:
               {frontiers.map(s => <Row key={s.name} stop={s} onGo={go(s)} />)}
             </>
           )}
-          <h3 className="mt-2 text-sm font-semibold text-fg">Bosses</h3>
+          {bosses.length > 0 && <h3 className="mt-2 text-sm font-semibold text-fg">Bosses</h3>}
           {bosses.map((s) => (
             <Row key={s.name} stop={s} onGo={go(s)} />
           ))}

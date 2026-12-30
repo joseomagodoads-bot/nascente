@@ -1,3 +1,4 @@
+import { caoOssario, mariposaLuto, sineiroOco } from "./ruin-monsters";
 import { creatureSurface, patagium, sweep, type Ring } from "./mob-surface";
 import { acquireBoss, hasBossModel, type BossActor } from "./boss-model";
 import { portrait } from "./portrait-rig";
@@ -16,7 +17,8 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
  */
 export type Body =
   | "fera" | "cervo" | "gente" | "bruto" | "gosma" | "arvore" | "aranha" | "sapo" | "cobra" | "alma" | "inseto"
-  | "planta" | "ave" | "genio" | "nucleo" | "olho" | "dragao" | "hidra" | "abismo" | "tita" | "fungo" | "veio" | "lacraia" | "titereiro";
+  | "planta" | "ave" | "genio" | "nucleo" | "olho" | "dragao" | "hidra" | "abismo" | "tita" | "fungo" | "veio" | "lacraia" | "titereiro"
+  | "caoOssario" | "sineiroOco" | "mariposaLuto";
 
 export type Arms = "nada" | "garras" | "espada" | "duas" | "montante" | "machado" | "malho" | "lanca" | "tridente" | "cajado" | "arco";
 
@@ -142,7 +144,7 @@ function paint(g: THREE.BufferGeometry, hex: number, flat: boolean) {
   return g;
 }
 
-class Kit {
+export class Kit {
   readonly plan: JointPlan[] = [];
   readonly crests: THREE.BufferGeometry[][] = [[], [], []];
   crestOn = "body";
@@ -1995,6 +1997,7 @@ function titereiro(k: Kit, l: Look) {
 
 const BODIES: Record<Body, (k: Kit, l: Look) => void> = {
   fera, cervo, gente, bruto, gosma, arvore, aranha, sapo, cobra, alma, inseto, planta, ave, genio, nucleo, olho, dragao, hidra, abismo, tita, fungo, veio, lacraia, titereiro,
+  caoOssario, sineiroOco, mariposaLuto,
 };
 
 /** As peças acompanham os ossos nas duas resoluções, sem criar malhas por detalhe. */

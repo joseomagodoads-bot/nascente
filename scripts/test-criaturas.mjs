@@ -20,7 +20,11 @@ try {
       {
         name: "teste-bestiario",
         transform(code, id) {
-          if (id === entry) return code + "\nexport { MONSTERS };";
+          if (id === entry) return code + `
+            export { MONSTERS, RUIN_KINDS, SPAWNS, CAVE_SPAWNS } from "./bestiary";
+            export { makeMonster, bake } from "./monster-kit";
+            export { poseMonster } from "./monster-pose";
+          `;
         },
       },
     ],
@@ -34,12 +38,43 @@ try {
   });
   const path = join(temp, "bestiario.mjs");
   await writeFile(path, output.find((c) => c.type === "chunk" && c.isEntry).code);
-  const { createMobPreview, mobList, MONSTERS } = await import(pathToFileURL(path));
-  assert.equal(mobList.length, 75);
+  const { createMobPreview, mobList, MONSTERS, RUIN_KINDS, SPAWNS, CAVE_SPAWNS, makeMonster, bake, poseMonster } =
+    await import(pathToFileURL(path));
+  assert.equal(mobList.length, 78);
   assert.equal(new Set(mobList.map((m) => m.kind)).size, mobList.length);
   assert.throws(() => createMobPreview("celestial"));
   assert.throws(() => createMobPreview("not-a-mob"));
   assert.throws(() => createMobPreview("besouro"));
+  const living = [...Object.values(SPAWNS), ...Object.values(CAVE_SPAWNS)].flat().map((row) => row.kind);
+  assert.deepEqual(RUIN_KINDS, ["caoOssario", "sineiroOco", "mariposaLuto"]);
+  for (const kind of [...RUIN_KINDS, "titereiro"]) assert(!living.includes(kind), kind);
+  for (const [index, kind] of RUIN_KINDS.entries()) {
+    const def = MONSTERS[kind];
+    assert.equal(!!def.fly, kind === "mariposaLuto");
+    assert.equal(def.skills.length, 4);
+    assert(def.skills[0].wind >= 0.8 && def.skills[0].rest >= 0.9, kind);
+    bake(kind, def.look);
+    bake(kind, def.look);
+    const rig = makeMonster(kind, def.look);
+    const solid = rig.group.children.find((mesh) => mesh.material === rig.solid);
+    const near = solid.geometry.attributes.position.count;
+    rig.near(false);
+    assert(solid.geometry.attributes.position.count < near, kind);
+    const signal = rig.tags.get(["ribsL", "clapper", "lidUp"][index])[0].o;
+    const rest = signal.quaternion.clone();
+    for (const move of def.skills) {
+      for (const wind of [1, 0]) {
+        poseMonster(rig, {
+          t: 0, dt: 0, id: 0, phase: 0, speed: 0, flying: !!def.fly, alert: true,
+          anim: move.anim, wind, hit: 1 - wind, since: 0, hurt: 0, daze: 0, dead: 0, asleep: 0,
+        });
+        if (wind) assert(signal.quaternion.angleTo(rest) > 0.2, kind);
+        rig.group.updateMatrixWorld(true);
+        assert(Number.isFinite(new Box3().setFromObject(rig.group, true).getSize(new Vector3()).length()), kind);
+      }
+    }
+    rig.dispose();
+  }
   let count = 0,
     attacks = 0;
   for (const { kind, name } of mobList) {

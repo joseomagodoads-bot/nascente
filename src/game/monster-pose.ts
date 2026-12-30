@@ -587,6 +587,28 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
     }
   }
 
+  if (look.a === "caoOssario") {
+    const open = (s.wind * 0.92 + 0.07 * (1 + breathe) * calm) * live;
+    push(tag("ribsL"), 0, 0, open, 1);
+    push(tag("ribsR"), 0, 0, -open, 1);
+    push(tag("jaw"), 0.5 * s.wind + 0.06 * Math.sin(n * 11) * calm, 0, 0, live);
+  } else if (look.a === "sineiroOco") {
+    // A cabeça pende para trás e o badalo atravessa o arco no instante do golpe.
+    const arc = Math.sin(ph) * 0.29 * walk + Math.sin(n * 1.1) * 0.11;
+    push(tag("head"), 0.18 * s.wind - 0.32 * s.hit, 0, arc * calm, live);
+    push(tag("clapper"), 0.31 * s.wind - 0.42 * s.hit + arc * calm, 0, -0.52 * arc * calm, live);
+    // Compensa a rotação do golpe genérico para o cabo não atravessar o antebraço.
+    if (s.anim === "pancada" || s.anim === "crava")
+      push(tag("weapon"), 0.68 * s.wind - 1.12 * s.hit, 0, 0, live);
+  } else if (look.a === "mariposaLuto") {
+    const opening = live * (s.wind * 1.59 + s.hit * 0.58 + 0.28 * (1 + breathe) * calm);
+    all(tag("lidUp"), -opening, 0, 0);
+    all(tag("lidDown"), opening, 0, 0);
+    tag("hooks")?.forEach((j, i) => {
+      j.tx += (Math.sin(n * 5 + i * 1.2) * 0.17 * calm + s.wind * 0.39 - s.hit * 0.89) * live;
+    });
+  }
+
   if (look.a === "lacraia") {
     tag("tail")!.forEach((j, i) => {
       j.ty += Math.sin(s.phase * 1.1 - i * 0.75) * 0.3 * Math.min(1, run * 1.5) + Math.sin(n * 1.2 - i * 0.6) * 0.08 * calm * live;

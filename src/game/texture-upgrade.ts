@@ -3,7 +3,7 @@ import { blockTexturesFromPixels, makeBlockTextures, type BlockPixels, type Bloc
 
 /** O jogo continua usando o atlas leve até ambas as matrizes ficarem prontas.
  * O cancelamento encerra o trabalho ao sair do mundo, mesmo no modo offline. */
-export function upgradeBlockTextures(aniso: number, ready: (atlas: BlockTextures) => void): () => void {
+export function upgradeBlockTextures(aniso: number, ready: (atlas: BlockTextures) => void, ruins: boolean): () => void {
   let job: Worker | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let finished = false;
@@ -21,7 +21,7 @@ export function upgradeBlockTextures(aniso: number, ready: (atlas: BlockTextures
     timer = setTimeout(() => {
       if (finished) return;
       cancel();
-      ready(makeBlockTextures(aniso, true));
+      ready(makeBlockTextures(aniso, true, ruins));
     }, 0);
   };
   try {
@@ -37,7 +37,7 @@ export function upgradeBlockTextures(aniso: number, ready: (atlas: BlockTextures
       fallback();
     };
     worker.onmessageerror = fallback;
-    worker.postMessage(null);
+    worker.postMessage(ruins);
   } catch {
     fallback();
   }

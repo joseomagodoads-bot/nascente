@@ -37,8 +37,18 @@ function bench(cls: ClassId = "guerreiro") {
   for (const [x, kind] of (["bancada", "bigorna", "forja"] as const).entries()) {
     save.gear.stations.push({ kind, x, y: 64, z: 0 });
   }
-  return { save, player, works };
+  return { save, player, works, world: host.world };
 }
+
+test("as oficinas da superfície ficam fora do alcance no Mundo Invertido", () => {
+  const { works, world } = bench();
+  assert.equal(works.stationAt(1, 64, 0)?.kind, "bigorna");
+  world.ruined = true;
+  assert.deepEqual(works.stations(), []);
+  assert.equal(works.stationAt(1, 64, 0), undefined);
+  world.ruined = false;
+  assert.equal(works.stationAt(1, 64, 0)?.kind, "bigorna");
+});
 
 function supply(save: Save, name: string, times = 1) {
   const recipe = RECIPES.find(r => r.id === name);

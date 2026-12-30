@@ -391,11 +391,26 @@ sp("prisma", "vespaVidro", "Vespa de Vidro", "Dobra as quatro asas antes do rasa
 sp("prisma", "espelhoVivo", "Espelho Errante", "Dispara luz entre as facetas e recua quando você se aproxima. Use os cristais como abrigo.", "luz", [112, 14, 3, 9, 15, 46, 1.12],
   { a: "nucleo", c: 0x433174, b: 0xb480ff, g: 0x87fcff }, ["tiro", "feixe"],
   [beam("Refração", 11, 0.7), seek("Reflexos Gêmeos"), ward("Face Polida"), nova("Círculo de Cacos", 16)], { fly: 0.9, shoots: true, ore: "mitril" });
-
 /* Só no Mundo Invertido. Não entra em SPAWNS: quem o traz é a cena do fantoche. */
 sp("trevas", "titereiro", "Titereiro", "O corpo é emprestado. Os fios são dele.", "sombra", [210, 15, 4.3, 2.6, 60, 70, 1],
   { a: "titereiro", c: 0x2b2630, b: 0x4a1e2a, g: 0xe8dcff }, ["corteD", "corteE", "estocada"],
   [snare("Fio no Tornozelo"), leap("Queda do Teto", 2.3, 1.6), volley("Agulhas", 5, 0.6), flurry("Quatro Mãos")]);
+
+/** Só o gerador de encontros nas ruínas usa esta lista. O Titereiro continua reservado à cena. */
+export const RUIN_KINDS = ["caoOssario", "sineiroOco", "mariposaLuto"] as const;
+sp("trevas", "caoOssario", "Cão do Ossário", "As costelas se abrem um instante antes do salto.", "sangue", [42, 7, 4.1, 1.85, 14, 15, 1],
+  { a: "caoOssario", c: 0x452431, b: 0xe1cead, g: 0xff5438, fur: true }, ["bote", "garra"],
+  [leap("Bote do Ossário", 1.75, 1.25, { wind: 0.85, rest: 0.95 }), charge("Disparada Cega", 6, 1.3),
+   sweep("Presas Abertas", 2.3, 1.25, { anim: "garra" }), rage("Uivo de Dentro")]);
+sp("trevas", "sineiroOco", "Sineiro Oco", "Ele escuta os passos pelo bronze. Salte quando o sino bater.", "sombra", [76, 9, 2.35, 2.15, 14, 23, 1],
+  { a: "sineiroOco", c: 0x30363a, b: 0xa06c48, g: 0xffc866, plate: true }, ["pancada", "varrida"],
+  [wave("Dobre Fúnebre", 5.5, 1.2, { wind: 1.15, rest: 1.15, anim: "urro" }), slam("Martelo do Sino", 2.6, 1.4),
+   erupt("Fratura do Adro", 7, 1.2), sweep("Badalada Final", 3.2, 1.45)], { blind: true });
+sp("trevas", "mariposaLuto", "Mariposa do Luto", "Os olhos nas asas se abrem antes do mergulho.", "sombra", [33, 6, 3.35, 9, 14, 18, 1],
+  { a: "mariposaLuto", c: 0x30243e, b: 0xa47796, g: 0x8ef7ec, wings: 2 }, ["tiro", "garra"],
+  [dive("Voo de Luto", 1.65, 1.3, { wind: 0.85, rest: 1.1 }), volley("Pó de Túmulo", 3, 0.7),
+   rain("Escamas Frias", 5, 0.9), gale("Último Suspiro", 0.8)], { fly: 0.85, shoots: true });
+
 export const MONSTERS: Record<string, MonsterDef> = Object.fromEntries(list.map((m) => [m.kind, m]));
 export const MONSTER_KINDS: string[] = list.map((m) => m.kind);
 

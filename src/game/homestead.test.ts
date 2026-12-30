@@ -37,7 +37,7 @@ const { ORE_IDS, ORES, refinedId } = await import("./ores.ts");
 const { FarmView, GoldenDepths, lostInVoid } = await import("./depths-view.ts");
 const { NascenteEngine } = await import("./engine.ts");
 const { Works } = await import("./works.ts");
-const start = () => freshSave(9, rollSoul(), 41, 64, 50);
+const start = () => freshSave(9, { ...rollSoul(() => 0), cls: "guerreiro" }, 41, 64, 50);
 
 test("a mochila antiga ganha canteiros e sementes uma vez, sem deslocar blocos", () => {
   const s = start();

@@ -55,7 +55,7 @@ export type PuppetHost = {
   /** O bicho saiu do corpo e agora é uma criatura de verdade. */
   loose(at: Place): void;
   /** O Titereiro solto ainda vive? */
-  fighting(): boolean;
+  fighting(): boolean | "fugiu";
 };
 
 export type Tally = { scenes: number; wins: number; husk?: boolean };
@@ -149,8 +149,10 @@ export class Puppets {
     }
     if (this.stage === "luta") {
       this.hang = Math.max(0, this.hang - dt * 4);
-      if (this.on.fighting()) return;
-      if (!hero.dead) {
+      const fight = this.on.fighting();
+      if (fight === true) return;
+      if (fight === "fugiu") this.on.line("saiu", this.name);
+      else if (!hero.dead) {
         this.record.wins++;
         this.on.line("saiu", this.name);
         this.on.on("vence");

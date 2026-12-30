@@ -9,7 +9,7 @@ import { capacity, hunts, sourceOf, type Source, type Position } from "./hunts/r
 import type { CoreBiomeId } from "./content";
 import type { AudioBus } from "@/game/audio";
 import {
-  BOSSES, CAVE_SPAWNS, CLASSES, MAX_LEVEL, MONSTER_KINDS, RANKS, RANK_COLOR, SECRET_BOSSES, SPAWNS, STAGES, defOf, mobDmg, mobHp, rankIndex, rollLevel, rollRank, stageIndex,
+  BOSSES, CAVE_SPAWNS, CLASSES, RUIN_KINDS, MAX_LEVEL, MONSTER_KINDS, RANKS, RANK_COLOR, SECRET_BOSSES, SPAWNS, STAGES, defOf, mobDmg, mobHp, rankIndex, rollLevel, rollRank, stageIndex,
   type BossDef, type MonsterDef, type Rank,
 } from "@/game/bestiary";
 import type { MobFx } from "@/game/combat";
@@ -626,8 +626,11 @@ export class Horde {
 
   /** Põe uma criatura já caçando em (x, y, z), sem passar pelo sorteio nem pelo habitat. */
   loose(kind: string, rank: Rank, level: number, at: Position): Mob {
-    const m = this.createMob(kind, rank, "wild");
-    this.mobs.push(m);
+    // Nunca reciclar um corpo no meio da morte nem um projétil que ainda tem dono.
+    const slot = this.mobs.find(o => !o.alive && o.team === "wild" && o.kind === kind &&
+      o.dying <= 0 && !this.zones.some(z => z.owner === o) && !this.shots.some(s => s.alive && s.source.id === o.id));
+    const m = slot ?? this.createMob(kind, rank, "wild");
+    if (!slot) this.mobs.push(m);
     this.placeMob(m, kind, rank, "wild", at.x, at.y, at.z, undefined, level);
     m.age = 1;
     m.yaw = m.face = Math.atan2(at.x - this.on.hero.x, at.z - this.on.hero.z);
@@ -637,7 +640,18 @@ export class Horde {
     return m;
   }
 
-  /** O Mundo Invertido não tem bicho solto: o silêncio é parte da cena. */
+  /** Afasta a sentinela sem XP nem saque. Não deixa projéteis chegarem à fogueira. */
+  dismissUnder(m: Mob) {
+    if (!this.on.world.ruined) return;
+    this.cancel(m);
+    m.alive = m.aggro = false;
+    m.dying = 0;
+    for (const shot of this.shots) if (shot.source.id === m.id) shot.alive = false;
+    for (let i = this.zones.length - 1; i >= 0; i--)
+      if (this.zones[i].owner === m) this.zones.splice(i, 1);
+  }
+
+  /** A fauna de superfície não aparece nas ruínas. */
   spawnWild(first = false) {
     if (this.fight || this.hunts.active || this.on.world.ruined) return;
     const m = this.free();
@@ -645,6 +659,7 @@ export class Horde {
   }
 
   relocate(m: Mob, first = false) {
+    if (this.on.world.ruined) return;
     if (this.hunts.active || this.fight) return;
     const spot = this.on.findSpot(first);
     // Descartar antes de medir o habitat também evita carregar terreno proibido.
@@ -941,7 +956,7 @@ export class Horde {
     const w = this.on.world;
     const kinds: string[] = [];
     const deep = w.caveAt(p.x, p.y + 0.5, p.z);
-    if (w.ruined) kinds.push("titereiro");
+    if (w.ruined) kinds.push("titereiro", ...RUIN_KINDS);
     else if (deep) for (const r of CAVE_SPAWNS[deep]) kinds.push(r.kind);
     else {
       for (const [dx, dz] of AROUND) for (const r of SPAWNS[w.biomeId(p.x + dx, p.z + dz)]) kinds.push(r.kind);

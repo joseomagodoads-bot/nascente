@@ -167,7 +167,7 @@ export class Terrain {
     this.aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     this.atlasFilter = detail.near <= 2 ? 1 : detail.near === 3 ? Math.min(2, this.aniso) : this.aniso;
     this.surface = new SurfaceMaps(this.atlasFilter);
-    this.tex = makeBlockTextures(this.atlasFilter);
+    this.tex = makeBlockTextures(this.atlasFilter, false, world.ruined);
     this.albedo = { value: this.tex.albedo };
     this.relief = { value: this.tex.relief };
     bindBlockPixels(this.tex.pixels, this.tex.size);
@@ -584,7 +584,7 @@ export class Terrain {
         this.relief.value = tex.relief;
         bindBlockPixels(tex.pixels, tex.size);
         prev.dispose();
-      });
+      }, this.world.ruined);
     } else if (!carved && this.cancelAtlas) {
       this.cancelAtlas();
       this.cancelAtlas = null;
@@ -810,16 +810,18 @@ function edgeOf(id: number, x: number, z: number) {
 type Shared = SkyUniforms & Record<string, { value: unknown }>;
 
 const isLayer = (list: readonly number[]) => `(${list.map((t) => `vLayer == ${t}.0`).join(" || ")})`;
-const GLOWING = [TEX.crystal, TEX.window, TEX.darkWindow, TEX.lamp, TEX.rune, TEX.amethyst, TEX.magma, TEX.furnace, TEX.furnaceTop, TEX.holyBark, TEX.abyssBark, TEX.royalMetal, TEX.stained, TEX.rose, TEX.prism, TEX.amber];
+const GLOWING = [TEX.crystal, TEX.window, TEX.darkWindow, TEX.lamp, TEX.rune, TEX.amethyst, TEX.magma, TEX.furnace, TEX.furnaceTop, TEX.holyBark, TEX.abyssBark, TEX.royalMetal, TEX.stained, TEX.rose, TEX.prism, TEX.amber, TEX.rift];
 /** Rocha e terra soltas, que podem girar a textura em cada bloco. */
 const LOOSE = [
   TEX.dirt, TEX.stone, TEX.snow, TEX.mud, TEX.gloom, TEX.gloomRock, TEX.lime, TEX.ash, TEX.basalt, TEX.obsidian,
   TEX.loam, TEX.peat, TEX.redDirt, TEX.podzol, TEX.quartzite, TEX.pumice, TEX.hail,
   TEX.granite, TEX.diorite, TEX.andesite, TEX.gravel, TEX.riverClay, TEX.bedrock, TEX.amethyst, TEX.magma,
+  TEX.boneStone, TEX.cinderEnd,
 ];
 /** Chão e obra em que a textura precisa seguir de um bloco ao outro. */
 const STEADY = [TEX.sand, TEX.sandstone, TEX.slate, TEX.path, TEX.cobble, TEX.stoneBrick, TEX.mossBrick, TEX.slateBrick, TEX.sandBrick, TEX.carved, TEX.brick, TEX.darkBrick, TEX.marbleBrick, TEX.clay, TEX.plank, TEX.shelf,
-  TEX.redSand, TEX.blackSand, TEX.whiteSand, TEX.gneiss, TEX.schist, TEX.onyx, TEX.boards, TEX.furnace, TEX.furnaceTop, TEX.gilt, TEX.royalMetal, TEX.metal, TEX.gold, TEX.coke, TEX.prism, TEX.amber];
+  TEX.redSand, TEX.blackSand, TEX.whiteSand, TEX.gneiss, TEX.schist, TEX.onyx, TEX.boards, TEX.furnace, TEX.furnaceTop, TEX.gilt, TEX.royalMetal, TEX.metal, TEX.gold, TEX.coke, TEX.prism, TEX.amber,
+  TEX.charBrick, TEX.blight, TEX.rift, TEX.cinderLog];
 const SOFT = [TEX.grass, TEX.moss, TEX.grassSide, TEX.holySide, TEX.snowSide, TEX.ice];
 /** 2: gira e tem relevo fundo. 1: só relevo fundo. Fração: só a quina marcada. */
 const BLOCKY = `float blocky = ${isLayer(LOOSE)} ? 2.0 : ${isLayer(STEADY)} ? 1.0 : ${isLayer(SOFT)} ? 0.45 : 0.0;`;

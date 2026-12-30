@@ -1,3 +1,4 @@
+import { UnderRuins, type RuinKind, type RuinSpot } from "@/game/under-ruins";
 import { SKY_ISLANDS, skyPlan, islandHere } from "@/game/sky-islands";
 import { Frontiers, LOT as GRID } from "@/game/frontiers";
 import { FRONTIER_PLANS } from "@/game/frontier-plans";
@@ -237,7 +238,7 @@ export type Edit = { k: number; t: number; cut: boolean } | { tree: number; down
 
 export type Tree = { x: number; z: number; y: number; kind: number; h: number; r: number; log: number; leaf: number; roll: number };
 type Cell = { x: number; y: number; z: number };
-type MiniSpot = { x: number; z: number; y: number; r: number; name: string; landmark?: boolean; monument?: boolean; door?: number; plan: () => Blueprint };
+type MiniSpot = { x: number; z: number; y: number; r: number; name: string; landmark?: boolean; monument?: boolean; door?: number; kind?: RuinKind; plan: () => Blueprint };
 
 const SPAN = 2 ** 20;
 const HALF = SPAN / 2;
@@ -915,8 +916,65 @@ export class World {
     return out;
   }
 
+  private ruins?: UnderRuins;
+
+  private ruinField() {
+    return this.ruins ??= new UnderRuins(this.seed, Math.floor(SPAWN_X), Math.floor(SPAWN_Z),
+      (x, z, r, dx, dz) => this.ruinLot(x, z, r, dx, dz));
+  }
+
+  /** Não nivela o mapa. Testa o lote e o acesso antes de gastar memória com a planta. */
+  private ruinLot(x: number, z: number, r: number, dx: number, dz: number): number | null {
+    const margin = r + 2;
+    if (Math.max(Math.abs(x), Math.abs(z)) + margin >= LIMIT ||
+        Math.max(Math.abs(x - SPAWN_X), Math.abs(z - SPAWN_Z)) < margin + 13 ||
+        SITES.some(s => Math.max(Math.abs(x - s.x), Math.abs(z - s.z)) <= s.flat + margin) ||
+        this.lairs.some(l => Math.hypot(x - l.x, z - l.z) <= l.r + 1.5 * margin) ||
+        this.secretLairs.some(l => Math.hypot(x - l.x, z - l.z) <= l.r + 1.5 * margin) ||
+        this.roadAt(x, z) < r + 3 ||
+        this.baseMinisIn(x - margin, z - margin, x + margin, z + margin).length ||
+        this.linksNear(0, x, z, r + 11).length) return null;
+    // Confere até a curva de estrada que roça o canto do lote.
+    for (let i = -r; i <= r; i += 2) for (const edge of [-r, r]) {
+      if (this.roadAt(x + i, z + edge) < 4 || this.roadAt(x + edge, z + i) < 4) return null;
+    }
+    for (let a = (x - margin) >> 4; a <= (x + margin) >> 4; a++) {
+      for (let b = (z - margin) >> 4; b <= (z + margin) >> 4; b++) {
+        const marks = this.marks.get(chunkId(a, b));
+        if (!marks) continue;
+        for (const key of marks) {
+          const [px, py, pz] = cellAt(key);
+          if (py >= CAVE_TOP && Math.max(Math.abs(px - x), Math.abs(pz - z)) <= margin) return null;
+        }
+      }
+    }
+    const y = this.heightAt(x, z);
+    if (y < WATER + 1 || y > MAX_Y - 26) return null;
+    const entry = this.heightAt(x + dx * (r + 1), z + dz * (r + 1));
+    if (entry < WATER || Math.abs(y - entry) > 1) return null;
+    for (const a of [-r, 0, r]) for (const b of [-r, 0, r]) {
+      if (Math.abs(this.heightAt(x + a, z + b) - y) > 5) return null;
+    }
+    return y;
+  }
+
+  /** Centros de encontro no Mundo Invertido. Não cria pedaços de terreno. */
+  ruinsNear(x: number, z: number, radius: number): RuinSpot[] {
+    if (!this.ruined) return [];
+    const dist = (s: RuinSpot) => (s.x - x) ** 2 + (s.z - z) ** 2;
+    return this.ruinField().inRect(x - radius, z - radius, x + radius, z + radius)
+      .filter(m => dist(m) <= radius * radius)
+      .sort((a, b) => dist(a) - dist(b));
+  }
+
   /** Mini construções dentro de um retângulo. */
   minisIn(x0: number, z0: number, x1: number, z1: number): MiniSpot[] {
+    const all = this.baseMinisIn(x0, z0, x1, z1);
+    if (this.ruined) all.push(...this.ruinField().inRect(x0, z0, x1, z1));
+    return all;
+  }
+
+  private baseMinisIn(x0: number, z0: number, x1: number, z1: number): MiniSpot[] {
     const out: MiniSpot[] = [];
     for (let gz = Math.floor((z0 - 24) / GRID); gz <= Math.floor((z1 + 24) / GRID); gz++) {
       for (let gx = Math.floor((x0 - 24) / GRID); gx <= Math.floor((x1 + 24) / GRID); gx++) {
@@ -957,7 +1015,9 @@ export class World {
   /** Árvore, cacto ou rocha que nasce em (x, z), ou null. */
   treeAt(x: number, z: number): Tree | null {
     const t = this.livingTree(x, z);
-    return t && this.ruined ? deadTree(t) : t;
+    if (!t || !this.ruined) return t;
+    if (this.ruinField().inRect(x - 3, z - 3, x + 3, z + 3).length) return null;
+    return deadTree(t);
   }
 
   private livingTree(x: number, z: number): Tree | null {
@@ -1909,7 +1969,8 @@ export class World {
         }
       }
     };
-    for (const m of this.minisIn(x0, z0, x0 + CHUNK - 1, z0 + CHUNK - 1)) stamp(m.plan(), m.x, m.y - 1, m.z);
+    const local = this.minisIn(x0, z0, x0 + CHUNK - 1, z0 + CHUNK - 1);
+    for (const m of local) if (!m.kind) stamp(m.plan(), m.x, m.y - 1, m.z);
     if (beyond(x0, z0) < 0) for (const s of SITES) {
       // A clareira contém todo o molde. Não alocar três cidades ao abrir a fogueira.
       const south = s === SHRINE ? HOLY_YARD.dz + HOLY_YARD.r + 2 : s.flat;
@@ -1922,7 +1983,12 @@ export class World {
       stamp(skyPlan(s),s.x,s.y,s.z);
     }
     this.overlay(cx, cz, vox, 0);
-    if (this.ruined) wear(vox, col, x0, z0, this.seed);
+    if (this.ruined) {
+      wear(vox, col, x0, z0, this.seed);
+      // As fachadas partidas já foram desenhadas assim. Envelhecê-las outra
+      // vez decapitaria os arcos e mudaria a silhueta vista de longe.
+      for (const m of local) if (m.kind) stamp(m.plan(), m.x, m.y - 1, m.z);
+    }
     const c: Chunk = { cx, cz, vox, col, bio, low: 0, high: 0, lights: [] };
     this.survey(c);
     return c;
@@ -2274,6 +2340,7 @@ export class World {
     this.wetCells.clear();
     this.waterDirty.clear();
     this.marks.clear();
+    this.ruins = undefined;
     for (const p of placed) this.placed.set(p.k, p.t);
     for (const c of carved) this.carved.add(c);
     for (const k of this.placed.keys()) this.remember(k);

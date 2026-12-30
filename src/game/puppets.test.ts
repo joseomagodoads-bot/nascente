@@ -130,3 +130,12 @@ test("Dado estranho no save não quebra a volta", () => {
   assert.deepEqual(readUnder({ on: 1, falls: -3, scenes: "x" }), { on: false, falls: 0, scenes: 0, wins: 0 });
   assert.deepEqual([1, 8, 15, 25, 60].map(puppeteerRank), ["D", "C", "B", "A", "S"]);
 });
+
+test("sair do alcance do Titereiro não dá vitória nem fio", () => {
+  const {p, record, log} = rig({ fighting: () => "fugiu" });
+  p.stage = "luta";
+  p.step(1/60);
+  assert.equal(p.stage, "espera");
+  assert.equal(record.wins, 0);
+  assert.equal(log.includes("vence"), false);
+});

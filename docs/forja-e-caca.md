@@ -45,4 +45,14 @@ Para incrustar, aproxime-se da bigorna, abra os detalhes de uma arma épica comp
 
 As seis criaturas das novas regiões garantem um material. A Onça de Líquen deixa garra, a Boca-de-Cipó deixa seiva, o Tatu de Laje deixa quitina, o Quebra-Falha deixa cristal, a Vespa de Vidro deixa ferrão e o Espelho Errante deixa orvalho de luz. O segundo item pode ser o minério regional. A chance vai de 25% na classe F até 57% em SSS+. A partir de S, o sorteio rende duas unidades do minério.
 
-No Mundo Invertido, o Titereiro deixa Névoa espectral na mochila. A vitória também rende um Fio do Titereiro, até três. O fio é consumido automaticamente quando um golpe seria fatal. A cena do fantoche exige uma esquiva mesmo com fios na mochila.
+## Caça no Mundo Invertido
+
+| Criatura | Material garantido | Segundo material |
+| --- | --- | --- |
+| Cão do Ossário | Osso | Presa (35%) |
+| Sineiro Oco | Malha | Névoa espectral (30%) |
+| Mariposa do Luto | Membrana | Seda (40%) |
+
+Os materiais vão direto para a mochila. Se a mochila e o alforje estiverem cheios, procure o excedente na fogueira das ruínas. Ao voltar para Valdória, você encontrará os itens deixados no chão de Valdória.
+
+O Titereiro deixa Névoa espectral na mochila. A vitória também rende um Fio do Titereiro, até três. O fio é consumido automaticamente quando um golpe seria fatal. A cena do fantoche exige uma esquiva mesmo com fios na mochila.

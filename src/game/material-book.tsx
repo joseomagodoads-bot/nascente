@@ -104,7 +104,7 @@ export function MaterialBook({ initialItem = "ferro" }: { initialItem?: ItemId }
   useEffect(() => {
     const tick = requestAnimationFrame(() => {
       if (!blockImage(0)) {
-        const atlas = makeBlockTextures(1);
+        const atlas = makeBlockTextures(1, false, false);
         bindBlockPixels(atlas.pixels);
         atlas.dispose();
       }
@@ -233,7 +233,7 @@ export function MaterialBook({ initialItem = "ferro" }: { initialItem?: ItemId }
           ))}
         </ol>
         <p>
-          Abaixo de Y {MIN_Y} começa o vazio. A floresta dourada é um reflexo. Cair ali é fatal.
+          Cair pelo vão do Limiar Dourado, abaixo de Y {MIN_Y}, leva ao Mundo Invertido. Para voltar, reacenda a fogueira.
         </p>
       </details>
     </section>

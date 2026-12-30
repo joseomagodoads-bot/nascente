@@ -1,4 +1,4 @@
-import { DEFS, M, PLACED, TEX_COUNT } from "@/game/blocks";
+import { BASE_TEX_COUNT, DEFS, M, PLACED, TEX_COUNT } from "@/game/blocks";
 import { LAVA_BLOCK, WATER_BLOCK } from "@/game/content";
 import { MASKED, TEX_SIZE } from "@/game/textures";
 
@@ -11,15 +11,16 @@ const made = new Map<number, string>();
  * inteiro quando o jogador fecha o mundo ou troca de qualidade. */
 export function bindBlockPixels(p: Uint8Array, size: number = TEX_SIZE) {
   const step = size / SIDE;
-  if (step < 1 || !Number.isInteger(step) || p.length !== size * size * TEX_COUNT * 4)
+  const layers = p.length / (size * size * 4);
+  if (step < 1 || !Number.isInteger(step) || (layers !== TEX_COUNT && layers !== BASE_TEX_COUNT))
     throw new Error("Resolução incompatível com o atlas de blocos");
-  pixels ??= new Uint8Array(SIDE * SIDE * TEX_COUNT * 4);
+  pixels ??= new Uint8Array(SIDE * SIDE * BASE_TEX_COUNT * 4);
   // Quatro amostras por texel mantêm os filetes e os chanfros finos
   // legíveis sem reter as texturas completas para cada face do ícone.
   const inset = Math.floor(step / 4);
   const dx = (step - 1 - 2 * inset) * 4;
   const dy = dx * size;
-  for (let layer = 0; layer < TEX_COUNT; layer++) {
+  for (let layer = 0; layer < BASE_TEX_COUNT; layer++) {
     for (let y = 0; y < SIDE; y++) {
       const row = ((layer + 1) * size - 1 - y * step - inset) * size;
       for (let x = 0; x < SIDE; x++) {

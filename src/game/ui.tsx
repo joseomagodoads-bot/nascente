@@ -186,7 +186,7 @@ export function NascenteApp() {
 
   function born(soul: Soul) {
     if (same && existing) {
-      const restart = { ...existing, level: 1, xp: 0, hp: 9999, x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z, yaw: 0, cam: 0, under: undefined, underDrops: undefined, inFlight: false };
+      const restart = { ...existing, level: 1, xp: 0, hp: 9999, x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z, yaw: 0, cam: 0, inFlight: false, under: undefined, underDrops: undefined };
       activate(chooseSoul(restart, soul), true);
       return;
     }
@@ -248,7 +248,7 @@ export function NascenteApp() {
 type Arrival = "down" | "up" | null;
 
 /** O falso bate-papo, o aviso da cena e a fogueira apagada. */
-function UnderHud({ under, dead, desk, onRelight }: { under: NonNullable<HudSnap["under"]>; dead: boolean; desk: boolean; onRelight: () => void }) {
+function UnderHud({ under, dead, desk, flying, onRelight }: { flying: boolean; under: NonNullable<HudSnap["under"]>; dead: boolean; desk: boolean; onRelight: () => void }) {
   return (
     <>
       <ul className="nv-feed" aria-live="polite">
@@ -256,7 +256,7 @@ function UnderHud({ under, dead, desk, onRelight }: { under: NonNullable<HudSnap
       </ul>
       {!dead && under.omen && (
         <div key={under.omen} role="alert" className="nv-omen" data-omen={under.omen}>
-          {under.omen === "olhe" ? "Isso não é um jogador." : <>Role!{desk && <Key>Shift</Key>}</>}
+          {under.omen === "olhe" ? "Isso não é um jogador." : <>{flying ? "Esquive!" : "Role!"}{desk && <Key>{flying ? "X" : "Shift"}</Key>}</>}
         </div>
       )}
       {!dead && under.near && !under.omen && (
@@ -793,7 +793,7 @@ function World({ save, arrival, onCross, onWorlds }: {
       )}
 
       {hud?.under && !hud.turning && panel === "none" && !sheet && !birth && (
-        <UnderHud under={hud.under} dead={hud.dead} desk={desk} onRelight={() => engineRef.current?.relight()} />
+        <UnderHud under={hud.under} flying={!!hud.flying} dead={hud.dead} desk={desk} onRelight={() => engineRef.current?.relight()} />
       )}
       {(hud?.turning || arrival) && <Crossing leaving={!!hud?.turning} down={hud?.turning ? hud.inward : arrival === "down"} ready={!!hud} />}
 
@@ -1277,9 +1277,9 @@ function Menu({
         {page === "soul" && <>
         <p className="text-sm text-muted">{race.name} · {save.kills} abates · {save.deaths} quedas</p>
         {isDeveloper(save.soul) && <>
-          {engine && <section className="nv-building-options">
+          {engine && !hud?.under && <section className="nv-building-options">
             <h3>Lua de Sangue</h3>
-            <button type="button" className="nv-line" disabled={!!hud?.hunt || hud?.dead || !!hud?.under}
+            <button type="button" className="nv-line" disabled={!!hud?.hunt || hud?.dead}
               onClick={() => { engine.summonTempest(); onClose(); }}>Invocar Canglong</button>
             <p className="text-sm text-muted">Avança até a noite e chama a tempestade. Treino sem golpe fatal contra o dragão e sem recompensas.</p>
           </section>}
@@ -1307,7 +1307,6 @@ function Menu({
           <p>Saia das marcas antes da descarga. Mergulhe abaixo de Y 112 para fugir.</p>
         </div>}
         {!!save.dragonKills && <p className="text-sm text-muted">Vitórias sobre Canglong · {save.dragonKills}</p>}
-
         {isDeveloper(save.soul) && engine && !hud?.hunt && <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold text-fg">Teste do Mundo Invertido</h3>
           <button type="button" className="nv-line" onClick={() => { onClose(); engine.testUnder("atravessar"); }}>

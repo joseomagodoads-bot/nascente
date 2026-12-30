@@ -64,7 +64,6 @@ export const HUNT_TABLE: Record<string, DropRule> = {
   serpente: prey("veneno", "presa", 0.4),
   bruxa: prey("tecido", "veneno", 0.45),
   fantasma: prey("espectro"),
-  titereiro: prey("espectro"),
   mosquito: prey("ferrao", "membrana", 0.25),
   planta: prey("seiva", "presa"),
   // Deserto
@@ -133,6 +132,11 @@ export const HUNT_TABLE: Record<string, DropRule> = {
   quebraFalha: prey("cristal"),
   vespaVidro: prey("ferrao"),
   espelhoVivo: prey("luz"),
+  // Mundo Invertido. O fio é entregue pela cena, separado da matéria-prima.
+  titereiro: prey("espectro"),
+  caoOssario: prey("osso", "presa", 0.35),
+  sineiroOco: prey("malha", "espectro", 0.3),
+  mariposaLuto: prey("membrana", "seda", 0.4),
   // Lições de caça
   besouro: prey("quitina", "casca"),
   ra: prey("gel", "veneno"),

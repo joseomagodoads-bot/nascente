@@ -14,6 +14,16 @@ const seals: Record<Infusion | "pocao" | "tonico", string> = {
 const edge = { stroke: "#241b18", strokeWidth: 1.5 };
 
 function supplyArt({ id }: ItemDef) {
+  if (id === "fio") return <>
+    <g transform="translate(4 4) rotate(29 16 16)" {...edge}>
+      <path d="M10 6h12v20H10Z" fill="#5d4041" />
+      <path d="M7 5Q16 2 25 5v3H7ZM7 24H25v3q-9 3-18 0Z" fill="#cd9867" />
+      <rect x="8" y="8" width="16" height="16" rx="3" />
+      <path d="M9 12l14 3M9 19l14-4M9 18l14 3" stroke="#847492" />
+      <path d="M10 10l12 2M10 17l12-5M10 21l12 2" stroke="#fffcfa" />
+    </g>
+    <path d="M26 23C36 26 33 34 27 31S28 24 34 28" fill="none" stroke="#d8d2e6" strokeWidth="1.6" />
+  </>;
   if (id === "balde" || id === "b:agua" || id === "b:lava") {
     const highlight = id === "b:lava" ? "#ffea76" : "#a2f7ff";
     return <>

@@ -20,14 +20,21 @@ const DARK: Partial<Record<number, number>> = {
 };
 /** O que o tempo fez com cada material. O segundo valor é a chance, por célula. */
 const AGED: Partial<Record<number, [number, number]>> = {
-  [M.COBBLE]: [M.MOSS, 0.4], [M.STONEBRICK]: [M.MOSSBRICK, 0.7], [M.BRICK]: [M.MOSSBRICK, 0.35], [M.PLASTER]: [M.TIMBER, 0.3],
-  [M.PLANK]: [M.DARKPLANK, 0.75], [M.ROOFRED]: [M.ROOFBROWN, 0.8], [M.ROOFBLUE]: [M.ROOFBROWN, 0.8], [M.MARBLE]: [M.LIME, 0.5],
+  [M.COBBLE]: [M.MOSS, 0.4], [M.STONEBRICK]: [M.MOSSBRICK, 0.7], [M.BRICK]: [M.CHARBRICK, 0.72], [M.PLASTER]: [M.TIMBER, 0.3],
+  [M.TIMBER]: [M.CINDERLOG, 0.72], [M.PLANK]: [M.DARKPLANK, 0.75], [M.ROOFRED]: [M.ROOFBROWN, 0.8], [M.ROOFBLUE]: [M.ROOFBROWN, 0.8], [M.MARBLE]: [M.BONESTONE, 0.58],
 };
 
 /** Chão morto. O horizonte e o pedaço de perto passam pelo mesmo lugar. */
 export function deadGround(top: number, x: number, z: number, seed: number): number {
   const patch = smooth(x * 0.09, z * 0.09, seed + 911);
-  if (top === M.GRASS || top === M.SOIL || top === M.PODZOL) return patch > 0.63 ? M.ASH : patch < 0.32 ? M.PEAT : M.PODZOL;
+  if (top === M.LAVA || top === M.AIR) return top;
+  // Um veio estreito corta tanto o chão queimado quanto os caminhos antigos.
+  const crack = Math.abs(smooth(x * 0.046, z * 0.046, seed + 910) - 0.5);
+  if (crack < 0.013 && patch > 0.52) return M.RIFT;
+  if (crack < 0.05 && patch > 0.43 && top !== M.PATH) return M.BLIGHT;
+  if (top === M.GRASS || top === M.SOIL || top === M.PODZOL || top === M.MUD || top === M.DIRT || top === M.GLOOM)
+    return patch > 0.68 ? M.ASH : patch < 0.26 ? M.PEAT : patch < 0.43 ? M.BLIGHT : M.PODZOL;
+  if (top === M.SAND || top === M.REDSAND || top === M.WHITESAND) return patch < 0.52 ? M.BLACKSAND : M.ASH;
   if (top === M.HOLY) return patch > 0.5 ? M.LIME : M.ASH;
   if (top === M.SNOW) return patch > 0.42 ? M.ASH : M.HAIL;
   if (top === M.PATH) return hash01(x, z, seed + 912) < 0.45 ? M.GRAVEL : M.PATH;

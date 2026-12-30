@@ -100,8 +100,8 @@ export const AIR: Record<BiomeId, Air> = {
 
 /** O ar do Mundo Invertido, igual em todo bioma: cinza que sobe e nenhuma hora do dia. */
 export const UNDER_AIR: Air = {
-  fog: 0x4d464c, zenith: 0x1c1820, near: 3, far: 104, sun: 0xc4b2b0, sunPower: 2.5,
-  hemiSky: 0xa89eac, hemiGround: 0x5e524e, hemiPower: 2.3, cover: 0.62, mote: 0xcfc6c0, drift: [0.06, 0.42, 0.03], moteSize: 0.055, moteAlpha: 0.75,
+  fog: 0x82565b, zenith: 0x211d30, near: 5, far: 104, sun: 0xffb18b, sunPower: 2.7,
+  hemiSky: 0xacb8d8, hemiGround: 0x714b43, hemiPower: 2.55, cover: 0.78, mote: 0xffdcc3, drift: [0.06, 0.42, 0.03], moteSize: 0.055, moteAlpha: 0.75,
 };
 /** Sol parado no meio da manhã: sombra comprida o bastante para se ver, sem poente. */
 const UNDER_HOUR = 9.4;
@@ -445,6 +445,14 @@ export class Atmosphere {
       this.hemi.intensity += 0.2 * veil;
     }
 
+    // A fumaça da cidade passa diante da luz. Nada de clarões ou relâmpagos.
+    if (this.gloom) {
+      const soot = 0.5 + 0.5 * Math.sin(t * 0.23) * Math.cos(t * 0.11);
+      this.fog.color.g *= 0.88 + 0.12 * soot;
+      this.fog.color.b *= 0.92 + 0.08 * soot;
+      this.sun.intensity *= 0.81 + 0.19 * soot;
+      sky.uSunGlow.value.multiplyScalar(0.24);
+    }
     const fast = snap ? 1 : 1 - Math.exp(-dt * 1.8);
     this.under += ((depth ? 1 : 0) - this.under) * fast;
     const dark = this.under;

@@ -8,7 +8,7 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
-## Nascente 2.7.0
+## Nascente 2.8.0
 
 ### Mineração e fundição
 
@@ -37,23 +37,6 @@ Android, iPhone e computador usam a mesma campanha. A versão aparece na tela in
 
 O progresso fica neste navegador e endereço ou na instalação local. Abrir a mesma versão em outro aparelho não transfere mundos.
 
-## Voo e combate aéreo
-
-Na campanha, segure o pulo a céu aberto durante a passagem de Canglong. O personagem de desenvolvedor pode decolar a qualquer momento. Mantenha a subida para passar pelas ilhas, atravessar as nuvens e ver Valdória do espaço. O limite é Y 1536. O Sol e a Lua acompanham o relógio do mundo e ficam ao longe.
-
-| Manobra | Teclado e mouse | Toque |
-| --- | --- | --- |
-| Decolar e subir | Segure Espaço | Segure ↑ |
-| Mergulhar e pousar | Shift | ↓ |
-| Acelerar até 420 m/s em altitude | Mantenha W | Avance com o manche até o fim |
-| Frear, mirar parado e retomar | T | Frear ou Soltar |
-| Esquivar oito blocos | X com uma direção | Esquiva com o manche ou as setas |
-| Travar ou soltar o alvo | R ou clique direito | Botão de mira |
-
-Com a mira travada, A e D circulam o alvo, e a subida e a descida continuam independentes. Sem direção, a esquiva sai para a direita. O freio permite continuar atacando e não impede dano. A esquiva libera o freio e recarrega em 1,15 s. A construção mantém o voo lento.
-
-Na edição privada, abra **Menu → Personagem → Invocar Canglong** para treinar em órbita. Para fugir, solte a mira e acelere ou desça abaixo de Y 112. Ao perder a corrente na campanha, o herói volta ao solo automaticamente.
-
 ## Além do continente
 
 Crie um **novo mundo**, abra o mapa e vá até **Além do continente**. Cada destino deixa você perto da entrada de uma construção. A semente muda as direções desses lugares. Mundos anteriores continuam com o terreno e as construções que você já conhece.
@@ -72,10 +55,32 @@ Os territórios têm centros espaçados em média por 1.176 blocos em cada eixo.
 
 Explore a mata para encontrar a Onça de Líquen e a Boca-de-Cipó. Nas encostas de pedra vivem o Tatu de Laje e o Quebra-Falha. No vale aparecem a Vespa de Vidro e o Espelho Errante. São criaturas comuns do mundo, com recompensas próprias. As arenas dos chefes continuam no continente.
 
+## Voo e combate aéreo
+
+Na campanha, segure o pulo a céu aberto durante a passagem de Canglong. O personagem de desenvolvedor pode decolar a qualquer momento. Mantenha a subida para passar pelas ilhas, atravessar as nuvens e ver Valdória do espaço. O limite é Y 1536. O Sol e a Lua acompanham o relógio do mundo e ficam ao longe.
+
+| Manobra | Teclado e mouse | Toque |
+| --- | --- | --- |
+| Decolar e subir | Segure Espaço | Segure ↑ |
+| Mergulhar e pousar | Shift | ↓ |
+| Acelerar até 420 m/s em altitude | Mantenha W | Avance com o manche até o fim |
+| Frear, mirar parado e retomar | T | Frear ou Soltar |
+| Esquivar oito blocos | X com uma direção | Esquiva com o manche ou as setas |
+| Travar ou soltar o alvo | R ou clique direito | Botão de mira |
+
+Com a mira travada, A e D circulam o alvo, e a subida e a descida continuam independentes. Sem direção, a esquiva sai para a direita. O freio permite continuar atacando e não impede dano. A esquiva libera o freio e recarrega em 1,15 s. A construção mantém o voo lento.
+
+Na edição privada, abra **Menu → Personagem → Invocar Canglong** para treinar em órbita. Para fugir, solte a mira e acelere ou desça abaixo de Y 112. Ao perder a corrente na campanha, o herói volta ao solo automaticamente.
+
 ## Mundo Invertido
 
 - **Entrada.** Caia pelo vão do Limiar Dourado, abaixo da última camada de cavernas. Você chega à fogueira apagada da mesma Valdória, muito tempo depois.
-- **Ruínas.** O relevo é o do seu mundo. A vila, os pontos do mapa e as suas construções aparecem meio quebrados, e a Valdória viva fica de cabeça para baixo no céu. O mundo original não muda, e nada se constrói nem se colhe lá embaixo.
+- **Ruínas.** O relevo é o do seu mundo. A vila, os pontos do mapa e as suas construções aparecem meio quebrados, e a Valdória viva fica de cabeça para baixo no céu. O mundo original fica intacto. Nas ruínas, você não pode construir, minerar nem colher.
+- **Catedral do Olho Partido e Torre do Último Sino.** Ao ouvir o sino, procure a abertura na parede. O Sineiro Oco sente seus passos. Pule a onda quando o martelo descer.
+- **Ossuário das Costelas e Rua Soterrada.** O Cão do Ossário abre as costelas antes do bote. Esquive para o lado.
+- **Aqueduto das Cinzas.** Procure olhos nas asas da Mariposa do Luto. Ela voa entre os arcos e mergulha para atacar.
+- **Terreno.** Veios em brasa cortam a terra de raízes. Entre a névoa e os escombros suspensos pelos fios, as fachadas misturam tijolo carbonizado, calcário com ossos e vigas queimadas. Esses cinco materiais só aparecem nas ruínas.
+- **Caça.** Os materiais entram direto na mochila. O Cão deixa osso e pode dar presa (35%), o Sineiro deixa malha e pode dar névoa espectral (30%) e a Mariposa deixa membrana e pode dar seda (40%). O Titereiro também deixa névoa espectral. Se a mochila e o alforje estiverem cheios, os materiais excedentes ficam na fogueira das ruínas. Cada mundo guarda os próprios itens no chão.
 - **O falso jogador.** Um aviso diz que alguém entrou na partida. De longe é uma pessoa andando pelas casas. De perto é o corpo que o Titereiro controla por fios. Role quando o aviso aparecer, ou morra. O próximo fantoche usa a aparência de quem ele matou. Às vezes ele apenas some.
 - **Fio do Titereiro.** Vencer o Titereiro rende um fio, até o limite de três. Cada fio evita uma morte em qualquer um dos mundos, menos a da cena do fantoche.
 - **Saída.** Fique parado ao lado da fogueira e escolha **Reacender a fogueira** (V no computador). Cair no vão outra vez ou morrer também traz de volta. A morte não tira itens.

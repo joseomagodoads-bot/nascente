@@ -1,7 +1,7 @@
 import { ORE_IDS, ORES as ROCKS, type OreId } from "@/game/ores";
 
 /** Tudo que pode ocupar uma célula do mundo, e com que textura aparece. */
-export const TEX = {
+const BASE_TEX = {
   grass: 0, grassSide: 1, dirt: 2, stone: 3, sand: 4, sandstone: 5, snow: 6, snowSide: 7, ice: 8, mud: 9,
   gloom: 10, gloomRock: 11, lime: 12, marble: 13, marbleBrick: 14, ash: 15, basalt: 16, lava: 17, path: 18,
   bark: 19, barkPale: 20, logTop: 21, leaf: 22, needle: 23, cactus: 24, crystal: 25, brick: 26, cobble: 27,
@@ -16,6 +16,13 @@ export const TEX = {
   oreCoal: 99, orePlate: 100, oreNeedle: 101, coke: 102,
   mulch: 103, blueSlate: 104, prism: 105, ochre: 106, bluePeat: 107, salt: 108, amber: 109,
 } as const;
+// As camadas das ruínas ficam sempre depois das texturas do mundo vivo.
+export const BASE_TEX_COUNT = Object.keys(BASE_TEX).length;
+export const TEX = {
+  ...BASE_TEX,
+  charBrick: BASE_TEX_COUNT, boneStone: BASE_TEX_COUNT + 1, blight: BASE_TEX_COUNT + 2,
+  rift: BASE_TEX_COUNT + 3, cinderLog: BASE_TEX_COUNT + 4, cinderEnd: BASE_TEX_COUNT + 5,
+} as const;
 export const TEX_COUNT = Object.keys(TEX).length;
 /** As mesmas máscaras servem ao terreno, à mochila e ao bloco que cai no chão. */
 export const ORE_LAYERS = [TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.oreCoal, TEX.orePlate, TEX.oreNeedle] as const;
@@ -23,7 +30,7 @@ export const TINT_LAYERS = [TEX.grassSide, TEX.holySide, TEX.cap, ...ORE_LAYERS]
 /** Folhagem recortada, na ordem em que `makeSprites` a desenha. */
 export const SPRITE = { leaf: 0, needle: 1, grass: 2, tall: 3, fern: 4, poppy: 5, daisy: 6, reed: 7, dry: 8, wheat: 9, thorn: 10, bell: 11 } as const;
 
-export const M = {
+const BASE_M = {
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, SAND: 4, SANDSTONE: 5, SNOW: 6, ICE: 7, MUD: 8, GLOOM: 9, GLOOMROCK: 10,
   HOLY: 11, LIME: 12, ASH: 13, BASALT: 14, LAVA: 15, PATH: 16, SOIL: 17,
   LOG: 18, DARKLOG: 19, DEADLOG: 20, BIRCH: 21, LEAF: 22, NEEDLE: 23, SNOWNEEDLE: 24, DARKLEAF: 25, GOLDLEAF: 26,
@@ -49,6 +56,13 @@ export const M = {
   TIN: 155, ZINC: 156, TITANIUM: 157, TUNGSTEN: 158,
   TINBLOCK: 159, ZINCBLOCK: 160, TITANIUMBLOCK: 161, TUNGSTENBLOCK: 162, COKEBLOCK: 163, NICKEL: 164, NICKELBLOCK: 165,
   MULCH: 166, BLUE_SLATE: 167, PRISM: 168, OCHRE: 169, BLUE_PEAT: 170, SALT: 171, AMBER: 172,
+} as const;
+// Só existem na cópia gerada. Não consomem índices em PLACED nem nos saves.
+const RUIN_START = Object.keys(BASE_M).length;
+export const M = {
+  ...BASE_M,
+  CHARBRICK: RUIN_START, BONESTONE: RUIN_START + 1, BLIGHT: RUIN_START + 2,
+  RIFT: RUIN_START + 3, CINDERLOG: RUIN_START + 4,
 } as const;
 
 export type Kind = "ground" | "tree" | "leaf" | "build";
@@ -222,6 +236,14 @@ def(M.SALT, T.salt, "ground", 0);
 def(M.AMBER, T.amber, "ground", 0);
 
 def(M.COKEBLOCK, T.coke, "build", 2);
+
+// A guarda das ruínas impede a extração. O brilho da fenda é da própria
+// superfície e não cria uma fonte de luz no mapa.
+def(M.CHARBRICK, T.charBrick, "build", 2);
+def(M.BONESTONE, T.boneStone, "build", 15);
+def(M.BLIGHT, [T.blight, T.blight, T.peat], "ground", 0);
+def(M.RIFT, T.rift, "build", 14);
+def(M.CINDERLOG, [T.cinderEnd, T.cinderLog, T.cinderEnd], "build", 1);
 
 const ORIGINAL_METALS = [
   ["prata", M.SILVERBLOCK], ["mitril", M.MITHRILBLOCK], ["gelaria", M.FROSTBLOCK], ["umbrita", M.UMBRITEBLOCK],
@@ -406,10 +428,10 @@ sounds("madeira", M.LOG, M.DARKLOG, M.DEADLOG, M.BIRCH, M.PLANK, M.TIMBER, M.BEA
 sounds("folha", M.LEAF, M.NEEDLE, M.SNOWNEEDLE, M.DARKLEAF, M.GOLDLEAF, M.SWAMPLEAF, M.HEDGE, M.HAY, M.CLOTHRED, M.CLOTHBLUE, M.GLOW, M.GLOOMCAP);
 sounds("vidro", M.GLASS, M.ICE, M.CRYSTAL, M.GLOWSTONE, M.AMETHYST);
 sounds("metal", M.GOLD, M.COPPERBLOCK, M.IRONBLOCK);
-sounds("terra", M.LOAM, M.PEAT, M.REDDIRT, M.PODZOL);
+sounds("terra", M.LOAM, M.PEAT, M.REDDIRT, M.PODZOL, M.BLIGHT);
 sounds("areia", M.REDSAND, M.WHITESAND, M.BLACKSAND);
 sounds("madeira", M.HOLYLOG, M.ABYSSLOG, M.PINELOG, M.MANGROVE, M.PALEPLANK, M.DARKPLANK, M.HOLYPLANK, M.ABYSSPLANK, M.PINEPLANK, M.MANGROVEPLANK, M.PINEBEAM, M.HOLYBEAM, M.ABYSSBEAM);
-sounds("madeira", M.OAKPANEL, M.DARKPANEL, M.HOLYLAMP);
+sounds("madeira", M.OAKPANEL, M.DARKPANEL, M.HOLYLAMP, M.CINDERLOG);
 sounds("vidro", M.STAINED, M.ROSE, M.WINDOW, M.DWINDOW);
 sounds("folha", M.SEED);
 sounds("vidro", M.HAIL);
