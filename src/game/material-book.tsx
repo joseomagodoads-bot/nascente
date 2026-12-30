@@ -96,10 +96,10 @@ function searchName(entry: RecordEntry) {
   return normalizeTerm([entry.name, itemDef(id).name, itemDef(refinedId(id)).name, "fundir"].join(" "));
 }
 
-export function MaterialBook() {
-  const [category, choose] = useState<Group>("Minérios");
+export function MaterialBook({ initialItem = "ferro" }: { initialItem?: ItemId }) {
+  const [choice, pick] = useState(() => entries.find(e => e.id === initialItem) ?? entries[0]);
+  const [category, choose] = useState<Group>(choice.category);
   const [search, filter] = useState("");
-  const [choice, pick] = useState(entries.find((e) => e.id === "ferro")!);
   const [ready, paint] = useState(false);
   useEffect(() => {
     const tick = requestAnimationFrame(() => {
@@ -112,6 +112,9 @@ export function MaterialBook() {
     });
     return () => cancelAnimationFrame(tick);
   }, []);
+  useEffect(() => {
+    if (ready) document.querySelector(".nv-bag .nv-cubes [aria-pressed=true]")?.scrollIntoView({ block: "nearest" });
+  }, [ready]);
   const term = normalizeTerm(search);
   const list = entries.filter((e) =>
     term ? searchName(e).includes(term) : e.category === category,

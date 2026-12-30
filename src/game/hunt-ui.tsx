@@ -37,7 +37,8 @@ const journal = Object.entries(HUNT_TABLE).map(([kind, { primary, extra }]) => {
 });
 
 /** O índice usa as chances que o combate sorteia, inclusive nas caçadas. */
-export function FieldGuide({engine, showUses, showWeapons}: {
+export function FieldGuide({engine, initialItem, showUses, showWeapons}: {
+  initialItem?: ItemId;
   engine: NascenteEngine;
   showUses: (id: ItemId) => void;
   showWeapons: () => void;
@@ -53,7 +54,7 @@ export function FieldGuide({engine, showUses, showWeapons}: {
       {names.map(name => <button key={name} type="button" aria-pressed={tab === name}
         onClick={() => {setTab(name); filter(""); select("");}}>{name}</button>)}
     </div>
-    {tab === "Materiais" ? <MaterialBook /> :
+    {tab === "Materiais" ? <MaterialBook initialItem={initialItem} /> :
       <div className="hunt-index">
         <label className="nv-find"><Search size={17} aria-hidden />
           <input type="search" placeholder="Nome, região, material ou relíquia" aria-label="Buscar no guia de caça"

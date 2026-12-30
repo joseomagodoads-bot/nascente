@@ -1,13 +1,16 @@
 import { DEV_NAME, isDeveloper } from "./developer";
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { Anvil as AnvilIcon, Backpack, BookOpen, Check, Flame, Hammer, House, LockKeyhole, Minus, Plus, Search, Shield, X } from "lucide-react";
-import { classById, type Weapon as ClassWeapon } from "@/game/classes";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type DragEvent, type ReactNode } from "react";
+import { Anvil as AnvilIcon, Backpack, BookOpen, Check, Flame, Hammer, House, LockKeyhole, Minus, Plus, Search, Shield, X, ArrowDownAZ, Box, ChevronDown, Trash2, PackageOpen } from "lucide-react";
+import { ArmorIcon, ToolIcon, WeaponIcon } from "./bag-gear-icons";
+import { SupplyIcon } from "./bag-supplies";
+import { Compass, DawnSeal, Ridge } from "./bag-ornaments";
+import { classById } from "@/game/classes";
 import "./bag.css";
 import { normalizeTerm } from "@/game/material-book";
 import { birthWeapon } from "@/game/class-gifts";
 import { FieldGuide, RarityLabel, RelicSocket, RelicTargets } from "@/game/hunt-ui";
 import { HuntIcon } from "@/game/hunt-icon";
-import { boundTo, rarity } from "@/game/hunting-forge";
+import { boundTo, rarity, RARITIES } from "@/game/hunting-forge";
 import { FUEL_IDS, KILN_FUELS, KILN_CAPACITY, kilnHeat, kilnRecipe, kilnQueueSize, kilnSeconds, withFuel, type KilnFuel } from "@/game/homestead";
 import { OreIcon } from "@/game/ore-icon";
 import { CraftGrid } from "@/game/craft-grid";
@@ -54,7 +57,6 @@ import {
   weaponStats,
   type CharmId,
   type Cost,
-  type Family,
   type ItemDef,
   type ItemId,
   type Recipe,
@@ -88,6 +90,16 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
   engine: NascenteEngine; start?: BagTab; onClose: () => void; building?: boolean; activeBlock?: number;
 }) {
   const [tab, setTab] = useState<BagTab>(start);
+  const dialog = useRef<HTMLDivElement>(null);
+  const [atlasItem, setAtlasItem] = useState<ItemId | null>(null);
+  const seeInAtlas = (id: ItemId) => {
+    setAtlasItem(id);
+    setNote(null);
+    setTab("atlas");
+  };
+  useEffect(() => {
+    dialog.current?.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')?.focus({ preventScroll: true });
+  }, [tab]);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [forging, setForging] = useState<Recipe | null>(null);
   const [target, setTarget] = useState<RecipeTarget | null>(null);
@@ -110,6 +122,7 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
   return (
     <div className="nv-bag-scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
+        ref={dialog}
         role="dialog"
         inert={!!forging}
         aria-label="Mochila"
@@ -117,6 +130,7 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
         className="nv-bag" data-page={tab}
       >
         <div className="bag-pages">
+          <DawnSeal />
           <div role="tablist" aria-label="Inventário e oficinas">
             {PAGES.map(([t, label, Icon]) => (
               <button
@@ -126,6 +140,7 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
                 aria-selected={tab === t}
                 onClick={() => {
                   setTarget(null);
+                  if (t !== "atlas") setAtlasItem(null);
                   setTab(t);
                   setNote(null);
                 }}
@@ -135,16 +150,28 @@ export function BagPanel({ engine, start = "mochila", onClose, building = false,
             ))}
           </div>
           <button type="button" aria-label="Fechar" onClick={onClose} className="bag-close">
-            <X className="size-5" />
+            <kbd>Esc</kbd><X className="size-5" />
           </button>
         </div>
         <p role="status" className={`px-4 text-sm ${note ? "pt-2" : ""} ${note?.ok === false ? "text-[#ffa298]" : "text-[#e9b367]"}`}>
           {note?.text}
         </p>
         <div className="flex min-h-0 flex-1 flex-col">
-          {tab === "mochila" && <Pack engine={engine} tell={tell} browse={browse} onClose={onClose} building={building} activeBlock={activeBlock} />}
+          {(tab === "mochila" || (tab === "atlas" && atlasItem)) &&
+            <div className="bag-pack" hidden={tab !== "mochila"}>
+              <Pack engine={engine} tell={tell} browse={browse} onClose={onClose} building={building}
+                activeBlock={activeBlock} seeInAtlas={seeInAtlas} />
+            </div>}
           {tab === "fabricar" && <Craft engine={engine} tell={tell} target={target} onForge={setForging} onClose={onClose} />}
-          {tab === "atlas" && <div className="min-h-0 flex-1 overflow-y-auto p-4"><FieldGuide engine={engine} showUses={id => browse(itemDef(id).group === "minerio" ? "fundir" : "caca", "", id)} showWeapons={() => browse("armas", "épica")} /></div>}
+          {tab === "atlas" && <div className="bag-atlas">
+            {atlasItem && <button type="button" className="bag-return" onClick={() => {
+              setTab("mochila");
+              setAtlasItem(null);
+            }}><Backpack size={16} aria-hidden />Voltar à mochila</button>}
+            <FieldGuide engine={engine} initialItem={atlasItem ?? undefined}
+              showUses={id => browse(itemDef(id).group === "minerio" ? "fundir" : "caca", "", id)}
+              showWeapons={() => browse("armas", "épica")} />
+          </div>}
           {tab === "terreno" && <Land engine={engine} tell={tell} />}
         </div>
       </div>
@@ -176,7 +203,7 @@ type Pick = { kind: "item"; id: ItemId } | { kind: "weapon"; id: number } | { ki
 // O nome completo continua na busca, nos detalhes e no rótulo acessível.
 // Na grade estreita, deixe o nome do metal visível mesmo em duas linhas.
 function gridItemName(name: string) {
-  return name.replace(/^Minério bruto de /, "Bruto · ").replace(/^Bloco bruto de /, "Bruto · ");
+  return name.replace(/^Minério bruto de /, "Minério · ").replace(/^Bloco bruto de /, "Bloco bruto · ");
 }
 type Entry = {
   pick: Pick;
@@ -186,6 +213,7 @@ type Entry = {
   count?: number;
   mark?: ReactNode;
   tags?: string;
+  tier?: ReturnType<typeof rarity>;
   active?: boolean;
   locked?: boolean;
   life?: number;
@@ -194,7 +222,8 @@ const HARVEST = new Set(["b:sementes", "b:terra_arada", "trigo", "b:feno", "b:gr
 const samePick = (a: Pick | null, b: Pick) => a?.kind === b.kind && a.id === b.id;
 const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name, "pt-BR", { numeric: true });
 
-function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
+function Pack({ engine, tell, browse, onClose, building, activeBlock, seeInAtlas }: {
+  seeInAtlas: (id: ItemId) => void;
   building: boolean; activeBlock?: number;
   engine: NascenteEngine; tell: Tell; browse: Browse; onClose: () => void;
 }) {
@@ -204,6 +233,10 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
   const [group, setGroup] = useState<Group>(building ? "bloco" : "tudo");
   const [source, setSource] = useState<number | null>(null);
   const [detail, setDetail] = useState(false);
+  const detailButton = useRef<HTMLButtonElement>(null);
+  const detailClose = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [dense, setDense] = useState(false);
   const dragged = useRef<{ pick: Pick; from?: number } | null>(null);
   const slots = engine.quickSlots();
   const [slot, setSlot] = useState<Slot | null>(null);
@@ -223,7 +256,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
   const basic: Entry = {
     pick: { kind: "weapon", id: -1 }, group: "arma", name: birthWeapon(works.held()),
     icon: <WeaponIcon family={works.family()} kind={works.held()} color={hex(cls.hue)} />,
-    active: !arm, mark: "Base",
+    active: !arm,
   };
   const forged: Entry[] = [...gear.weapons]
     .sort((a, b) => weaponStats(b).dmg - weaponStats(a).dmg)
@@ -232,7 +265,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
       icon: <WeaponIcon family={w.family} kind={w.specialty ?? (works.canEquipWeapon(w) ? works.held() : undefined)} color={hex(weaponStats(w).color)} />,
       active: arm?.id === w.id, locked: !works.canEquipWeapon(w), life: 1 - (w.wear ?? 0) / weaponLife(w),
       tags: [rarity(w).name, metalName(w.metal), w.relic && itemDef(`reliquia:${w.relic}`).name].join(" "),
-      mark: <span style={{ color: rarity(w).color }}>{rarity(w).name}</span>,
+      tier: rarity(w),
     }));
   const buckets = countOf(save, "balde");
   const items: Entry[] = ITEMS.filter((i) => countOf(save, i.id) > 0 ||
@@ -242,6 +275,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
       pick: { kind: "item", id: i.id }, group: i.group, name: i.name,
       icon: <ItemIcon item={i} />, count: countOf(save, i.id),
       mark: countOf(save, i.id) === 0 ? "Coletar" : undefined,
+      tags: i.id.startsWith("reliquia:") ? "relíquia" : i.id.startsWith("liga:") ? "componente" : undefined,
       active: a ? kit.worn[a.slot] === i.id : i.id === "amuleto" && kit.amulet,
       locked: a?.slot === "escudo" && !shield,
       life: a ? 1 - (kit.pieces[a.id]?.wear ?? 0) / a.life : undefined,
@@ -262,7 +296,12 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
   const owned = [basic, ...forged, ...items];
   // Apenas um clique fixa a seleção. O ponteiro não muda a ação de um botão no painel lateral.
   const chosen = pick && [...owned, ...tools].find((entry) => samePick(pick, entry.pick));
-  const shown = chosen || equipped;
+  // Um atalho ainda identifica o material depois que a última unidade foi usada.
+  const pinned = source !== null ? BLOCKS[slots[source]] : null;
+  const depleted: Entry | null = !chosen && pinned ? {
+    pick: { kind: "item", id: `b:${pinned.id}` }, name: pinned.name, group: "bloco",
+    count: 0, icon: <ItemIcon item={itemDef(`b:${pinned.id}`)} />,
+  } : null;
   const material = chosen?.pick.kind === "item" && chosen.group === "bloco"
     ? blockIndex(chosen.pick.id.slice(2) as BlockId) : null;
   const pending = source === null ? material : slots[source];
@@ -273,10 +312,12 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
     if (entry.pick.kind !== "item" || entry.locked) return false;
     return (part === "escudo" && entry.pick.id === "amuleto") || armorFor(entry.pick.id)?.slot === part;
   }
+  const tier = RARITIES.find(t => normalizeTerm(t.name) === word);
   const entries = (word ? [...owned, ...tools.filter((t) => t.life != null)] : owned).filter((entry) => {
     const { pick: p } = entry;
     if (slot && !fitsSlot(entry, slot)) return false;
     const tags = entry.group === "defesa" ? "defesa armadura" : p.kind === "tool" ? "ferramenta" : entry.group;
+    if (tier && entry.tier !== tier) return false;
     if (word && !normalizeTerm(entry.name + " " + tags + " " + (entry.tags ?? "")).includes(word)) return false;
     if (group === "campo") return p.kind === "item" && HARVEST.has(p.id);
     return group === "tudo" || entry.group === group;
@@ -287,6 +328,26 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
     if (a.group !== b.group) return Number(b.group === "bloco") - Number(a.group === "bloco") || a.group.localeCompare(b.group);
     return byName(a, b);
   });
+
+  // Mostrar uma prévia nunca deve armar a troca de atalhos.
+  const inHand = activeBlock === undefined ? undefined : BLOCKS[activeBlock];
+  const preview = group === "tudo" && !word ? equipped :
+    entries.find(e => inHand && e.pick.id === `b:${inHand.id}`) ?? entries[0];
+  const shown = chosen ?? depleted ?? preview;
+  const showDetail = detail && !!(chosen || depleted);
+  const placement = new Map(slots.flatMap((id, index) =>
+    BLOCKS[id] ? [[`b:${BLOCKS[id].id}`, index + 1] as const] : []));
+  const shortcut = (p: Pick) => p.kind === "item" && p.id.startsWith("b:")
+    ? placement.get(p.id as `b:${BlockId}`) : undefined;
+
+  useEffect(() => {
+    if (showDetail) detailClose.current?.focus({ preventScroll: true });
+  }, [showDetail]);
+
+  function dismissDetail() {
+    setDetail(false);
+    detailButton.current?.focus({ preventScroll: true });
+  }
 
   function choose(p: Pick | null, from: number | null = null) {
     setPick(p);
@@ -412,6 +473,22 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
     onDrop: (e: DragEvent<HTMLButtonElement>) => drop(e, target),
   });
 
+  function onKey(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (e.key === "Escape" && (showDetail || (e.target === searchInput.current && query))) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (showDetail) dismissDetail();
+      else filter(group, slot);
+      return;
+    }
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || showDetail) return;
+    if (pending !== null && /^[1-9]$/.test(e.key)) {
+      e.preventDefault();
+      pressSlot(Number(e.key) - 1);
+    }
+  }
+
   const targetPart = chosen?.pick.kind === "item"
     ? chosen.pick.id === "amuleto" ? "escudo" : armorFor(chosen.pick.id)?.slot
     : undefined;
@@ -423,21 +500,28 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
   const showTransfer = pending !== null && !!selected;
   const qtySelected = pending === null ? 0 : save.bag[pending] ?? 0;
   const collect = !qtySelected && isLiquid && buckets > 0;
-  const hint = source !== null ? "Toque em outra posição para mover" :
-    showTransfer ? "Toque na posição desejada" :
+  const hint = source !== null ? "Escolha outra posição para trocar" :
+    showTransfer ? "Escolha uma posição na barra" :
     chosen?.locked ? "Incompatível com sua classe" :
     chosen?.life === 0 ? "Precisa de reparo" :
     chosen?.active ? "Em uso" : targetPart ? (targetPart === "escudo" ? offhand : SLOT_NAMES[targetPart]) :
-    chosen ? "Na mochila" : "Toque em um bloco e depois em uma posição da barra";
-  const info = () => setDetail(true);
-  const detailCaption = shown.active ? "Em uso" : shown.locked ? "Classe incompatível" : "Detalhes";
-  const allowDetails = chosen && source === null;
+    chosen ? "Na mochila" : "Selecione um bloco e escolha um atalho";
+  const detailCaption = shown?.active ? "Em uso" : shown?.locked ? "Classe incompatível" :
+    depleted ? "Sem estoque" : shown && shortcut(shown.pick) ? "Na barra · " + shortcut(shown.pick) :
+    shown ? GROUPS.find(([id]) => id === shown.group)?.[1] : "Detalhes";
+  const allowDetails = chosen || depleted;
+  const clear = () => filter("tudo");
   return (
-    <div className="bag-view" data-info={detail && !!chosen} onDragEnd={() => { dragged.current = null; }}>
+    <div className="bag-view" data-info={showDetail} onKeyDown={onKey} onDragEnd={() => { dragged.current = null; }}>
       <section className="bag-outfit" aria-label="Arma e armadura">
+        <div className="bag-hero">
+          <Ridge />
+          <span className="bag-level">Nível {save.level}</span>
+          <h3>{isDeveloper(save.soul) ? DEV_NAME : cls.name}</h3>
+        </div>
         <div className="bag-heading">
-          <div><h3>Arma e armadura</h3><span className="bag-class">{isDeveloper(save.soul) ? DEV_NAME : cls.name}</span></div>
-          <span className="bag-defense"><Shield size={15} aria-hidden />{guardPercent(gear)}% <span>defesa</span></span>
+          <h4>Equipamento</h4>
+          <span className="bag-defense"><Shield size={14} aria-hidden />{guardPercent(gear)}% <span>defesa</span></span>
         </div>
         <div className="bag-rack">
           <button type="button" aria-label={"Arma · " + equipped.name + " em uso"} title={equipped.name}
@@ -462,7 +546,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
                 onClick={() => inspectSlot(part, worn?.pick)}>
                 {worn?.icon ?? (amulet ? <ItemIcon item={itemDef("amuleto")} /> : <ArmorIcon slot={part} color="#bcb29a" />)}
                 <span>{label}</span>
-                <small>{ready ? "Equipar" : worn ? "Em uso" : "Vazio"}</small>
+                {(ready || worn) && <small>{ready ? "Equipar" : "Em uso"}</small>}
                 {worn?.life != null && <Life part={worn.life} />}
               </button>
             );
@@ -473,7 +557,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
           <div className="bag-heading">
             <h4>Ferramentas</h4>
             <button type="button" className="bag-auto" aria-pressed={gear.selectedTool === "auto"} onClick={() => selectTool("auto")}>
-              {gear.selectedTool === "auto" && <Check size={14} aria-hidden />}Auto
+              <span className="bag-switch" aria-hidden />Auto
             </button>
           </div>
           <div className="bag-tool-list">
@@ -495,23 +579,36 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
         <div className="bag-filters">
           <label className="nv-find min-w-0 flex-1">
             <Search size={17} aria-hidden />
-            <input value={query} type="search" aria-label="Buscar na mochila" placeholder="Buscar itens"
-              onChange={(e) => filter("tudo", null, null, e.target.value)} />
+            <input ref={searchInput} value={query} type="search" aria-label="Buscar na mochila" placeholder="Buscar itens"
+              onChange={(e) => filter(group, slot, null, e.target.value)} />
           </label>
-          <select value={group} aria-label="Filtrar itens" className="bag-category" onChange={e => filter(e.target.value as Group)}>
-            {GROUPS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
-          <select value={sort} aria-label="Ordenar itens" onChange={(e) => setSort(e.target.value)}>
-            <option value="type">Por tipo</option><option value="count">Quantidade</option><option value="name">A a Z</option>
-          </select>
+          <label className="bag-order">
+            <ArrowDownAZ size={17} aria-hidden />
+            <select value={sort} aria-label="Ordenar itens" onChange={(e) => {
+              setSort(e.target.value);
+              if (list.current) list.current.scrollTop = 0;
+            }}>
+              <option value="type">Por tipo</option><option value="count">Quantidade</option><option value="name">A a Z</option>
+            </select>
+            <ChevronDown size={14} aria-hidden />
+          </label>
+          <button type="button" className="bag-density" aria-label="Grade compacta" title="Grade compacta"
+            aria-pressed={dense} onClick={() => setDense(!dense)}>
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
+              {Array.from({ length: 9 }, (_, n) => <rect key={n} x={2 + n % 3 * 7.5} y={2 + Math.floor(n / 3) * 7.5} width="5" height="5" />)}
+            </svg>
+          </button>
         </div>
         <div className="bag-groups" role="group" aria-label="Filtrar itens">
           {GROUPS.map(([id, label]) => (
-            <button type="button" key={id} aria-pressed={group === id && !slot} onClick={() => filter(id)}>{label}</button>
+            <button type="button" key={id} aria-pressed={group === id && !slot} onClick={(e) => {
+              filter(id, null, null, query);
+              e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }}>{id === "bloco" && <Box size={15} aria-hidden />}{label}</button>
           ))}
         </div>
         <div className="bag-summary">
-          {slot ? <button type="button" onClick={() => filter("tudo")}>{slotName} <X size={14} aria-label="Limpar filtro" /></button>
+          {slot || word ? <button type="button" onClick={clear}>{slot ? slotName : "Limpar filtros"} <X size={14} aria-label="Limpar filtro" /></button>
             : <span>{entries.length === 1 ? "1 item" : entries.length + " itens"}</span>}
           {(group === "arma" || group === "defesa" || group === "bloco" || group === "caca") && entries.length ?
             <button type="button" onClick={recipes}><AnvilIcon size={15} aria-hidden />Ver receitas</button> :
@@ -521,34 +618,47 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
           {group === "campo" && <p className="mb-2 text-xs text-muted">
             {save.crops?.length ?? 0} canteiros plantados · {save.burns?.reduce((n, oven) => n + kilnQueueSize(oven), 0) ?? 0} lotes na fornalha
           </p>}
-          <div className="bag-grid">
+          <div className="bag-grid" data-dense={dense}>
             {entries.map((entry) => {
               const p = entry.pick;
+              const position = shortcut(p);
               const label = entry.name + (entry.count != null ? ", " + entry.count : "") +
+                (entry.tier ? ", " + entry.tier.name : "") +
+                (position ? ", atalho " + position : "") +
                 (entry.locked ? ", incompatível com a classe" : entry.active ? ", em uso" : "");
               return (
                 <button key={p.kind + p.id} type="button" aria-label={label} title={label}
-                  aria-pressed={samePick(pick, p)} data-active={entry.active}
+                  aria-pressed={samePick(pick, p)} data-active={entry.active} data-preview={!pick && entry === shown}
+                  data-collect={entry.mark === "Coletar"}
                   draggable={entry.group === "bloco" || entry.group === "arma" || entry.group === "defesa"}
                   onDragStart={(e) => startDrag(e, p)} onClick={() => choose(p)}
                   onDoubleClick={() => quickAction(p)}>
-                  {entry.mark !== "Coletar" && <span className="bag-mark">{entry.mark ?? (entry.group !== "defesa" && entry.count)}</span>}
+                  {position && <kbd className="bag-key">{position}</kbd>}
+                  {entry.mark !== "Coletar" && (entry.mark || (entry.count != null && entry.group !== "defesa")) &&
+                    <span className="bag-mark">{entry.mark ?? entry.count}</span>}
+                  {entry.tier && <span className="bag-mark bag-rarity" style={{ color: entry.tier.color }}>
+                    {dense ? entry.tier.name[0] : entry.tier.name}
+                  </span>}
                   {entry.active && <Check className="bag-state" size={15} aria-hidden />}
                   {entry.locked && <LockKeyhole className="bag-state" size={14} aria-hidden />}
                   <span className="bag-item-icon">{entry.icon}</span>
-                  <span className="bag-item-name">{gridItemName(entry.name)}{entry.mark === "Coletar" && <span className="block text-accent">Coletar</span>}</span>
+                  <span className="bag-item-name">{gridItemName(entry.name)}</span>
+                  {entry.mark === "Coletar" && <span className="bag-collect">Coletar</span>}
                   {entry.life != null && <Life part={entry.life} />}
                 </button>
               );
             })}
           </div>
           {!entries.length && <div className="bag-empty">
-            <p>{slot ? "Você ainda não tem essa peça." : "Nenhum item encontrado."}</p>
-            {slot && <p>{slot === "escudo" ?
+            <PackageOpen size={30} strokeWidth={1.3} aria-hidden />
+            <p>{word ? "Nenhum resultado para “" + query.trim() + "”." : slot ? "Você ainda não tem essa peça." : "Nenhum item nesta categoria."}</p>
+            {!word && slot && <p>{slot === "escudo" ?
               shield ? "Faça um escudo na bigorna ou um amuleto na mesa de encantar." : "Sua classe usa amuleto. Faça um na mesa de encantar." :
               "Use madeira e barras de cobre, ferro ou mitril na bigorna."}</p>}
-            {group === "caca" && <p>Veja no Atlas o que cada criatura deixa. Recolha os materiais e prepare os componentes na bancada.</p>}
-            {group === "defesa" || group === "bloco" || group === "caca" ?
+            {!word && group === "caca" && <p>Veja no Atlas o que cada criatura deixa. Prepare os componentes na bancada.</p>}
+            {word && (group !== "tudo" || slot) ?
+              <button className={act} type="button" onClick={() => filter("tudo", null, null, query)}>Buscar em tudo</button> :
+              !word && (group === "defesa" || group === "bloco" || group === "arma" || group === "caca") ?
               <button className={go} type="button" onClick={recipes}>Ver como fabricar</button> :
               <button className={act} type="button" onClick={() => filter("tudo")}>Mostrar tudo</button>}
           </div>}
@@ -567,14 +677,22 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
         </div>
       </section>
 
-      <section className="bag-detail" aria-label="Detalhes do item" key={shown.pick.kind + shown.pick.id}>
+      {showDetail && <button type="button" className="bag-shade" tabIndex={-1} aria-label="Voltar aos itens" onClick={dismissDetail} />}
+      <section className="bag-detail" aria-label="Detalhes do item" key={shown ? shown.pick.kind + shown.pick.id : "empty"}>
         <div className="bag-heading">
           <span className="bag-caption">{detailCaption}</span>
-          {chosen && <button type="button" aria-label="Fechar detalhes" className="bag-close" onClick={() => detail ? setDetail(false) : choose(null)}><X size={18} /></button>}
+          {allowDetails && <button type="button" ref={detailClose} aria-label="Fechar detalhes" className="bag-close"
+            onClick={() => showDetail ? dismissDetail() : choose(null)}><X size={18} /></button>}
         </div>
-        <div className="bag-emblem" aria-hidden>{shown.icon}</div>
-        <Detail engine={engine} pick={shown.pick} tell={tell} browse={browse} build={build} selectTool={selectTool} />
-        {shown.group === "arma" && <p className="bag-footnote">Armas forjadas · {gear.weapons.length} / {WEAPON_CAP}</p>}
+        <div className="bag-emblem" aria-hidden>
+          <Compass />
+          <div className="bag-art">{shown?.icon ?? <PackageOpen />}</div>
+        </div>
+        {shown ? <>
+          <Detail engine={engine} pick={shown.pick} tell={tell} browse={browse} build={build}
+            selectTool={selectTool} seeInAtlas={seeInAtlas} />
+          {shown.group === "arma" && <p className="bag-footnote">Armas forjadas · {gear.weapons.length} / {WEAPON_CAP}</p>}
+        </> : <p className="bag-footnote">Selecione outra categoria para ver os detalhes de um item.</p>}
       </section>
 
       <section className="bag-dock" aria-label="Barra de construção" data-moving={pending !== null}>
@@ -596,7 +714,7 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
             onClick={() => tell(isBrew(usable) ? engine.act(w => w.drink(usable)) : engine.use(usable))}>
             {usable === "fruta" || usable === "pao" || usable === "torta" ? "Comer" : "Beber"}
           </button>}
-          {allowDetails && <button type="button" className="bag-info" onClick={info}>Detalhes</button>}
+          {allowDetails && <button type="button" ref={detailButton} className="bag-info" onClick={() => setDetail(true)}>Detalhes</button>}
         </div>
         <div className="bag-pins">
           {slots.map((id, i) => {
@@ -608,7 +726,10 @@ function Pack({ engine, tell, browse, onClose, building, activeBlock }: {
               draggable={!!block} onDragStart={e => { if (block) startDrag(e, { kind: "item", id: `b:${block.id}` }, i); }}
               aria-pressed={!!block && (pending ?? activeBlock) === id} data-empty={!qty && !filling} onClick={() => pressSlot(i)}>
               <kbd>{i + 1}</kbd>
-              {block && <><BlockIcon block={id} className="bag-cube" />{!filling && <b>{qty}</b>}</>}
+              {block ? <>
+                <span className="bag-cube"><ItemIcon item={itemDef(`b:${block.id}`)} /></span>
+                {filling ? <Plus size={14} className="bag-fill" aria-hidden /> : <b>{qty}</b>}
+              </> : <Plus size={14} className="bag-vacant" aria-hidden />}
             </button>;
           })}
         </div>
@@ -692,7 +813,8 @@ function ArmorDetail({ engine, a, tell }: { engine: NascenteEngine; a: Armor; te
   </>;
 }
 
-function Detail({ engine, pick, tell, browse, build, selectTool }: {
+function Detail({ engine, pick, tell, browse, build, selectTool, seeInAtlas }: {
+  seeInAtlas: (id: ItemId) => void;
   engine: NascenteEngine; pick: Pick; tell: Tell; browse: Browse; build: (id: ItemId) => void;
   selectTool: (id: ToolKind | "auto") => void;
 }) {
@@ -778,18 +900,26 @@ function Detail({ engine, pick, tell, browse, build, selectTool }: {
       {save.gear.kit.amulet ? "Desequipar" : save.gear.kit.worn.escudo ? "Trocar escudo pelo amuleto" : "Equipar amuleto"}
     </button>
   </>;
+  const inAtlas = def.group === "bloco" || def.group === "minerio";
+  const bucket = def.id === "b:agua" || def.id === "b:lava";
+  const collect = bucket && !n && countOf(save, "balde") > 0;
+  const hasRecipes = RECIPES.some(r => r.cost.some(([id]) => id === def.id)) || FUEL_IDS.some(id => id === def.id);
   return (
     <>
-      <p className="font-display text-lg text-fg">
-        {def.name} <span className="text-sm text-muted">{n}</span>
-      </p>
-      <p className="mt-1 text-sm text-muted">{def.text}</p>
+      <h3 className="bag-name">{def.name}</h3>
+      <p className="bag-stock-count">{collect ? "Balde vazio disponível" :
+        n ? <><strong>{n}</strong> de {itemLimit(def.id)} na pilha</> : "Sem unidades na mochila"}</p>
+      <p className="bag-description">{def.text}</p>
       {def.id.startsWith("reliquia:") && <RelicTargets engine={engine} id={def.id} tell={tell} showWeapons={() => browse("armas", "épica")} />}
-      {def.group === "bloco" && n > 0 && <>
-        <button type="button" className={go + " mt-3"} onClick={() => build(def.id)}>Construir com este bloco</button>
-      </>}
-      {(RECIPES.some(r => r.cost.some(([id]) => id === def.id)) || FUEL_IDS.some(id => id === def.id)) &&
-        <button type="button" className={act + " mt-3"} onClick={() => browse(def.group === "caca" ? "caca" : def.group === "minerio" ? "fundir" : "blocos", "", def.id)}>Receitas com este item</button>}
+      {def.group === "bloco" && (n > 0 || collect) &&
+        <button type="button" className={go + " bag-primary"} onClick={() => build(def.id)}>
+          {bucket ? "Usar balde" : def.id === "b:sementes" ? "Selecionar sementes" : "Construir com este bloco"}
+        </button>}
+      {(inAtlas || hasRecipes) && <div className="bag-links">
+        {hasRecipes && <button type="button" onClick={() => browse(def.group === "caca" ? "caca" : def.group === "minerio" ? "fundir" : "blocos", "", def.id)}>
+          <AnvilIcon size={16} aria-hidden />Receitas com este item</button>}
+        {inAtlas && <button type="button" onClick={() => seeInAtlas(def.id)}><BookOpen size={16} aria-hidden />Ver no Atlas</button>}
+      </div>}
       {def.id === "reparo" && n > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
           {TOOL_KINDS.filter((tool) => save.gear.wear[tool] > 0).map((tool) => (
@@ -810,14 +940,19 @@ function Detail({ engine, pick, tell, browse, build, selectTool }: {
             Usar
           </button>
         )}
-        <button type="button" className={act} disabled={n <= 0}
-          onClick={() => tell(engine.act((w) => w.deposit(def.id)))}>Guardar no alforje</button>
-        {!def.id.startsWith("reliquia:") && [...new Set([1, Math.min(n, 10)])].filter((amount) => amount > 0).map((amount) =>
-          <button key={amount} type="button" className={act} onClick={() => tell(engine.act((w) => w.discard(def.id, amount), "place"))}>
-            Jogar fora {amount}
-          </button>)}
-
+        {n > 0 && <button type="button" className={act + " bag-deposit"}
+          onClick={() => tell(engine.act((w) => w.deposit(def.id)))}><Backpack size={16} aria-hidden />Guardar no alforje</button>}
       </div>
+      {n > 0 && !def.id.startsWith("reliquia:") && <details className="bag-discard">
+        <summary><Trash2 size={15} aria-hidden />Descartar<ChevronDown size={15} aria-hidden /></summary>
+        <div>
+          {[...new Set([1, Math.min(n, 10)])].map((amount) =>
+            <button key={amount} type="button" className={act} onClick={() => tell(engine.act((w) => w.discard(def.id, amount), "place"))}>
+              Jogar fora {amount}
+            </button>)}
+        </div>
+      </details>}
+
     </>
   );
 }
@@ -1018,6 +1153,7 @@ function Craft({ engine, tell, onForge, target, onClose }: {
   };
   const family = ARMS[works.held()].name;
   const q = normalizeTerm(query);
+  const tier = RARITIES.find(t => normalizeTerm(t.name) === q);
   const entries = RECIPES.filter(r => availableTo(r, works.held()) && !(r.make.kind === "tool" && save.gear.tools[r.make.tool] >= r.make.level)).map(r => {
     const recipe = withFuel(r, fuel);
     const max = batchLimit(save, recipe);
@@ -1031,6 +1167,7 @@ function Craft({ engine, tell, onForge, target, onClose }: {
   const list = entries.filter(({ r, cost, canMake }) => {
     if (ingredient) return cost.some(([id]) => id === ingredient);
     const m = r.make;
+    if (tier) return m.kind === "weapon" && rarity(m) === tier;
     if (q) {
       const label = m.kind === "tool" ? TOOL_NAME[m.tool] + " de " + metalName(TOOL_METALS[m.level]!) :
         m.kind === "station" ? STATION_NAME[m.station] :
@@ -1407,7 +1544,6 @@ function Land({ engine, tell }: { engine: NascenteEngine; tell: Tell }) {
 
 /* -------------------------------- ícones -------------------------------- */
 
-const INK = "rgba(20,18,14,.55)";
 
 function Svg({ children }: { children: ReactNode }) {
   return (
@@ -1417,190 +1553,18 @@ function Svg({ children }: { children: ReactNode }) {
   );
 }
 
-function ArmorIcon({ slot, color }: { slot: Slot; color: string }) {
-  const shape = {
-    elmo: "M5 24V14C5 1 27 1 27 14V24L21 28V18H11V28Z",
-    peitoral: "M11 5L4 8L2 16L7 18L9 15V27H23V15L25 18L30 16L28 8L21 5Q16 15 11 5Z",
-    grevas: "M6 6H26L25 28H18L16 16L14 28H7Z",
-    botas: "M6 5H14V27H2V22L6 19ZM19 5H27V19L31 22V27H19Z",
-    escudo: "M16 3L28 8V15Q28 23 16 30Q4 23 4 15V8Z",
-  }[slot];
-  return <Svg>
-    <path d={shape} fill={color} stroke={INK} strokeWidth="1.4" />
-    {slot === "escudo" && <path d="M16 6L25 10V15Q25 21 16 26Z" fill="#111a29" opacity=".4" />}
-    {slot === "elmo" && <path d="M7 15H25M16 6V22" stroke="#e8c983" strokeWidth="2" />}
-    {slot === "peitoral" && <path d="M10 21H22M12 14L16 17L20 14" fill="none" stroke="#e8c983" strokeWidth="2" />}
-    {slot === "grevas" && <path d="M7 10H25" stroke="#694629" strokeWidth="3" />}
-    {slot === "botas" && <path d="M6 11H14M19 11H27" stroke="#694629" strokeWidth="3" />}
-  </Svg>;
-}
-
 function ItemIcon({ item }: { item: ItemDef }) {
   if (item.group === "caca") return <HuntIcon item={item} />;
-  const c = hex(item.color);
-  const a = armorFor(item.id);
-  if (a) return <ArmorIcon slot={a.slot} color={c} />;
-  if (item.id === "amuleto") return <Svg>
-    <path d="M8 2L16 12L24 2" stroke="#c5a76c" strokeWidth="2" fill="none" />
-    <path d="M16 8L26 19L16 30L6 19Z" fill={c} stroke={INK} />
-    <path d="M16 12L22 19L16 26L10 19Z" fill="#219d9d" />
-    <path d="M16 14L18 18L15 20L13 18Z" fill="#fdffde" />
-  </Svg>;
-  if (item.id === "balde" || item.id === "b:lava" || item.id === "b:agua") return <Svg>
-    <path d="M6 14C6 0 26 0 26 14" fill="none" stroke="#ced1d5" strokeWidth="2" />
-    <path d="M4 11L8 28H24L28 11Z" fill={c} stroke={INK} strokeWidth="1.5" />
-    <path d="M7 14H25M10 16L12 25" stroke="#f1f5f7" strokeWidth="2" />
-    {item.id === "b:agua" && <path d="M5 10Q10 7 16 10T27 10V14H5Z" fill="#82e5ff" />}
-    {item.id === "b:lava" && <path d="M5 10L11 8L16 10L22 7L27 10V14H5Z" fill="#ffd054" />}
-  </Svg>;
-  if (item.id === "reparo") return (
-    <Svg>
-      <path d="M4 10h24v16H4z" fill="#8e4d2e" stroke={INK} />
-      <path d="M11 10V6h10v4" fill="none" stroke="#d6a24a" strokeWidth="2" />
-      <path d="M3 9h26v7H3z" fill={c} stroke={INK} />
-      <path d="M8 10v16m16-16v16" stroke="#4c301c" strokeWidth="2" />
-      <path d="M14 14h4v6h-4z" fill="#ffdb9a" stroke={INK} />
-    </Svg>
-  );
-  if (item.group === "bloco")
+  const armor = armorFor(item.id);
+  if (armor) return <ArmorIcon slot={armor.slot} color={hex(item.color)} />;
+  if (item.group === "bloco" && item.id !== "b:agua" && item.id !== "b:lava") {
     return <BlockIcon block={blockIndex(item.id.slice(2) as BlockId)} className="size-8" />;
+  }
   if (item.group === "barra" || item.group === "minerio") return <OreIcon item={item} />;
-  if (item.id === "trigo") return <Svg>
-    <path d="M6 29L24 6M12 23L8 12M15 22L26 18" stroke="#c78636" strokeWidth="2" fill="none" />
-    <path d="M20 12Q20 4 29 3Q28 11 20 12ZM17 16Q10 10 15 5Q21 10 17 16ZM17 19Q21 12 28 14Q25 21 17 19ZM12 23Q6 22 5 14Q12 14 12 23ZM12 24Q20 19 24 25Q18 29 12 24Z" fill={c} stroke={INK} />
-  </Svg>;
-  if (item.id === "torta") return <Svg>
-    <path d="M3 14h26l-4 10Q16 29 7 24Z" fill="#b16935" stroke={INK} />
-    <ellipse cx="16" cy="14" rx="14" ry="7.5" fill={c} stroke={INK} />
-    <ellipse cx="16" cy="14" rx="11" ry="5.5" fill="#b73034" />
-    <path d="M7 11l11 8m-5-10 12 8m-1-6-11 8m5-10L7 16" fill="none" stroke="#ffd285" strokeWidth="1.8" strokeLinecap="round" />
-  </Svg>;
-  if (item.id === "pao")
-    return (
-      <Svg>
-        <path d="M3 19C3 6 28 4 29 18Q29 25 22 25H9Q3 25 3 19" fill={c} />
-        <path d="m11 12 3 5m2-7 3 5m2-5 3 4" stroke="#ffe5b6" strokeWidth="2" strokeLinecap="round" />
-      </Svg>
-    );
-  if (item.id === "pocao" || item.id === "tonico" || item.id === "frasco" || isBrew(item.id))
-    return (
-      <Svg>
-        <path d="M13 4h6v7l6 10c1.5 4-1 7-4 7H11c-3 0-5.5-3-4-7l6-10z" fill="rgba(243,234,215,.22)" stroke="#a89880" />
-        {item.id !== "frasco" && <path d="M10 18h12l3 5c.8 3-1 4-3 4H10c-2 0-3.8-1-3-4z" fill={c} />}
-        <path d="M12 3h8v3h-8z" fill="#8a5a32" />
-      </Svg>
-    );
-  return (
-    <Svg>
-      <path d="M16 10c6-4 12 0 11 8-1 6-5 10-8 10-1 0-2-.6-3-.6s-2 .6-3 .6c-3 0-7-4-8-10-1-8 5-12 11-8z" fill={c} />
-      <path d="M16 10c0-3 1-5 4-7" stroke="#7a5230" strokeWidth="2" fill="none" />
-      <path d="M10 14c1-1 2-2 4-2" stroke="rgba(255,255,255,.6)" strokeWidth="1.5" fill="none" />
-    </Svg>
-  );
+  return <SupplyIcon item={item} />;
 }
 
-function ToolIcon({ kind, color }: { kind: ToolKind; color: string }) {
-  return (
-    <Svg>
-      <path d="M8 27 22 9" stroke="#8a5a32" strokeWidth="3" strokeLinecap="round" />
-      {kind === "picareta" && <path d="M9 7c7-3 15 1 19 12-4-6-8-9-19-12z" fill={color} stroke={INK} />}
-      {kind === "machado" && <path d="M16 6c4-3 9-2 12 3l-6 8-6-5z" fill={color} stroke={INK} />}
-      {kind === "pa" && <path d="m18 10 5-6c4-1 6 1 5 5l-6 5z" fill={color} stroke={INK} />}
-    </Svg>
-  );
-}
-
-/** Desenho da arma por família: o cabo sobe da esquerda para a direita. */
-function WeaponIcon({ color, family, kind }: { color: string; family: Family; kind?: ClassWeapon }) {
-  if (kind === "lute") return <Svg>
-    <path d="M15 16L25 4L29 8L17 19Z" fill="#ad7142" stroke={INK} />
-    <path d="M5 27C-2 19 11 9 18 14Q25 23 13 29Q8 30 5 27Z" fill={color} stroke={INK} />
-    <circle cx="14" cy="18" r="3" fill="#402c19" />
-    <path d="M6 22L10 26M8 24L27 5" stroke="#fff0bf" strokeWidth="1.5" />
-  </Svg>;
-  if (kind === "flask") return <Svg>
-    <path d="M13 6H19V13A9 9 0 1 1 13 13Z" fill="#aec1b5" stroke={INK} />
-    <path d="M9 19Q14 22 23 19A7 7 0 1 1 9 19Z" fill={color} />
-    <path d="M12 4H20V8H12Z" fill="#a86e3f" />
-    <circle cx="13" cy="17" r="2" fill="#fff" />
-  </Svg>;
-  if (kind === "pistol") return <Svg>
-    <path d="M4 11L6 7H29V13H16L11 18H7Z" fill={color} stroke={INK} strokeWidth="1.4" />
-    <path d="M7 13H14L9 27H3Z" fill="#a47045" stroke={INK} strokeWidth="1.4" />
-    <path d="M12 20Q19 21 18 14M24 7V13" fill="none" stroke="#e4bc74" strokeWidth="2" />
-  </Svg>;
-  if (kind === "whip") return <Svg>
-    <path d="M12 17C3 10 20 0 27 10C33 21 9 28 15 14C18 8 26 13 22 18L15 28" stroke={color} fill="none" strokeWidth="2" />
-    <path d="M4 27L12 17" stroke="#a47045" strokeWidth="4" />
-    <path d="M9 16L14 20" stroke="#e4bc74" strokeWidth="2" />
-  </Svg>;
-  const pole = <path d="M5 27 22 10" stroke="#8a5a32" strokeWidth="2.6" strokeLinecap="round" />;
-  const guard = (
-    <>
-      <path d="m7 17 8 8" stroke="#d6a24a" strokeWidth="3" strokeLinecap="round" />
-      <path d="m10 22-5 5" stroke="#8a5a32" strokeWidth="3" strokeLinecap="round" />
-    </>
-  );
-  return (
-    <Svg>
-      {family === "espada" && (
-        <>
-          <path d="M27 4 25 11 13 23l-4-4L21 7z" fill={color} stroke={INK} />
-          <path d="M27 4 11 21" stroke="rgba(255,255,255,.5)" />
-          {guard}
-        </>
-      )}
-      {family === "adaga" && (
-        <>
-          <path d="M23 9 21 16l-8 7-4-4 7-8z" fill={color} stroke={INK} />
-          {guard}
-        </>
-      )}
-      {family === "machado" && (
-        <>
-          {pole}
-          <path d="M13 9c2-5 7-7 12-5-2 3-2 4-2 6 2 0 3 0 6-2 2 5 0 10-5 12z" fill={color} stroke={INK} />
-        </>
-      )}
-      {family === "martelo" && (
-        <>
-          {pole}
-          <path d="m13 9 6-6 10 10-6 6z" fill={color} stroke={INK} />
-        </>
-      )}
-      {family === "lanca" && (
-        <>
-          {pole}
-          <path d="m28 4-2 9-4-1-2-2-1-4z" fill={color} stroke={INK} />
-        </>
-      )}
-      {family === "foice" && (
-        <>
-          {pole}
-          <path d="M23 11C18 4 10 3 3 8c7-1 12 1 17 6z" fill={color} stroke={INK} />
-        </>
-      )}
-      {family === "arco" && (
-        <>
-          <path d="M6 5c13 0 21 8 21 21" fill="none" stroke={color} strokeWidth="3.2" strokeLinecap="round" />
-          <path d="m6 5 21 21" stroke="#e9dfc6" />
-        </>
-      )}
-      {family === "cajado" && (
-        <>
-          {pole}
-          <circle cx="23" cy="9" r="5" fill={color} stroke={INK} />
-        </>
-      )}
-      {family === "oficio" && (
-        <>
-          <path d="M9 8h12l4 6v9l-5 5h-9l-5-6v-9z" fill={color} stroke={INK} />
-          <path d="M11 9v7m5-7v7m5-6v6" stroke={INK} />
-        </>
-      )}
-    </Svg>
-  );
-}
+const INK = "rgba(20,18,14,.55)";
 
 function StationIcon({ station }: { station: keyof typeof STATION_NAME }) {
   if (station === "bancada") return <Svg>
