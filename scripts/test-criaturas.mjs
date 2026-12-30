@@ -198,6 +198,16 @@ try {
       for (const mesh of rig.group.children.filter((it) => it.isSkinnedMesh && it.visible)) {
         const { skinWeight: w, skinIndex: ids, position: p } = mesh.geometry.attributes;
         triangles += mesh.geometry.index.count / 3;
+        if (mesh === solid) {
+          const attributes = mesh.geometry.attributes;
+          const style = attributes.tissue;
+          assert.equal(style.count, p.count, kind);
+          assert.equal(style.itemSize, 4);
+          assert(style.normalized);
+          assert(attributes.normal.array.every(Number.isFinite), kind);
+          assert(attributes.color.array.every(Number.isFinite), kind);
+          assert(style.array.every((v, i) => (i % 4 ? v > 0 : v <= 3)), kind);
+        }
         assert(p.array.every(Number.isFinite), kind);
         let mixed = false;
         for (let i = 0; i < w.count; i++) {

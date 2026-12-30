@@ -39,16 +39,36 @@ function featherFan(src: THREE.BufferGeometry) {
     const s = shoulder === 27 ? 1 : -1;
     const span = THREE.MathUtils.smoothstep(Math.abs(pos.getX(i)), 0.17, 0.56);
     const reach = THREE.MathUtils.smoothstep(1.36 - pos.getY(i), 0.02, 0.8);
+    // Curvature and offset of overlapping primary feathers, measured from
+    // the wrist. The upper coverts stay attached while the outer fan flexes.
     const outer = Math.max(span * 0.7, reach);
+    const separation = Math.abs(pos.getX(i)) - reach * 0.137;
+    const vane = Math.sin(separation * 84 + 1.7 * reach);
+    const curl = span * reach * (0.034 + 0.024 * vane);
+    const fan = Math.sin(span * Math.PI);
     pos.setXYZ(
       i,
-      pos.getX(i) + s * (0.14 * span + 0.07 * reach),
-      pos.getY(i) + 0.061 * span,
-      pos.getZ(i) - 0.142 * reach * reach,
+      pos.getX(i) + s * (0.158 * span + 0.074 * reach + 0.029 * fan * reach),
+      pos.getY(i) + 0.061 * span + 0.048 * fan - curl,
+      pos.getZ(i) - 0.172 * reach * reach + curl + 0.019 * fan,
     );
     ids.setY(i, celestial.length + shoulder - 27);
     weights.setXY(i, 1 - outer, outer);
   }
+  const previous = geo.getAttribute("normal").clone();
+  geo.computeVertexNormals();
+  const normal = geo.getAttribute("normal");
+  for (let i = 0; i < pos.count; i++) {
+    const wing = ids.getX(i) === 27 || ids.getX(i) === 28;
+    const mix = wing ? 0.57 : 0;
+    normal.setXYZ(
+      i,
+      previous.getX(i) * (1 - mix) + normal.getX(i) * mix,
+      previous.getY(i) * (1 - mix) + normal.getY(i) * mix,
+      previous.getZ(i) * (1 - mix) + normal.getZ(i) * mix,
+    );
+  }
+  geo.normalizeNormals();
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   src.addEventListener("dispose", () => {

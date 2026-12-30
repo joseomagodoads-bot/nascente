@@ -1,8 +1,10 @@
+import { finishParts, contactShade, releaseMicrostructure } from "./mob-relief";
+import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
 import { design } from "./mob-design";
 import { bindSkin } from "./mob-skin";
 import type { PoseState } from "./monster-pose";
 import { caoOssario, mariposaLuto, sineiroOco } from "./ruin-monsters";
-import { creatureSurface, patagium, sweep, type Ring } from "./mob-surface";
+import { creatureSurface, patagium, roundedPath, sweep, type Ring } from "./mob-surface";
 import { acquireBoss, hasBossModel, type BossActor } from "./boss-model";
 import { portrait } from "./portrait-rig";
 import { acquireHD, hasHD, prepareHD } from "./hd-model";
@@ -113,6 +115,25 @@ const SHAPES = {
 
 type Shape = keyof typeof SHAPES;
 
+// Inset each distinct corner along its incident faces. Their convex hull adds
+// narrow facets that catch light on chipped stone, gems and forged fittings.
+function bevel(shape: Shape, distance: number) {
+  const src = SHAPES[shape], pos = src.getAttribute("position"), normal = src.getAttribute("normal");
+  const points = new Map<string, THREE.Vector3>();
+  for (let i = 0; i < pos.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(pos, i).multiplyScalar(1 - distance * 2);
+    v.addScaledVector(new THREE.Vector3().fromBufferAttribute(normal, i), distance);
+    points.set(v.toArray().map(x => Math.round(x * 10000)).join(","), v);
+  }
+  return indexed(new ConvexGeometry([...points.values()]));
+}
+const NEAR_SHAPES: Partial<Record<Shape, THREE.BufferGeometry>> = {
+  rock: bevel("rock", 0.047), rock2: bevel("rock2", 0.042), gem: bevel("gem", 0.026),
+  box: bevel("box", 0.041), ball: indexed(new THREE.SphereGeometry(0.5, 18, 12)),
+  hood: indexed(new THREE.SphereGeometry(0.5, 20, 13, 0, Math.PI * 2, 0, Math.PI * 0.64)),
+};
+
+
 /** As mesmas formas com menos lados, para quem está longe. */
 const ROUGH: Partial<Record<Shape, THREE.BufferGeometry>> = {
   ball: indexed(new THREE.SphereGeometry(0.51, 7, 5)),
@@ -134,12 +155,13 @@ const tmpC = new THREE.Color();
 /** Pinta os vértices: mais claro em cima, mais escuro embaixo, com um grão leve. */
 function paint(g: THREE.BufferGeometry, hex: number, flat: boolean) {
   tmpC.set(hex);
+  g.userData.pigment = hex;
   const pos = g.getAttribute("position");
   const norm = g.getAttribute("normal");
   const col = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const grain = Math.sin(pos.getX(i) * 91.7 + pos.getY(i) * 47.3 + pos.getZ(i) * 71.9) * 0.05;
-    const l = flat ? 1 : 0.8 + norm.getY(i) * 0.22 + grain;
+    const l = flat ? 1 : 0.94 + norm.getY(i) * 0.08 + grain * 0.38;
     col[i * 3] = tmpC.r * l;
     col[i * 3 + 1] = tmpC.g * l;
     col[i * 3 + 2] = tmpC.b * l;
@@ -166,9 +188,10 @@ export class Kit {
 
   get close() { return !this.rough && !this.jointsOnly; }
 
-  sweep(joint: string, color: number, path: Ring[], axis: 0|1|2 = 0, sides=9, flutes=0, light=false) {
+  sweep(joint: string, color: number, path: Ring[], axis: 0|1|2 = 0, sides=9, flutes=0, light=false, preserveStations=false) {
     if(this.jointsOnly) return;
-    const g = sweep(path, this.rough ? Math.min(6,sides) : sides, axis, flutes);
+    const round = !preserveStations && this.close && !light && sides>=8 && Math.abs(flutes)<.10 && path.length>=3 && path.some(r=>r[3]>=.053);
+    const g = sweep(round ? roundedPath(path) : path, this.rough ? Math.min(6,sides) : round && sides<14 ? sides+2 : sides, axis, flutes);
     this.at(joint)[light?"glow":"solid"].push(paint(g,color,light));
   }
 
@@ -203,8 +226,21 @@ export class Kit {
   }
 
   private form(shape: Shape | THREE.BufferGeometry, s: V3, p: V3, r: V3) {
-    const g = (typeof shape === "string" ? ((this.rough && ROUGH[shape]) || SHAPES[shape]) : shape).clone();
+    const template = typeof shape === "string"
+      ? (this.rough ? ROUGH[shape] : Math.max(...s) > 0.18 ? NEAR_SHAPES[shape] : undefined) ?? SHAPES[shape]
+      : shape;
+    const g = template.clone();
     tmpM.compose(new THREE.Vector3(...p), tmpQ.setFromEuler(tmpE.set(...r)), new THREE.Vector3(...s));
+    if (typeof shape === "string") g.userData.form = shape;
+    if ((shape === "rock" || shape === "rock2") && Math.max(...s) > 0.1) {
+      const points = g.getAttribute("position");
+      for (let i=0; i<points.count; i++) {
+        const x = points.getX(i), y = points.getY(i), z = points.getZ(i);
+        const f = 1 + 0.082 * Math.sin(4*x + p[0]*22) * Math.cos(5*z - 4*y + p[1]*9 + p[2]*13);
+        points.setXYZ(i,x*f,y*f,z*f);
+      }
+      g.computeVertexNormals();
+    }
     g.applyMatrix4(tmpM);
     return g;
   }
@@ -2146,12 +2182,13 @@ function cutOf(kind: string, look: Look): Cut {
   // criaturas. A anatomia e as asas vêm apenas da malha 42.
   const k = new Kit(false, kind === "celestial", kind);
   sculptSpecies(k, look);
+  finishParts(k, look);
   const { skin, inverses } = bindSkin(k.plan);
   const cut: Cut = {
     inverseBind: inverses,
     farGlow: null,
     plan: k.plan.map((p) => ({ name: p.name, parent: p.parent, pos: p.pos, rot: p.rot, tags: p.tags })),
-    solid: weld(k.plan.flatMap((p, i) => skin(tie(p.solid, i), i, true))),
+    solid: contactShade(weld(k.plan.flatMap((p, i) => skin(tie(p.solid, i), i, true)))),
     rough: null,
     glow: weld(k.plan.flatMap((p, i) => skin(tie(p.glow, i), i))),
     crest: k.crests.map((list) => {
@@ -2179,10 +2216,11 @@ export function bake(kind: string, look: Look): boolean {
   if (cut.rough || kind === "celestial") return false;
   const k = new Kit(true, false, kind);
   sculptSpecies(k, look);
+  finishParts(k, look);
   const { skin } = bindSkin(k.plan);
   for (const g of k.crests.flat()) g.dispose();
   cut.farGlow = weld(k.plan.flatMap((p, i) => skin(tie(p.glow, i), i)));
-  cut.rough = weld(k.plan.flatMap((p, i) => skin(tie(p.solid, i), i, true))) ?? cut.solid;
+  cut.rough = contactShade(weld(k.plan.flatMap((p, i) => skin(tie(p.solid, i), i, true))),true) ?? cut.solid;
   return true;
 }
 
@@ -2198,6 +2236,7 @@ export function clearKit() {
     for (const g of c.crest) g?.dispose();
   }
   cuts.clear();
+  releaseMicrostructure();
 }
 
 const auraGeo = new THREE.RingGeometry(0.15, 1, 28, 3).rotateX(-Math.PI / 2);
@@ -2376,12 +2415,14 @@ export function makeMonster(kind: string, look: Look): MonsterRig {
     load();
   }
   const style = design(kind, look);
+  const detail = { value: 1 };
   return {
     secondary: style ? (rig, s) => style.pose(kind, rig, s) : undefined,
     updatePortrait,
-    pulse: flesh ? creatureSurface(solid,look) : undefined,
+    pulse: flesh ? creatureSurface(solid,look,detail) : undefined,
     veil: (alpha) => (fade.value = alpha), shade,
     near(on) {
+      detail.value = on ? 1 : 0;
       close = on;
       model?.near(on);
       if (light && cut.glow && cut.farGlow) light.geometry = on ? cut.glow : cut.farGlow;

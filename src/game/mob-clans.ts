@@ -2035,6 +2035,17 @@ export function sculptClans(k: Kit, l: Look): void {
   if (!l.boss && (l.a === "gente" || l.a === "bruto") && Object.hasOwn(designs, k.species)) {
     designs[k.species](k, l);
     if (l.arm === "malho") hammer(k, l);
+    if (l.a === "bruto") chiseled(k, l);
+    else if (k.species === "rastejante") {
+      sinews(k, l);
+      blindCrest(k, l);
+    } else {
+      if (l.bones) skeletonDetail(k, l);
+      else if (k.species === "kobold") prospector(k, l);
+      else if (!l.plate && !l.bones && k.species !== "cultista") portraitSkin(k, l);
+      if (k.species === "diabrete" || k.species === "demonio") sinews(k, l);
+      tailoring(k, l);
+    }
   }
 }
 
@@ -2171,6 +2182,14 @@ export function poseClans(kind: string, rig: MonsterRig, s: PoseState): void {
       flutter = Math.sin(t * 3.2 + d * 1.9);
     const arm = tags.get("arm" + id)![0];
     arm.tz += d * (0.038 + 0.021 * flutter) * calm;
+    const lid = tags.get("palpebra" + id)?.[0];
+    if (lid) {
+      const closing = Math.pow(Math.max(0, Math.sin(1.74 * t + 0.012 * d)), 146);
+      lid.my -= 0.016 * closing * calm + 0.003 * wind;
+      lid.tz -= 0.046 * wind * d;
+    }
+    const tufts = tags.get("ruff" + id)?.[0] ?? tags.get("keystone" + id)?.[0];
+    if (tufts) tufts.tz += d * (0.068 * step * calm + 0.126 * wind - 0.164 * snap);
     if (look.a === "bruto") {
       const mantle = tags.get("mantle" + id)![0];
       mantle.tz += d * ((0.039 * breath + 0.102 * step) * calm + 0.273 * wind - 0.121 * snap);
@@ -2201,5 +2220,1323 @@ export function poseClans(kind: string, rig: MonsterRig, s: PoseState): void {
       lock.tx += (0.096 * flutter + 0.146 * step) * calm - 0.148 * wind - 0.261 * snap;
       lock.tz += d * ((0.051 + 0.089 * step) * calm + 0.183 * wind);
     }
+  }
+}
+
+// A continuous section, specified as [height, lateral radius, sagittal radius,
+// forward offset, lateral offset]. Interpolate the profile through the original
+// stations before displacing the skin along the contours of the muscle groups.
+type Section = [number, number, number, number?, number?];
+type Relief = (x: number, y: number, front: number, angle: number) => number;
+const falloff = (x: number) => Math.exp(-x * x);
+const patch = (x: number, y: number) => Math.exp(-x * x - y * y);
+
+function contour(
+  k: Kit,
+  joint: string,
+  color: number,
+  path: Section[],
+  width: number,
+  relief: Relief,
+  layers = 2,
+  replaceCount = 1,
+) {
+  const parts = k.plan.find((p) => p.name === joint)!.solid;
+  for (const old of parts.splice(0, replaceCount)) old.dispose();
+  const rows: Section[] = [];
+  const sub = k.close ? layers : 1;
+  for (let i = 0; i < path.length - 1; i++) {
+    const p = path[Math.max(0, i - 1)],
+      a = path[i],
+      b = path[i + 1],
+      q = path[Math.min(i + 2, path.length - 1)];
+    for (let step = 0; step < sub; step++) {
+      const u = step / sub;
+      const value = (j: number) => {
+        const start = a[j] ?? 0,
+          end = b[j] ?? 0;
+        return (
+          start +
+          u * (end - start) +
+          0.5 *
+            u *
+            (1 - u) *
+            ((1 - u) * (2 * start - end - (p[j] ?? 0)) - u * (start + (q[j] ?? 0) - 2 * end))
+        );
+      };
+      rows.push([a[0] + u * (b[0] - a[0]), value(1), value(2), value(3), value(4)]);
+    }
+  }
+  rows.push(path[path.length - 1]);
+  const segments = k.close ? width : 6;
+  k.sweep(
+    joint,
+    color,
+    rows.map(([y, w, h]) => [0, y, 0, w, h]),
+    0,
+    segments,
+    0,
+    false,
+    true, // Preserve row/column indices for the anatomical displacement below.
+  );
+  const g = parts[parts.length - 1],
+    p = g.getAttribute("position"),
+    c = g.getAttribute("color");
+  // Keep each ring horizontal, with +Z on the ventral side. Local pigment in
+  // the folds stays on the skin, even when the rig turns through a full spin.
+  for (let i = 0; i < rows.length; i++) {
+    const [y, w, h, z = 0, x = 0] = rows[i];
+    for (let j = 0; j < segments; j++) {
+      const index = i * segments + j,
+        a = (j * Math.PI * 2) / segments,
+        u = Math.cos(a),
+        f = -Math.sin(a);
+      const d = k.close ? relief(u, y, f, a) : 0;
+      p.setXYZ(index, x + u * (w + d), y, z + f * (h + d));
+      const tone = 1 + Math.max(-0.42, Math.min(0.23, d * 11));
+      c.setXYZ(index, c.getX(index) * tone, c.getY(index) * tone, c.getZ(index) * tone);
+    }
+  }
+  g.computeVertexNormals();
+}
+
+function sinews(k: Kit, l: Look) {
+  const crawler = k.species === "rastejante",
+    fiend = k.species === "demonio";
+  const skin = l.skin!,
+    shadow = crawler ? 0x85555c : 0x501e28;
+  contour(
+    k,
+    "chest",
+    skin,
+    [
+      [-0.095, 0.129, 0.099],
+      [0.013, 0.128, 0.109, -0.009],
+      [0.104, 0.115, 0.095, -0.023],
+      [0.189, 0.152, 0.122, -0.028],
+      [0.245, 0.183, 0.153, -0.023],
+      [0.293, 0.215, 0.161, -0.009],
+      [0.371, 0.238, 0.173, -0.018],
+      [0.408, 0.243, 0.161, -0.016],
+      [0.445, 0.244, 0.124],
+      [0.483, 0.177, 0.109, -0.016],
+      [0.533, 0.103, 0.082, -0.019],
+      [0.564, 0.067, 0.068],
+    ],
+    32,
+    (u, y, f) => {
+      const x = Math.abs(u);
+      if (f < 0)
+        return (
+          0.028 * patch((x - 0.54) / 0.28, (y - 0.393) / 0.104) -
+          0.018 * patch(u / 0.14, (y - 0.309) / 0.203) +
+          0.021 * patch((x - 0.83) / 0.21, (y - 0.242) / 0.144)
+        );
+      const ribs =
+        Math.cos(y * 96 - x * 4.1) * 0.012 * patch((x - 0.625) / 0.31, (y - 0.266) / 0.136);
+      const pec = 0.032 * patch((x - 0.42) / 0.38, (y - 0.387 + x * 0.025) / 0.083);
+      return (
+        pec +
+        ribs +
+        0.013 * patch((x - 0.27) / 0.22, (y - 0.167) / 0.132) * (1 + 0.48 * Math.cos(69 * y)) -
+        0.013 * patch(u / 0.115, (y - 0.295) / 0.169) -
+        0.012 * falloff((y - 0.292 + x * 0.028) / 0.016)
+      );
+    },
+    3,
+  );
+  for (const [id, d] of sides) {
+    const length = crawler ? 0.366 : 0.29,
+      radius = crawler ? 0.069 : fiend ? 0.087 : 0.069;
+    const arm = "arm" + id,
+      fore = "fore" + id;
+    contour(
+      k,
+      arm,
+      skin,
+      [
+        [-length - 0.042, 0.032, 0.028],
+        [-length, 0.049, 0.056],
+        [-length * 0.81, radius * 0.88, radius * 0.92, 0.004, d * 0.009],
+        [-length * 0.59, radius, radius * 1.21, 0.007, d * 0.018],
+        [-length * 0.32, radius * 0.99, radius * 1.03, 0.004, d * 0.019],
+        [-0.054, radius * 1.26, radius * 1.29, -0.009, d * 0.018],
+        [0.018, radius * 1.43, radius * 1.31, -0.007, d * 0.016],
+        [0.071, radius, radius * 0.96, -0.014],
+        [0.096, 0.029, 0.036, -0.023],
+      ],
+      19,
+      (u, y, f) =>
+        0.014 *
+          falloff((y / length + 0.498) / 0.254) *
+          (f > 0 ? falloff(u / 0.62) : 0.83 * falloff((u - 0.18 * d) / 0.66)) -
+        0.01 * falloff((u - 0.88 * d) / 0.19) * falloff((y / length + 0.51) / 0.36) +
+        0.011 * patch((u - d * 0.68) / 0.31, (y + 0.019) / 0.064),
+      3,
+    );
+    const span = crawler ? 0.329 : 0.29;
+    contour(
+      k,
+      fore,
+      skin,
+      [
+        [-span - 0.013, 0.036, 0.034],
+        [-span * 0.86, 0.034, 0.031, -0.009, d * 0.005],
+        [-span * 0.61, 0.046, 0.043, -0.019, d * 0.011],
+        [-span * 0.39, 0.061, 0.067, -0.022, d * 0.014],
+        [-span * 0.22, 0.069, 0.066, -0.012, d * 0.009],
+        [-0.019, 0.056, 0.058, -0.007],
+        [0.022, 0.049, 0.047, -0.016],
+        [0.048, 0.029, 0.024, -0.012],
+      ],
+      18,
+      (u, y, f, a) =>
+        0.0075 * Math.sin(5 * a + 8 * y * d) * falloff((y + 0.115) / 0.16) +
+        0.009 * patch((u - 0.21 * d) / 0.42, (y + 0.16) / 0.056) * f,
+      3,
+    );
+    contour(
+      k,
+      "leg" + id,
+      skin,
+      [
+        [-0.447, 0.049, 0.052],
+        [-0.395, 0.068, 0.078, 0.011],
+        [-0.34, 0.071, 0.087, 0.022, d * 0.006],
+        [-0.249, 0.084, 0.093, 0.026, d * 0.011],
+        [-0.128, 0.094, 0.106, 0.008, d * 0.004],
+        [-0.018, 0.088, 0.091, -0.006],
+        [0.033, 0.076, 0.069, -0.013],
+      ],
+      18,
+      (u, y, f, a) =>
+        0.013 * falloff((y + 0.178) / 0.113) * Math.cos(a * 3 + 0.56 * d + 4 * y) +
+        0.017 * patch((u + 0.458 * d) / 0.34, (y + 0.309) / 0.074) * Math.max(0, f) -
+        0.009 * patch((u - 0.36 * d) / 0.12, (y + 0.31) / 0.101),
+      3,
+    );
+    if (!k.close) continue;
+    // Clavicle insertion, antecubital fold and extensor tendon.
+    k.sweep(
+      "chest",
+      skin,
+      [
+        [0, 0.431, 0.123, 0.012],
+        [d * 0.091, 0.446, 0.122, 0.02],
+        [d * 0.194, 0.46, 0.083, 0.022],
+        [d * 0.251, 0.449, 0.034, 0.009],
+      ],
+      1,
+      8,
+    );
+    k.sweep(
+      arm,
+      shadow,
+      [
+        [d * 0.058, -length * 0.39, 0.061, 0.002],
+        [d * 0.043, -length * 0.51, 0.083, 0.005],
+        [d * 0.027, -length * 0.72, 0.069, 0.003],
+        [d * 0.007, -length * 0.89, 0.057, 0.001],
+      ],
+      0,
+      6,
+    );
+    for (let i = -1; i <= 1; i++)
+      k.sweep(
+        fore,
+        i ? skin : shadow,
+        [
+          [0.025 * d + i * 0.009, -0.033, 0.036, 0.004],
+          [0.018 * d + i * 0.021, -0.087, 0.061, 0.006],
+          [0.025 * d + i * 0.029, -0.149, 0.038, 0.005],
+          [0.019 * d + i * 0.019, -span * 0.81, 0.021, 0.004],
+          [0.009 * d + i * 0.013, -span, 0.032, 0.002],
+        ],
+        0,
+        6,
+      );
+    // Pale skin and flexor tendons continue to the first knuckle.
+    if (crawler)
+      for (let i = -2; i <= 2; i++) {
+        const x = i * 0.031;
+        k.sweep(
+          "hand" + id,
+          skin,
+          [
+            [0.004 * d + i * 0.009, 0.013, 0.019, 0.006],
+            [x * 0.66, -0.043, 0.044, 0.008],
+            [x, -0.092, 0.052, 0.009],
+            [x * 1.17, -0.118, 0.051, 0.003],
+          ],
+          0,
+          6,
+        );
+      }
+  }
+}
+
+function blindCrest(k: Kit, l: Look) {
+  const skin = l.skin!;
+  contour(
+    k,
+    "head",
+    skin,
+    [
+      [0.061, 0.089, 0.084, 0.064],
+      [0.104, 0.132, 0.149, 0.061],
+      [0.132, 0.148, 0.17, 0.046],
+      [0.161, 0.143, 0.165, 0.042],
+      [0.187, 0.151, 0.168, 0.025],
+      [0.217, 0.159, 0.176, 0.014],
+      [0.247, 0.167, 0.19, -0.008],
+      [0.283, 0.163, 0.197, -0.041],
+      [0.332, 0.146, 0.183, -0.082],
+      [0.379, 0.112, 0.143, -0.11],
+      [0.414, 0.067, 0.089, -0.155],
+      [0.436, 0.012, 0.024, -0.189],
+    ],
+    38,
+    (u, y, f, a) => {
+      const x = Math.abs(u);
+      const skull = 0.012 * Math.cos(12 * a + y * 11) * falloff((y - 0.318) / 0.105);
+      const cheek = 0.019 * patch((x - 0.689) / 0.19, (y - 0.153) / 0.045);
+      return (
+        skull +
+        cheek -
+        0.034 * patch((x - 0.42) / 0.31, (y - 0.199 - 0.04 * x) / 0.037) * Math.max(0, f) +
+        0.014 * patch(u / 0.12, (y - 0.205) / 0.111) * f -
+        0.014 * patch((x - 0.86) / 0.21, (y - 0.268) / 0.042)
+      );
+    },
+    3,
+  );
+  if (!k.close) return;
+  // Temporal grooves branch above the sealed eye sockets. The keratin folds
+  // grow backwards along the cranium, interrupted by a split on the right.
+  for (const [id, d] of sides) {
+    const skull = id === "L" ? 0xb99880 : 0xc6a58f;
+    k.sweep(
+      "head",
+      0x78424b,
+      [
+        [d * 0.011, 0.152, 0.216, 0.006],
+        [d * 0.053, 0.169, 0.203, 0.012],
+        [d * 0.096, 0.181, 0.173, 0.013],
+        [d * 0.134, 0.221, 0.119, 0.01],
+        [d * 0.147, 0.277, 0.053, 0.002],
+      ],
+      1,
+      7,
+    );
+    for (let i = 0; i < 4; i++) {
+      const a = i * 0.023;
+      k.sweep(
+        "head",
+        i % 2 ? skull : 0xe4ceb0,
+        [
+          [d * (0.013 + a), 0.178 + a * 0.66, 0.207 - 0.005 * i, 0.007],
+          [d * (0.015 + a), 0.241, 0.196 - 0.012 * i, 0.012],
+          [d * (0.017 + a * 1.38), 0.305, 0.148 - 0.018 * i, 0.015],
+          [d * (0.024 + a * 1.23), 0.362, 0.078 - 0.024 * i, 0.014],
+          [d * (0.016 + a), 0.409 - 0.012 * i, -0.075, 0.009],
+          [d * (0.021 + a * 0.66), 0.419 - 0.013 * i, -0.191, 0.002],
+        ],
+        0,
+        7,
+      );
+      k.sweep(
+        "head",
+        0x895d58,
+        [
+          [d * (0.021 + a), 0.181 + a * 0.7, 0.204 - 0.005 * i, 0.002],
+          [d * (0.031 + a), 0.241, 0.194 - 0.012 * i, 0.004],
+          [d * (0.031 + a * 1.37), 0.305, 0.141 - 0.018 * i, 0.001],
+        ],
+        0,
+        5,
+      );
+    }
+    k.sweep(
+      "head",
+      0x713d43,
+      [
+        [0, 0.122, 0.213, 0.009],
+        [d * 0.062, 0.119, 0.209, 0.012],
+        [d * 0.118, 0.099, 0.157, 0.018],
+        [d * 0.124, 0.079, 0.105, 0.019],
+        [d * 0.111, 0.068, 0.07, 0.01],
+      ],
+      1,
+      8,
+    );
+    k.sweep(
+      "jaw",
+      0xd9b39e,
+      [
+        [d * 0.102, 0.033, 0.006, 0.015],
+        [d * 0.139, -0.013, 0.058, 0.026],
+        [d * 0.119, -0.061, 0.126, 0.021],
+        [d * 0.064, -0.093, 0.158, 0.016],
+        [0, -0.106, 0.171, 0.011],
+      ],
+      1,
+      8,
+    );
+    for (let i = 0; i < 4; i++) {
+      const g = "gill" + id,
+        y = 0.014 + i * 0.027;
+      k.sweep(
+        g,
+        i % 2 ? 0x6d3740 : 0xce7970,
+        [
+          [0.01 * d, y, 0.004, 0.004],
+          [0.049 * d, y - 0.014, -0.009, 0.006],
+          [0.082 * d, y - 0.07, -0.067, 0.005],
+          [0.119 * d, y - 0.141, -0.192, 0.002],
+        ],
+        0,
+        6,
+      );
+    }
+  }
+  k.sweep(
+    "head",
+    0x71433f,
+    [
+      [-0.081, 0.239, 0.163, 0.003],
+      [-0.104, 0.271, 0.126, 0.006],
+      [-0.086, 0.286, 0.131, 0.004],
+      [-0.105, 0.316, 0.083, 0.003],
+      [-0.097, 0.346, 0.041, 0.001],
+    ],
+    1,
+    6,
+  );
+}
+
+// Eye flesh is animated on a separate narrow pivot. On close inspection the
+// upper lid folds over the sclera while the lower one stays in the cheek.
+function eyelid(
+  k: Kit,
+  id: string,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  skin: number,
+  dark: number,
+) {
+  const lid = k.j("palpebra" + id, "head", d * x, y + 0.24 * w, z);
+  k.sweep(
+    lid,
+    skin,
+    [
+      [-d * 0.99 * w, -0.4 * w, -0.105 * w, 0.042 * w],
+      [-d * 0.47 * w, -0.104 * w, 0.111 * w, 0.168 * w],
+      [d * 0.228 * w, 0.01 * w, 0.086 * w, 0.192 * w],
+      [d * 0.87 * w, 0.19 * w, -0.324 * w, 0.164 * w],
+      [d * 1.17 * w, 0.176 * w, -0.68 * w, 0.047 * w],
+    ],
+    1,
+    8,
+  );
+  if (!k.close) return;
+  k.sweep(
+    lid,
+    dark,
+    [
+      [-d * 0.93 * w, -0.416 * w, -0.068 * w, 0.029 * w],
+      [-d * 0.433 * w, -0.178 * w, 0.221 * w, 0.073 * w],
+      [d * 0.244 * w, -0.116 * w, 0.182 * w, 0.072 * w],
+      [d * 1.08 * w, 0.102 * w, -0.431 * w, 0.014 * w],
+    ],
+    1,
+    6,
+  );
+  k.sweep(
+    "head",
+    dark,
+    [
+      [d * (x - 0.91 * w), y - 0.162 * w, z - 0.142 * w, 0.039 * w],
+      [d * (x - 0.34 * w), y - 0.462 * w, z - 0.021 * w, 0.057 * w],
+      [d * (x + 0.332 * w), y - 0.4 * w, z - 0.156 * w, 0.089 * w],
+      [d * (x + 1.01 * w), y + 0.123 * w, z - 0.566 * w, 0.026 * w],
+    ],
+    1,
+    6,
+  );
+}
+
+function portraitSkin(k: Kit, l: Look) {
+  const h = 0.27 * (l.big ?? 1),
+    skin = l.skin ?? l.c,
+    goblin = k.species === "duende",
+    dead = l.limp || k.species === "draugr";
+  const brow = dead ? 0x4e5040 : goblin ? 0x3b461e : l.horns ? 0x451817 : 0x573928;
+  const scar = dead ? 0x6a433a : l.horns ? 0x522020 : 0x895042;
+  const heavy = l.horns || dead || goblin;
+  const chin = goblin ? 0.295 : dead ? 0.248 : 0.271;
+  const face: Section[] = [
+    [-0.026, 0.135, 0.146, 0.202],
+    [0.048, chin * 0.84, 0.236, 0.154],
+    [0.101, chin, 0.302, 0.118],
+    [0.178, 0.327, 0.338, 0.097],
+    [0.277, 0.382, 0.381, 0.064],
+    [0.364, 0.382, 0.438, 0.021],
+    [0.414, 0.412, 0.475, 0.005],
+    [0.465, 0.421, 0.471, -0.009],
+    [0.537, 0.412, 0.458, -0.015],
+    [0.58, 0.415, 0.47, -0.015],
+    [0.64, 0.423, 0.471, -0.021],
+    [0.719, 0.418, 0.477, -0.026],
+    [0.844, 0.397, 0.424, -0.051],
+    [0.978, 0.292, 0.308, -0.067],
+    [1.038, 0.168, 0.194, -0.087],
+    [1.052, 0.043, 0.062, -0.09],
+  ];
+  contour(
+    k,
+    "head",
+    skin,
+    face.map(([y, x, z, dz = 0]) => [h * y, h * x, h * z, h * dz]),
+    36,
+    (u, y, f) => {
+      const x = Math.abs(u),
+        v = y / h,
+        front = Math.max(0, f);
+      return (
+        h *
+        front *
+        (0.052 * patch((x - 0.688) / 0.23, (v - 0.421) / 0.086) -
+          0.068 * patch((x - 0.489) / 0.32, (v - 0.543 - 0.034 * u) / 0.071) +
+          (heavy ? 0.083 : 0.048) * patch((x - 0.426) / 0.393, (v - 0.598 - 0.086 * x) / 0.055) -
+          0.058 * patch((x - 0.752) / 0.16, (v - 0.289) / 0.102) +
+          0.057 * patch(u / 0.121, (v - 0.462) / 0.169) +
+          0.031 * patch(u / 0.42, (v - 0.211) / 0.086) -
+          0.037 * patch(u / 0.31, (v - 0.146) / 0.037) +
+          0.027 * patch((x - 0.177) / 0.241, (v - 0.061) / 0.052) +
+          0.016 * patch((u + 0.59) / 0.145, (v - 0.737) / 0.079))
+      );
+    },
+    2,
+  );
+  const head = k.plan.find((p) => p.name === "head")!;
+  // Compact the old eye assemblies in place, keeping the original iris
+  // colour, gaze direction and luminous highlights at both resolutions.
+  for (const part of [...head.solid, ...head.glow]) {
+    part.computeBoundingBox();
+    const b = part.boundingBox!;
+    if (b.min.y < 0.437 * h || b.max.y > 0.699 * h || b.min.z < 0.303 * h || b.max.z > 0.517 * h)
+      continue;
+    const p = part.getAttribute("position");
+    for (let i = 0; i < p.count; i++) {
+      const sign = Math.sign(p.getX(i));
+      p.setXYZ(
+        i,
+        (p.getX(i) - sign * 0.19 * h) * 0.832 + sign * 0.175 * h,
+        (p.getY(i) - 0.55 * h) * 0.675 + 0.532 * h,
+        (p.getZ(i) - 0.42 * h) * 0.714 + 0.413 * h,
+      );
+    }
+    part.computeVertexNormals();
+    part.boundingBox = null;
+  }
+  for (const [id, d] of sides) {
+    const y = 0.533 * h + d * 0.003;
+    eyelid(k, id, d, 0.175 * h, y, 0.444 * h, 0.085 * h, skin, brow);
+    if (!k.close) continue;
+    k.sweep(
+      "head",
+      brow,
+      [
+        [d * 0.045 * h, 0.586 * h, 0.503 * h, 0.004],
+        [d * 0.126 * h, 0.61 * h, 0.485 * h, 0.011],
+        [d * 0.219 * h, (0.664 + d * 0.013) * h, 0.442 * h, 0.013],
+        [d * 0.323 * h, 0.683 * h, 0.342 * h, 0.006],
+        [d * 0.396 * h, 0.661 * h, 0.167 * h, 0.001],
+      ],
+      1,
+      7,
+    );
+    const folds = dead || goblin || l.hat ? 4 : 2;
+    for (let j = 0; j < folds; j++) {
+      const dy = j * 0.012;
+      k.sweep(
+        "head",
+        j % 2 ? skin : brow,
+        [
+          [d * 0.138 * h, y - 0.015 - dy * 0.54, 0.426 * h, 0.001],
+          [d * 0.215 * h, y - 0.018 - dy * 0.72, 0.407 * h, j % 2 ? 0.004 : 0.0025],
+          [d * 0.306 * h, y - 0.009 - dy * 0.61, 0.354 * h, 0.002],
+          [d * 0.361 * h, y + 0.005 - dy * 0.34, 0.25 * h, 0.001],
+        ],
+        1,
+        5,
+      );
+    }
+    k.sweep(
+      "head",
+      skin,
+      [
+        [d * 0.065 * h, 0.329 * h, 0.462 * h, 0.006],
+        [d * 0.079 * h, 0.331 * h, 0.479 * h, 0.012],
+        [d * 0.035 * h, 0.385 * h, 0.493 * h, 0.012],
+        [d * 0.019 * h, 0.465 * h, 0.478 * h, 0.007],
+      ],
+      0,
+      7,
+    );
+    k.sweep(
+      "head",
+      brow,
+      [
+        [d * 0.018 * h, 0.315 * h, 0.521 * h, 0.002],
+        [d * 0.052 * h, 0.324 * h, 0.509 * h, 0.004],
+        [d * 0.077 * h, 0.322 * h, 0.478 * h, 0.001],
+      ],
+      1,
+      6,
+    );
+    if (!l.hood && !l.wraps && !l.beard) {
+      k.sweep(
+        "head",
+        scar,
+        [
+          [d * 0.048 * h, 0.19 * h, 0.472 * h, 0.003],
+          [d * 0.122 * h, 0.193 * h, 0.452 * h, 0.005],
+          [d * 0.188 * h, (0.188 + 0.033 * d) * h, 0.406 * h, 0.002],
+        ],
+        1,
+        6,
+      );
+      k.sweep(
+        "jaw",
+        skin,
+        [
+          [0, -0.004, 0.325 * h, 0.008],
+          [d * 0.109 * h, -0.002, 0.314 * h, 0.006],
+          [d * 0.167 * h, 0.003, 0.259 * h, 0.002],
+        ],
+        1,
+        6,
+      );
+    }
+    if (!l.ears && !l.hood && !l.wraps) {
+      k.sweep(
+        "head",
+        skin,
+        [
+          [d * 0.38 * h, 0.306 * h, 0.044 * h, 0.004],
+          [d * 0.464 * h, 0.418 * h, 0.05 * h, 0.009],
+          [d * 0.462 * h, 0.532 * h, -0.009 * h, 0.008],
+          [d * 0.417 * h, 0.556 * h, -0.044 * h, 0.004],
+        ],
+        1,
+        6,
+      );
+    }
+  }
+  if (k.close && (goblin || dead || l.horns || k.species === "bandido")) {
+    const side = k.species === "draugr" || k.species === "bandido" ? 1 : -1;
+    k.sweep(
+      "head",
+      scar,
+      [
+        [side * 0.038 * h, 0.789 * h, 0.418 * h, 0.001],
+        [side * 0.111 * h, 0.641 * h, 0.495 * h, 0.005],
+        [side * 0.163 * h, 0.586 * h, 0.45 * h, 0.003],
+        [side * 0.205 * h, 0.472 * h, 0.433 * h, 0.003],
+        [side * 0.293 * h, 0.329 * h, 0.311 * h, 0.001],
+      ],
+      0,
+      5,
+    );
+  }
+}
+
+function prospector(k: Kit, l: Look) {
+  const skin = l.skin!,
+    shade = 0x713623;
+  contour(
+    k,
+    "head",
+    skin,
+    [
+      [0.043, 0.076, 0.085, 0.033],
+      [0.091, 0.117, 0.136, 0.028],
+      [0.127, 0.147, 0.159, 0.019],
+      [0.169, 0.165, 0.161, 0.002],
+      [0.198, 0.179, 0.166, -0.012],
+      [0.229, 0.177, 0.171, -0.012],
+      [0.29, 0.152, 0.143, -0.041],
+      [0.341, 0.067, 0.073, -0.033],
+    ],
+    32,
+    (u, y, f, a) =>
+      0.018 * patch((Math.abs(u) - 0.67) / 0.32, (y - 0.114) / 0.032) -
+      0.021 * patch((Math.abs(u) - 0.57) / 0.26, (y - 0.176) / 0.021) * f +
+      0.006 * falloff((y - 0.138) / 0.064) * Math.cos(15 * a + 10 * y),
+    3,
+  );
+  for (const [id, d] of sides) {
+    eyelid(k, id, d, 0.102, 0.175, 0.175, 0.044, skin, 0x3f2113);
+    k.sweep(
+      "head",
+      0x713422,
+      [
+        [d * 0.027, 0.17, 0.196, 0.009],
+        [d * 0.072, 0.191, 0.179, 0.021],
+        [d * 0.112, 0.213, 0.158, 0.029],
+        [d * 0.153, 0.225, 0.108, 0.025],
+        [d * 0.181, 0.242, 0.052, 0.009],
+      ],
+      1,
+      8,
+    );
+    k.sweep(
+      "head",
+      skin,
+      [
+        [d * 0.048, 0.134, 0.16, 0.011],
+        [d * 0.087, 0.14, 0.166, 0.016],
+        [d * 0.139, 0.141, 0.127, 0.018],
+        [d * 0.16, 0.166, 0.064, 0.007],
+      ],
+      1,
+      7,
+    );
+    // A raised ridge down the snout and staggered, overlapping cheek scales.
+    k.sweep(
+      "head",
+      0x8c4927,
+      [
+        [d * 0.016, 0.173, 0.156, 0.022],
+        [d * 0.017, 0.183, 0.193, 0.018],
+        [d * 0.022, 0.173, 0.233, 0.014],
+        [d * 0.034, 0.157, 0.264, 0.009],
+      ],
+      0,
+      8,
+    );
+    k.sweep(
+      "head",
+      shade,
+      [
+        [d * 0.023, 0.119, 0.279, 0.012],
+        [d * 0.051, 0.127, 0.274, 0.016],
+        [d * 0.068, 0.139, 0.258, 0.017],
+        [d * 0.063, 0.149, 0.241, 0.006],
+      ],
+      0,
+      8,
+    );
+    if (!k.close) continue;
+    for (let row = 0; row < 3; row++)
+      for (let j = 0; j < 5; j++) {
+        const a = 0.49 + j * 0.194 + row * 0.076,
+          x = d * Math.sin(a),
+          z = Math.cos(a);
+        const y = 0.092 + 0.019 * row + 0.008 * Math.cos(j * 0.87);
+        k.sweep(
+          "head",
+          (row + j) % 3 ? 0xc07b44 : 0xe09852,
+          [
+            [x * 0.126, y + 0.011, z * 0.163 + 0.019, 0.008],
+            [x * 0.161, y + 0.005, z * 0.184 + 0.019, 0.016, 0.009],
+            [x * 0.177, y - 0.009, z * 0.192 + 0.012, 0.011, 0.007],
+            [x * 0.178, y - 0.019, z * 0.186 + 0.008, 0.002],
+          ],
+          1,
+          6,
+        );
+      }
+    for (let j = 0; j < 4; j++) {
+      const x = 0.041 + j * 0.017;
+      k.horn(
+        "head",
+        0xf1d397,
+        [d * x, 0.076, 0.246 - 0.011 * j],
+        [3.04, 0, d * 0.12],
+        0.027 + j * 0.006,
+        -0.31,
+        0.007,
+        3,
+      );
+    }
+    // Hammered rivets, brass dentil and the riveted straps around the lens.
+    for (let j = 0; j < 5; j++) {
+      const a = 0.438 + 0.264 * j;
+      k.put(
+        "head",
+        "gem",
+        j === 3 && d < 0 ? soot : 0xe7b46b,
+        [0.02, 0.019, 0.019],
+        [d * 0.191 * Math.sin(a), 0.251, 0.209 * Math.cos(a) - 0.008],
+      );
+      const q = 0.32 + j * 0.601;
+      k.sweep(
+        "head",
+        brass,
+        [
+          [d * 0.051 * Math.sin(q), 0.298 + 0.051 * Math.cos(q), 0.211, 0.007],
+          [d * 0.074 * Math.sin(q), 0.298 + 0.074 * Math.cos(q), 0.201, 0.005],
+        ],
+        2,
+        6,
+      );
+    }
+    for (let i = 0; i < 3; i++) {
+      const x = d * (0.129 + 0.024 * i),
+        y = 0.284 + i * 0.022,
+        z = -0.102 - 0.019 * i;
+      k.sweep(
+        "head",
+        i % 2 ? 0x886144 : 0xc8a880,
+        [
+          [x - 0.013 * d, y + 0.027, z + 0.048, 0.004],
+          [x + 0.024 * d, y + 0.014, z + 0.022, 0.007],
+          [x + 0.061 * d, y - 0.011, z - 0.021, 0.004],
+        ],
+        0,
+        6,
+      );
+    }
+    k.sweep(
+      "ear" + id,
+      0xb56b48,
+      [
+        [d * 0.026, 0.014, 0.041, 0.014],
+        [d * 0.079, 0.047, 0.024, 0.011],
+        [d * 0.148, 0.091, -0.012, 0.008],
+        [d * 0.204, 0.143, -0.065, 0.002],
+      ],
+      1,
+      6,
+    );
+    k.sweep(
+      "ear" + id,
+      shade,
+      [
+        [d * 0.073, -0.011, 0.019, 0.003],
+        [d * 0.093, 0.004, 0.024, 0.004],
+        [d * 0.111, 0.067, 0.011, 0.004],
+        [d * 0.146, 0.09, -0.008, 0.001],
+      ],
+      1,
+      5,
+    );
+  }
+  if (k.close) {
+    k.sweep(
+      "head",
+      0xfff9cb,
+      [
+        [0, 0.248, 0.224, 0.003],
+        [0, 0.296, 0.233, 0.004],
+        [0, 0.349, 0.221, 0.003],
+      ],
+      0,
+      6,
+    );
+    k.sweep(
+      "head",
+      0x8a4728,
+      [
+        [-0.031, 0.167, 0.207, 0.001],
+        [-0.011, 0.169, 0.226, 0.006],
+        [0.004, 0.154, 0.255, 0.002],
+        [0.024, 0.143, 0.282, 0.001],
+      ],
+      0,
+      6,
+    );
+  }
+}
+
+function chiseled(k: Kit, l: Look) {
+  const rock = !!l.rock,
+    stone = k.species === "guardiao",
+    blocked = k.species === "quebraFalha";
+  const color = rock ? l.c : 0xd6e5ec;
+  const fine = rock ? 0x635a52 : 0xa7c1d3;
+  // Replace paired primitive masses by a joined barrel, scapula and waist.
+  contour(
+    k,
+    "chest",
+    color,
+    [
+      [-0.107, 0.224, 0.191],
+      [0.015, 0.312, 0.239],
+      [0.147, 0.366, 0.268, 0.015],
+      [0.29, 0.402, 0.274, -0.02],
+      [0.39, 0.47, 0.306, -0.012],
+      [0.526, 0.507, 0.302, -0.026],
+      [0.599, 0.491, 0.284, -0.044],
+      [0.682, 0.372, 0.224, -0.086],
+      [0.758, 0.218, 0.158, -0.102],
+      [0.809, 0.086, 0.091, -0.117],
+    ],
+    32,
+    (x, y, f, a) => {
+      const upper = 0.052 * patch((Math.abs(x) - 0.51) / 0.35, (y - 0.495) / 0.124);
+      return (
+        upper -
+        0.042 * patch(x / 0.112, (y - 0.447) / 0.212) +
+        (rock ? 0.016 * Math.cos(7 * a + Math.round(y * 5)) : 0.019 * Math.sin(4 * a + 8 * y)) *
+          falloff((y - 0.34) / 0.32) +
+        0.026 * f * patch((Math.abs(x) - 0.45) / 0.31, (y - 0.204) / 0.16)
+      );
+    },
+    2,
+    2,
+  );
+  for (const [id, d] of sides) {
+    contour(
+      k,
+      "arm" + id,
+      l.c,
+      [
+        [-0.501, 0.06, 0.067],
+        [-0.428, 0.129, 0.12],
+        [-0.347, 0.121, 0.138, -0.003],
+        [-0.249, 0.14, 0.161, 0.012, d * 0.027],
+        [-0.114, 0.155, 0.161, 0, d * 0.033],
+        [0.012, 0.19, 0.197, -0.011, d * 0.023],
+        [0.107, 0.146, 0.145, -0.018],
+        [0.167, 0.054, 0.046],
+      ],
+      19,
+      (x, y, f, a) =>
+        0.017 * Math.sin((rock ? 6 : 4) * a + y * 3) * falloff((y + 0.218) / 0.22) +
+        0.031 * f * patch(x / 0.53, (y + 0.244) / 0.11),
+      2,
+      2,
+    );
+    contour(
+      k,
+      "fore" + id,
+      l.c,
+      [
+        [-0.46, 0.113, 0.122],
+        [-0.389, 0.132, 0.124],
+        [-0.302, 0.132, 0.151],
+        [-0.209, 0.15, 0.158, 0, d * 0.019],
+        [-0.112, 0.171, 0.173, -0.019, d * 0.021],
+        [-0.022, 0.148, 0.138],
+        [0.045, 0.09, 0.087],
+      ],
+      17,
+      (x, y, f, a) => 0.017 * Math.cos((rock ? 5 : 4) * a - 5 * y) * falloff((y + 0.176) / 0.174),
+    );
+    if (rock) {
+      const socket = k.j("keystone" + id, "arm" + id, d * 0.142, 0.009, 0.041);
+      if (!k.close) continue;
+      k.sweep(
+        socket,
+        stone ? brass : l.b,
+        [
+          [0, -0.122, 0, 0.027],
+          [d * 0.067, -0.033, 0.027, 0.078],
+          [d * 0.109, 0.102, -0.021, 0.069],
+          [d * 0.127, 0.137, -0.054, 0.018],
+        ],
+        0,
+        5,
+      );
+      k.sweep(
+        socket,
+        l.g,
+        [
+          [d * 0.033, -0.091, 0.033, 0.007],
+          [d * 0.093, -0.027, 0.096, 0.012],
+          [d * 0.147, 0.071, 0.039, 0.005],
+          [d * 0.139, 0.109, -0.01, 0.003],
+        ],
+        2,
+        5,
+        0,
+        true,
+      );
+      if (!blocked) {
+        k.sweep(
+          "head",
+          l.b,
+          [
+            [d * 0.017, 0.153, 0.193, 0.014],
+            [d * 0.091, 0.172, 0.158, 0.026],
+            [d * 0.154, 0.189, 0.091, 0.023],
+            [d * 0.168, 0.217, 0.004, 0.008],
+          ],
+          1,
+          6,
+        );
+        k.sweep(
+          "head",
+          fine,
+          [
+            [d * 0.011, 0.017, 0.164, 0.014],
+            [d * 0.062, 0.041, 0.163, 0.032],
+            [d * 0.108, 0.067, 0.131, 0.028],
+            [d * 0.157, 0.102, 0.071, 0.016],
+          ],
+          1,
+          6,
+        );
+      }
+      // Fractures branch down each plated bicep and continue on the fist.
+      for (let i = 0; i < 3; i++) {
+        const y = -0.139 - 0.089 * i;
+        k.sweep(
+          "arm" + id,
+          i === 1 ? l.g : l.b,
+          [
+            [d * 0.151, y + 0.05, 0.046, 0.006],
+            [d * 0.132, y, 0.114, 0.011],
+            [d * 0.041, y - 0.031, 0.169, 0.009],
+            [d * 0.068, y - 0.072, 0.149, 0.004],
+            [d * 0.029, y - 0.111, 0.14, 0.001],
+          ],
+          2,
+          6,
+          0,
+          i === 1,
+        );
+      }
+    } else {
+      contour(
+        k,
+        "leg" + id,
+        l.c,
+        [
+          [-0.383, 0.073, 0.081],
+          [-0.299, 0.124, 0.143],
+          [-0.169, 0.148, 0.157, 0.022, d * 0.015],
+          [-0.09, 0.157, 0.16],
+          [0.015, 0.137, 0.124],
+          [0.074, 0.077, 0.096],
+        ],
+        18,
+        (x, y, f, a) => 0.014 * Math.sin(5 * a + 5 * y) * falloff((y + 0.118) / 0.12),
+      );
+      contour(
+        k,
+        "shin" + id,
+        color,
+        [
+          [-0.297, 0.09, 0.094],
+          [-0.213, 0.113, 0.121, -0.024],
+          [-0.132, 0.134, 0.153, -0.025],
+          [-0.038, 0.128, 0.135, 0.015],
+          [0.033, 0.121, 0.103],
+          [0.071, 0.053, 0.059],
+        ],
+        18,
+        (x, y, f, a) => 0.016 * Math.cos(5 * a - 8 * y) * falloff((y + 0.15) / 0.151),
+      );
+      for (let j = -1; j <= 1; j++)
+        k.sweep(
+          "shin" + id,
+          l.b,
+          [
+            [j * 0.066, -0.302, 0.142, 0.049],
+            [j * 0.074, -0.308, 0.214, 0.04],
+            [j * 0.082, -0.342, 0.266, 0.023],
+            [j * 0.083, -0.349, 0.311, 0.002],
+          ],
+          0,
+          7,
+        );
+      const p = k.j("ruff" + id, "neck", d * 0.09, 0.017, -0.037);
+      if (!k.close) continue;
+      for (let i = 0; i < 9; i++) {
+        const a = i * 0.47,
+          x = d * (0.084 + 0.027 * i),
+          y = 0.021 + 0.048 * Math.sin(a),
+          z = 0.066 + 0.044 * Math.cos(a);
+        k.sweep(
+          p,
+          i % 3 === 0 ? fine : color,
+          [
+            [x * 0.76, y, z - 0.063, 0.033],
+            [x, y - 0.053, z, 0.056, 0.036],
+            [x + d * 0.021, y - 0.144, z + 0.021, 0.034, 0.021],
+            [x + d * 0.063, y - 0.272 + 0.051 * Math.cos(a * 3), z + 0.024, 0.001],
+          ],
+          0,
+          7,
+        );
+      }
+      k.sweep(
+        "head",
+        0x344651,
+        [
+          [0, 0.119, 0.199, 0.019],
+          [d * 0.041, 0.075, 0.215, 0.033],
+          [d * 0.042, 0.041, 0.204, 0.026],
+          [d * 0.024, 0.041, 0.181, 0.01],
+        ],
+        1,
+        8,
+      );
+      k.sweep(
+        "head",
+        fine,
+        [
+          [0, 0.009, 0.214, 0.007],
+          [d * 0.052, 0.003, 0.194, 0.009],
+          [d * 0.103, 0.024, 0.166, 0.005],
+        ],
+        1,
+        6,
+      );
+    }
+  }
+}
+
+function tailoring(k: Kit, l: Look) {
+  if (l.a !== "gente" || l.bones || l.bare) return;
+  const metal = !!l.plate;
+  const edge = metal
+    ? l.magma
+      ? 0xde8952
+      : k.species === "cavaleiro"
+        ? 0x9d6661
+        : 0xd4b98a
+    : 0xb9926d;
+  const cloth = l.wraps ? 0xb5a37d : l.c;
+  if (!metal)
+    contour(
+      k,
+      "chest",
+      cloth,
+      [
+        [-0.076, 0.166, 0.13],
+        [0.051, 0.182, 0.138],
+        [0.113, 0.168, 0.127],
+        [0.205, 0.19, 0.148],
+        [0.296, 0.21, 0.161, 0.005],
+        [0.38, 0.231, 0.167],
+        [0.443, 0.247, 0.124, -0.003],
+        [0.492, 0.171, 0.106, -0.013],
+        [0.535, 0.09, 0.067],
+      ],
+      26,
+      (x, y, f, a) =>
+        0.014 * patch((Math.abs(x) - 0.41) / 0.38, (y - 0.369) / 0.092) * f +
+        0.009 * Math.cos(8 * a + 19 * y) * falloff((y - 0.202) / 0.153) -
+        0.01 * patch(x / 0.114, (y - 0.355) / 0.13),
+      3,
+    );
+  if (!k.close) return;
+  for (const [id, d] of sides) {
+    if (metal) {
+      // Layered gorget and fluted breastplate, peened rivets and chips.
+      for (let i = 0; i < 3; i++) {
+        const x = d * (0.034 + 0.053 * i);
+        k.sweep(
+          "chest",
+          edge,
+          [
+            [x * 0.52, 0.119, 0.207, 0.004],
+            [x * 0.81, 0.255, 0.233 - i * 0.007, 0.009],
+            [x * 1.12, 0.352, 0.263 - i * 0.016, 0.012],
+            [x * 1.64, 0.429, 0.228 - i * 0.028, 0.006],
+            [x * 1.38, 0.483, 0.192 - i * 0.024, 0.003],
+          ],
+          0,
+          7,
+        );
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = i * 0.48;
+        k.put(
+          "arm" + id,
+          "gem",
+          edge,
+          [0.02, 0.022, 0.021],
+          [d * 0.163 * Math.sin(a), -0.035, 0.17 * Math.cos(a)],
+        );
+      }
+      k.sweep(
+        "head",
+        edge,
+        [
+          [d * 0.018, 0.175, 0.191, 0.008],
+          [d * 0.025, 0.231, 0.152, 0.01],
+          [d * 0.032, 0.286, 0.097, 0.008],
+          [d * 0.037, 0.323, -0.032, 0.006],
+        ],
+        0,
+        6,
+      );
+      k.sweep(
+        "shin" + id,
+        l.c,
+        [
+          [0, -0.338, 0.062, 0.037, 0.031],
+          [0, -0.227, 0.091, 0.052, 0.042],
+          [0, -0.061, 0.108, 0.077, 0.036],
+          [0, 0.018, 0.107, 0.058, 0.042],
+          [0, 0.063, 0.084, 0.025],
+        ],
+        0,
+        8,
+      );
+      k.sweep(
+        "shin" + id,
+        edge,
+        [
+          [0, -0.298, 0.109, 0.003],
+          [0, -0.159, 0.137, 0.009],
+          [0, -0.033, 0.15, 0.012],
+          [0, 0.064, 0.118, 0.002],
+        ],
+        0,
+        6,
+      );
+    } else {
+      const seam = l.wraps ? 0xdaca9e : 0x513930;
+      for (let i = 0; i < 3; i++) {
+        const y = -0.086 - i * 0.059;
+        k.sweep(
+          "arm" + id,
+          i % 2 ? seam : l.c,
+          [
+            [d * 0.068, y + 0.067, 0.029, 0.004],
+            [d * 0.054, y + 0.008, 0.064, 0.012],
+            [d * 0.012, y - 0.013, 0.083, 0.007],
+            [-d * 0.041, y - 0.034, 0.058, 0.002],
+          ],
+          1,
+          6,
+        );
+      }
+      if (l.robe) {
+        for (let i = 0; i < 3; i++) {
+          const a = 0.254 + i * 0.378,
+            x = d * Math.sin(a),
+            z = Math.cos(a);
+          k.sweep(
+            "body",
+            i === 1 ? l.b : l.c,
+            [
+              [x * 0.18, -0.003, z * 0.141, 0.014],
+              [x * 0.208, -0.172, z * 0.179, 0.024],
+              [x * 0.262, -0.394, z * 0.207 - 0.013, 0.031],
+              [x * 0.315, -0.641, z * 0.27 - 0.043, 0.03],
+              [x * 0.359, -0.807, z * 0.32 - 0.049, 0.026],
+            ],
+            0,
+            8,
+          );
+        }
+      } else {
+        for (let j = 0; j < 5; j++) {
+          const y = -0.307 + 0.034 * j;
+          k.sweep(
+            "shin" + id,
+            j % 2 ? edge : hide,
+            [
+              [d * 0.044, y, 0.067, 0.004],
+              [0, y + 0.016, 0.084, 0.005],
+              [-d * 0.044, y + 0.032, 0.072, 0.004],
+            ],
+            1,
+            5,
+          );
+        }
+      }
+    }
+  }
+}
+
+function skeletonDetail(k: Kit, l: Look) {
+  contour(
+    k,
+    "head",
+    l.c,
+    [
+      [0.046, 0.06, 0.063, 0.043],
+      [0.084, 0.067, 0.078, 0.043],
+      [0.112, 0.091, 0.087, 0.028],
+      [0.135, 0.104, 0.113, 0.007],
+      [0.166, 0.112, 0.12, -0.001],
+      [0.195, 0.128, 0.138, -0.007],
+      [0.231, 0.114, 0.131, -0.012],
+      [0.277, 0.068, 0.086, -0.022],
+      [0.288, 0.019, 0.031, -0.023],
+    ],
+    32,
+    (u, y, f) =>
+      0.017 * patch((Math.abs(u) - 0.73) / 0.22, (y - 0.11) / 0.032) -
+      0.036 * patch((Math.abs(u) - 0.437) / 0.32, (y - 0.148) / 0.033) * f +
+      0.012 * patch(u / 0.16, (y - 0.123) / 0.042),
+    3,
+  );
+  for (const [id, d] of sides) {
+    k.sweep(
+      "head",
+      0x382921,
+      [
+        [d * 0.013, 0.143, 0.109, 0.014],
+        [d * 0.047, 0.144, 0.104, 0.036, 0.019],
+        [d * 0.081, 0.151, 0.088, 0.028],
+        [d * 0.091, 0.156, 0.076, 0.013],
+      ],
+      1,
+      8,
+    );
+    k.sweep(
+      "head",
+      bone,
+      [
+        [d * 0.014, 0.17, 0.123, 0.012],
+        [d * 0.059, 0.188, 0.121, 0.022],
+        [d * 0.108, 0.17, 0.079, 0.016],
+        [d * 0.113, 0.126, 0.047, 0.009],
+      ],
+      1,
+      7,
+    );
+    k.sweep(
+      "fore" + id,
+      0xcab88f,
+      [
+        [0, 0.016, 0, 0.021],
+        [d * 0.037, -0.046, -0.006, 0.018],
+        [d * 0.043, -0.146, -0.009, 0.011],
+        [d * 0.019, -0.249, -0.01, 0.017],
+        [0, -0.28, 0.001, 0.024],
+      ],
+      0,
+      7,
+    );
+    if (!k.close) continue;
+    for (let i = -2; i <= 2; i++)
+      k.sweep(
+        "shin" + id,
+        bone,
+        [
+          [i * 0.011, -0.391, 0.012, 0.013],
+          [i * 0.021, -0.406, 0.069, 0.016],
+          [i * 0.026, -0.439, 0.138, 0.014],
+          [i * 0.033, -0.442, 0.203 - 0.009 * i * i, 0.008],
+        ],
+        0,
+        6,
+      );
+    k.sweep(
+      "chest",
+      bone,
+      [
+        [d * 0.092, 0.298, -0.09, 0.027],
+        [d * 0.159, 0.37, -0.103, 0.034, 0.051],
+        [d * 0.176, 0.432, -0.087, 0.046, 0.069],
+        [d * 0.221, 0.456, 0.001, 0.029],
+      ],
+      2,
+      7,
+    );
   }
 }

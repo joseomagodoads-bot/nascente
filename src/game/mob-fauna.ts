@@ -1,3 +1,4 @@
+import { BufferGeometry, Float32BufferAttribute, Vector3, Color } from "three";
 import type { Kit, Look, MonsterRig } from "./monster-kit";
 import type { PoseState } from "./monster-pose";
 import type { Ring } from "./mob-surface";
@@ -18,13 +19,479 @@ function recut(k: Kit, name: string) {
   return joint;
 }
 
+// Local forward axis follows the orbit. Eyelids rotate over the cornea
+// while the canthi stay anchored in the socket.
 function eye(k: Kit, side: number, x: number, y: number, z: number, iris: number) {
-  const cx = x * side;
-  k.put("head", "ball", ink, [0.077, 0.061, 0.053], [cx, y, z], [0, 0, 0.29 * side]);
-  k.shine("head", "ball", iris, [0.052, 0.038, 0.035], [cx, y, z + 0.015]);
-  if (k.close) {
-    k.put("head", "ball", 0x130e11, [0.015, 0.042, 0.016], [cx - 0.003 * side, y, z + 0.03]);
-    k.shine("head", "gem", 0xfff3dd, [0.012, 0.012, 0.012], [cx - 0.009, y + 0.01, z + 0.034]);
+  const cat = k.species === "leao" || k.species === "oncaLiquen";
+  const small = k.species === "javali" || k.species === "tatuLaje";
+  const eye = k.j("orbit" + suffix(side), "head", side * x, y, z, [
+    0,
+    side * (small ? 0.76 : 0.48),
+    side * 0.18,
+  ]);
+  const lid = k.j("blink" + suffix(side), eye, 0, 0, 0, [0, 0, 0], "eyelids");
+  const r = small ? 0.016 : cat ? 0.024 : 0.021;
+  k.put(eye, "ball", 0x1c1413, [3.38 * r, 2.22 * r, 2.1 * r]);
+  k.shine(eye, "ball", iris, [1.63 * r, 1.47 * r, 1.22 * r], [0, 0, 0.59 * r]);
+  k.put(
+    eye,
+    "ball",
+    0x090a0b,
+    [(cat ? 0.53 : 0.89) * r, 1.17 * r, 0.54 * r],
+    [-0.12 * side * r, 0, 1.01 * r],
+  );
+  if (k.close)
+    k.shine(eye, "gem", 0xfffff2, [0.34 * r, 0.34 * r, 0.24 * r], [-0.37 * r, 0.32 * r, 1.17 * r]);
+  for (const upper of [true, false]) {
+    const path: Ring[] = [];
+    for (let i = 0; i <= 6; i++) {
+      const t = (i - 3) / 3,
+        h = Math.sqrt(Math.max(0, 1 - t * t));
+      path.push([
+        1.81 * t * r,
+        (upper ? 0.74 : -0.83) * h * r,
+        1.12 * h * r,
+        (0.15 + 0.28 * h) * r,
+        (0.25 + 0.05 * h) * r,
+      ]);
+    }
+    k.sweep(upper ? lid : eye, upper ? 0x2b201d : 0x544239, path, 1, 6);
+  }
+  k.sweep(
+    lid,
+    0x342622,
+    [
+      [-1.61 * r, 0, 0.2 * r, 0.067 * r],
+      [0, 1.19 * r, 0.69 * r, 0.694 * r, 0.52 * r],
+      [1.61 * r, 0, 0.2 * r, 0.067 * r],
+    ],
+    1,
+    7,
+  );
+}
+
+// Sample the actual skin, weighting by triangle area. Each tuft consists of
+// a curved crease with two tapered sides and a darker root. One indexed
+// buffer per zone, no transparency, no post-build per-frame allocations.
+function coat(
+  k: Kit,
+  joint: string,
+  amount: number,
+  length: number,
+  width: number,
+  bias: number,
+  scales = false,
+) {
+  if (!k.close) return;
+  const owner = k.plan.find((p) => p.name === joint)!;
+  const parts = owner.solid;
+  let seed = (9917 + joint.length * 872 + amount * 73) >>> 0;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const vertices: number[] = [],
+    colors: number[] = [],
+    normals: number[] = [],
+    faces: number[] = [];
+  const a = new Vector3(),
+    b = new Vector3(),
+    c = new Vector3(),
+    u = new Vector3(),
+    v = new Vector3(),
+    p = new Vector3(),
+    n = new Vector3(),
+    f = new Vector3(),
+    t = new Vector3();
+  const base = new Color();
+  const axis = new Vector3(0, -bias, bias - 1).normalize();
+  const ranges: number[] = [],
+    geometries: BufferGeometry[] = [],
+    offsets: number[] = [];
+  let total = 0;
+  for (const g of parts) {
+    if (!g.index || g.userData.membrane) continue;
+    const pos = g.getAttribute("position"),
+      idx = g.index;
+    for (let j = 0; j < idx.count; j += 3) {
+      a.fromBufferAttribute(pos, idx.getX(j));
+      b.fromBufferAttribute(pos, idx.getX(j + 1));
+      c.fromBufferAttribute(pos, idx.getX(j + 2));
+      const area = u.subVectors(b, a).cross(v.subVectors(c, a)).length();
+      if (area < 0.000001) continue;
+      total += area;
+      ranges.push(total);
+      geometries.push(g);
+      offsets.push(j);
+    }
+  }
+  if (total === 0) return;
+  const push = (along: number, lateral: number, depth: number, light: number) => {
+    vertices.push(
+      p.x + along * f.x + lateral * t.x + depth * n.x,
+      p.y + along * f.y + lateral * t.y + depth * n.y,
+      p.z + along * f.z + lateral * t.z + depth * n.z,
+    );
+    colors.push(light * base.r, light * base.g, light * base.b);
+    normals.push(n.x, n.y, n.z);
+  };
+  for (let i = 0; i < amount; i++) {
+    const choice = random() * total;
+    let lo = 0,
+      hi = ranges.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (ranges[mid] >= choice) hi = mid;
+      else lo = mid + 1;
+    }
+    const g = geometries[lo],
+      j = offsets[lo],
+      pos = g.getAttribute("position"),
+      idx = g.index!,
+      col = g.getAttribute("color"),
+      nor = g.getAttribute("normal");
+    const i0 = idx.getX(j),
+      i1 = idx.getX(j + 1),
+      i2 = idx.getX(j + 2);
+    const q = Math.sqrt(random()),
+      q2 = random(),
+      w0 = 1 - q,
+      w1 = q * (1 - q2),
+      w2 = q * q2;
+    p.fromBufferAttribute(pos, i0)
+      .multiplyScalar(w0)
+      .addScaledVector(a.fromBufferAttribute(pos, i1), w1)
+      .addScaledVector(b.fromBufferAttribute(pos, i2), w2);
+    n.fromBufferAttribute(nor, i0)
+      .multiplyScalar(w0)
+      .addScaledVector(a.fromBufferAttribute(nor, i1), w1)
+      .addScaledVector(b.fromBufferAttribute(nor, i2), w2)
+      .normalize();
+    if (joint === "head" && p.z > 0.087 && p.y > -0.078) continue;
+    if (n.lengthSq() < 0.5) continue;
+    t.crossVectors(n, axis);
+    if (t.lengthSq() < 0.003) continue;
+    t.normalize();
+    f.crossVectors(t, n)
+      .addScaledVector(t, (random() - 0.5) * (scales ? 0.1 : 0.47))
+      .normalize();
+    const size = length * (0.62 + random() * 0.74),
+      w = width * (0.61 + random() * 0.6);
+    const d = (scales ? 0.19 : 0.31) * size;
+    base.setRGB(col.getX(i0), col.getY(i0), col.getZ(i0)).multiplyScalar(0.59 + random() * 0.83);
+    const at = vertices.length / 3;
+    push(-0.17 * size, 0, -0.23 * d, 0.36);
+    push(0.35 * size, -w, 0.55 * d, 0.85);
+    push(0.46 * size, 0, d, 1.13);
+    push(0.35 * size, w, 0.55 * d, 0.94);
+    push(size, 0, d * (scales ? 0.39 : 1.12), scales ? 1.36 : 1.08);
+    faces.push(
+      at,
+      at + 1,
+      at + 2,
+      at,
+      at + 2,
+      at + 3,
+      at + 2,
+      at + 1,
+      at + 4,
+      at + 2,
+      at + 4,
+      at + 3,
+    );
+  }
+  if (!faces.length) return;
+  const out = new BufferGeometry();
+  out.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+  out.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+  out.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  out.setIndex(faces);
+  if (scales) out.computeVertexNormals();
+  parts.push(out);
+}
+
+function mammalHead(k: Kit, l: Look) {
+  const id = k.species,
+    boar = id === "javali",
+    lion = id === "leao",
+    panther = id === "oncaLiquen",
+    cat = lion || panther,
+    bear = id === "urso",
+    armadillo = id === "tatuLaje",
+    ice = id === "loboGelo";
+
+  const w = bear ? 0.248 : cat ? 0.197 : armadillo ? 0.127 : boar ? 0.193 : 0.167;
+  const nose = boar ? 0.472 : armadillo ? 0.481 : bear ? 0.351 : cat ? 0.307 : 0.408;
+  const tip = armadillo ? 0.049 : boar ? 0.098 : cat ? 0.091 : bear ? 0.108 : 0.077;
+  const light = ice
+    ? 0xf3f6fa
+    : cat
+      ? 0xf1d5a6
+      : bear
+        ? 0xb5885d
+        : boar
+          ? 0x77543a
+          : armadillo
+            ? 0x987959
+            : l.magma || l.horns
+              ? 0x7b3c29
+              : 0xbca891;
+  const dark = ice ? 0x657683 : cat ? 0x473028 : bear ? 0x332418 : 0x241c1a;
+  recut(k, "head");
+  recut(k, "jaw").pos = [0, -0.032, 0.048];
+  k.sweep(
+    "head",
+    l.c,
+    [
+      [0, 0.058, -0.158, 0.067, 0.077],
+      [0, 0.051, -0.103, w * 0.808, w * 0.838],
+      [0, 0.042, -0.008, w, w * 0.942],
+      [0, 0.037, 0.082, w * 0.97, w * 0.829],
+      [0, 0.02, 0.146, w * 0.75, w * 0.588],
+      [0, 0.01, 0.218, w * 0.52, w * 0.348],
+    ],
+    0,
+    18,
+  );
+  k.sweep(
+    "head",
+    l.c,
+    [
+      [0, 0.051, 0.099, 0.098, 0.089],
+      [0, 0.039, 0.163, 0.107, 0.089],
+      [0, 0.017, nose * 0.71, tip * 0.997, tip * 0.968],
+      [0, 0.014, nose - 0.031, tip, tip * 0.714],
+      [0, 0.017, nose, tip * 0.831, tip * 0.476],
+    ],
+    0,
+    13,
+  );
+  k.sweep(
+    "jaw",
+    dark,
+    [
+      [0, 0.017, -0.067, w * 0.611, 0.052],
+      [0, -0.018, 0.024, w * 0.727, 0.079],
+      [0, -0.044, 0.131, tip * 1.013, 0.047],
+      [0, -0.041, nose - 0.103, tip * 0.929, 0.041],
+      [0, -0.027, nose - 0.067, tip * 0.641, 0.024],
+    ],
+    0,
+    11,
+  );
+  k.sweep(
+    "jaw",
+    light,
+    [
+      [0, -0.039, 0.049, w * 0.54, 0.038],
+      [0, -0.079, 0.112, tip * 0.838, 0.023],
+      [0, -0.068, nose - 0.131, tip * 0.782, 0.031],
+      [0, -0.039, nose - 0.069, tip * 0.512, 0.012],
+    ],
+    0,
+    10,
+  );
+  k.sweep(
+    "jaw",
+    0x9b4a47,
+    [
+      [0, 0.019, 0.044, 0.046, 0.017],
+      [0, 0.004, 0.143, tip * 0.715, 0.021],
+      [0, -0.004, nose - 0.099, tip * 0.528, 0.013],
+    ],
+    0,
+    8,
+  );
+  const noseTint = boar ? 0xb37865 : panther ? 0x814836 : 0x211b1c;
+  k.sweep(
+    "head",
+    noseTint,
+    [
+      [0, 0.041, nose - 0.062, tip * 0.611, 0.038],
+      [0, 0.046, nose - 0.019, tip * 0.811, boar ? 0.072 : 0.049],
+      [0, 0.038, nose + 0.017, tip * 0.78, boar ? 0.065 : 0.036],
+      [0, 0.029, nose + 0.028, tip * 0.49, 0.023],
+    ],
+    0,
+    11,
+  );
+  for (const s of sides) {
+    const x = w * 0.645;
+    eye(k, s, x, 0.074, 0.151, l.g);
+    k.sweep(
+      "head",
+      dark,
+      [
+        [0.042 * s, 0.101, 0.163, 0.007],
+        [x * s, 0.102, 0.134, 0.012, 0.018],
+        [w * 0.898 * s, 0.097, 0.049, 0.022, 0.031],
+        [w * 0.941 * s, 0.074, -0.042, 0.009],
+      ],
+      1,
+      8,
+    );
+    k.sweep(
+      "head",
+      light,
+      [
+        [0.044 * s, 0.114, 0.123, 0.009],
+        [x * s, 0.115, 0.107, 0.018],
+        [w * 0.821 * s, 0.121, 0.044, 0.021],
+        [w * 0.91 * s, 0.108, -0.081, 0.002],
+      ],
+      1,
+      8,
+    );
+    k.sweep(
+      "head",
+      light,
+      [
+        [x * s, 0.012, 0.142, 0.047, 0.029],
+        [tip * 0.629 * s, -0.007, 0.188, 0.06, 0.052],
+        [tip * 0.663 * s, -0.008, nose - 0.066, 0.048, 0.041],
+        [tip * 0.421 * s, -0.012, nose, 0.03, 0.026],
+      ],
+      1,
+      11,
+    );
+    k.sweep(
+      "head",
+      0x130f11,
+      [
+        [tip * 0.24 * s, 0.044, nose + 0.018, 0.009],
+        [tip * 0.39 * s, 0.058, nose + 0.022, 0.014, 0.019],
+        [tip * 0.593 * s, 0.046, nose + 0.008, 0.011],
+      ],
+      1,
+      7,
+    );
+    if (cat)
+      k.sweep(
+        "head",
+        dark,
+        [
+          [0.123 * s, 0.06, 0.14, 0.011],
+          [0.104 * s, 0.028, 0.183, 0.008],
+          [0.119 * s, -0.013, 0.192, 0.004],
+        ],
+        0,
+        7,
+      );
+    if (!armadillo) {
+      const z = nose - 0.092,
+        len = cat ? 0.129 : l.horns ? 0.153 : 0.092;
+      k.sweep(
+        "head",
+        ivory,
+        [
+          [s * tip * 0.917, -0.019, z, 0.019],
+          [s * tip * 0.987, -0.053, z + 0.006, 0.018],
+          [s * tip, -len * 0.807, z - 0.011, 0.009],
+          [s * tip * 0.95, -len, z - 0.034, 0.001],
+        ],
+        0,
+        7,
+      );
+      if (k.close)
+        for (let i = 0; i < 5; i++) {
+          const d = z - 0.026 * i - 0.027;
+          k.sweep(
+            "head",
+            ivory,
+            [
+              [s * tip * 0.92, -0.027, d, 0.011],
+              [s * tip * 0.89, -0.06, d - 0.01, 0.002],
+            ],
+            0,
+            5,
+          );
+          k.sweep(
+            "jaw",
+            ivory,
+            [
+              [s * tip * 0.789, -0.022, d - 0.056, 0.011],
+              [s * tip * 0.76, 0.021, d - 0.041, 0.003],
+            ],
+            0,
+            5,
+          );
+        }
+    }
+    if (k.close && !armadillo && !boar)
+      for (let i = 0; i < 10; i++) {
+        const z = nose - 0.051 - (i % 4) * 0.016,
+          y = 0.021 - 0.0057 * i;
+        const end = (cat ? 0.265 : 0.206) + 0.037 * Math.sin(i * 4.86);
+        k.sweep(
+          "head",
+          i % 3 ? light : dark,
+          [
+            [s * tip * 0.836, y, z, 0.002],
+            [s * tip * 1.67, y + 0.016, z + 0.009, 0.0017],
+            [s * end * 0.851, y * 1.36 + 0.014, z - 0.051, 0.0012],
+            [s * end, y * 1.94 - 0.021, z - 0.128, 0.0003],
+          ],
+          1,
+          4,
+        );
+      }
+    if (bear || boar || panther || armadillo) {
+      const ear = k.j(
+        "auricle" + suffix(s),
+        "head",
+        s * 0.651 * w,
+        0.671 * w,
+        -0.046,
+        [-0.251, 0, -s * (boar ? 0.941 : 0.412)],
+        "listen",
+      );
+      const h = armadillo ? 0.181 : boar ? 0.169 : 0.115;
+      k.sweep(
+        ear,
+        l.c,
+        [
+          [0, -0.048, 0, 0.057, 0.05],
+          [s * 0.018, h * 0.31, 0, 0.079, 0.046],
+          [s * 0.028, h * 0.722, -0.017, 0.071, 0.029],
+          [s * 0.013, h, -0.012, boar || armadillo ? 0.006 : 0.033, 0.012],
+        ],
+        0,
+        10,
+      );
+      k.sweep(
+        ear,
+        dark,
+        [
+          [0, 0.002, 0.026, 0.023, 0.018],
+          [s * 0.019, h * 0.442, 0.032, 0.051, 0.015],
+          [s * 0.026, h * 0.755, 0.014, 0.029, 0.009],
+          [s * 0.021, h * 0.915, 0, 0.003],
+        ],
+        0,
+        9,
+      );
+    }
+    if (boar)
+      k.sweep(
+        "head",
+        ivory,
+        [
+          [s * 0.104, -0.043, 0.26, 0.033],
+          [s * 0.144, -0.009, 0.314, 0.031],
+          [s * 0.178, 0.047, 0.353, 0.021],
+          [s * 0.187, 0.132, 0.349, 0.002],
+        ],
+        0,
+        8,
+      );
+    if (l.horns)
+      k.horn(
+        "head",
+        0x261819,
+        [0.104 * s, 0.161, 0.028],
+        [-0.279, 0, -s * 0.526],
+        0.418,
+        -1.927,
+        0.059,
+        8,
+      );
   }
 }
 
@@ -82,20 +549,21 @@ function mole(k: Kit, l: Look) {
     0,
     12,
   );
-  const count = k.close ? 18 : 10;
+  const count = 22;
   for (let i = 0; i < count; i++) {
     const a = (i * 2 * Math.PI) / count,
       x = Math.cos(a),
       y = Math.sin(a);
-    const r = 0.103 + 0.028 * Math.sin(i * 4.8);
+    const r = 0.083 + 0.043 * Math.abs(x) + 0.008 * Math.sin(i * 12.3);
+    const feeler = k.j("papilla" + i, nose, 0.034 * x, 0.025 * y, 0.079, [0, 0, 0], "papillae");
     k.sweep(
-      nose,
-      i % 2 ? 0xe7917a : 0xfbb299,
+      feeler,
+      i % 2 ? 0xbd7166 : 0xe5927c,
       [
-        [0.036 * x, 0.025 * y, 0.079, 0.017],
-        [0.072 * x, 0.064 * y, 0.107, 0.014],
-        [r * x, r * y, 0.119, 0.01],
-        [r * 1.12 * x, r * 1.07 * y, 0.097, 0.001],
+        [0, 0, 0, 0.014],
+        [0.027 * x, 0.029 * y, 0.028, 0.013],
+        [(r - 0.034) * x, (r - 0.025) * y, 0.035 + 0.019 * Math.sin(i * 5.47), 0.009],
+        [(r - 0.025) * x, (r - 0.019) * y, 0.021, 0.003],
       ],
       2,
       5,
@@ -127,7 +595,7 @@ function mole(k: Kit, l: Look) {
     );
     if (k.close)
       for (let i = 0; i < 7; i++) {
-        const y = 0.024 - 0.013 * i;
+        const y = 0.024 - 0.013 * i + 0.008 * Math.cos(i * 9.13);
         k.sweep(
           "head",
           i % 2 ? 0xb79e91 : 0xe6d5af,
@@ -135,12 +603,46 @@ function mole(k: Kit, l: Look) {
             [0.103 * s, y, 0.239, 0.004],
             [0.184 * s, y * 1.1, 0.267, 0.004],
             [0.299 * s, y * 2, 0.24 - 0.01 * i, 0.002],
-            [0.36 * s, y * 2.4, 0.164 - 0.012 * i, 0.0004],
+            [
+              s * (0.287 + 0.054 * Math.cos(i * 10.17)),
+              y * 2.4 + 0.027 * Math.sin(i * 3.01),
+              0.141 - 0.012 * i,
+              0.0004,
+            ],
           ],
           1,
           4,
         );
       }
+    if (k.close) {
+      for (let i = 0; i < 5; i++) {
+        const z = 0.283 + i * 0.017;
+        k.sweep(
+          "head",
+          i % 2 ? 0x9e6552 : 0x663a35,
+          [
+            [0, 0.052 - i * 0.003, z, 0.009],
+            [s * (0.066 - i * 0.003), 0.022, z + 0.001, 0.009],
+            [s * (0.074 - i * 0.003), -0.019, z + 0.008, 0.008],
+            [s * 0.035, -0.066, z + 0.012, 0.004],
+          ],
+          2,
+          5,
+        );
+      }
+      for (let i = 0; i < 3; i++)
+        k.sweep(
+          "jaw",
+          ivory,
+          [
+            [s * (0.016 + i * 0.021), -0.037, 0.142, 0.017],
+            [s * (0.022 + i * 0.019), -0.006, 0.17, 0.014],
+            [s * (0.024 + i * 0.019), 0.029, 0.17, 0.006],
+          ],
+          0,
+          6,
+        );
+    }
     const upper = "legF" + suffix(s),
       lower = "shinF" + suffix(s);
     recut(k, upper);
@@ -184,7 +686,33 @@ function mole(k: Kit, l: Look) {
     );
     for (let i = -2; i <= 2; i++) {
       const x = i * 0.072,
-        z = 0.142 - 0.02 * Math.abs(i);
+        z = 0.162 - 0.015 * i * i;
+      if (k.close) {
+        for (let n = 0; n < 3; n++)
+          k.sweep(
+            paw,
+            0x804635,
+            [
+              [x - 0.031, -0.051 + 0.01 * n, z - 0.047 + 0.019 * n, 0.004],
+              [x, -0.022, z - 0.046 + 0.019 * n, 0.008],
+              [x + 0.039, -0.031, z - 0.044 + 0.019 * n, 0.004],
+            ],
+            1,
+            5,
+          );
+        k.sweep(
+          paw,
+          0xa38b72,
+          [
+            [x, -0.012, z, 0.009],
+            [x * 1.11, -0.017, z + 0.084, 0.011],
+            [x * 1.19, -0.091, z + 0.159, 0.007],
+            [x * 1.24, -0.149, z + 0.199, 0.001],
+          ],
+          0,
+          5,
+        );
+      }
       k.sweep(
         paw,
         l.b,
@@ -210,25 +738,12 @@ function mole(k: Kit, l: Look) {
         0.065,
       );
     }
-    if (k.close)
-      for (let i = 0; i < 12; i++) {
-        const t = i / 11,
-          x = s * (0.165 + 0.137 * t),
-          y = 0.248 - 0.221 * t;
-        k.sweep(
-          "neck",
-          i % 2 ? 0x503f39 : 0x694d40,
-          [
-            [x * 0.68, y * 0.6, 0.143, 0.053],
-            [x * 0.87, y * 0.9, 0.083, 0.055],
-            [x, y, 0.026, 0.036],
-            [x * 1.11, y - 0.033, -0.074, 0.001],
-          ],
-          0,
-          6,
-        );
-      }
+    coat(k, upper, 125, 0.059, 0.012, 0.79);
+    coat(k, lower, 68, 0.038, 0.011, 0.87);
   }
+  coat(k, "neck", 390, 0.069, 0.011, 0.28);
+  coat(k, "body", 892, 0.084, 0.018, 0.32);
+  coat(k, "head", 410, 0.039, 0.011, 0.29);
   for (let i = 0; i < 5; i++) {
     const j = "tail" + i,
       r = 0.05 - i * 0.007;
@@ -255,10 +770,48 @@ function worm(k: Kit, l: Look) {
   const shell = metal ? 0x49778d : 0x9a5d38;
   const core = metal ? 0x152b40 : 0x583627;
   const petals = metal ? 4 : 3;
+  // A flared mineral burrow, not a loose circular pile of stones.
+  recut(k, "body");
+  const spurs = metal ? 13 : 19;
+  for (let i = 0; i < spurs; i++) {
+    const a = (2 * Math.PI * i) / spurs,
+      x = Math.sin(a),
+      z = Math.cos(a),
+      h = 0.179 + 0.076 * Math.cos(i * 13.53);
+    k.sweep(
+      "body",
+      i % 3 ? core : shell,
+      [
+        [0.294 * x, -0.069, 0.294 * z, 0.077],
+        [0.386 * x, 0.009, 0.386 * z, 0.138],
+        [0.436 * x, h * 0.48, 0.436 * z, 0.093],
+        [0.476 * x, h, 0.476 * z, 0.017],
+      ],
+      Math.abs(x) > 0.7 ? 2 : 0,
+      6,
+      0.134,
+    );
+  }
   for (let n = 0; n < 5; n++) {
     const j = "neck" + n,
-      r = 0.321 - 0.023 * n;
-    recut(k, j);
+      r = (metal ? 0.314 : 0.334) - 0.038 * n + 0.096 * (n === 4 ? 1 : 0);
+    recut(k, j).rot[0] = [-0.357, 0.063, 0.238, 0.486, 0.408][n];
+    if (k.close)
+      for (let b = 0; b < 4; b++) {
+        const y = b * 0.027;
+        k.sweep(
+          j,
+          b % 2 ? core : shell,
+          [
+            [0, y - 0.014, 0, 0.88 * r],
+            [0, y, 0, r * 1.056],
+            [0, y + 0.02, 0, 0.98 * r],
+          ],
+          0,
+          16,
+          0.043,
+        );
+      }
     k.sweep(
       j,
       core,
@@ -341,7 +894,7 @@ function worm(k: Kit, l: Look) {
         );
     }
   }
-  recut(k, "head");
+  recut(k, "head").rot[0] = 0.668;
   k.sweep(
     "head",
     core,
@@ -366,12 +919,73 @@ function worm(k: Kit, l: Look) {
     0,
     16,
   );
-  k.shine("head", "ball", l.g, [0.207, 0.04, 0.207], [0, 0.281, 0]);
+  // Dark lumen surrounded by three staggered files of recurved teeth.
+  k.sweep(
+    "head",
+    0x130c12,
+    [
+      [0, 0.258, 0, 0.164],
+      [0, 0.284, 0, 0.142],
+      [0, 0.301, 0, 0.084],
+    ],
+    0,
+    17,
+  );
+  const grinder = k.j("grinder", "head", 0, 0.28, 0);
+  for (let i = 0; i < (k.close ? 18 : 9); i++) {
+    const a = (i * 2 * Math.PI) / (k.close ? 18 : 9),
+      x = Math.sin(a),
+      z = Math.cos(a);
+    k.sweep(
+      grinder,
+      i % 3 === 0 ? l.g : 0xa76d5a,
+      [
+        [0.115 * x, -0.021, 0.115 * z, 0.022],
+        [0.095 * x, 0.028, 0.095 * z, 0.023],
+        [0.063 * x, 0.04, 0.063 * z, 0.012],
+        [0.059 * x + 0.021 * z, 0.021, 0.059 * z - 0.021 * x, 0.002],
+      ],
+      0,
+      6,
+      0,
+      i % 3 === 0,
+    );
+  }
   for (let i = 0; i < petals; i++) {
     const a = (i * 2 * Math.PI) / petals,
       axis = k.j("radial" + i, "head", 0.23 * Math.sin(a), 0.202, 0.23 * Math.cos(a), [0, a, 0]);
     const j = k.j("maw" + i, axis, 0, 0, 0, [0, 0, 0], "maw");
     const w = metal ? 0.166 : 0.216;
+    for (const side of sides) {
+      k.sweep(
+        j,
+        0x813537,
+        [
+          [0, -0.064, -0.021, 0.067],
+          [side * w * 0.44, 0.034, -0.028, 0.048],
+          [side * w * 0.65, 0.108, -0.03, 0.027],
+          [side * w * 0.47, 0.163, -0.019, 0.004],
+        ],
+        0,
+        7,
+      );
+      if (k.close)
+        for (let n = 0; n < 5; n++) {
+          const y = 0.041 + n * 0.034,
+            r = w * (0.914 - n * 0.081);
+          k.sweep(
+            j,
+            edge,
+            [
+              [side * r, y, 0.006, 0.023],
+              [side * r * 1.027, y + 0.042, -0.022, 0.018],
+              [side * r * 0.971, y + 0.083, -0.066, 0.002],
+            ],
+            0,
+            6,
+          );
+        }
+    }
     k.sweep(
       j,
       shell,
@@ -641,7 +1255,7 @@ function bat(k: Kit, l: Look) {
       [0, 0, -s * (cave ? 0.36 : 0.51)],
       "pinnae",
     );
-    const h = cave ? 0.437 : 0.265;
+    const h = cave ? 0.354 : 0.235;
     k.sweep(
       ear,
       l.c,
@@ -761,6 +1375,59 @@ function bat(k: Kit, l: Look) {
         6,
       );
     }
+    // Deep tragus, inner folds, raised nostrils and whisker pads.
+    k.sweep(
+      ear,
+      0x6e372e,
+      [
+        [s * 0.031, -0.011, 0.039, 0.019],
+        [s * 0.003, h * 0.188, 0.056, 0.027],
+        [s * 0.042, h * 0.267, 0.048, 0.014],
+        [s * 0.071, h * 0.361, 0.024, 0.003],
+      ],
+      0,
+      8,
+    );
+    k.sweep(
+      "head",
+      cave ? 0x9a6752 : 0x744456,
+      [
+        [s * 0.075, 0.023, 0.084, 0.028],
+        [s * 0.074, 0.002, 0.148, 0.055, 0.041],
+        [s * 0.054, 0.014, 0.199, 0.029, 0.026],
+        [s * 0.038, 0.023, 0.217, 0.014, 0.017],
+      ],
+      0,
+      9,
+    );
+    k.sweep(
+      "head",
+      flesh,
+      [
+        [s * 0.019, 0.026, 0.185, 0.013],
+        [s * 0.061, 0.034, 0.211, 0.011],
+        [s * 0.064, 0.058, 0.209, 0.012],
+        [s * 0.027, 0.072, 0.198, 0.006],
+      ],
+      1,
+      6,
+    );
+    if (k.close)
+      for (let i = 0; i < 8; i++) {
+        const x = (0.066 + 0.024 * Math.sin(i * 9.22)) * s,
+          y = 0.033 - 0.007 * i;
+        k.sweep(
+          "head",
+          i % 2 ? l.b : 0xb48d78,
+          [
+            [x, y, 0.162, 0.002],
+            [s * 0.119, y + 0.013, 0.178, 0.002],
+            [s * (0.184 + 0.035 * Math.sin(i * 10.9)), y * 2.29 - 0.028, 0.13 - 0.008 * i, 0.0003],
+          ],
+          0,
+          4,
+        );
+      }
     const wrist = "tip0" + suffix(s);
     k.sweep(
       wrist,
@@ -773,22 +1440,6 @@ function bat(k: Kit, l: Look) {
       0,
       7,
     );
-    if (k.close)
-      for (let i = 0; i < 3; i++) {
-        const z = -0.148 * i;
-        k.sweep(
-          wrist,
-          cave ? 0xaf7259 : 0xda425d,
-          [
-            [0.045 * s, 0.013, z, 0.007],
-            [0.209 * s, 0.022, z * 0.9 - 0.024, 0.009],
-            [0.369 * s, 0.012, z * 0.87 - 0.011, 0.004],
-            [0.522 * s, 0.002, z * 0.56 - 0.046, 0.001],
-          ],
-          1,
-          4,
-        );
-      }
   }
 }
 
@@ -1282,7 +1933,33 @@ function dragon(k: Kit, l: Look) {
       0,
       8,
     );
-    k.shine("head", "ball", l.g, [0.04, 0.025, 0.039], [0.073 * s, 0.089, 0.45]);
+    k.sweep(
+      "head",
+      0x160e11,
+      [
+        [0.059 * s, 0.085, 0.438, 0.008],
+        [0.073 * s, 0.094, 0.451, 0.014],
+        [0.087 * s, 0.087, 0.463, 0.007],
+      ],
+      1,
+      7,
+    );
+    if (blind) {
+      k.sweep(
+        "jaw",
+        l.g,
+        [
+          [0.074 * s, 0.009, 0.096, 0.004],
+          [0.127 * s, 0.019, 0.135, 0.007],
+          [0.109 * s, 0.011, 0.194, 0.006],
+          [0.086 * s, 0.002, 0.263, 0.002],
+        ],
+        1,
+        6,
+        0,
+        true,
+      );
+    } else k.shine("head", "ball", l.g, [0.019, 0.011, 0.027], [0.073 * s, 0.101, 0.445]);
     for (let i = 0; i < (k.close ? 7 : 3); i++) {
       const z = 0.442 - i * 0.046,
         x = s * (0.105 - 0.005 * Math.sin(i) + Math.max(0, 4 - i) * -0.006);
@@ -1640,7 +2317,7 @@ function beast(k: Kit, l: Look) {
     cat = id === "oncaLiquen" || l.sun;
   const ice = id === "loboGelo",
     demon = id === "loboDemon";
-  const edge = ice ? 0xf7fcff : demon ? 0xbc5733 : l.magma ? 0x803421 : cat ? 0xfce5be : 0xc8ad8c;
+
   const dark = ice ? 0x395675 : l.magma ? 0x3f2924 : demon ? 0x251222 : 0x382521;
   const head = k.plan.find((p) => p.name === "head")!;
   const neck = k.plan.find((p) => p.name === "neck")!;
@@ -1664,26 +2341,6 @@ function beast(k: Kit, l: Look) {
       0,
       14,
     );
-    for (const g of [...head.solid, ...head.glow])
-      g.scale(bear ? 1.34 : 1.109, bear ? 1.32 : 1.09, 1);
-    const jaw = k.plan.find((p) => p.name === "jaw")!;
-    for (const g of jaw.solid) g.scale(bear ? 1.34 : 1.09, 1.16, 1);
-    jaw.pos[1] -= 0.015;
-    if (bear) {
-      for (const s of sides)
-        k.sweep(
-          "head",
-          0x8d6947,
-          [
-            [s * 0.084, 0.01, 0.138, 0.081],
-            [s * 0.078, 0.001, 0.213, 0.069, 0.072],
-            [s * 0.051, -0.018, 0.274, 0.059, 0.039],
-            [s * 0.036, -0.008, 0.295, 0.021],
-          ],
-          0,
-          8,
-        );
-    }
   } else if (cat) {
     head.pos = [0, l.sun ? 0.187 : 0.124, 0.221];
     head.rot[0] = 0.137;
@@ -1693,6 +2350,7 @@ function beast(k: Kit, l: Look) {
     neck.pos[1] = ice ? 0.111 : 0.091;
     if (demon) head.pos[1] = 0.13;
   }
+  if (!l.beak) mammalHead(k, l);
   // Thick hindquarters, narrower hock and the foreleg's projecting wrist.
   for (const s of sides) {
     for (const pair of ["F", "B"]) {
@@ -1715,22 +2373,69 @@ function beast(k: Kit, l: Look) {
         0,
         11,
       );
-      if (k.close)
+      // Flexed hock, metacarpal pad, dew claw and splayed digits on
+      // their own pivot rather than a sphere stuck to a straight shin.
+      if (!boar && !bear && !l.low && (!l.beak || back)) {
+        const shin = "shin" + pair + suffix(s);
+        recut(k, shin);
+        const distal = back ? -0.083 : -0.012;
+        k.sweep(
+          shin,
+          l.c,
+          [
+            [0, 0.069, 0.009, 0.047],
+            [0, -0.016, 0.012, 0.071, 0.079],
+            [0, -0.103, distal, 0.062, 0.065],
+            [0, -0.198, distal * 0.73, 0.042, 0.048],
+            [0, -0.264, -0.008, 0.049, 0.056],
+            [0, -0.299, 0.028, 0.048, 0.041],
+          ],
+          0,
+          10,
+        );
+        const foot = k.j("pad" + pair + suffix(s), shin, 0, -0.286, 0.019, [0, 0, 0], "paws");
+        const shade = ice ? 0xc4d1de : cat ? 0xb47a42 : dark;
+        k.sweep(
+          foot,
+          shade,
+          [
+            [0, 0.01, -0.071, 0.031],
+            [0, -0.021, -0.017, 0.062, 0.059],
+            [0, -0.027, 0.051, 0.081, 0.054],
+            [0, -0.038, 0.097, 0.063, 0.035],
+          ],
+          0,
+          10,
+        );
         for (let i = 0; i < 4; i++) {
-          const y = 0.059 - 0.067 * i;
+          const x = 0.044 * (i - 1.5),
+            z = 0.122 - 0.011 * Math.abs(i - 1.5);
           k.sweep(
-            joint,
-            i % 2 ? l.c : dark,
+            foot,
+            shade,
             [
-              [s * 0.43 * r, y, r * 0.63, 0.023],
-              [s * 0.95 * r, y - 0.023, r * 0.21, 0.038],
-              [s * 1.02 * r, y - 0.057, -0.29 * r, 0.032],
-              [s * 0.86 * r, y - 0.132, -1.39 * r, 0.001],
+              [x * 0.57, -0.022, 0.019, 0.031],
+              [x, -0.036, 0.077, 0.029, 0.038],
+              [x * 1.06, -0.056, z, 0.025, 0.026],
+              [x * 1.09, -0.069, z + 0.013, 0.011],
             ],
-            1,
-            6,
+            0,
+            7,
+          );
+          k.sweep(
+            foot,
+            0x231f1d,
+            [
+              [x, -0.049, z - 0.007, 0.012],
+              [x * 1.07, -0.049, z + 0.019, 0.009],
+              [x * 1.13, -0.071, z + (cat ? 0.031 : 0.046), 0.001],
+            ],
+            0,
+            5,
           );
         }
+      }
+      coat(k, joint, 75, bear ? 0.079 : 0.054, 0.014, 0.78);
     }
     if (bear || boar) {
       const j = "shinB" + suffix(s);
@@ -1931,18 +2636,6 @@ function beast(k: Kit, l: Look) {
         );
       }
       if (cat) {
-        k.sweep(
-          "head",
-          edge,
-          [
-            [s * 0.051, -0.021, 0.114, 0.061, 0.065],
-            [s * 0.069, -0.023, 0.183, 0.073, 0.063],
-            [s * 0.056, -0.018, id === "leao" ? 0.342 : 0.246, 0.058, 0.041],
-            [s * 0.036, -0.011, id === "leao" ? 0.381 : 0.266, 0.007],
-          ],
-          0,
-          10,
-        );
         if (id === "oncaLiquen") {
           // Pigment follows the animal's own fur instead of floating rings.
           for (const joint of k.plan) {
@@ -2153,19 +2846,237 @@ function beast(k: Kit, l: Look) {
   }
 }
 
+// Pigmentation follows the finger rays on the shared web. The rays use
+// the web's own vertices and bone weights to stay attached in a deep fold.
+function flightMembrane(k: Kit, l: Look) {
+  for (const s of sides) {
+    const wing = "wing0" + suffix(s),
+      wrist = "tip0" + suffix(s);
+    const elbow = k.plan.find((j) => j.name === "elbow0" + suffix(s))!;
+    const h = l.bat ? 0.95 : 1.2;
+    const web = elbow.solid.find((g) => g.userData.membrane)!;
+    const pos = web.getAttribute("position"),
+      color = web.getAttribute("color");
+    const tint = new Color(
+      l.bat
+        ? k.species === "morcegoGruta"
+          ? 0xa76a59
+          : 0x942b40
+        : k.species === "dracoCego"
+          ? 0xaa6355
+          : 0xdb6631,
+    );
+    const rows = k.close ? 8 : 4,
+      cols = k.close ? 36 : 12;
+    for (let i = 0; i < pos.count; i++) {
+      const t = Math.floor(i / rows) / cols,
+        u = (i % rows) / (rows - 1),
+        v = Math.abs(Math.sin(t * Math.PI * 6));
+      const q = (0.27 + 0.692 * v * u) * (1 - 0.22 * Math.cos((u * 17 + t * 31) * 2.74));
+      color.setXYZ(
+        i,
+        color.getX(i) * 0.45 + tint.r * q,
+        color.getY(i) * 0.45 + tint.g * q,
+        color.getZ(i) * 0.45 + tint.b * q,
+      );
+      const fold = v * Math.pow(u, 1.58);
+      pos.setY(i, pos.getY(i) + 0.082 * h * fold);
+      pos.setZ(i, pos.getZ(i) + 0.101 * h * fold);
+    }
+    web.computeVertexNormals();
+    if (!k.close) continue;
+    // Clone only one strip along each finger, with the original blend weights.
+    const rib = web.clone();
+    const p = rib.getAttribute("position"),
+      c = rib.getAttribute("color");
+    const idx: number[] = [];
+    for (let j = 6; j < cols; j += 6) {
+      for (let i = 0; i < rows; i++) {
+        const center = j * rows + i,
+          r = 0.018 * h * (1 - (0.85 * i) / rows);
+        const x = pos.getX(center),
+          y = pos.getY(center),
+          z = pos.getZ(center);
+        for (const offset of [-1, 0, 1]) {
+          const k = center + offset * rows;
+          p.setXYZ(k, x + s * offset * r, y + (offset ? -0.005 : r), z);
+          const shade = offset === 0 ? 0.89 : 0.28;
+          c.setXYZ(k, shade * tint.r, shade * tint.g, shade * tint.b);
+          for (const field of ["skinWeight", "skinIndex"]) {
+            const a = rib.getAttribute(field);
+            a.setXYZW(k, a.getX(center), a.getY(center), a.getZ(center), a.getW(center));
+          }
+          if (i > 0 && offset < 1) idx.push(k - 1, k, k + rows, k - 1, k + rows, k + rows - 1);
+        }
+      }
+    }
+    rib.setIndex(idx);
+    rib.computeVertexNormals();
+    elbow.solid.push(rib);
+    k.sweep(
+      wing,
+      l.c,
+      [
+        [0, 0.012, 0.003, 0.083],
+        [s * h * 0.317, 0.026, 0.013, 0.069, 0.108],
+        [s * h * 0.613, 0.017, 0.017, 0.041, 0.066],
+        [s * h, 0.003, 0.004, 0.032],
+      ],
+      1,
+      9,
+    );
+    for (let i = 0; i < 3; i++) {
+      const x = s * h * (0.083 + 0.12 * i);
+      k.sweep(
+        wrist,
+        l.b,
+        [
+          [x - 0.039 * s, 0.012, -0.037, 0.014],
+          [x, 0.056, 0.011, 0.021],
+          [x + 0.011 * s, 0.081, 0.048, 0.01],
+          [x + 0.003 * s, 0.091, 0.079, 0.002],
+        ],
+        0,
+        7,
+      );
+    }
+  }
+}
+
+function dragonSkin(k: Kit, l: Look) {
+  const blind = k.species === "dracoCego";
+  for (const s of sides) {
+    // Scutes along the jaw and deep pits for the blind species.
+    for (let i = 0; i < (k.close ? 9 : 4); i++) {
+      const z = 0.395 - i * (k.close ? 0.039 : 0.08),
+        x = s * (0.132 + 0.061 * Math.max(0, 1 - z / 0.314));
+      k.sweep(
+        "head",
+        i % 2 ? l.b : l.c,
+        [
+          [x * 0.668, 0.047, z + 0.029, 0.021],
+          [x * 0.967, 0.012, z, 0.03, 0.023],
+          [x, -0.034, z - 0.019, 0.022, 0.017],
+          [x * 0.931, -0.051, z - 0.042, 0.002],
+        ],
+        2,
+        7,
+      );
+      if (blind && k.close)
+        k.sweep(
+          "head",
+          0x4c2824,
+          [
+            [x * 0.918, 0.042, z, 0.006],
+            [x, 0.026, z - 0.003, 0.009],
+            [x * 0.978, 0.011, z - 0.018, 0.005],
+          ],
+          2,
+          6,
+        );
+    }
+    for (let n = 0; n < 4; n++) {
+      const w = 0.191 - 0.0175 * n;
+      const j = "neck" + n;
+      for (let i = 0; i < (k.close ? 5 : 2); i++) {
+        const y = 0.017 + i * (k.close ? 0.046 : 0.118);
+        k.sweep(
+          j,
+          i % 2 ? l.c : l.b,
+          [
+            [0.77 * w * s, y - 0.038, w * 0.439, 0.026],
+            [s * w, y, w * 0.336, 0.031, 0.026],
+            [s * w * 1.12, y + 0.028, 0.001, 0.022, 0.017],
+            [s * w * 1.18, y + 0.044, -w * 0.514, 0.003],
+          ],
+          1,
+          6,
+        );
+      }
+    }
+    for (const leg of ["F", "B"]) {
+      const joint = "leg" + leg + suffix(s),
+        r = leg === "F" ? 0.122 : 0.161;
+      k.sweep(
+        joint,
+        l.c,
+        [
+          [0, 0.065, -0.047, 0.106],
+          [r * 0.61 * s, 0.014, 0.019, r * 0.707, r],
+          [r * 0.774 * s, -0.116, 0.035, r * 0.743, r * 0.984],
+          [r * 0.419 * s, -0.263, 0.021, 0.072, 0.063],
+          [0, -0.349, 0.02, 0.046],
+        ],
+        0,
+        9,
+      );
+      coat(k, joint, 99, 0.067, 0.023, 0.72, true);
+    }
+    if (blind) {
+      const j = "barbel" + suffix(s);
+      for (let i = 0; i < 7; i++) {
+        const x = 0.163 + i * 0.021,
+          y = -0.033 - 0.018 * i,
+          z = 0.017 - 0.021 * i;
+        k.sweep(
+          j,
+          i % 2 ? l.b : 0xa57864,
+          [
+            [x * s, y, z, 0.008],
+            [s * (x + 0.028), y - 0.021, z - 0.01, 0.009],
+            [s * (x + 0.064), y - 0.037, z - 0.051, 0.003],
+          ],
+          0,
+          6,
+        );
+      }
+    }
+  }
+  coat(k, "head", 210, 0.031, 0.012, 0.06, true);
+  coat(k, "body", 439, 0.073, 0.036, 0.29, true);
+  flightMembrane(k, l);
+}
+
 export function sculptFauna(k: Kit, l: Look): void {
   if (l.boss) return;
   switch (l.a) {
     case "cobra":
-      return l.worm ? worm(k, l) : viper(k, l);
+      if (l.worm) return worm(k, l);
+      viper(k, l);
+      for (let i = 0; i < 4; i++) coat(k, "neck" + i, 115, 0.051, 0.019, 0.91, true);
+      coat(k, "head", 152, 0.032, 0.017, 0.21, true);
+      return;
     case "dragao":
-      return dragon(k, l);
+      dragon(k, l);
+      return dragonSkin(k, l);
     case "ave":
-      return bird(k, l);
+      bird(k, l);
+      if (l.bat) flightMembrane(k, l);
+      coat(k, "head", 173, 0.026, 0.007, 0.289);
+      coat(k, "body", 527, l.bat ? 0.052 : 0.091, l.bat ? 0.009 : 0.021, 0.46);
+      if (!l.bat) for (const s of sides) coat(k, "wing0" + suffix(s), 147, 0.081, 0.021, 0.047);
+      return;
     case "fera":
       if (k.species === "toupeira") return mole(k, l);
-      if (k.species === "salamandra") return salamander(k, l);
-      return beast(k, l);
+      if (k.species === "salamandra") {
+        salamander(k, l);
+        coat(k, "head", 150, 0.027, 0.012, 0.14, true);
+        coat(k, "body", 335, 0.059, 0.032, 0.34, true);
+        return;
+      }
+      beast(k, l);
+      coat(k, "head", 238, 0.037, 0.009, 0.45);
+      coat(k, "neck", l.sun ? 756 : 421, l.sun ? 0.134 : 0.081, 0.016, 0.39);
+      coat(
+        k,
+        "body",
+        l.low ? 230 : 593,
+        l.low ? 0.032 : k.species === "urso" ? 0.113 : 0.074,
+        l.low ? 0.021 : 0.016,
+        0.27,
+        !!l.low,
+      );
+      return;
   }
 }
 
@@ -2186,7 +3097,20 @@ export function poseFauna(kind: string, rig: MonsterRig, s: PoseState): void {
   const run = Math.min(1, s.speed / 4) * calm,
     breath = Math.sin(t * 2.83);
   const head = tags.get("head")?.[0];
+  const blink = Math.max(0, Math.sin(t * 1.731 + 0.27)) ** 128;
+  tags.get("eyelids")?.forEach((j) => (j.tx += blink * 1.26 * calm + 0.31 * s.wind * live));
+  tags.get("papillae")?.forEach((j, i) => {
+    const wave = 0.34 * Math.sin(t * 12.47 - i * 0.91) * calm + 0.51 * s.wind * live;
+    j.tx += wave * Math.sin(0.2856 * i);
+    j.ty -= wave * Math.cos(0.2856 * i);
+  });
+  tags.get("paws")?.forEach((j, i) => {
+    const step = s.phase + (i === 1 || i === 2 ? Math.PI : 0);
+    j.tx += Math.max(0, Math.cos(step)) * run * 0.41 - (s.flying ? 0.76 : 0.081) * calm;
+  });
   if (look.a === "cobra") {
+    const grinder = tags.get("grinder")?.[0];
+    if (grinder) grinder.ty += Math.sin(t * 4.78) * 0.374 * calm + s.hit * 1.413 * live;
     tags.get("neck")?.forEach((j, i) => {
       const wave = Math.sin(t * 2.05 - 0.86 * i);
       j.tz += 0.069 * wave * calm + 0.053 * Math.sin(s.phase * 0.75 - 0.65 * i) * run;
