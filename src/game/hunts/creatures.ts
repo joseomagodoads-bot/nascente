@@ -19,6 +19,7 @@ export type CreatureRig = {
   moving: boolean;
   stride: number;
   strike: number;
+  secondary?: (time: number, stride: number, strike: number) => void;
 };
 
 function slime(root: THREE.Group, color: number, accent: number) {
@@ -225,5 +226,6 @@ export function poseCreature(
     wing.rotation.z = (i === 0 ? -1 : 1) * (breath * 0.112 - 0.21 * strike);
     wing.rotation.y = (i === 0 ? -1 : 1) * (0.128 + Math.cos(time * 2.93) * 0.095);
   });
+  rig.secondary?.(time, rig.stride, strike);
   for (const material of rig.materials) material.emissive.setHex(hurt ? 0xf3ead7 : 0);
 }

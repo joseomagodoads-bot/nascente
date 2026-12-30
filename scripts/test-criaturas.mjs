@@ -20,11 +20,16 @@ try {
       {
         name: "teste-bestiario",
         transform(code, id) {
-          if (id === entry) return code + `
+          if (id === entry)
+            return (
+              code +
+              `
             export { MONSTERS, RUIN_KINDS, SPAWNS, CAVE_SPAWNS } from "./bestiary";
-            export { makeMonster, bake } from "./monster-kit";
+            export { defOf } from "./bestiary";
+            export { makeMonster, bake, clearKit } from "./monster-kit";
             export { poseMonster } from "./monster-pose";
-          `;
+          `
+            );
         },
       },
     ],
@@ -38,14 +43,27 @@ try {
   });
   const path = join(temp, "bestiario.mjs");
   await writeFile(path, output.find((c) => c.type === "chunk" && c.isEntry).code);
-  const { createMobPreview, mobList, MONSTERS, RUIN_KINDS, SPAWNS, CAVE_SPAWNS, makeMonster, bake, poseMonster } =
-    await import(pathToFileURL(path));
+  const {
+    createMobPreview,
+    mobList,
+    MONSTERS,
+    RUIN_KINDS,
+    SPAWNS,
+    CAVE_SPAWNS,
+    makeMonster,
+    bake,
+    defOf,
+    clearKit,
+    poseMonster,
+  } = await import(pathToFileURL(path));
   assert.equal(mobList.length, 78);
   assert.equal(new Set(mobList.map((m) => m.kind)).size, mobList.length);
   assert.throws(() => createMobPreview("celestial"));
   assert.throws(() => createMobPreview("not-a-mob"));
   assert.throws(() => createMobPreview("besouro"));
-  const living = [...Object.values(SPAWNS), ...Object.values(CAVE_SPAWNS)].flat().map((row) => row.kind);
+  const living = [...Object.values(SPAWNS), ...Object.values(CAVE_SPAWNS)]
+    .flat()
+    .map((row) => row.kind);
   assert.deepEqual(RUIN_KINDS, ["caoOssario", "sineiroOco", "mariposaLuto"]);
   for (const kind of [...RUIN_KINDS, "titereiro"]) assert(!living.includes(kind), kind);
   for (const [index, kind] of RUIN_KINDS.entries()) {
@@ -65,12 +83,30 @@ try {
     for (const move of def.skills) {
       for (const wind of [1, 0]) {
         poseMonster(rig, {
-          t: 0, dt: 0, id: 0, phase: 0, speed: 0, flying: !!def.fly, alert: true,
-          anim: move.anim, wind, hit: 1 - wind, since: 0, hurt: 0, daze: 0, dead: 0, asleep: 0,
+          t: 0,
+          dt: 0,
+          id: 0,
+          phase: 0,
+          speed: 0,
+          flying: !!def.fly,
+          alert: true,
+          anim: move.anim,
+          wind,
+          hit: 1 - wind,
+          since: 0,
+          hurt: 0,
+          daze: 0,
+          dead: 0,
+          asleep: 0,
         });
         if (wind) assert(signal.quaternion.angleTo(rest) > 0.2, kind);
         rig.group.updateMatrixWorld(true);
-        assert(Number.isFinite(new Box3().setFromObject(rig.group, true).getSize(new Vector3()).length()), kind);
+        assert(
+          Number.isFinite(
+            new Box3().setFromObject(rig.group, true).getSize(new Vector3()).length(),
+          ),
+          kind,
+        );
       }
     }
     rig.dispose();
@@ -118,6 +154,87 @@ try {
     actor.dispose();
     assert.equal(scene.children.length, 0);
   }
+  let nearTriangles = 0,
+    farTriangles = 0,
+    flexible = 0;
+  const caves = new Set(
+    Object.values(CAVE_SPAWNS)
+      .flat()
+      .map((row) => row.kind),
+  );
+  assert.equal(caves.size, 13);
+  for (const kind of [...mobList.map((row) => row.kind), "eco"]) {
+    const def = defOf(kind);
+    bake(kind, def.look);
+    bake(kind, def.look);
+    const rig = makeMonster(kind, def.look);
+    const copy = makeMonster(kind, def.look);
+    const solid = rig.group.children.find((node) => node.material === rig.solid);
+    const twin = copy.group.children.find((node) => node.material === copy.solid);
+    assert.equal(solid.geometry, twin.geometry, kind);
+    assert.notEqual(solid.skeleton, twin.skeleton, kind);
+    assert.equal(new Set(rig.joints.map((j) => j.name)).size, rig.joints.length, kind);
+    const pose = {
+      id: 2,
+      t: 1.4,
+      dt: 0,
+      phase: 2,
+      speed: 2.7,
+      flying: !!def.fly,
+      alert: true,
+      anim: def.hits[0],
+      hit: 0.1,
+      wind: 0.9,
+      since: 0,
+      hurt: 0,
+      daze: 0,
+      dead: 0,
+      asleep: 0,
+    };
+    const costs = [];
+    for (const near of [true, false]) {
+      rig.near(near);
+      let triangles = 0;
+      for (const mesh of rig.group.children.filter((it) => it.isSkinnedMesh && it.visible)) {
+        const { skinWeight: w, skinIndex: ids, position: p } = mesh.geometry.attributes;
+        triangles += mesh.geometry.index.count / 3;
+        assert(p.array.every(Number.isFinite), kind);
+        let mixed = false;
+        for (let i = 0; i < w.count; i++) {
+          const sum = w.getX(i) + w.getY(i) + w.getZ(i) + w.getW(i);
+          if (
+            Math.abs(sum - 1) > 1e-6 ||
+            ids.getX(i) >= rig.joints.length ||
+            ids.getY(i) >= rig.joints.length
+          )
+            assert.fail(kind + " invalid skin at " + i);
+          if (w.getY(i) > 0) mixed = true;
+        }
+        if (near && mixed && mesh === solid) flexible++;
+      }
+      costs.push(triangles);
+      for (const dt of [1 / 15, 1 / 30, 1 / 60]) {
+        for (const move of [...def.hits, ...def.skills.map((skill) => skill.anim)]) {
+          for (const wind of [1, 0]) {
+            rig.group.rotation.set(0, 0, 0);
+            poseMonster(rig, { ...pose, dt, anim: move, wind, hit: 1 - wind });
+            rig.group.updateMatrixWorld(true);
+            for (const joint of rig.joints)
+              assert(joint.o.matrixWorld.elements.every(Number.isFinite), kind);
+          }
+        }
+      }
+    }
+    assert(costs[1] < costs[0], kind + " near/far " + costs);
+    nearTriangles += costs[0];
+    farTriangles += costs[1];
+    assert.notEqual(twin.geometry, solid.geometry, kind);
+    copy.dispose();
+    rig.dispose();
+  }
+  clearKit();
+  assert(flexible > 55);
+  console.log({ nearTriangles, farTriangles, flexible });
   console.log({ count, attacks, creatures: mobList.length });
 } finally {
   await rm(temp, { recursive: true, force: true });

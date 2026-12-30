@@ -77,14 +77,21 @@ export function patagium(side: number, h: number, rough: boolean) {
   return g;
 }
 
-// Joint-space coordinates are stable through locomotion. Filter the fine
+// Bind-space coordinates are stable through locomotion. Filter the fine
 // fur/stone pattern out in the distance and leave the existing damage flash.
 export function creatureSurface(mat: THREE.MeshLambertMaterial, look: Look) {
   const silk = look.a === "alma" || look.a === "genio" || look.a === "nucleo";
-  const wet = look.a === "gosma" || look.a === "olho" || look.a === "sapo";
+  const wet = look.a === "fungo" || look.a === "gosma" || look.a === "olho" || look.a === "sapo";
   const plate =
-    look.plate || look.rock || look.a === "veio" || look.a === "aranha" || look.a === "lacraia";
-  const tufts = look.fur || (look.a === "fera" && !look.low) || look.a === "ave";
+    look.plate ||
+    look.rock ||
+    look.a === "sineiroOco" ||
+    look.a === "inseto" ||
+    look.a === "veio" ||
+    look.a === "aranha" ||
+    look.a === "lacraia";
+  const tufts =
+    look.fur || look.a === "mariposaLuto" || (look.a === "fera" && !look.low) || look.a === "ave";
   const profile = new THREE.Vector4(
     tufts ? 4.8 : look.a === "arvore" ? 3 : 1,
     wet ? 0.36 : plate ? 0.17 : silk ? 0.27 : 0.055,
@@ -93,7 +100,7 @@ export function creatureSurface(mat: THREE.MeshLambertMaterial, look: Look) {
   );
   const tint = new THREE.Color(look.g);
   const prior = mat.onBeforeCompile.bind(mat);
-  mat.customProgramCacheKey = () => "cria-organica-1";
+  mat.customProgramCacheKey = () => "cria-organica-2";
   mat.onBeforeCompile = (sh, renderer) => {
     prior(sh, renderer);
     sh.uniforms.uCreature = { value: profile };
@@ -119,11 +126,23 @@ export function creatureSurface(mat: THREE.MeshLambertMaterial, look: Look) {
       float resolved = 1. - smoothstep(.7, 4., length(fwidth(grainAt)));
       float grooves = sin(grainAt.x+grainAt.z+2.4*sin(grainAt.y*.76));
       float grain = sin(dot(grainAt,vec3(.48,.75,.37))+grooves);
-      diffuseColor.rgb *= 1. + resolved*(grooves*.054+grain*.079);
+      // Broad mottling remains visible after the fine coat is filtered away.
+      vec3 field = vHide * vec3(21., 14./uCreature.x, 18.);
+      float mottling = sin(field.x + 2.0*cos(field.z)) * cos(field.y + sin(field.x+field.z));
+      float worn = (1. - smoothstep(.38, 1.7, length(fwidth(field)))) * mottling;
+      diffuseColor.rgb *= 1. + worn*.13 + resolved*(grooves*.049+grain*.077);
+      // Relief follows the deformed surface, including when the camera rolls.
+      vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
+      vec3 ax = cross(dy,normal), ay = cross(normal,dx);
+      float det = dot(dx,ax);
+      float heightField = .00027*(grooves*.6+grain*.5) + .0014*mottling;
+      vec3 relief = ax*dFdx(heightField)+ay*dFdy(heightField);
+      normal = normalize(normal - resolved * relief * sign(det) / max(abs(det), 1.e-8));
       vec3 toEye = normalize(vViewPosition);
       float fresnel = pow(1.-clamp(abs(dot(toEye,normal)),0.,1.),3.);
       float sparkle = pow(max(dot(normal,normalize(toEye+vec3(-.45,.85,.32))),0.),27.);
       totalEmissiveRadiance += uIridescence * fresnel * (uCreature.z+uCreature.w);
+      totalEmissiveRadiance += diffuseColor.rgb * (.064 + .16*fresnel);
       totalEmissiveRadiance += vec3(.86,.94,1.) * sparkle * uCreature.y * (.91+.09*grain*resolved);
     `,
       );

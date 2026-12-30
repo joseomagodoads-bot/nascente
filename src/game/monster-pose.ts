@@ -668,6 +668,8 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
     }
   }
 
+  if (live && !s.boss) rig.secondary?.(rig, s);
+
   if (s.hurt > 0) {
     const k = Math.min(1, s.hurt * 8);
     const side = id % 2 ? 1 : -1;
@@ -799,7 +801,7 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
     r.x += (j.rx + j.tx - r.x) * k;
     r.y += (j.ry + j.ty - r.y) * k;
     r.z += (j.rz + j.tz - r.z) * k;
-    if (j === body || j.name.startsWith("float")) {
+    if (rig.secondary || j === body || j.name.startsWith("float")) {
       p.x += (j.px + j.mx - p.x) * k;
       p.y += (j.py + j.my - p.y) * k;
       p.z += (j.pz + j.mz - p.z) * k;

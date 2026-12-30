@@ -23,6 +23,42 @@ function spear(src: THREE.BufferGeometry) {
   return g;
 }
 
+// Só a Celestial inimiga usa esta versão. As penas da malha 42 originalmente
+// estavam soldadas ao ombro, inclusive as pontas a quase um metro dele.
+const wings = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+function featherFan(src: THREE.BufferGeometry) {
+  const found = wings.get(src);
+  if (found) return found;
+  const geo = src.clone();
+  const pos = geo.getAttribute("position");
+  const ids = geo.getAttribute("skinIndex");
+  const weights = geo.getAttribute("skinWeight");
+  for (let i = 0; i < pos.count; i++) {
+    const shoulder = ids.getX(i);
+    if (shoulder !== 27 && shoulder !== 28) continue;
+    const s = shoulder === 27 ? 1 : -1;
+    const span = THREE.MathUtils.smoothstep(Math.abs(pos.getX(i)), 0.17, 0.56);
+    const reach = THREE.MathUtils.smoothstep(1.36 - pos.getY(i), 0.02, 0.8);
+    const outer = Math.max(span * 0.7, reach);
+    pos.setXYZ(
+      i,
+      pos.getX(i) + s * (0.14 * span + 0.07 * reach),
+      pos.getY(i) + 0.061 * span,
+      pos.getZ(i) - 0.142 * reach * reach,
+    );
+    ids.setY(i, celestial.length + shoulder - 27);
+    weights.setXY(i, 1 - outer, outer);
+  }
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  src.addEventListener("dispose", () => {
+    geo.dispose();
+    wings.delete(src);
+  });
+  wings.set(src, geo);
+  return geo;
+}
+
 // At a distance cluster the triangles within each aligned UV region. Keep
 // weights, material samples and original coordinates. Share one level per asset.
 const distant = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -73,6 +109,7 @@ export function portrait(
   material: THREE.MeshStandardMaterial,
 ) {
   const data = id === 31 ? lia : celestial;
+  if (id === 42) geometry = featherFan(geometry);
   const bones: THREE.Bone[] = [];
   const inverses: THREE.Matrix4[] = [];
   const joint: Record<string, THREE.Bone> = {};
@@ -92,6 +129,20 @@ export function portrait(
     bones.push(b);
     inverses.push(new THREE.Matrix4().makeTranslation(-x, -y, -z));
   }
+  if (id === 42)
+    for (const [suffix, side] of [
+      ["L", 1],
+      ["R", -1],
+    ] as const) {
+      const tip = new THREE.Bone();
+      const root = joint["wing" + suffix];
+      tip.name = "primaries" + suffix;
+      tip.position.set(side * 0.2135, -0.0955, -0.1464);
+      root.add(tip);
+      joint[tip.name] = tip;
+      bones.push(tip);
+      inverses.push(new THREE.Matrix4().makeTranslation(-side * 0.35, -1.25, 0.24));
+    }
   const skeleton = new THREE.Skeleton(bones, inverses);
   mesh.bind(skeleton, new THREE.Matrix4());
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), id === 42 ? 2.35 : 1.34);
@@ -167,6 +218,13 @@ export function portrait(
       // into a back sweep to keep the long outer primaries clear of the gown.
       const w = by.get("wing0" + s)!;
       const flap = (w.o.rotation.z - w.rz) * d;
+      const tip = by.get("tip0" + s)!;
+      const lag = (tip.o.rotation.z - tip.rz) * d;
+      joint["primaries" + s].rotation.set(
+        -0.044 + 0.21 * lag,
+        d * (0.08 * lag - 0.11 * flap),
+        d * (0.26 * lag - 0.11 * flap),
+      );
       joint["wing" + s].rotation.set(
         0.055 + 0.12 * flap,
         d * (0.025 + 0.32 * (w.o.rotation.y - w.ry) * d + 0.16 * flap),
@@ -175,6 +233,9 @@ export function portrait(
     }
     joint.cape0.rotation.x = 0.055 * (joint.thighL.rotation.x + joint.thighR.rotation.x);
     joint.cape1.rotation.x = joint.cape0.rotation.x * 0.5;
+    joint.cape2.rotation.x = joint.cape1.rotation.x + 0.061 * joint.wingL.rotation.z;
+    joint.cape3.rotation.x = joint.cape2.rotation.x * 0.67;
+    joint.hair2.rotation.y = -0.22 * joint.head.rotation.y;
     if (weapon) {
       const arm = joint.shoulderR.rotation,
         fore = joint.elbowR.rotation;

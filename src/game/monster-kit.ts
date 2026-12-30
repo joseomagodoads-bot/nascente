@@ -1,3 +1,6 @@
+import { design } from "./mob-design";
+import { bindSkin } from "./mob-skin";
+import type { PoseState } from "./monster-pose";
 import { caoOssario, mariposaLuto, sineiroOco } from "./ruin-monsters";
 import { creatureSurface, patagium, sweep, type Ring } from "./mob-surface";
 import { acquireBoss, hasBossModel, type BossActor } from "./boss-model";
@@ -73,6 +76,7 @@ export type MonsterRig = {
   aura: THREE.Mesh;
   bossBody?: (phase2: boolean) => BossActor;
   updatePortrait?: () => void;
+  secondary?: (rig: MonsterRig, state: PoseState) => void;
   pulse?: (power: number) => void;
   /** Esmaece quem está no limite do que se enxerga: 0 sumido, 1 inteiro. */
   veil(alpha: number): void;
@@ -150,7 +154,16 @@ export class Kit {
   crestOn = "body";
   height = 1.8;
 
-  constructor(readonly rough = false, private readonly jointsOnly = false, readonly species = "") {}
+  constructor(readonly rough = false, private jointsOnly = false, readonly species = "") {}
+  // Species replacing the entire skin only need the base pivots and rank crests.
+  base(body: (kit: Kit, look: Look) => void, look: Look) {
+    const skip = this.jointsOnly;
+    if (design(this.species, look) && (look.a === "gosma" || look.a === "nucleo" || this.species === "mineiro" || this.species === "lacraia"))
+      this.jointsOnly = true;
+    body(this, look);
+    this.jointsOnly = skip;
+  }
+
   get close() { return !this.rough && !this.jointsOnly; }
 
   sweep(joint: string, color: number, path: Ring[], axis: 0|1|2 = 0, sides=9, flutes=0, light=false) {
@@ -174,6 +187,7 @@ export class Kit {
     }
     g.setAttribute("skinIndex",new THREE.BufferAttribute(index,4));
     g.setAttribute("skinWeight",new THREE.BufferAttribute(weight,4,true));
+    g.userData.membrane = true;
     this.at(root).solid.push(paint(g,color,false));
   }
 
@@ -2002,7 +2016,7 @@ const BODIES: Record<Body, (k: Kit, l: Look) => void> = {
 
 /** As peças acompanham os ossos nas duas resoluções, sem criar malhas por detalhe. */
 function sculptSpecies(k: Kit, l: Look) {
-  BODIES[l.a](k, l);
+  k.base(BODIES[l.a], l);
   switch (k.species) {
     case "oncaLiquen":
       for (const side of [-1, 1]) {
@@ -2080,11 +2094,14 @@ function sculptSpecies(k: Kit, l: Look) {
       k.height = 1.47;
       break;
   }
+  design(k.species, l)?.sculpt(k, l);
 }
 
 /* ---------- montagem ---------- */
 
 type Cut = {
+  inverseBind: THREE.Matrix4[];
+  farGlow: THREE.BufferGeometry | null;
   plan: { name: string; parent: string | null; pos: V3; rot: V3; tags: string[] }[];
   /** Todas as juntas numa malha só: cada vértice guarda a junta que o move. */
   solid: THREE.BufferGeometry | null;
@@ -2129,12 +2146,18 @@ function cutOf(kind: string, look: Look): Cut {
   // criaturas. A anatomia e as asas vêm apenas da malha 42.
   const k = new Kit(false, kind === "celestial", kind);
   sculptSpecies(k, look);
+  const { skin, inverses } = bindSkin(k.plan);
   const cut: Cut = {
+    inverseBind: inverses,
+    farGlow: null,
     plan: k.plan.map((p) => ({ name: p.name, parent: p.parent, pos: p.pos, rot: p.rot, tags: p.tags })),
-    solid: weld(k.plan.flatMap((p, i) => tie(p.solid, i))),
+    solid: weld(k.plan.flatMap((p, i) => skin(tie(p.solid, i), i, true))),
     rough: null,
-    glow: weld(k.plan.flatMap((p, i) => tie(p.glow, i))),
-    crest: k.crests.map((list) => weld(tie(list, Math.max(0, k.plan.findIndex((p) => p.name === k.crestOn))))),
+    glow: weld(k.plan.flatMap((p, i) => skin(tie(p.glow, i), i))),
+    crest: k.crests.map((list) => {
+      const i = Math.max(0, k.plan.findIndex((p) => p.name === k.crestOn));
+      return weld(skin(tie(list, i), i));
+    }),
     height: k.height,
   };
   cuts.set(kind, cut);
@@ -2156,8 +2179,10 @@ export function bake(kind: string, look: Look): boolean {
   if (cut.rough || kind === "celestial") return false;
   const k = new Kit(true, false, kind);
   sculptSpecies(k, look);
-  for (const g of [...k.plan.flatMap((p) => p.glow), ...k.crests.flat()]) g.dispose();
-  cut.rough = weld(k.plan.flatMap((p, i) => tie(p.solid, i))) ?? cut.solid;
+  const { skin } = bindSkin(k.plan);
+  for (const g of k.crests.flat()) g.dispose();
+  cut.farGlow = weld(k.plan.flatMap((p, i) => skin(tie(p.glow, i), i)));
+  cut.rough = weld(k.plan.flatMap((p, i) => skin(tie(p.solid, i), i, true))) ?? cut.solid;
   return true;
 }
 
@@ -2169,6 +2194,7 @@ export function clearKit() {
     c.solid?.dispose();
     c.rough?.dispose();
     c.glow?.dispose();
+    c.farGlow?.dispose();
     for (const g of c.crest) g?.dispose();
   }
   cuts.clear();
@@ -2285,8 +2311,8 @@ export function makeMonster(kind: string, look: Look): MonsterRig {
       else tags.set(t, [j]);
     }
   }
-  // As peças já nascem no espaço da junta: o osso é a própria matriz dela.
-  const skeleton = new THREE.Skeleton(joints.map((j) => j.o as THREE.Bone), joints.map(() => STILL));
+  // O repouso é comum às duas resoluções e a todas as instâncias da espécie.
+  const skeleton = new THREE.Skeleton(joints.map((j) => j.o as THREE.Bone), cut.inverseBind);
   const bounds = new THREE.Sphere(new THREE.Vector3(0, cut.height * 0.5, 0), cut.height * 2.4 + 1.5);
   const mesh = (g: THREE.BufferGeometry, m: THREE.Material, casts: boolean) => {
     const it = new THREE.SkinnedMesh(g, m);
@@ -2299,7 +2325,7 @@ export function makeMonster(kind: string, look: Look): MonsterRig {
     return it;
   };
   const flesh = cut.solid ? mesh(cut.solid, solid, !misty) : null;
-  if (cut.glow) mesh(cut.glow, glow, false);
+  const light = cut.glow ? mesh(cut.glow, glow, false) : null;
   const crest = cut.crest.map((g) => {
     const it = g ? mesh(g, solid, true) : new THREE.Object3D();
     it.visible = false;
@@ -2349,13 +2375,16 @@ export function makeMonster(kind: string, look: Look): MonsterRig {
     };
     load();
   }
+  const style = design(kind, look);
   return {
+    secondary: style ? (rig, s) => style.pose(kind, rig, s) : undefined,
     updatePortrait,
     pulse: flesh ? creatureSurface(solid,look) : undefined,
     veil: (alpha) => (fade.value = alpha), shade,
     near(on) {
       close = on;
       model?.near(on);
+      if (light && cut.glow && cut.farGlow) light.geometry = on ? cut.glow : cut.farGlow;
       if (flesh && cut.solid && cut.rough) flesh.geometry = on ? cut.solid : cut.rough;
     },
     group, look, joints, tags, height: cut.height, crest, solid, glow, glowColor: new THREE.Color(1, 1, 1), aura,
