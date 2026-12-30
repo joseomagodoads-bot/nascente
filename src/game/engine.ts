@@ -2101,6 +2101,7 @@ export class NascenteEngine {
     if (this.build && this.edge("KeyU")) this.selectBlock(WATER_BLOCK);
     if (this.edge("KeyX") && (!this.flying || this.build)) this.req.brk = true;
     if (this.edge("KeyG")) this.req.place = true;
+    if (this.edge("KeyJ")) this.reactEclipse();
     if (!this.build && this.edge("KeyR")) this.req.lock = true;
     if (this.edge("KeyZ")) this.snack();
     if (this.req.lock) this.toggleLock();
@@ -2233,7 +2234,7 @@ export class NascenteEngine {
     this.mapT -= dt;
     this.hudT += dt;
     this.saveT += dt;
-    if (this.hudT >= 0.1) {
+    if (this.hudT >= (this.eclipse?.reaction(p) ? 1 / 30 : 0.1)) {
       this.hudT = 0;
       this.pushHud(false);
       if (this.mapT <= 0 && (!this.build || this.mouseControls)) {
@@ -2353,6 +2354,7 @@ export class NascenteEngine {
       down: this.held("KeyC") || (this.touch && this.holdRun),
       leap,
       pitch: this.eclipse?.locked ? 0 : this.camPitch,
+      updraft: this.eclipse?.updraft,
       speed: pace,
       fast: this.sprinting || (this.touch && inp.len > 0.92),
     });
@@ -3029,6 +3031,13 @@ export class NascenteEngine {
     this.rehearseEclipse = true;
   }
 
+  reactEclipse() {
+    const f = this.eclipse, view = this.lakeView;
+    if (!f || !view || this.paused || this.veiled || this.build || this.player.dead) return;
+    if (f.react(this.player, view.mouth)) this.pushHud(true);
+    else if (f.reaction(this.player)?.stage === "ready") this.say("Arpão sem linha de tiro");
+  }
+
   private stepEclipse(dt: number) {
     const p = this.player;
     if (!this.atLake() || p.dead || this.horde.hunts.active || this.pendingReturn || this.tempest.hunting) {
@@ -3055,6 +3064,22 @@ export class NascenteEngine {
       if (this.build) this.setBuild(false);
       this.eclipse = new EclipseFight(p, BOREAL_LAKE, SURFACE, night ?? -1, trial, {
         signal: (event, at) => {
+          if (event === "harpoon" || event === "escape") {
+            if (event === "harpoon") this.audio.shot();
+            else this.audio.splash(1.8);
+            this.audio.snap();
+            if (this.eclipse?.response?.perfect) this.audio.signal("bell");
+            if (!this.prefs.steady) this.punch = Math.max(this.punch, 0.85);
+            return;
+          }
+          if (event === "repel") {
+            this.audio.stagger();
+            this.audio.boom(0.68);
+            this.audio.splash(2);
+            this.pool.ripple(at.x, at.z, 2);
+            this.shake = Math.max(this.shake, 0.48);
+            return;
+          }
           if (event === "charge") {
             this.audio.warn();
             this.audio.drum(true);
@@ -4482,6 +4507,13 @@ export class NascenteEngine {
       clip = null;
     }
     if (swim && p.poseT <= 0) clip = null;
+    const tether = this.eclipse?.response;
+    if (tether?.kind === "harpoon" && !p.dead && !swim && !rolling && p.poseT <= 0 && this.eclipse) {
+      const time = this.eclipse.time;
+      if (time < tether.impact + .34) {
+        clip = { id: "cross", u: Math.min(.53, (time - tether.start) * 3.1) + Math.max(0, time - tether.impact) * 1.36 };
+      }
+    }
     // Movimento só visual. A animação de trabalho não ocupa a fila de golpes do combate.
     const working = p.poseT > 0 && !rolling && (p.clip === "minerar" || p.clip === "cortar");
     const hand = (working || this.build) && isDeveloper(this.save.soul);
@@ -4700,7 +4732,7 @@ export class NascenteEngine {
       // e a marca de impacto mesmo quando a criatura fica quase vertical.
       const gap=Math.hypot(this.look.x-this.camera.position.x,this.look.z-this.camera.position.z);
       this.look.y=Math.min(this.look.y,this.camera.position.y+gap*.31);
-      this.look.y=Math.max(this.look.y,this.camera.position.y-gap*.44);
+      this.look.y=Math.max(this.look.y,this.camera.position.y-gap*(this.swim.below ? .86 : .44));
     }
     this.camera.lookAt(this.look);
     // Abaixo do chão a câmera não passa: dali para cima quem gira é o olhar, até o céu.
@@ -5761,6 +5793,7 @@ export class NascenteEngine {
             stage: STAGES[stageIndex(target.level)].name, skills: CLASSES[target.rank].skills,
           }
         : null,
+      reaction: this.build ? undefined : lakeFight?.reaction(p),
       boss: lakeFight ? lakeFight.hud(p) : stormFight ? {
         name:DRAGON,title:front.furious?"Fúria celeste":"Senhor do Trovão",rank:"SSS+",
         hp:front.hp,max:DRAGON_HP,charging:true,strain:front.charge,dazed:false,

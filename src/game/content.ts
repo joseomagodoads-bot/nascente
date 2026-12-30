@@ -433,6 +433,7 @@ export type HudSnap = {
   skills: HudSkill[];
   target: HudTarget | null;
   boss: HudBoss | null;
+  reaction?: import("./boreal").BorealReaction;
   banner: Banner | null;
   ail: string;
   build: boolean;

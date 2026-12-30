@@ -8,6 +8,10 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Nascente 2.12.0 • Orvath abissal
+
+Quando surgir o anel, toque nele ou pressione **J** uma vez. **Fincar arpão** trava a mordida e faz Orvath recuar. **Romper vórtice** interrompe a corrente e impulsiona o nadador para a superfície. O acerto abre uma janela de dano ×4 por 4 segundos. Acerte a faixa dourada para ganhar 7 segundos. Você também pode sair da marca da mordida ou nadar até a superfície.
+
 ## Nascente 2.11.0 • Asas do Vendaval
 
 Com asas, o direcional do celular ganha oito posições. Qualquer classe pode fabricar as asas na bancada e decolar com dois toques. [Veja os controles de voo e combate aéreo](#voo-e-combate-aéreo).

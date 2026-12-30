@@ -84,6 +84,7 @@ import { prepareHD } from "./hd-model";
 import { Birth } from "@/game/birth";
 import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
+import { BorealPrompt } from "./boreal-prompt";
 import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
 import { BlockBar, Breath, BuildSight, BuildTarget, DeskHud, Sight, Key, Vitals } from "@/game/desk-hud";
 import { useDevice } from "@/game/device";
@@ -584,6 +585,7 @@ function World({ save, arrival, onCross, onWorlds }: {
       {hud?.boss ? <BossBar boss={hud.boss} desk={desk} /> : hud?.target && <TargetBar target={hud.target} desk={desk} />}
       {hud && panel==="none" && !hud.dead && !sheet && !birth && (
         <>
+          {hud.reaction && <BorealPrompt reaction={hud.reaction} touch={!desk} onPress={() => engineRef.current?.reactEclipse()} />}
           {hud.refuge && !hud.build && <button type="button" onClick={()=>openPanel("menu", true)} className="hunt-button absolute bottom-48 left-3 z-20 rounded-lg border border-[#bc945f] bg-bg/90 px-3 py-2 text-sm text-[#ffd28f] sm:bottom-32">Caçadas</button>}
           {!!hud.hunt && <button type="button" className="hunt-button absolute bottom-48 left-3 z-20 rounded-lg border border-line bg-bg/90 px-3 py-2 text-sm text-fg sm:bottom-32" onClick={()=>engineRef.current?.leaveHunt()}>Sair · {hud.hunt}</button>}
           {(hud.warning || (!hud.flying && (hud.counter || hud.charge>0))) && <div className={`pointer-events-none absolute top-[13.5rem] left-1/2 z-10 w-max max-w-[94%] -translate-x-1/2 rounded-lg border px-3 py-1.5 text-center text-xs font-semibold sm:top-24 ${hud.flash?"border-white bg-amber-200 text-black":"border-line bg-bg/90 text-[#ffd28f]"}`}>
@@ -1198,6 +1200,7 @@ function Menu({
         </section>}
         {save.boreal && <div className="nv-wing-help">
           <p>Na lua nova, siga as placas de gelo até o centro do Lago do Eclipse. Cada arma lança um arpão de luz durante a luta.</p>
+          <p>Quando surgir o círculo, toque nele ou pressione J. Fincar o arpão detém a mordida. Romper o vórtice leva você à tona. Acerte a faixa dourada para prolongar o dano ×4.</p>
           <p>{desk ? "Segure C para mergulhar e Espaço para subir. Pressione R para alternar a mira." : "Segure ↓ para mergulhar e ↑ para subir. Toque na mira para soltá-la."} Cruze a onda por baixo para causar quatro vezes mais dano.</p>
           {!!save.eclipse?.wins && <p>Vitórias sobre Orvath · {save.eclipse.wins}</p>}
         </div>}

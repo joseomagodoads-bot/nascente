@@ -1,0 +1,97 @@
+/* Leave the centre of the frame, the boss bar and the player's thumbs clear. */
+.nv-boreal-prompt {
+  --ice: #77f2ff;
+  position: absolute;
+  z-index: 24;
+  left: 65%;
+  top: 55%;
+  transform: translate(-50%, -50%);
+  width: clamp(78px, 16vmin, 130px);
+  aspect-ratio: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--ice);
+  background: none;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.nv-boreal-prompt[data-touch=true] {
+  left: min(71%, calc(100% - 290px));
+}
+.nv-boreal-prompt[data-kind=escape] { --ice: #b5acff }
+.nv-boreal-prompt:is([data-sweet=true], [data-stage=perfect]) { --ice: #ffcf71 }
+.nv-boreal-prompt[data-stage=miss] { --ice: #ffa795 }
+.nv-boreal-prompt[data-stage=hit] { --ice: #92ffdf }
+.nv-boreal-prompt[aria-disabled=true] { pointer-events: none }
+.nv-boreal-prompt:focus-visible { outline: 2px solid white; outline-offset: 6px }
+.nv-boreal-prompt > svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px #010a18) drop-shadow(0 0 6px currentColor);
+  animation: nv-boreal-arrive .24s ease-out both;
+}
+.nv-boreal-glyph { filter: drop-shadow(0 0 1.5px currentColor) }
+.nv-boreal-prompt[data-stage=ready] .nv-boreal-shards { animation: nv-boreal-breathe .72s ease-in-out infinite alternate }
+.nv-boreal-prompt:is([data-stage=hit], [data-stage=perfect]) .nv-boreal-shards { animation: nv-boreal-scatter .45s ease-out both }
+.nv-boreal-prompt:is([data-stage=hit], [data-stage=perfect]) .nv-boreal-glyph { animation: nv-boreal-arrive .21s ease-out both }
+.nv-boreal-prompt > span {
+  position: absolute;
+  top: 104%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  color: #fff;
+  background: #03121aef;
+  border-block: 1px solid var(--ice);
+  padding: 4px 15px;
+  clip-path: polygon(0 50%, 8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%);
+  white-space: nowrap;
+  text-transform: uppercase;
+  font: 700 clamp(11px, 1.8vmin, 15px)/1.35 var(--font-sans, system-ui);
+  letter-spacing: .06em;
+}
+.nv-boreal-prompt > span svg { color: var(--ice) }
+.nv-boreal-prompt kbd {
+  font: 800 15px/20px var(--font-sans, system-ui);
+  min-width: 22px;
+  background: var(--ice);
+  color: #091828;
+  border-radius: 4px;
+}
+@media (orientation: portrait) {
+  .nv-boreal-prompt[data-touch=true] { left: min(70%, calc(100% - 90px)); top: clamp(min(53%, 291px), 55%, calc(100% - 305px)) }
+}
+@media (orientation: landscape) and (max-width: 700px) {
+  .nv-boreal-prompt[data-touch=true] { left: max(50%, calc(100% - 282px)); top: 48%; width: 70px }
+}
+@media (orientation: landscape) and (max-height: 440px) {
+  .nv-boreal-prompt { top: 49% }
+}
+@keyframes nv-boreal-arrive {
+  0% { transform: scale(1.45); opacity: .15 }
+  65% { transform: scale(.92); opacity: 1 }
+  100% { transform: scale(1) }
+}
+@keyframes nv-boreal-breathe {
+  from { transform: rotate(-9deg) scale(.94) }
+  to { transform: rotate(9deg) scale(1.1) }
+}
+@keyframes nv-boreal-scatter {
+  from { transform: rotate(0) }
+  to { transform: rotate(27deg) scale(1.9); opacity: 0 }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nv-boreal-prompt > svg, .nv-boreal-prompt .nv-boreal-glyph, .nv-boreal-prompt .nv-boreal-shards {
+    animation: none !important;
+  }
+}

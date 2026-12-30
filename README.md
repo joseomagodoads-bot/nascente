@@ -2,6 +2,12 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.12.0 • Orvath abissal
+
+Quando surgir o anel, toque nele ou pressione **J** uma vez. **Fincar arpão** trava a mordida e faz Orvath recuar. **Romper vórtice** interrompe a corrente e impulsiona o nadador para a superfície. O acerto abre uma janela de dano ×4 por 4 segundos. Acerte a faixa dourada para ganhar 7 segundos. Você também pode sair da marca da mordida ou nadar até a superfície.
+
+**English** · Tap the ring or press **J** once to stop the bite with your harpoon or break the vortex and surge upwards. Attacks deal quadruple damage for 4 seconds, or 7 seconds if you hit the gold arc. You can still dodge the bite and swim out of the vortex.
+
 ## Nascente 2.11.0 • Asas do Vendaval
 
 **Português** · Todas as classes podem fabricar asas. Com asas, o direcional tem oito posições. Toque duas vezes em ↑ para decolar e segure o ataque para disparar. [Receita e controles](README.pt-BR.md#voo-e-combate-aéreo).

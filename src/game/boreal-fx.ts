@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { SURFACE } from "./water";
+import { BorealSurge, type Crest } from "./boreal-surge";
 import { borealHit, type BorealWarning as Warning } from "./boreal-hit";
 
 type Point = { x: number; y: number; z: number };
@@ -116,7 +117,7 @@ function drift() {
   return field;
 }
 
-// Quatro vértices por faixa, inclusive os triângulos das presas e das lascas.
+// Quatro vértices por faixa, inclusive os triângulos das presas.
 // A variação de alfa entre bordas gera a penumbra e o brilho sem pós-processamento.
 class Strips {
   private readonly positions: THREE.BufferAttribute;
@@ -175,20 +176,12 @@ class Strips {
   }
 }
 
-type Crest = {
-  x: number;
-  z: number;
-  power: number;
-  age: number;
-  duration: number;
-  radius: number;
-  kind: Warning["kind"] | "death" | "wake";
-};
-
 export class BorealFX {
   private readonly sky = polarSky();
   private readonly snow = drift();
-  private readonly strips = new Strips(2560);
+  private readonly strips = new Strips(1120);
+  private readonly surge: BorealSurge;
+  private readonly wet = new Float32Array(96);
   // Reserva o primeiro espaço para o golpe, mesmo se todo o corpo cruzar a água.
   private readonly crests: Crest[] = Array.from({ length: 10 }, () => ({
     x: 0,
@@ -202,12 +195,12 @@ export class BorealFX {
   private wakeIndex = 0;
   private readonly heights = new Float32Array(96);
   private lastCount = 0;
-  private now = 0;
   private low = false;
   private steady = false;
 
   constructor(scene: THREE.Scene) {
     scene.add(this.sky, this.snow, this.strips.mesh);
+    this.surge = new BorealSurge(scene);
   }
 
   impact(x: number, z: number, kind: Warning["kind"] | "death") {
@@ -240,32 +233,26 @@ export class BorealFX {
     color: THREE.Color,
     alpha: number,
     falloff = 1,
-    foam = false,
   ) {
     const n = this.low ? 24 : 48;
     const b = this.strips;
     let px = 0,
       pz = 0,
       qx = 0,
-      qz = 0,
-      h = 0;
+      qz = 0;
     for (let i = 0; i <= n; i++) {
       const a = (TAU * i) / n;
-      const wave = foam
-        ? 0.5 + 0.28 * sin(a * 9 + this.now * 3) + 0.22 * sin(a * 7 - this.now * 4)
-        : 0;
-      const r = radius + wave * 0.8;
-      const w = Math.min(r, width * (1 + wave));
+      const r = radius;
+      const w = Math.min(r, width);
       const u = cos(a),
         v = sin(a);
-      const edge = y + wave * Math.min(1.75, width);
       const ox = x + u * r,
         oz = z + v * r;
       const ix = ox - u * w,
         iz = oz - v * w;
       if (i) {
-        b.vertex(px, h, pz, color, alpha);
-        b.vertex(ox, edge, oz, color, alpha);
+        b.vertex(px, y, pz, color, alpha);
+        b.vertex(ox, y, oz, color, alpha);
         b.vertex(ix, y, iz, color, alpha * falloff);
         b.vertex(qx, y, qz, color, alpha * falloff);
       }
@@ -273,7 +260,6 @@ export class BorealFX {
       pz = oz;
       qx = ix;
       qz = iz;
-      h = edge;
     }
   }
 
@@ -300,12 +286,16 @@ export class BorealFX {
       if (!i) continue;
       const p = joints[i - 1];
       const f = i / joints.length;
-      const width = 6.8 - f ** 3 * 5.2;
+      const width = 5.3 + 1.25 * sin(f * 4.12) - f ** 3 * 3.78;
+      if (i < this.wet.length) {
+        this.wet[i] = h <= 0 ? 1 : Math.max(0, this.wet[i] - dt * 0.28);
+        this.surge.runoff(j, p, i, width, dive ? 0.43 : this.wet[i]);
+      }
       if (!dive && h < 10 && h > -33) {
         const a = Math.atan2(j.z - p.z, j.x - p.x);
         const nx = -sin(a) * 1.55 * width,
           nz = cos(a) * 1.55 * width;
-        const alpha = 0.68 * smoothstep(-33, -7, h) * (1 - smoothstep(2, 10, h));
+        const alpha = 0.68 * smoothstep(h, -33, -7) * (1 - smoothstep(h, 2, 10));
         for (let side = -1; side <= 1; side += 2) {
           b.vertex(p.x, y, p.z, shadow, alpha);
           b.vertex(j.x, y, j.z, shadow, alpha);
@@ -313,61 +303,13 @@ export class BorealFX {
           b.vertex(p.x + nx * side, y, p.z + nz * side, shadow, 0);
         }
       }
-      if (p.y > SURFACE === emerged || b.count >= 4 * 560) continue;
+      if (p.y > SURFACE === emerged) continue;
       const u = (SURFACE - p.y) / (j.y - p.y);
       const x = lerp(p.x, j.x, u),
         z = lerp(p.z, j.z, u);
-      this.ring(x, y, z, width + 0.85, 1.25, white, 0.81, 0.08, true);
-      this.ring(x, y, z, width + 2.2, 0.48, ice, 0.39, 0, true);
+      this.surge.contact(x, z, width);
     }
     this.lastCount = joints.length;
-  }
-
-  private spray(c: Crest, underwater: boolean) {
-    const b = this.strips;
-    const { x, z, power, kind } = c;
-    const u = c.age / c.duration;
-    const t = 1 - (1 - u) ** 2;
-    const a = (1 - u) * power;
-    const r =
-      kind === "vortex" ? c.radius * (1 - t) + 0.2 : (kind === "wake" ? 5 : 1) + c.radius * t;
-    const y = waterline;
-    this.ring(x, y, z, r, Math.min(r, power * 1.95), ice, a * 0.72, 0, true);
-    this.ring(x, y, z, r + 0.72, 0.25, white, a * 0.8, 0.12, true);
-    const n = (kind === "wake" ? 24 : 112) / (this.low ? 2 : 1);
-    const calm = this.steady ? 0.6 : 1;
-    for (let i = 0; i < n; i++) {
-      const angle = i * 2.39996;
-      const scattered = 0.5 + 0.5 * sin(i * 117.2);
-      const lifetime = c.duration * (0.5 + 0.5 * scattered);
-      const v = c.age / lifetime;
-      if (v >= 1) continue;
-      const radius =
-        kind === "wave" || kind === "vortex"
-          ? r
-          : (kind === "wake" ? 4 : 1) + power * (2 + v * (6 + 6 * cos(i * 0.71)));
-      const s = sin(angle),
-        d = cos(angle);
-      // O tempo de queda determina a altura do jato. No mergulho, uma
-      // esteira de bolhas sobe à flor d'água no lugar das lascas.
-      const altitude = underwater
-        ? -lifetime * (1 - v) * 5
-        : 7.8 * c.age * (lifetime - c.age) * power * calm;
-      const lx = x + radius * d,
-        lz = z + radius * s;
-      const scale = (0.11 + 0.18 * scattered) * power * (1 - v * v);
-      const blade = i % 4 === 2 && kind !== "wake" && !underwater;
-      const sy = scale * (blade ? 2.8 : 1.75);
-      const dx = scale * s,
-        dz = scale * d;
-      const tilt = blade ? sin(v * 8 + i) : v - 0.5;
-      const h = y + altitude;
-      const opacity = (1 - v) * 0.86;
-      b.vertex(lx - dx, h, lz + dz, blade ? violet : white, opacity);
-      b.vertex(lx + d * tilt, h + sy, lz + s * tilt, white, opacity);
-      b.vertex(lx + dx, h, lz - dz, ice, opacity);
-      b.vertex(lx - d * tilt, h - sy, lz - s * tilt, ice, blade ? opacity : 0);
-    }
   }
 
   private tell(w: Warning, p: Point, underwater: boolean) {
@@ -419,12 +361,26 @@ export class BorealFX {
         b.vertex(px, crest - 0.17, pz, white, alpha);
         continue;
       }
-      const tip = -1.1 - progress;
-      const top = y + 1.45 * (0.4 + progress);
-      b.vertex(px - dx, y, pz - dz, color, alpha);
-      b.vertex(px + dx, y, pz + dz, color, alpha);
-      b.vertex(px + d * tip, top, pz + s * tip, white, alpha);
-      b.vertex(px + d * tip * 0.3, y + 0.18, pz + s * tip * 0.3, color, 0.12);
+      // Dentes de gelo facetados. Uma aresta branca e a raiz avermelhada
+      // assinalam a direção do bote mesmo com a tela em tons de cinza.
+      const tip = -0.48 - progress * 0.84;
+      const top = y + (0.9 + 0.28 * cos(i * 7.8)) * (0.38 + progress);
+      for (const sign of [-1, 1]) {
+        const ux = px + dx * sign * 0.67,
+          uz = pz + dz * sign * 0.67;
+        const mx = px + d * tip * 0.48,
+          mz = pz + s * tip * 0.48;
+        b.vertex(px + d * tip, top, pz + s * tip, white, alpha);
+        b.vertex(ux, y, uz, sign === 1 ? color : shadow, alpha * 0.88);
+        b.vertex(mx, y, mz, color, alpha);
+        b.vertex(
+          mx + d * tip * 0.23,
+          y + (top - y) * 0.61,
+          mz + s * tip * 0.23,
+          sign === 1 ? ice : color,
+          alpha * 0.8,
+        );
+      }
     }
     if (kind === "vortex") {
       for (let i = 0; i < 3; i++) {
@@ -439,6 +395,7 @@ export class BorealFX {
             nz = z + sin(a) * radius;
           const ny = y + f * (underwater ? -26 : 0.65);
           if (j) {
+            this.surge.current(j, px, py, pz, nx, ny, nz);
             b.vertex(px, py, pz, violet, alpha);
             b.vertex(nx, ny, nz, violet, alpha);
             b.vertex(nx, ny + 0.45, nz, ice, 0.05);
@@ -483,13 +440,12 @@ export class BorealFX {
     low: boolean,
     steady: boolean,
   ) {
-    this.now = time;
     this.low = low;
     this.steady = steady;
     this.sky.visible = !underwater && player.y < 150;
     this.sky.material.uniforms.uTime.value = time;
     this.sky.material.uniforms.uLight.value =
-      (steady ? 0.61 : 0.87) * (1 - smoothstep(95, 150, player.y));
+      (steady ? 0.61 : 0.87) * (1 - smoothstep(player.y, 95, 150));
     this.snow.visible = underwater || player.y < 150;
     this.snow.geometry.setDrawRange(0, (low ? 880 : 2400) / (underwater ? 2 : 1));
     this.snow.material.uniforms.uTime.value = time;
@@ -497,17 +453,20 @@ export class BorealFX {
     this.snow.material.uniforms.uStill.value = steady ? 1 : 0;
 
     this.strips.count = 0;
+    this.surge.begin(time, low, underwater, steady);
     this.surface(joints, dt, underwater);
     for (const c of this.crests) {
       if (c.age >= c.duration) continue;
       c.age += dt;
-      if (c.age < c.duration) this.spray(c, underwater);
+      if (c.age < c.duration) this.surge.burst(c);
     }
     if (warning) this.tell(warning, player, underwater);
+    this.surge.flush();
     this.strips.flush();
   }
 
   dispose() {
+    this.surge.dispose();
     for (const mesh of [this.sky, this.snow, this.strips.mesh]) {
       mesh.removeFromParent();
       mesh.geometry.dispose();

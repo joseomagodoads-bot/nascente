@@ -306,3 +306,97 @@ test("Orvath • mudar de fase durante a maré preserva o aviso de subida", () =
   until(20);
   assert.equal(f.warning?.kind, "vortex");
 });
+
+for (const hz of [15, 30, 60]) {
+  test("Orvath • um clique detém uma única mordida a " + hz + " Hz", () => {
+    const { f, p, aim, until, log, hits, env } = setup(hz);
+    until(9.3);
+    assert.equal(f.react(p, aim.at), false);
+    const base = f.strike(p, aim, 20, "basic")!.damage;
+    until(10.7);
+    const r = f.reaction(p)!;
+    assert.equal(r.stage, "ready");
+    assert.equal(r.kind, "harpoon");
+    assert.ok(r.progress >= 0.6 && r.progress <= 0.88);
+    f.step(0, p);
+    assert.deepEqual(f.reaction(p), r);
+    env.blocked = true;
+    assert.equal(f.react(p, aim.at), false);
+    env.blocked = false;
+    assert.ok(f.react(p, aim.at));
+    assert.equal(f.react(p, aim.at), false);
+    assert.equal(f.reaction(p)?.stage, "perfect");
+    assert.equal(f.exposed, 0);
+    until(11.4);
+    assert.ok(f.recoil > 14);
+    assert.ok(f.exposed > 6.5 && f.exposed <= 7);
+    assert.equal(f.strike(p, aim, 20, "basic")!.damage, 4 * base);
+    assert.deepEqual(hits, []);
+    assert.deepEqual(log.slice(-2), ["harpoon", "repel"]);
+    until(13.5);
+    assert.equal(f.reaction(p), undefined);
+    assert.equal(f.recoil, 0);
+    until(20);
+    assert.deepEqual(hits, ["Maré de gelo"]);
+  });
+  test("Orvath • pressão do vórtice corta ao reagir debaixo d'água a " + hz + " Hz", () => {
+    const { f, p, aim, until, hits, env, log } = setup(hz);
+    until(9.3);
+    p.x += 10;
+    until(10.7);
+    assert.equal(f.reaction(p), undefined);
+    until(17);
+    p.y = SURFACE - 7;
+    until(20);
+    assert.equal(f.reaction(p), undefined);
+    p.x += 2;
+    until(22.15);
+    assert.ok(env.pulls > 0);
+    const pulls = env.pulls;
+    assert.equal(f.reaction(p)?.kind, "escape");
+    assert.ok(f.react(p, aim.at));
+    assert.equal(f.updraft, 12);
+    assert.equal(f.exposed, 7);
+    until(23.5);
+    assert.equal(f.updraft, 0);
+    assert.equal(env.pulls, pulls);
+    assert.equal(log.at(-1), "escape");
+    assert.deepEqual(hits, []);
+  });
+}
+
+test("Orvath • o arco comum dá 4 s, o atraso não cancela o dano", () => {
+  const a = setup();
+  a.until(9.95);
+  assert.ok(a.f.react(a.p, a.aim.at));
+  assert.equal(a.f.reaction(a.p)?.stage, "hit");
+  a.until(11.35);
+  assert.ok(a.f.exposed > 3.75 && a.f.exposed <= 4);
+  const b = setup();
+  b.until(11.35);
+  assert.equal(b.f.reaction(b.p)?.stage, "miss");
+  assert.equal(b.f.react(b.p, b.aim.at), false);
+  assert.deepEqual(b.hits, ["Presa polar"]);
+  b.until(12.3);
+  assert.equal(b.f.reaction(b.p), undefined);
+});
+
+test("Orvath • o fim da luta interrompe o arpão, sem salto na pose", () => {
+  const { f, p, aim, until, log } = setup();
+  const scene = new THREE.Scene(),
+    view = new EclipseView(scene);
+  until(10.15);
+  assert.ok(f.react(p, aim.at));
+  until(10.8);
+  view.pose(f, true);
+  const mouth = view.mouth.clone();
+  f.strike(p, aim, 80, "basic", true);
+  view.pose(f, true);
+  assert.ok(view.mouth.distanceTo(mouth) < 0.001);
+  assert.equal(f.response, undefined);
+  assert.equal(f.reaction(p), undefined);
+  until(12);
+  assert.equal(log.at(-1), "death");
+  view.dispose();
+  assert.equal(scene.children.length, 0);
+});

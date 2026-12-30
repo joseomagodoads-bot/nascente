@@ -1,3 +1,4 @@
+import { borealSkin } from "./boreal-skin.ts";
 import * as THREE from "three";
 import { Sculpt, type Paint, type Surf, type Vec3, type Weights } from "./sculpt.ts";
 import { createChain, fang, motion, span } from "./boreal-chain.ts";
@@ -11,16 +12,16 @@ const LINKS = 8;
 const SHOULDER = 8;
 const HINGE: Vec3 = [0, -1.05, 0.8];
 const SIDES = [-1, 1];
-const night = 0x080e21,
-  slate = 0x223456,
-  blue = 0x394f79;
-const ice = 0x87ddfb,
-  foam = 0xd2ffff,
-  cyan = 0x38f4ff,
+const night = 0x071020,
+  slate = 0x162a3e,
+  blue = 0x274563;
+const ice = 0x598c9a,
+  foam = 0xc3dbd2,
+  cyan = 0x5ceaff,
   violet = 0x714bff;
 const shell: Surf = [0.26, 0.58, 0, 0];
 const skin: Surf = [0.54, 0.25, 0, 1];
-const frost: Surf = [0.12, 0.15, 0.34, 0];
+const frost: Surf = [0.18, 0.15, 0.03, 0];
 const vein: Surf = [0.2, 0.1, 2.2, 0];
 const pearl: Surf = [0.17, 0.1, 3.8, 0];
 const edge = new THREE.Color(ice),
@@ -29,9 +30,9 @@ const edge = new THREE.Color(ice),
 function radius(i: number) {
   const u = i / LAST;
   return (
-    4.7 * (1 - 0.86 * u ** 2.6) +
+    5.35 * (1 - 0.87 * u ** 2.6) +
     1.28 * Math.sin(u * 3.9) -
-    0.56 * Math.exp(-((i - 3) ** 2) / 10) +
+    0.21 * Math.exp(-((i - 3) ** 2) / 10) +
     0.32 * u
   );
 }
@@ -51,7 +52,7 @@ function filaments(low: boolean) {
       side,
       i,
       base: new THREE.Vector3(side * (4.8 - i * 0.23), -1.4 - i * 0.45, 2.5 - i * 1.45),
-      step: [3.6, 5.1, 4.1, 2.55, 3.15][i],
+      step: [4.7, 5.95, 3.9, 2.55, 3.15][i],
     })),
   );
 }
@@ -70,7 +71,7 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
   ) => s.tube(p, r, paint, surf, w, { segs, steps, flat });
   const ball = (p: Vec3, r: Vec3, paint: Paint, surf: Surf, w: Weights, tilt: Vec3 = [0, 0, 0]) =>
     s.ball(p, r, paint, surf, w, tilt, true);
-  const n = low ? 16 : 24;
+  const n = low ? 20 : 32;
   const ringCount = low ? LAST : LAST * 2;
   s.grid(
     ringCount + 1,
@@ -84,7 +85,7 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
     true,
     (_x, y, z, c) => {
       const k = y / radius(-z / span);
-      c.setHex(k < -0.76 ? 0x587f98 : k < -0.52 ? 0x2e566c : k < -0.18 ? 0x193556 : night);
+      c.setHex(k < -0.76 ? 0x2c4951 : k < -0.52 ? 0x233747 : k < -0.18 ? 0x132838 : night);
     },
     skin,
     spine,
@@ -94,15 +95,15 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
   for (let i = 1; i < LAST - 1; i++) {
     const z = -i * span,
       r = radius(i);
-    const h = r * (0.74 + 0.24 * Math.sin(i * 1.93) + (i < 9 ? 0.43 : 0));
+    const h = r * (1.1 + 0.28 * Math.cos(i * 2.55) + (i < 9 ? 0.48 : 0));
     const spike: Paint = (_x, y, _z, c) =>
-      c.setHex(slate).lerp(edge, THREE.MathUtils.smoothstep(y, r * 1.04, r + h * 1.12));
+      c.setHex(night).lerp(edge, 0.43 * THREE.MathUtils.smoothstep(y, r * 1.04, r + h * 1.12));
     tube(
       [
         [0, r * 0.83, z + 1.8],
         [0, r * 1.18, z + 0.7],
-        [0, r + h * 0.72, z - 1.5],
-        [0, r + h, z - h],
+        [0, r + h * 0.72, z - h * 0.49],
+        [0, r + h, z - 1.14 * h],
       ],
       [r * 0.37, r * 0.328, r * 0.18, 0.02],
       spike,
@@ -128,7 +129,7 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
         },
         false,
         (x, _y, zz, c) => {
-          c.setHex(i % 2 ? 0x152340 : 0x1c2a45).lerp(
+          c.setHex(i % 2 ? 0x0e1d30 : 0x112333).lerp(
             edge,
             0.19 * THREE.MathUtils.smoothstep(z - zz, 0.1 + Math.abs(x) / r, 2.1 + Math.abs(x) / r),
           );
@@ -137,12 +138,12 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
         spine,
         true,
       );
-      if (!low || i % 2) {
+      if (i % 2 || i < 17) {
         tube(
           [
             [d * r * 0.45, r * 0.76, z + 1],
-            [d * r * 0.8, r, z - 0.84],
-            [d * (r + h * 0.51), r * 1.22, z - h * 1.12],
+            [d * r * 1.02, 0.88 * r, z - 0.84],
+            [d * (r + h * 0.81), r * 1.13, z - h * 1.12],
           ],
           [r * 0.26, r * 0.2, 0.015],
           spike,
@@ -152,26 +153,68 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
           5,
         );
       }
-      // Os pares de órgãos luminosos continuam visíveis durante o mergulho.
-      const glowRadius = (low ? 0.14 : 0.118) * r;
-      for (let k = 0; k < (low ? 1 : 2); k++) {
-        const x = d * r * (k ? 0.915 : 0.99),
-          y = r * (k ? -0.387 : 0.02);
-        const a = k ? 0.56 : 1;
-        ball(
-          [x, y, z + 1],
-          [glowRadius * 0.68, glowRadius * a, glowRadius * a * 1.16],
-          k ? violet : cyan,
+      // Linhas de fotóforos alojados na derme, alternando tamanho e fase.
+      for (let k = 0; k < 3; k++) {
+        const angle = k * 0.395 + 0.025 * Math.sin(i * 0.82);
+        const x = d * r * Math.cos(angle),
+          y = -1.115 * r * Math.sin(angle);
+        const size = (0.111 - 0.019 * k) * r * (0.91 + 0.11 * Math.sin(i * 7 + k));
+        const lamp: Paint = (xx, yy, _zz, c) => {
+          const depth = (xx - x) * d * Math.cos(angle) - (yy - y) * Math.sin(angle);
+          c.setHex(k === 2 ? 0x342e98 : 0x0f4989).lerp(
+            white,
+            THREE.MathUtils.smoothstep(depth / size, 0.16, 0.78),
+          );
+        };
+        const count = low ? 7 : 10;
+        s.grid(
+          3,
+          count,
+          (v, j) => {
+            const a = (2 * Math.PI * j) / count;
+            const r0 = size * [1.13, 0.87, 0.002][v];
+            const q = size * [-0.24, 0.38, 0.74][v];
+            return [
+              x + d * (Math.cos(angle) * q + Math.sin(angle) * r0 * Math.cos(a)),
+              y - Math.sin(angle) * q + Math.cos(angle) * r0 * Math.cos(a),
+              z + 0.7 * k + 1.18 * r0 * Math.sin(a),
+            ];
+          },
+          true,
+          lamp,
           vein,
           spine,
         );
       }
-      if (!low) {
+      // Placas do ventre sobrepostas em V com rebordo de osso e sombra entre anéis.
+      const bands = low ? 7 : 10;
+      s.grid(
+        5,
+        bands,
+        (k, j) => {
+          const f = j / (bands - 1),
+            a = f * 0.985;
+          const z0 = z + [2.9, 1.3, 0.15, -0.13, -0.58][k] + 2.3 * f ** 1.65;
+          const rr = radius(Math.max(0, -z0 / span)) * [0.91, 1.09, 1.125, 1.1, 0.94][k];
+          return [d * rr * Math.sin(a), -1.12 * rr * Math.cos(a), z0];
+        },
+        false,
+        (x, _y, zz, c) => {
+          const q = zz - z - 2.3 * Math.min(1, Math.abs(x) / r) ** 1.65;
+          c.setHex(0x0b1a27).lerp(
+            edge,
+            (0.23 + 0.44 * Math.exp(-3 * (q - 0.34) ** 2)) * (1 - (0.43 * Math.abs(x)) / r),
+          );
+        },
+        skin,
+        spine,
+      );
+      if (!low || i % 2 === 1) {
         tube(
           [
             [d * r * 0.81, -r * 0.45, z + 1],
             [d * r * 0.97, -r * 0.61, z - 0.4],
-            [d * r * 1.03, -r * 0.78, z - 3.3],
+            [d * r * (1.4 + 0.15 * Math.sin(i)), -r * 0.95, z - 4.9],
           ],
           [r * 0.17, r * 0.14, 0.02],
           blue,
@@ -189,16 +232,16 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
     const fin = d < 0 ? FIN : FIN + 1,
       z = -SHOULDER * span;
     for (let k = 0; k < 5; k++) {
-      const l = 19 - k * 2,
+      const l = 24 - k * 3.4,
         a = -k * 2.1;
       const paint: Paint = (x, _y, _z, c) =>
-        c.setHex(0x193c5e).lerp(edge, THREE.MathUtils.smoothstep(Math.abs(x), 8, l + 1));
+        c.setHex(0x0d1a2a).lerp(edge, 0.46 * THREE.MathUtils.smoothstep(Math.abs(x), 8, l + 1));
       tube(
         [
           [d * 3, 0, z + a],
           [d * 8, -1.3, z + a - 2],
           [d * (l * 0.87), -3 + k * 0.5, z + a - 9],
-          [d * l, -2.4, z + a - 16 + k],
+          [d * l, 1.8 - 1.05 * k, z + a - 22 + 3 * k],
         ],
         [2.9, 2.63, 1.51, 0.04],
         paint,
@@ -300,10 +343,10 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
     gullet,
     true,
   );
-  ball([0, -1.38, 6.2], [3.95, 0.58, 4.2], 0x48184d, skin, JAW);
-  ball([0, -0.95, 5.63], [2.34, 0.53, 3.91], 0x812866, shell, JAW);
+  ball([0, -1.38, 6.2], [3.95, 0.58, 4.2], 0x441b2a, skin, JAW);
+  ball([0, -0.95, 5.63], [2.34, 0.53, 3.91], 0x742e45, shell, JAW);
   ball([0, -0.84, 2.71], [3.16, 2.15, 1.89], 0x120525, shell, 0);
-  ball([0, -1.28, 4.2], [1.61, 1.37, 0.76], 0x210d4f, shell, 0);
+  ball([0, -1.28, 4.2], [1.61, 1.37, 0.76], 0x321438, shell, 0);
   ball([0, -1.39, 4.74], [1.01, 1.21, 0.29], violet, vein, 0);
   for (const side of SIDES) {
     tube(
@@ -326,8 +369,8 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
       [0, 2.19, 8.88],
       [0, 4.1, 6.7],
       [0, 5.62, 4.81],
-      [0, 8.8, 2.3],
-      [0, 11.1, -0.95],
+      [0, 7.72, 1.3],
+      [0, 9.63, -4.55],
     ],
     [1.37, 1.86, 1.57, 0.98, 0.02],
     crown,
@@ -344,16 +387,16 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
       const u = i / 10,
         z = 3.66 + u * 6.54,
         x = d * (4.4 - 3.48 * u ** 2.1);
-      const length = i === 8 ? 3.7 : i % 2 ? 1.56 : 2.11;
+      const length = i === 8 ? 3.28 : 1.91 + 0.55 * Math.sin(2.7 * i + d * 0.31);
       const tooth: Paint = (_x, y, _z, c) =>
-        c.setHex(0x7198bd).lerp(white, THREE.MathUtils.smoothstep(-y, -0.15, 1.82));
+        c.setHex(0x372631).lerp(white, THREE.MathUtils.smoothstep(-y, -0.15, 1.82));
       tube(
         [
           [x, 0.84, z],
-          [x * 1.02, -0.38, z + 0.26],
-          [x * 0.91, -length, z - 0.38],
+          [x * 1.02, -0.38, z + 0.33],
+          [x * 0.87, -length, z - 0.49],
         ],
-        [0.491, 0.281, 0.015],
+        [0.39, 0.224, 0.015],
         tooth,
         frost,
         0,
@@ -367,12 +410,184 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
           [xx, -1.17, z + 0.05],
           [xx * 1.04, -0.38 + 0.63 * u, z - 0.54],
         ],
-        [0.48, 0.28, 0.01],
-        foam,
+        [0.37, 0.214, 0.01],
+        (_x, y, _z, c) =>
+          c.setHex(0x382630).lerp(white, THREE.MathUtils.smoothstep(y, -2.41, -0.27)),
         frost,
         JAW,
         1,
         5,
+      );
+    }
+    // Pregas de palato, gengiva que envolve a raiz e agulhas da fileira interna.
+    tube(
+      [
+        [d * 3.62, -0.04, 3.35],
+        [d * 4.23, 0.25, 5.6],
+        [d * 3.11, 0.08, 7.88],
+        [d * 1.84, -0.03, 9.45],
+        [d * 0.01, -0.09, 10.29],
+      ],
+      [0.35, 0.44, 0.42, 0.36, 0.23],
+      0x4b202a,
+      shell,
+      0,
+      1,
+      7,
+      3,
+    );
+    for (let i = 0; i < 9; i++) {
+      const f = (i + 0.45) / 9,
+        z = 3.7 + 6.41 * f,
+        x = d * (3.86 - 3.12 * f ** 2.1);
+      tube(
+        [
+          [x, 0.38, z],
+          [x, -0.32, z + 0.14],
+          [x * 0.79, -1.59 - 0.48 * Math.cos(i * 4), z - 0.7],
+        ],
+        [0.31, 0.147, 0.006],
+        0x94abaa,
+        frost,
+        0,
+        1,
+        5,
+        2,
+      );
+      tube(
+        [
+          [d * 0.01, -0.43, z],
+          [x * 0.66, -0.52, z - 0.36],
+          [x, -0.11, z - 0.78],
+        ],
+        [0.14, 0.21, 0.04],
+        i % 2 ? 0x362034 : 0x542333,
+        skin,
+        0,
+        1,
+        6,
+        3,
+      );
+    }
+    // O músculo da bochecha fecha a caixa sob os arcos da guelra.
+    ball([d * 4.72, 0.25, 2.31], [2.12, 3.46, 2.79], 0x0b1a2d, skin, 0, [
+      0.15,
+      -d * 0.2,
+      -d * 0.12,
+    ]);
+    tube(
+      [
+        [d * 3.26, -1.34, 2.81],
+        [d * 3.69, -1.48, 4.4],
+        [d * 2.86, -1.74, 7.15],
+        [d * 1.21, -1.67, 9.51],
+        [d * 0.01, -1.61, 9.98],
+      ],
+      [0.31, 0.48, 0.38, 0.33, 0.24],
+      0x522231,
+      shell,
+      JAW,
+      0.88,
+      7,
+      3,
+    );
+    tube(
+      [
+        [d * 0.52, -0.84, 3.46],
+        [d * 0.86, -0.49, 5.61],
+        [d * 0.72, -0.43, 7.45],
+        [d * 0.09, -0.91, 9.66],
+      ],
+      [0.11, 0.31, 0.29, 0.08],
+      0x63213a,
+      skin,
+      JAW,
+      1.7,
+      7,
+      3,
+    );
+    // As rugas da comissura se estendem conforme a boca se abre.
+    for (let k = 0; k < 3; k++) {
+      const x = d * (4.08 + 0.17 * k);
+      tube(
+        [
+          [x, 0.4, 5.34 - 0.33 * k],
+          [x * 0.96, -1.15, 5.16 - 0.42 * k],
+          [x * 0.87, -2.46, 5.44 - 0.34 * k],
+        ],
+        [0.29, 0.115, 0.21],
+        k === 0 ? 0x743244 : 0x421c32,
+        shell,
+        gullet,
+        0.92,
+        6,
+        4,
+      );
+    }
+    // Par de opérculos em leque, como paredes de uma caixa branquial.
+    for (let k = 0; k < 4; k++) {
+      const col = k * 0.78,
+        w = 6.31 + 0.17 * k;
+      tube(
+        [
+          [d * 3.4, 3.38, 5 - col],
+          [d * w, 1.54, 3.89 - col],
+          [d * (w + 0.35), -0.31, 3.46 - col],
+          [d * 5.92, -2.42, 2.05 - col],
+          [d * 2.66, -4.4, 1.23 - col],
+        ],
+        [0.13, 0.83, 0.92, 0.56, 0.06],
+        k === 0 ? slate : 0x091923,
+        shell,
+        0,
+        0.62,
+        7,
+        3,
+      );
+      tube(
+        [
+          [d * 5.56, 2.33, 4.14 - col],
+          [d * (w + 0.61), 0.26, 3.63 - col],
+          [d * (w + 0.35), -1.27, 2.99 - col],
+          [d * 5.68, -3.33, 1.62 - col],
+        ],
+        [0.03, 0.142, 0.12, 0.004],
+        k % 2 ? violet : cyan,
+        vein,
+        0,
+        0.84,
+        5,
+        3,
+      );
+    }
+    // Pequenas fossas sensoriais percorrem os arcos da cabeça.
+    for (let k = 0; k < 8; k++) {
+      const t = k / 7,
+        r = 0.145 + 0.052 * Math.cos(k * 1.8);
+      ball(
+        [d * (0.36 + 4.23 * t), 0.58 + 0.58 * t, 10.61 - 3.08 * t * t],
+        [r, r, r],
+        cyan,
+        vein,
+        0,
+      );
+    }
+    for (let k = 0; k < 3; k++) {
+      const f = 1.19 * k;
+      tube(
+        [
+          [d * (1 + f), 2.44, 7.46 - f],
+          [d * (1.1 + f), 4.8, 4.71 - f],
+          [d * (1.85 + f), 6.44, 0.42 - f],
+          [d * (2.42 + 1.6 * f), 10.42 - k * 0.73, -5.64 - f],
+        ],
+        [0.61, 1.24, 1.03, 0.009],
+        crown,
+        shell,
+        0,
+        0.63,
+        7,
+        3,
       );
     }
     // Chifres recurvados de gelo negro e leque de opérculos.
@@ -381,8 +596,8 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
         [d * 2.4, 2.92, 2.24],
         [d * 4.96, 5.53, 0.83],
         [d * 7.02, 7.14, -2.14],
-        [d * 8.14, 9.32, -5.8],
-        [d * 8.4, 12.66, -7.31],
+        [d * 8.96, 9.02, -7.73],
+        [d * 11.74, 11.47, -13.7],
       ],
       [2.58, 2.24, 1.69, 0.79, 0.025],
       crown,
@@ -399,7 +614,7 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
           [d * 3.76, y, 3.41],
           [d * 5.96, y, 1.28],
           [d * 7.67, y * 1.4, -2.05],
-          [d * (9.94 - k * 0.41), y * 1.96, -6.66],
+          [d * (14.44 - k * 0.86 + Math.cos(3 * k)), y * 2.4 - k * 0.46, -11.71],
         ],
         [1.61, 1.32, 0.86, 0.025],
         (x, _y, zz, c) =>
@@ -436,7 +651,28 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
         [0.15, d * 0.54, d * 0.51],
       );
     }
-    ball([d * 4.34, 1.79, 7.98], [0.18, 0.51, 0.14], night, shell, 0);
+    ball([d * 4.22, 1.79, 8.01], [0.47, 0.48, 0.21], 0x15daff, pearl, 0);
+    ball([d * 4.22, 1.79, 8.18], [0.142, 0.465, 0.128], 0x020408, shell, 0, [
+      0.04,
+      d * 0.33,
+      d * 0.19,
+    ]);
+    ball([d * 4.05, 1.97, 8.27], [0.096, 0.082, 0.09], foam, pearl, 0);
+    tube(
+      [
+        [d * 2.56, 1.37, 8.49],
+        [d * 4.09, 1.08, 8.04],
+        [d * 5.07, 1.56, 7.13],
+        [d * 6.16, 2.83, 4.8],
+      ],
+      [0.22, 0.3, 0.43, 0.1],
+      slate,
+      shell,
+      0,
+      0.72,
+      7,
+      3,
+    );
     tube(
       [
         [d * 3.03, 1.49, 8.14],
@@ -499,80 +735,21 @@ function sculpt(low: boolean, hairs: ReturnType<typeof filaments>) {
       base.y - step * j,
       base.z,
     ]);
-    tube(path, [0.61, 0.39, 0.27, 0.23, 0.015], blue, shell, w, 1, low ? 4 : 6, low ? 1 : 2);
+    tube(path, [0.77, 0.37, 0.23, 0.16, 0.015], blue, shell, w, 1, low ? 4 : 6, low ? 1 : 2);
+    tube(
+      path.map(([x, y, z]) => [x, y, z + 0.14]),
+      [0.17, 0.134, 0.08, 0.019],
+      i % 2 ? violet : cyan,
+      vein,
+      w,
+      0.7,
+      4,
+    );
     for (let k = 2; k < LINKS; k += 2) {
-      ball(path[k], [0.4, 0.65, 0.4], k === 6 ? cyan : violet, vein, w);
+      ball(path[k], [0.31, 0.83, 0.31], k === 6 ? cyan : violet, vein, w);
     }
   });
   return s.build(true);
-}
-
-function material() {
-  return new THREE.ShaderMaterial({
-    vertexColors: true,
-    fog: true,
-    uniforms: {
-      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-      time: { value: 0 },
-      signal: { value: 0 },
-    },
-    vertexShader: /* glsl */ `
-      #include <skinning_pars_vertex>
-      #include <fog_pars_vertex>
-      attribute vec4 surf;
-      varying vec3 n, view, rest, ink;
-      varying vec4 coat;
-      void main() {
-        mat4 skin = getBoneMatrix(skinIndex.x);
-        if (skinWeight.y > 0.) skin = skin * skinWeight.x + getBoneMatrix(skinIndex.y) * skinWeight.y;
-        vec4 p = modelMatrix * skin * vec4(position, 1.);
-        vec4 mvPosition = viewMatrix * p;
-        n = mat3(modelMatrix) * mat3(skin) * normal;
-        view = cameraPosition - p.xyz;
-        rest = position;
-        ink = color;
-        coat = surf;
-        gl_Position = projectionMatrix * mvPosition;
-        #include <fog_vertex>
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      #include <fog_pars_fragment>
-      uniform float time, signal;
-      varying vec3 n, view, rest, ink;
-      varying vec4 coat;
-      void main() {
-        vec3 V = normalize(view), N = normalize(n), L = normalize(vec3(.31, .94, .53));
-        float d = length(view);
-        float rim = 1. - clamp(dot(N, V), 0., 1.);
-        float spec = pow(max(0., dot(normalize(V+L), N)), mix(94., 14., coat.x));
-        float light = .33 + .79*max(0., dot(N,L));
-        if (coat.w > .5 && d < 88.) {
-          // A fileira seguinte se encaixa entre as escamas da anterior.
-          float z = rest.z * .83;
-          float a = atan(rest.x,rest.y) * 5.729578;
-          float u = fract(a + floor(z)*.5) - .5;
-          float arc = abs(fract(z) - .75 + 1.9*u*u);
-          float k = (1.-smoothstep(.035,.12,arc))*(1.-smoothstep(65.,88.,d));
-          light *= 1. - .53*k;
-          spec += .13*k;
-        }
-        float pulse = pow(.5+.5*cos(time*3.7 - .25*rest.z), 5.);
-        float glow = (.38 + pulse*.72 + signal*.44) * coat.z;
-        vec3 rgb = ink * light + mix(vec3(.49), ink, coat.y) * spec;
-        rgb += mix(ink, vec3(.65,.15,1.), .58*signal) * glow;
-        rgb += vec3(.15,.54,.84) * rim * rim * (.14 + signal*.24);
-        gl_FragColor = vec4(rgb, 1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        #ifdef USE_FOG
-          // As lâmpadas continuam distinguíveis no azul depois que a silhueta some.
-          float haze = smoothstep(fogNear, max(fogFar, 76.) + min(coat.z,1.) * 44., vFogDepth);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, haze);
-        #endif
-      }
-    `,
-  });
 }
 
 /** Pontos em coordenadas locais do grupo. +Z é a frente, a raiz fica 11 blocos abaixo da água. */
@@ -581,7 +758,7 @@ export function createBorealRig(low = false) {
     joints = chain.pose.joints;
   const group = new THREE.Group();
   const hairs = filaments(low);
-  const mesh = new THREE.SkinnedMesh(sculpt(low, hairs), material());
+  const mesh = new THREE.SkinnedMesh(sculpt(low, hairs), borealSkin(low));
   mesh.name = "Orvath";
   mesh.frustumCulled = false;
   const bones = Array.from(
@@ -634,7 +811,7 @@ export function createBorealRig(low = false) {
       for (let j = 0; j <= LINKS; j++) {
         const f = j / LINKS,
           wave = time * 1.58 - j * 0.84 + i * 1.93;
-        const roll = side * (0.41 + 0.13 * strand + 0.32 * Math.sin(wave) - 0.51 * f);
+        const roll = side * (0.55 + 0.145 * strand + 0.33 * Math.sin(wave) - 0.51 * f);
         const hang = (0.09 + 0.045 * strand) * exposure;
         const pitch =
           0.46 +

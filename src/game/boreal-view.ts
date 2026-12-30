@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { borealAim, type EclipseFight } from "./boreal";
 import { createBorealRig } from "./boreal-rig";
+import { BorealCounter } from "./boreal-counter";
 import { BorealFX } from "./boreal-fx";
 import type { Atmosphere } from "./atmosphere";
 import type { Point } from "./tempest";
@@ -14,6 +15,7 @@ export class EclipseView {
   private rig?: ReturnType<typeof createBorealRig>;
   private readonly scene: THREE.Scene;
   readonly fx: BorealFX;
+  private counter?: BorealCounter;
   readonly joints: THREE.Vector3[] = [];
   readonly eye = new THREE.Vector3();
   readonly mouth = new THREE.Vector3();
@@ -54,7 +56,11 @@ export class EclipseView {
       this.joints.push(...this.rig.joints.map(() => new THREE.Vector3()));
     }
     const r = this.rig;
+    const recoil = fight.recoil;
     r.group.position.copy(fight.origin);
+    r.group.position.x -= Math.sin(fight.yaw) * recoil;
+    r.group.position.z -= Math.cos(fight.yaw) * recoil;
+    r.group.position.y += recoil * 0.32;
     r.group.rotation.y = fight.yaw;
     r.group.updateMatrix();
     r.update(fight.swimTime, fight.exposure, fight.biteAge, fight.turn);
@@ -94,12 +100,15 @@ export class EclipseView {
     this.ttl = Math.max(0, this.ttl - dt);
     this.beam.visible = this.ttl > 0;
     this.beam.material.opacity = this.ttl / 0.22;
+    const c = fight?.response;
+    if (c && !this.counter) this.counter = new BorealCounter(this.scene);
+    this.counter?.update(fight, player, this.mouth, low, steady);
     this.fx.update(
       dt,
       time,
       player,
       this.joints,
-      fight?.warning ?? null,
+      c ? null : (fight?.warning ?? null),
       air.deep > 0.52,
       low,
       steady,
@@ -122,6 +131,7 @@ export class EclipseView {
   }
   dispose() {
     this.rig?.dispose();
+    this.counter?.dispose();
     this.fx.dispose();
     this.beam.removeFromParent();
     this.beam.geometry.dispose();

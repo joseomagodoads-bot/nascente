@@ -131,6 +131,11 @@ export const SOAK = `
 const SWELL = `
 float swell(vec2 p, float d, float away, out vec2 slope) {
   float amp = (0.22 + 0.78 * smoothstep(0.4, 5.0, d)) * (1.0 - smoothstep(60.0, 150.0, away));
+  #ifdef BOREAL_WATER
+    vec2 lakeOffset = p - vec2(${BOREAL_LAKE.x}.0, ${BOREAL_LAKE.z}.0);
+    float openSea = (1. - smoothstep(230., 322., length(lakeOffset))) * smoothstep(2., 7., d);
+    amp *= 1.0 + openSea * 1.7;
+  #endif
   float h = 0.0; slope = vec2(0.0);
   vec4 w[4];
   w[0] = vec4(0.34, 0.13, 0.055, 1.15); w[1] = vec4(-0.24, 0.45, 0.034, 1.5);
@@ -214,6 +219,10 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
         vec3 b = texture2D(uNoise, p.yx * vec2(0.11, 0.22) - uTime * vec2(0.023, 0.018)).rgb - 0.5;
         vec2 g = (a.gr * 0.19 + b.rg * 0.14);
         float fleck = a.b + b.g;
+        #ifdef BOREAL_WATER
+          float polar = (1. - smoothstep(236., 345., length(p - vec2(${BOREAL_LAKE.x}.0, ${BOREAL_LAKE.z}.0)))) * smoothstep(2., 6., d);
+          g *= 1. + polar * .82;
+        #endif
         if (detail) {
           vec3 chop = texture2D(uNoise, p * vec2(0.44, 0.83) + a.bg * 0.13 + uTime * vec2(-0.036, 0.067)).rgb - 0.5;
           float fade = 1.0 - smoothstep(21.0, 56.0, dist);
@@ -294,6 +303,12 @@ export function waterMaterial(sky: SkyUniforms, depth: THREE.DataTexture, rich: 
           // Escuma estreita apenas no contato com terra. As ondas desmancham
           // a linha branca em fiapos, sem cobrir cada quadrado de água rasa.
           float foam = crest * 0.76;
+          #ifdef BOREAL_WATER
+            // Estrias de espuma nas cristas mais altas, desfeitas pelo vento.
+            float wind = smoothstep(.102,.26,vWp.y - ${SURFACE.toFixed(2)});
+            foam += polar * wind * smoothstep(.25,.76,fleck + b.r*.3) * .72;
+            c += polar * (vec3(.006,.033,.069)*(.25+fres) + vec3(.32,.66,.79)*pow(max(0.,r.y),8.)*.32);
+          #endif
           float shoreRange = uRich > 0.5 ? 46.0 : 18.0;
           if (!channel && dist < shoreRange) {
             float shore = bankGap(p, true);

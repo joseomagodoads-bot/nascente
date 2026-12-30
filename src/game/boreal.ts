@@ -12,7 +12,21 @@ export const ECLIPSE_NAME = "Lago do Eclipse";
 
 type Point = { x: number; y: number; z: number };
 type Move = BorealWarning["kind"];
-type Event = "charge" | "rise" | "expose" | "death" | "phase" | Move;
+export type BorealReaction = {
+  kind: "harpoon" | "escape";
+  stage: "ready" | "hit" | "perfect" | "miss";
+  progress: number;
+};
+type Counter = {
+  kind: BorealReaction["kind"];
+  start: number;
+  impact: number;
+  perfect: boolean;
+  progress: number;
+};
+const responseTime = { bite: 1.65, vortex: 1.85 } as const;
+type Event =
+  "harpoon" | "escape" | "repel" | "charge" | "rise" | "expose" | "death" | "phase" | Move;
 type Host = {
   signal: (event: Event, at: Point) => void;
   damage: (amount: number, move: string) => void;
@@ -93,6 +107,8 @@ export class EclipseFight {
   private recovery = 0;
   private fired = false;
   private lastHit = -1;
+  private counter?: Counter;
+  private missed?: { kind: BorealReaction["kind"]; end: number };
   private anchored = { x: 0, y: 0, z: 0 };
   private anchorYaw = 0;
   private deathY = 0;
@@ -143,6 +159,58 @@ export class EclipseFight {
     return this.time < INTRO;
   }
 
+  // O botão e o golpe compartilham o mesmo relógio. Uma esquiva comum
+  // ainda vale, sem penalidade por ignorar um comando fora da área atingida.
+  reaction(p: Point): BorealReaction | undefined {
+    if (!this.fighting) return;
+    const c = this.counter;
+    if (c) {
+      if (this.time - c.start < 1.05)
+        return { kind: c.kind, progress: c.progress, stage: c.perfect ? "perfect" : "hit" };
+      return;
+    }
+    if (this.missed && this.time < this.missed.end)
+      return { kind: this.missed.kind, progress: 1, stage: "miss" };
+    const w = this.warning;
+    if (!w || w.kind === "wave" || !borealHit(w, p, this.surface)) return;
+    const left = moves[w.kind].delay - this.age;
+    if (left <= 0 || left > responseTime[w.kind]) return;
+    return {
+      kind: w.kind === "bite" ? "harpoon" : "escape",
+      progress: 1 - left / responseTime[w.kind],
+      stage: "ready",
+    };
+  }
+
+  get response() {
+    return this.active ? this.counter : undefined;
+  }
+
+  get updraft() {
+    const c = this.response;
+    return c?.kind === "escape" && this.time - c.start < 1.05 ? (c.perfect ? 12 : 8) : 0;
+  }
+
+  react(p: Point, fang: Point) {
+    const r = this.reaction(p);
+    const w = this.warning;
+    if (!w || !r || r.stage !== "ready") return false;
+    const from = { x: p.x, y: p.y + 1.4, z: p.z };
+    if (r.kind === "harpoon" && (distance(from, fang) > REACH || this.host.blocked(from, fang)))
+      return false;
+    const perfect = r.progress >= 0.6 && r.progress <= 0.88;
+    this.counter = {
+      kind: r.kind,
+      start: this.time,
+      impact: this.time + moves[w.kind].delay - this.age,
+      perfect,
+      progress: r.progress,
+    };
+    if (r.kind === "escape") this.exposed = Math.max(this.exposed, perfect ? 7 : 4);
+    this.host.signal(r.kind, r.kind === "harpoon" ? fang : from);
+    return true;
+  }
+
   private swim(dt: number, p: Point) {
     const u = smooth((this.time - 3.2) / (INTRO - 3.2));
     const follow = 1 - Math.exp(-dt * 1.8);
@@ -150,7 +218,7 @@ export class EclipseFight {
     this.focus.z = mix(this.focus.z, p.z, follow);
     // A primeira passagem é de perfil. A cauda rompe a água atrás da nuca.
     const a = this.heading + this.angle;
-    const r = 94 + 6 * Math.sin(this.swimTime * 0.48);
+    const r = 94 + 6 * Math.sin(this.swimTime * 0.48) - 27 * (1 - smooth((this.time - 4.4) / 3.6));
     const side = (1 - u) * (19 - this.time * 6);
     this.origin.x = this.focus.x - Math.sin(a) * r + Math.cos(a) * side;
     this.origin.z = this.focus.z - Math.cos(a) * r - Math.sin(a) * side;
@@ -162,11 +230,20 @@ export class EclipseFight {
     // profundidade já atingida, inclusive se não for um redemoinho.
     this.dive = Math.min(
       1,
-      Math.max(0, this.dive + dt * (this.move === "wave" ? 1 / 3.45 : -1 / 3.1)),
+      Math.max(
+        0,
+        this.dive +
+          dt *
+            (this.move === "wave"
+              ? 1 / 3.45
+              : this.move === "vortex" && this.age < 1.25
+                ? 0
+                : -1 / 2.2),
+      ),
     );
     const dive = smooth(this.dive);
     this.exposure = mix(rise, resting, u) * (1 - dive);
-    this.origin.y = this.surface - borealBite.y - 6 * (1 - rise) - 6 * dive;
+    this.origin.y = this.surface - borealBite.y - 6 * (1 - rise) - 2 * dive;
 
     if (this.move === "bite" && this.warning) {
       const k = smooth(this.age / 1.75);
@@ -194,6 +271,17 @@ export class EclipseFight {
     }
   }
 
+  /** A âncora de repouso fica separada do recuo para não somá-lo a cada quadro. */
+  get recoil() {
+    const c = this.response;
+    if (c?.kind !== "harpoon") return 0;
+    const t = this.time - c.impact;
+    const taut = smooth((this.time - c.start) / 0.31);
+    const back = 1 - smooth((t - 0.24) / 1.76);
+    const kick = smooth(t / 0.28) * (1 - smooth((t - 0.28) / 0.68));
+    return taut * back * (14 + kick * (c.perfect ? 11 : 6));
+  }
+
   private begin(p: Point) {
     const list = sequences[this.phase];
     // O mergulho faz parte de um par. Uma mudança de fase não pode
@@ -201,6 +289,8 @@ export class EclipseFight {
     let kind = list[this.sequence % list.length];
     if (this.afterWave && kind !== "vortex") kind = "vortex";
     else this.sequence++;
+    this.counter = undefined;
+    this.missed = undefined;
     this.move = kind;
     this.afterWave = kind === "wave";
     this.fired = false;
@@ -245,7 +335,7 @@ export class EclipseFight {
       w = this.warning;
     if (w) {
       w.progress = Math.min(1, this.age / m.delay);
-      if (kind === "vortex") {
+      if (kind === "vortex" && !this.counter) {
         const x = w.x - p.x,
           z = w.z - p.z,
           d = Math.hypot(x, z);
@@ -261,14 +351,23 @@ export class EclipseFight {
         this.warning = null;
         Object.assign(this.anchored, this.origin);
         const at = { x: w.x, y: this.surface, z: w.z };
-        this.host.signal(kind, at);
+        if (this.counter?.kind === "harpoon") {
+          this.exposed = this.counter.perfect ? 7 : 4;
+          this.host.signal("repel", at);
+        } else if (!this.counter) this.host.signal(kind, at);
         const chest = { x: p.x, y: p.y + 1.1, z: p.z };
         // A mordida vem de cima, não atravessa uma cobertura construída.
         const source = kind === "bite" ? { x: w.x, y: this.surface + 9, z: w.z } : at;
         if (
+          !this.counter &&
           borealHit(w, p, this.surface) &&
           (kind !== "bite" || !this.host.blocked(source, chest))
         ) {
+          if (kind !== "wave")
+            this.missed = {
+              kind: kind === "bite" ? "harpoon" : "escape",
+              end: this.time + 0.65,
+            };
           this.host.damage(m.damage * (1 + 0.1 * this.phase), m.name);
         } else if (
           kind === "wave" &&
@@ -311,8 +410,14 @@ export class EclipseFight {
     );
     const damage = lethal && !this.practice ? this.hp : Math.min(this.hp, amount);
     const old = this.phase;
+    const lastRecoil = this.recoil;
     this.hp -= damage;
     if (!this.hp) {
+      // Preserva o último deslocamento do arpão ao iniciar a queda.
+      const push = lastRecoil;
+      this.origin.x -= Math.sin(this.yaw) * push;
+      this.origin.z -= Math.cos(this.yaw) * push;
+      this.origin.y += 0.32 * push;
       this.warning = null;
       this.locked = false;
       this.deathAge = 0;
@@ -330,7 +435,14 @@ export class EclipseFight {
     const safe = w && !borealHit(w, p, this.surface);
     const m = w && moves[w.kind];
     const time = m && w ? (m.delay * (1 - w.progress)).toFixed(1).replace(".", ",") : "";
-    const cue = m && w ? m.name + " · " + (safe ? "A salvo" : m.hint) + " · " + time + " s" : "";
+    const cue =
+      this.counter && w
+        ? this.counter.kind === "harpoon"
+          ? "Arpão preso · segure o ataque"
+          : "Corrente rompida · subindo"
+        : m && w
+          ? m.name + " · " + (safe ? "A salvo" : m.hint) + " · " + time + " s"
+          : "";
     const form = this.intro
       ? this.time < 4.5
         ? "O gelo está cedendo…"

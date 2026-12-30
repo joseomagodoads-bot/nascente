@@ -20,6 +20,8 @@ export type SwimInput = {
   leap: boolean;
   /** Olhar para baixo é positivo, em radianos. */
   pitch: number;
+  /** Corrente vertical no Lago do Eclipse, em blocos por segundo. */
+  updraft?: number;
   /** Velocidade máxima em terra, já com raça e dons. */
   speed: number;
   fast: boolean;
@@ -207,13 +209,14 @@ export class Swimmer {
     this.on.slide(this.velX * dt, this.velZ * dt);
 
     let want: number;
-    if (inp.down) want = -3.4;
+    if (inp.updraft && under) want = inp.updraft;
+    else if (inp.down) want = -3.4;
     else if (inp.up && under) want = 3.6;
     else if (aim !== 0) want = -Math.sin(aim) * speed;
     else if (under && this.rest - p.y > 1) want = inp.push > 0.2 ? 0 : 0.7;
     else want = (this.rest + Math.sin(this.phase * 0.5) * 0.05 - p.y) * 5;
     p.vy += (want - p.vy) * (1 - Math.exp(-dt * (p.vy < -5 ? 3.4 : 5)));
-    this.lift(p.vy * dt, bed, inp.up || !under ? this.rest + 0.12 : 1e9);
+    this.lift(p.vy * dt, bed, inp.updraft || inp.up || !under ? this.rest + 0.12 : 1e9);
 
     // Nadou contra a margem: sobe sozinho.
     const moved = Math.hypot(p.x - bx, p.z - bz) / dt;
