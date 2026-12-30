@@ -36,6 +36,7 @@ export type PuppetHost = {
   hero(): Place & { dead: boolean };
   /** Segundos desde a última rolagem; muito, se nunca. */
   sinceRoll(): number;
+  flying?(): boolean;
   /** Casas da vila, ou ruínas por perto. */
   houses(): readonly House[];
   /** Piso firme e seco em (x, z), ou null. */
@@ -86,7 +87,7 @@ export class Puppets {
   private hidden = 0;
   private hops = 0;
   private turned = false;
-  private aim = { x: 0, z: 0 };
+  private aim = { x: 0, y: 0, z: 0 };
 
   private readonly on: PuppetHost;
   readonly record: Tally;
@@ -356,7 +357,7 @@ export class Puppets {
     // Arma, trava a mira e despenca sobre onde o jogador estava.
     const lock = LUNGE - 0.24;
     if (this.t < lock) {
-      this.aim = { x: hero.x, z: hero.z };
+      this.aim = { x: hero.x, y: hero.y, z: hero.z };
       beast.yaw = Math.atan2(beast.x - hero.x, beast.z - hero.z);
       beast.y += dt * 0.7;
       return;
@@ -367,10 +368,11 @@ export class Puppets {
       const k = Math.min(1, dt / Math.max(dt, LUNGE - this.t + dt));
       beast.x += (this.aim.x - beast.x) * k;
       beast.z += (this.aim.z - beast.z) * k;
-      beast.y += (hero.y - beast.y) * k;
+      beast.y += ((on.flying?.() ? this.aim.y : hero.y) - beast.y) * k;
     }
     if (u < 1) return;
-    const safe = hero.dead || far || on.sinceRoll() < ROLL_GRACE;
+    const flewClear = on.flying?.() && Math.hypot(hero.x - this.aim.x, hero.y - this.aim.y, hero.z - this.aim.z) > 1.5;
+    const safe = hero.dead || far || flewClear || on.sinceRoll() < ROLL_GRACE;
     if (!safe) {
       this.record.husk = true;
       on.on("mata");

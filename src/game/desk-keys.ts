@@ -19,6 +19,7 @@ export const DESK_KEYS: [string[], string][] = [
   [["W", "A", "S", "D"], "Andar"],
   [["Mouse"], "Olhar em volta"],
   [["Espaço"], "Pular ou subir na água"],
+  [["2× W", "2× Espaço"], "Decolar com asas"],
   [["E", "I"], "Abrir e fechar a mochila"],
   [["Clique na roda", "B"], "Entrar na construção"],
   [["Segurar a roda"], "Liberar o cursor"],
@@ -36,14 +37,11 @@ export const DESK_KEYS: [string[], string][] = [
 ];
 
 export const FLIGHT_KEYS: [string[], string][] = [
-  [["W"], "Acelerar na direção da câmera"],
-  [["A", "D", "S"], "Mover de lado ou recuar"],
-  [["Espaço", "Shift"], "Subir ou mergulhar"],
-  [["T"], "Frear no ar ou soltar o freio"],
-  [["X"], "Esquivar na direção do movimento"],
+  [["W", "A", "S", "D"], "Segurar para acelerar, soltar para estabilizar"],
+  [["2× W"], "Segure na segunda vez para subir"],
+  [["2× S"], "Segure na segunda vez para descer e pousar"],
   [["R", "Clique direito"], "Travar ou soltar o alvo"],
-  [["F", "Clique esquerdo"], "Atacar"],
-  [["1 a 4"], "Usar dons e habilidade suprema"],
+  [["F", "Clique esquerdo"], "Segurar para disparar a Repetidora de Impacto"],
   [["B"], "Construir em voo lento"],
   [["M", "Esc"], "Abrir ou fechar menu"],
 ];

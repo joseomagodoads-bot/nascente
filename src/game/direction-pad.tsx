@@ -1,17 +1,34 @@
-import { useCallback, useEffect, useState, type PointerEvent } from "react";
-import { DirectionInput, UP, DOWN, LEFT, RIGHT, keysAt, direction } from "./dpad";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { DirectionInput, UP, DOWN, LEFT, RIGHT, keysAt, direction, directionMode } from "./dpad";
+import { Feather, Shield } from "lucide-react";
+import type { NascenteEngine } from "./engine";
 import "./direction-pad.css";
 
-const arrows = [
-  { key: UP, label: "Avançar", angle: 0 },
-  { key: LEFT, label: "Mover à esquerda", angle: -90 },
-  { key: RIGHT, label: "Mover à direita", angle: 90 },
-  { key: DOWN, label: "Recuar", angle: 180 },
-];
+const tiles = [
+  [UP | LEFT, "Frente à esquerda", -45],
+  [UP, "Avançar", 0],
+  [UP | RIGHT, "Frente à direita", 45],
+  [LEFT, "Mover à esquerda", -90],
+  [0, "Passo seguro", 0],
+  [RIGHT, "Mover à direita", 90],
+  [DOWN | LEFT, "Trás à esquerda", -135],
+  [DOWN, "Recuar", 180],
+  [DOWN | RIGHT, "Trás à direita", 135],
+] as const;
 
-type Move = (x: number, y: number) => void;
+type Props = {
+  engine: NascenteEngine;
+  flying: boolean;
+  canFly: boolean;
+  build: boolean;
+  steady: boolean;
+};
 
-export function DirectionPad({ onChange, onDoubleTap }: { onChange: Move; onDoubleTap: Move }) {
+export function DirectionPad({ engine, flying, canFly, build, steady }: Props) {
+  const mode = directionMode(flying, canFly, build);
+  const wings = mode !== "ground";
+  const precision = build && !flying;
+  const vertical = useRef(0);
   const [input] = useState(() => new DirectionInput());
   const [keys, setKeys] = useState(0);
 
@@ -19,8 +36,13 @@ export function DirectionPad({ onChange, onDoubleTap }: { onChange: Move; onDoub
     const mask = input.keys;
     const { x, y } = direction(mask);
     setKeys(mask);
-    onChange(x, y);
-  }, [input, onChange]);
+    engine.stick.x = x;
+    engine.stick.y = y;
+    if (vertical.current !== input.axis) {
+      vertical.current = input.axis;
+      engine.pressFlightAxis(input.axis);
+    }
+  }, [input, engine]);
 
   useEffect(() => {
     function reset() {
@@ -36,16 +58,19 @@ export function DirectionPad({ onChange, onDoubleTap }: { onChange: Move; onDoub
       window.removeEventListener("resize", reset);
       document.removeEventListener("visibilitychange", reset);
       input.reset();
-      onChange(0, 0);
+      engine.stick.x = engine.stick.y = 0;
+      if (vertical.current) engine.pressFlightAxis(0);
+      vertical.current = 0;
     };
-  }, [input, update, onChange]);
+  }, [input, update, engine]);
 
   function press(id: number, key: number, time: number) {
-    const twice = input.press(id, key, time);
+    const twice = input.press(id, key, time, mode);
     update();
-    if (twice) {
+    if (precision && (!key || twice)) engine.pressSteady(!steady);
+    else if (twice) {
       const { x, y } = direction(key);
-      onDoubleTap(x, y);
+      engine.requestDodge(x, y);
     }
   }
 
@@ -59,9 +84,11 @@ export function DirectionPad({ onChange, onDoubleTap }: { onChange: Move; onDoub
 
   return (
     <div
-      className="nv-dpad"
+      data-stick
+      className={wings ? "nv-dpad nv-directions" : "nv-dpad"}
+      data-precision={precision || undefined}
       role="group"
-      aria-label="Movimento"
+      aria-label={wings ? "Direcional de oito posições" : "Movimento"}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();
@@ -86,31 +113,60 @@ export function DirectionPad({ onChange, onDoubleTap }: { onChange: Move; onDoub
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {arrows.map(({ key, label, angle }) => (
-        <button
-          key={key}
-          type="button"
-          aria-label={label}
-          aria-pressed={!!(keys & key)}
-          onKeyDown={(e) => {
-            if (e.key !== " " && e.key !== "Enter") return;
-            e.preventDefault();
-            e.stopPropagation();
-            if (!e.repeat) press(-1, key, e.timeStamp);
-          }}
-          onKeyUp={(e) => {
-            if ((e.key === " " || e.key === "Enter") && input.release(-1, e.timeStamp)) update();
-          }}
-          onBlur={(e) => {
-            if (input.release(-1, e.timeStamp, true)) update();
-          }}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true" style={{ transform: `rotate(${angle}deg)` }}>
-            <path fill="currentColor" d="M12 2 23 17 12 13 1 17Z" />
-            <path fill="currentColor" opacity=".65" d="M4 20 12 16 20 20 12 19Z" />
-          </svg>
-        </button>
-      ))}
+      {tiles.map(([key, name, angle], i) => {
+        const diagonal = i % 2 === 0 && i !== 4;
+        if (diagonal && !wings) return null;
+        if (!key && !precision)
+          return wings ? (
+            <span key={key} className="nv-pad-center" aria-hidden>
+              <Feather size={19} />
+            </span>
+          ) : null;
+        const lift = key === UP && wings;
+        const dive = key === DOWN && flying;
+        const label = lift
+          ? "Frente. Toque duas vezes para subir"
+          : dive
+            ? "Trás. Toque duas vezes para descer"
+            : name;
+        return (
+          <button
+            style={{ gridRow: Math.floor(i / 3) + 1, gridColumn: (i % 3) + 1 }}
+            data-diagonal={diagonal || undefined}
+            key={key}
+            type="button"
+            aria-label={label}
+            aria-pressed={!key ? steady : wings ? keys === key : !!(keys & key)}
+            onKeyDown={(e) => {
+              if (e.key !== " " && e.key !== "Enter") return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (!e.repeat) press(-1, key, e.timeStamp);
+            }}
+            onKeyUp={(e) => {
+              if ((e.key === " " || e.key === "Enter") && input.release(-1, e.timeStamp)) update();
+            }}
+            onBlur={(e) => {
+              if (input.release(-1, e.timeStamp, true)) update();
+            }}
+          >
+            {!key ? (
+              <Shield size={18} />
+            ) : (
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                style={{ transform: `rotate(${angle}deg)` }}
+              >
+                <path fill="currentColor" d="M12 2 23 17 12 13 1 17Z" />
+                {(!wings || lift || dive) && (
+                  <path fill="currentColor" opacity=".65" d="M4 20 12 16 20 20 12 19Z" />
+                )}
+              </svg>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }

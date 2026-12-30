@@ -91,7 +91,7 @@ import { DirectionPad } from "./direction-pad";
 import { loadPrefs, type Prefs } from "@/game/prefs";
 import { raceById } from "@/game/races";
 import { gameAudio } from "@/game/audio";
-import { Gate, Guide } from "@/game/gate";
+import { Gate, Guide, FlightGuide } from "@/game/gate";
 import { Options } from "@/game/options";
 import { parseSeed, randomSeed, switchWorld, worldShelf, type Archive } from "@/game/seed";
 import { PLUMAGE, safePlumage } from "./flight";
@@ -262,7 +262,7 @@ function UnderHud({ under, dead, desk, flying, onRelight }: { flying: boolean; u
       </ul>
       {!dead && under.omen && (
         <div key={under.omen} role="alert" className="nv-omen" data-omen={under.omen}>
-          {under.omen === "olhe" ? "Isso não é um jogador." : <>{flying ? "Esquive!" : "Role!"}{desk && <Key>{flying ? "X" : "Shift"}</Key>}</>}
+          {under.omen === "olhe" ? "Isso não é um jogador." : <>{flying ? "Saia da mira!" : "Role!"}{desk && !flying && <Key>Shift</Key>}</>}
         </div>
       )}
       {!dead && under.near && !under.omen && (
@@ -316,12 +316,6 @@ function World({ save, arrival, onCross, onWorlds }: {
   const [full, setFull] = useState(false);
   const [held, setHeld] = useState(false);
   const [look] = useState(() => lookFrom((dx, dy) => engineRef.current?.dragLook(dx, dy)));
-  const move = useCallback((x: number, y: number) => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    engine.stick.x = x;
-    engine.stick.y = y;
-  }, []);
   const device = useDevice();
   const desk = device === "desk";
   const deskRef = useRef(desk);
@@ -398,6 +392,15 @@ function World({ save, arrival, onCross, onWorlds }: {
     if (!desk) engineRef.current?.releaseMouse();
   }, [desk]);
 
+  // Se o botão sumir antes do pointerup, o salto ou a corrida não ficam presos.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (engine && !desk && hud?.flying) {
+      engine.pressJump(false);
+      engine.holdRun = false;
+    }
+  }, [desk, hud?.flying]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!engineRef.current || fail || birth || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -472,7 +475,8 @@ function World({ save, arrival, onCross, onWorlds }: {
   );
 
   return (
-    <div className="game-lock nv-run absolute inset-0" data-mode={hud?.build ? "build" : "fight"} data-device={desk ? "desk" : "touch"}>
+    <div className="game-lock nv-run absolute inset-0" data-mode={hud?.build ? "build" : "fight"} data-device={desk ? "desk" : "touch"}
+      data-pad={desk ? undefined : engineRef.current?.prefs.padPosition}>
       <canvas ref={canvasRef} className={`absolute inset-0 h-full w-full touch-none ${hud?.turning ? "nv-turning" : ""}`} />
       <div ref={floatRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
       <div className={`pointer-events-none absolute inset-0 ${vignette} ${hud && hud.hurt > 0 ? "hurt-flash" : ""}`} />
@@ -482,13 +486,11 @@ function World({ save, arrival, onCross, onWorlds }: {
       <header className="safe-t pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 px-3 pt-3">
         <div className="nv-location min-w-0 flex-1">
           <p className="nv-region">
-            {hud?.flightStats && !hud.build ? <>
-              {hud.flightStats.state}<span className="nv-flight-readout">Y {hud.flightStats.y} · {hud.flightStats.speed} m/s</span>
-            </> : <>{hud?.biome ?? "…"}<span>{hud?.build ? "Construção" : hud?.cls}</span></>}
+            {hud?.flightStats && !hud.build ? <FlightReadout stats={hud.flightStats} /> : <>{hud?.biome ?? "…"}<span>{hud?.build ? "Construção" : hud?.cls}</span></>}
           </p>
           <p className="nv-zone">{hud?.boss?.name==="Orvath" ? (desk ? "C mergulha · Espaço sobe" : "↓ Mergulhar · ↑ Subir") : hud?.flying && !hud.build ? hud.biome : hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>
           {hud && (!desk || hud.build) && <Vitals hud={hud}/>}
-          {hud && !hud.build && hud.mech.max > 0 && (
+          {hud && !hud.build && !hud.flying && hud.mech.max > 0 && (
             <p className="mt-1.5 flex items-center gap-1.5 text-xs text-fg/90">
               {hud.mech.name}
               <span className="flex gap-1" aria-label={`${hud.mech.now} de ${hud.mech.max}`}>
@@ -584,8 +586,8 @@ function World({ save, arrival, onCross, onWorlds }: {
         <>
           {hud.refuge && !hud.build && <button type="button" onClick={()=>openPanel("menu", true)} className="hunt-button absolute bottom-48 left-3 z-20 rounded-lg border border-[#bc945f] bg-bg/90 px-3 py-2 text-sm text-[#ffd28f] sm:bottom-32">Caçadas</button>}
           {!!hud.hunt && <button type="button" className="hunt-button absolute bottom-48 left-3 z-20 rounded-lg border border-line bg-bg/90 px-3 py-2 text-sm text-fg sm:bottom-32" onClick={()=>engineRef.current?.leaveHunt()}>Sair · {hud.hunt}</button>}
-          {(hud.warning || hud.counter || hud.charge>0) && <div className={`pointer-events-none absolute top-[13.5rem] left-1/2 z-10 w-max max-w-[94%] -translate-x-1/2 rounded-lg border px-3 py-1.5 text-center text-xs font-semibold sm:top-24 ${hud.flash?"border-white bg-amber-200 text-black":"border-line bg-bg/90 text-[#ffd28f]"}`}>
-            {hud.warning}{hud.counter?" · Estocar!":hud.charge>0?` · Pesado ${Math.round(hud.charge*100)}%`:""}
+          {(hud.warning || (!hud.flying && (hud.counter || hud.charge>0))) && <div className={`pointer-events-none absolute top-[13.5rem] left-1/2 z-10 w-max max-w-[94%] -translate-x-1/2 rounded-lg border px-3 py-1.5 text-center text-xs font-semibold sm:top-24 ${hud.flash?"border-white bg-amber-200 text-black":"border-line bg-bg/90 text-[#ffd28f]"}`}>
+            {hud.warning}{hud.flying ? "" : hud.counter?" · Estocar!":hud.charge>0?` · Pesado ${Math.round(hud.charge*100)}%`:""}
           </div>}
         </>
       )}
@@ -610,7 +612,7 @@ function World({ save, arrival, onCross, onWorlds }: {
         </button>
       )}
 
-      {hud?.work && !hud.build && (
+      {hud?.work && !hud.build && !hud.flying && (
         <div className="pointer-events-none absolute top-40 left-3 w-44 rounded-lg bg-bg/85 px-3 py-2 sm:top-20 sm:left-1/2 sm:-translate-x-1/2">
           <p className="text-sm font-semibold text-fg">{hud.work.name}</p>
           {!hud.work.why && <p className="text-xs text-[#f1cc85]">{hud.work.detail}</p>}
@@ -643,19 +645,6 @@ function World({ save, arrival, onCross, onWorlds }: {
           </div>}
         </>
       )}
-      {hud?.flightStats && !hud.build && !hud.dead && panel === "none" && !sheet && !birth &&
-        <div className="nv-pilot" role="group" aria-label="Manobras aéreas">
-          <button type="button" aria-pressed={hud.flightStats.hover} aria-label={hud.flightStats.hover ? "Soltar freio aéreo" : "Frear e ficar suspenso"}
-            {...press(() => engineRef.current?.toggleAirBrake())}>
-            {desk ? <Key>T</Key> : <Anchor size={16}/>}
-            {hud.flightStats.hover ? "Soltar" : "Frear"}
-          </button>
-          <button type="button" aria-label="Esquiva aérea" disabled={hud.flightStats.cooldown > 0}
-            {...press(() => engineRef.current?.airDodge())}>
-            {desk ? <Key>X</Key> : <ChevronsRight size={17}/>}
-            {hud.flightStats.cooldown > 0 ? hud.flightStats.cooldown.toFixed(1) + " s" : "Esquiva"}
-          </button>
-        </div>}
       {hud?.perf && panel === "none" && <p className={`pointer-events-none absolute bottom-1 z-10 rounded bg-bg/75 px-2 py-0.5 text-[0.6875rem] text-fg tabular-nums ${desk ? "right-2" : "left-1/2 -translate-x-1/2"}`}>{hud.perf}</p>}
 
       {desk && panel === "none" && !sheet && !birth && hud && !hud.dead && engineRef.current &&
@@ -664,23 +653,18 @@ function World({ save, arrival, onCross, onWorlds }: {
       {!desk && panel === "none" && !sheet && !birth && !hud?.dead && (
       <div className="touch-bar safe-b pointer-events-none absolute inset-x-0 bottom-0 z-20">
         <div className="relative h-44" {...look}>
-          <DirectionPad
-            key={hud?.build ? "build" : "fight"}
-            onChange={move}
-            onDoubleTap={(x, y) => {
-              if (hud?.build) engineRef.current?.pressSteady(!hud.precisionStep);
-              else engineRef.current?.requestDodge(x, y);
-            }}
-          />
+          {engineRef.current && <DirectionPad key={hud?.build ? "build" : "fight"} engine={engineRef.current}
+            flying={!!hud?.flying} canFly={!!hud?.canFly && !hud.swim}
+            build={!!hud?.build} steady={!!hud?.precisionStep} />}
 
           {hud?.build ? (
             engineRef.current && <TouchBuilder hud={hud} engine={engineRef.current} />
-          ) : <>
-          {/* Botões em dois arcos em volta do golpe, ao alcance do polegar direito. */}
+          ) : <div className="nv-touch-actions">
+          {/* O gatilho mantém a posição do ataque durante a decolagem e o pouso. */}
           <Pad x={46} y={46} size={68}>
             <button
               type="button"
-              aria-label={hud?.work ? `Colher ${hud.work.name}. Segurar repete` : "Atacar"}
+              aria-label={hud?.flying ? "Repetidora de Impacto. Segure para disparar" : hud?.work ? `Colher ${hud.work.name}. Segurar repete` : "Atacar"}
               {...hold(
                 () => {
                   const engine = engineRef.current;
@@ -696,7 +680,10 @@ function World({ save, arrival, onCross, onWorlds }: {
               onPointerCancel={()=>{const e=engineRef.current;if(e){e.holdWork=false;e.releaseAttack(true);}}}
               className="flex size-full touch-none items-center justify-center rounded-full bg-accent text-bg active:scale-95"
             >
-              {hud?.work && isDeveloper(save.soul) ? <Hand className="size-7" /> : hud?.work?.tool === "picareta" ? (
+              {hud?.flying ? <svg width="36" height="36" viewBox="0 0 36 36" fill="currentColor" aria-hidden>
+                <path d="M3 22 19 6l4 4L7 26ZM10 28l12-12 3 3-12 12ZM4 14l8-8 2 2-8 8Z"/>
+                <path d="m28 1 1 6 6 2-6 2-2 6-1-6-6-2 6-2Z"/>
+              </svg> : hud?.work && isDeveloper(save.soul) ? <Hand className="size-7" /> : hud?.work?.tool === "picareta" ? (
                 <Pickaxe className="size-7" />
               ) : hud?.work ? (
                 <Axe className="size-7" />
@@ -705,31 +692,31 @@ function World({ save, arrival, onCross, onWorlds }: {
               )}
             </button>
           </Pad>
+          {!hud?.flying && <>
           <Pad x={129} y={42} size={50}>
             <button
               type="button"
-              aria-label={hud?.flying ? "Descer e pousar" : hud?.swim ? "Mergulhar. Um toque dá um arranco" : "Rolar. Segurar corre"}
+              aria-label={hud?.swim ? "Mergulhar. Um toque dá um arranco" : "Rolar. Segurar corre"}
               {...hold(
                 () => {
                   const engine = engineRef.current;
                   if (!engine) return;
-                  if (engine.flying) { engine.pressDescent(true); return; }
                   engine.requestDodge();
                   engine.holdRun = true;
                 },
                 () => {
-                  if (engineRef.current) { engineRef.current.pressDescent(false); engineRef.current.holdRun = false; }
+                  if (engineRef.current) engineRef.current.holdRun = false;
                 },
               )}
               className="flex size-full touch-none items-center justify-center rounded-full border border-line bg-bg/85 text-fg active:scale-95"
             >
-              {hud?.flying || hud?.swim ? <ArrowDown className="size-6" /> : hud?.rollCd ? hud.rollCd.toFixed(1) : <RotateCw className="size-6" />}
+              {hud?.swim ? <ArrowDown className="size-6" /> : hud?.rollCd ? hud.rollCd.toFixed(1) : <RotateCw className="size-6" />}
             </button>
           </Pad>
           <Pad x={180} y={52} size={46}>
             <button
               type="button"
-              aria-label={hud?.swim ? "Subir. Na superfície, saltar" : hud?.flying ? "Subir em voo" : (isDeveloper(save.soul) || hud?.stormLift) ? "Pular. Segure para voar" : "Pular"}
+              aria-label={hud?.swim ? "Subir. Na superfície, saltar" : hud?.canFly ? "Pular. Toque duas vezes para voar" : "Pular"}
               {...hold(
                 () => engineRef.current?.pressJump(true),
                 () => engineRef.current?.pressJump(false),
@@ -739,7 +726,8 @@ function World({ save, arrival, onCross, onWorlds }: {
               <ArrowUp className="size-5" />
             </button>
           </Pad>
-          <Pad x={44} y={186} size={46}>
+          </>}
+          <Pad x={44} y={hud?.flying ? 129 : 186} size={46}>
             <button
               type="button"
               aria-label={hud?.locked ? "Soltar o alvo" : "Travar no alvo"}
@@ -752,7 +740,7 @@ function World({ save, arrival, onCross, onWorlds }: {
               <Crosshair className="size-5" />
             </button>
           </Pad>
-          {hud?.food && !hud.build && (
+          {hud?.food && !hud.build && !hud.flying && (
             <Pad x={176} y={182} size={44}>
               <button
                 type="button"
@@ -766,12 +754,12 @@ function World({ save, arrival, onCross, onWorlds }: {
               </button>
             </Pad>
           )}
-          {SLOTS.map((slot, i) => (
+          {!hud?.flying && SLOTS.map((slot, i) => (
             <Pad key={i} {...slot}>
               <SkillButton slot={i} dom={doms[i]} skill={hud?.skills[i]} color={hud?.hue} onPress={() => engineRef.current?.requestSkill(i)} />
             </Pad>
           ))}
-          </>}
+          </div>}
         </div>
       </div>
       )}
@@ -925,7 +913,7 @@ function lookFrom(turn: (dx: number, dy: number) => void) {
   const drop = (e: PointerEvent) => void fingers.delete(e.pointerId);
   return {
     onPointerDownCapture: (e: PointerEvent) => {
-      if (e.pointerType === "mouse" || (e.target as Element).closest(".nv-dpad")) return;
+      if (e.pointerType === "mouse" || (e.target as Element).closest("[data-stick]")) return;
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0 });
     },
     onPointerMoveCapture: (e: PointerEvent) => {
@@ -986,17 +974,16 @@ function TouchBuilder({ hud, engine }: { hud: HudSnap; engine: NascenteEngine })
         <Icon size={22} style={action === "Subir" ? { transform: "rotate(-90deg)" } : undefined}/><span>{action}</span>
       </button>
     </div>
-    <div className="nv-build-move">
-      <button type="button" aria-label={hud.swim ? "Nadar" : hud.flying ? "Subir em voo" : (isDeveloper(engine.save.soul) || hud.stormLift) ? "Pular. Segure para voar" : "Pular"}
+    {!hud.flying && <div className="nv-build-move">
+      <button type="button" aria-label={hud.swim ? "Nadar" : hud.canFly ? "Pular. Toque duas vezes para voar" : "Pular"}
         {...hold(() => engine.pressJump(true), () => engine.pressJump(false))}>
         <ArrowUp size={23}/>
       </button>
-      {(hud.swim || hud.flying) && <button type="button" aria-label={hud.flying ? "Descer e pousar" : "Mergulhar"}
-        {...hold(() => { if (engine.flying) engine.pressDescent(true); else engine.holdRun = true; },
-          () => { engine.pressDescent(false); engine.holdRun = false; })}>
+      {hud.swim && <button type="button" aria-label="Mergulhar"
+        {...hold(() => { engine.holdRun = true; }, () => { engine.holdRun = false; })}>
         <ArrowDown size={23} />
       </button>}
-    </div>
+    </div>}
   </div>;
 }
 
@@ -1054,6 +1041,16 @@ function SkillButton({
   );
 }
 
+function FlightReadout({ stats }: { stats: NonNullable<HudSnap["flightStats"]> }) {
+  return <>
+    <span role="meter" className="nv-flight-stage" aria-label="Aceleração"
+      aria-valuenow={stats.stage} aria-valuemin={0} aria-valuemax={3}>
+      {[1, 2, 3].map(n => <i key={n} data-on={stats.stage >= n}/>)}
+    </span>
+    {stats.state}<span className="nv-flight-readout">Y {stats.y} · {stats.speed} m/s</span>
+  </>;
+}
+
 function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose: () => void }) {
   const race = raceById(save.soul.race);
   const cls = classById(save.soul.cls);
@@ -1091,7 +1088,7 @@ function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose
         <p className="mt-3 text-sm leading-snug text-muted">
           {desk
             ? "WASD anda e o mouse olha em volta. Bater com arma gasta fôlego; dons e golpes de mago gastam mana. Shift rola, gasta fôlego e te deixa intocável por um instante; segurar corre. O botão direito trava a câmera na cria à frente."
-            : "Segure uma seta à esquerda para andar. Deslize entre duas setas ou pressione ambas para andar na diagonal. Arraste o cenário para olhar em volta. Toque duas vezes na mesma seta para rolar. Segure o botão de rolar enquanto avança para correr. Rolar e atacar com arma gastam fôlego. Dons e golpes de mago gastam mana. Use a mira para travar no alvo e deslize para trocar."}
+            : "Segure uma seta à esquerda para andar. Deslize entre duas setas ou pressione ambas para andar na diagonal. Arraste o cenário para olhar em volta. Toque em Rolar para esquivar. Com asas, dois toques para frente fazem você decolar. Segure o botão de rolar enquanto avança para correr. Rolar e atacar com arma gastam fôlego. Dons e golpes de mago gastam mana. Use a mira para travar no alvo e deslize para trocar."}
         </p>
       </div>
       <button
@@ -1184,18 +1181,13 @@ function Menu({
                 if (engine) setFailed(!engine.persist());
               }}><i style={{backgroundColor:"#"+color.toString(16).padStart(6,"0")}}/></button>)}</div>
           </section>
-          <div className="nv-wing-help">
-            <p>{desk ? "Segure Espaço para subir e Shift para mergulhar. Mantenha W para ganhar velocidade." : "À direita, segure ↑ para subir e ↓ para mergulhar. Para acelerar, segure a seta para a frente à esquerda."}</p>
-            <p>Solte para pairar. Mantenha a subida para sair da atmosfera. Acima das nuvens o impulso chega a 420 m/s. Olhe para cima ou para baixo ao avançar para mudar de altitude.</p>
-            <p>O Arco do Vento fica 35 blocos ao norte da fogueira, na altura Y 105. Siga as arraias celestes até as outras ilhas.</p>
-          </div>
+          <p className="text-sm text-muted">O Arco do Vento fica 35 blocos ao norte da fogueira, na altura Y 105. Siga as arraias celestes até as outras ilhas.</p>
         </>}
-        {(isDeveloper(save.soul) || hud?.stormLift) && <div className="nv-wing-help">
-          <p>{desk ? "T suspende ou libera o voo. Use X com uma direção para desviar." : "Toque em Frear para parar no ar e em Soltar para voltar a se mover. Segure uma direção e toque em Esquiva para desviar."} Você pode atacar enquanto paira.</p>
-          <p>Com a mira travada, mova-se de lado para circular o alvo. Solte a mira para voltar à velocidade máxima.</p>
+        {hud?.canFly && <div className="nv-wing-help">
+          <FlightGuide desk={desk}/>
         </div>}
         {hud?.stormLift && <div className="nv-wing-help">
-          <p>Segure o pulo a céu aberto e suba até Y 134. Mire na cabeça e segure o ataque. A mira trava ao se aproximar. Use o comando de alvo para soltá-la.</p>
+          <p>Suba a céu aberto até Y 134. Mire na cabeça e segure o ataque. A mira trava ao se aproximar. Use o comando de alvo para soltá-la.</p>
           <p>Saia das marcas antes da descarga. Mergulhe abaixo de Y 112 para fugir.</p>
         </div>}
         {isEclipseTrial(save) && engine && !hud?.under && <section className="nv-building-options">

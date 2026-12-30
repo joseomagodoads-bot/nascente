@@ -50,7 +50,7 @@ export class FlightFX {
   private pairs = 0;
   private indices = 0;
   private cursor = 0;
-  private boosting = false;
+  private stage = 0;
   private front = 0;
   private speed = 0;
   private flow = 0;
@@ -194,21 +194,29 @@ export class FlightFX {
     if (strength < .015) return;
     const segments = low ? 24 : 48;
     const phase = this.front > entry ? (1 - this.front) * (1 - entry) : 0;
-    const radius = .87 + phase * 2.6;
+    const count = this.front > 0 ? this.stage : 1;
+    const radius = .87 + phase * (.9 + count * .68);
     this.base.copy(feet).addScaledVector(this.heading, .82 - phase * 4.7);
     this.base.y += 1;
-    for (let i = 0; i <= segments; i++) {
-      const a = TAU * i / segments;
-      const c = Math.cos(a), s = Math.sin(a);
-      const mist = .7 + .21 * Math.sin(5*a + this.time*8) + .09 * Math.sin(9*a - this.time*6);
-      this.point.copy(this.base).addScaledVector(this.right, radius * c)
-        .addScaledVector(this.up, radius * s).addScaledVector(this.heading, .13 * mist);
-      this.tangent.copy(this.right).multiplyScalar(-s).addScaledVector(this.up, c);
-      this.pair(!i, (.36 + phase * .43) * mist, entry > .01 ? 1 + entry : -1, strength * mist);
+    // Uma, duas ou três frentes concêntricas. Mantidas no mesmo buffer
+    // das esteiras para que o pico do impulso não gere novas malhas.
+    for (let j = 0; j < count; ++j) {
+      const scale = 1 - j * .22;
+      const alpha = strength * scale * (entry > .01 ? 1 : .55 + .15 * count);
+      for (let i = 0; i <= segments; i++) {
+        const a = TAU * i / segments;
+        const c = Math.cos(a), s = Math.sin(a);
+        const mist = .7 + .21 * Math.sin(5*a + this.time*8) + .09 * Math.sin(9*a - this.time*6);
+        this.point.copy(this.base).addScaledVector(this.right, radius * scale * c)
+          .addScaledVector(this.up, radius * scale * s).addScaledVector(this.heading, .13 * mist + j * .56);
+        this.tangent.copy(this.right).multiplyScalar(-s).addScaledVector(this.up, c);
+        const heat = entry > .01 ? 1 + entry : j === 0 ? -1 : j === 1 ? 0 : 1.65;
+        this.pair(!i, (.24 + phase * .43) * mist * scale, heat, alpha * mist);
+      }
     }
     if (entry <= .01) return;
-    const count = low ? 6 : 14;
-    for (let j = 0; j < count; j++) {
+    const strands = low ? 6 : 14;
+    for (let j = 0; j < strands; j++) {
       const a = j * 2.39996 + .16 * Math.sin(this.time * 4 + j);
       const length = 2.1 + .4 * (j % 5) + .45 * Math.sin(this.time * 10 + j);
       const c = Math.cos(a), s = Math.sin(a);
@@ -227,10 +235,11 @@ export class FlightFX {
   private streaks(feet: THREE.Vector3, heat: number, f: FlightFrame) {
     const rush = f.rush ?? 0;
     const force = Math.max(f.boost, f.dive, rush) * sat((f.speed - 8) / 16);
-    if (force < .04) return;
+    if (force < .04 && !this.front && !f.reentry) return;
     this.right.crossVectors(this.heading, Math.abs(this.heading.y) > .92 ? Z : Y).normalize();
     this.up.crossVectors(this.heading, this.right);
     this.bow(feet, f.reentry ?? 0, f.low);
+    if (force < .04) return;
     this.tangent.copy(this.heading);
     const n = f.low ? 9 : 24;
     for (let j = 0; j < n; ++j) {
@@ -252,7 +261,7 @@ export class FlightFX {
   private clear() {
     for (const w of this.wakes) w.count = 0;
     for (const r of this.pulses) r.age = 1;
-    this.mesh.visible = this.boosting = false;
+    this.mesh.visible = false;
     this.life = this.front = 0;
     this.geo.setDrawRange(0, 0);
   }
@@ -263,7 +272,7 @@ export class FlightFX {
     const maxStep = 5 + (dt + 1/60) * Math.max(62, f.speed, this.speed);
     this.speed = f.speed;
     if (!actor.visible || f.steady || dt > .3 || this.previous.distanceToSquared(feet) > maxStep * maxStep) this.clear();
-    if (!f.stop) this.heading.subVectors(feet, this.previous);
+    this.heading.subVectors(feet, this.previous);
     this.previous.copy(feet);
     if (!actor.visible || f.steady || dt > .3) return;
     if (!this.life || this.heading.lengthSq() < 1e-8)
@@ -277,17 +286,12 @@ export class FlightFX {
     this.pairs = this.indices = 0;
 
     if (f.launch) this.ring(feet, Y, .08, 2.7, 0, .78, .44);
-    if (!this.boosting && f.active && f.boost > .62 && !f.hover) {
-      this.ring(feet, this.heading, 1.1, 3.3, heat, 1, .36);
-      this.boosting = true;
+    if (f.boom) {
+      this.stage = Math.min(3, f.boom);
+      this.front = 1;
+      this.ring(feet, this.heading, 1.1, 1.6 + this.stage * .9, heat, .58 + .14 * this.stage, .26 + this.stage * .045);
     }
-    if (f.boost < .28 || !f.active) this.boosting = false;
-    if (f.sonic) this.front = 1;
-    if (f.stop) {
-      this.ring(feet, Y, .19, 1.3 + f.stop * 2.5, -.84, .83 * f.stop, .38);
-      if (!f.low) this.ring(feet, this.heading, 1.1, 1.9, 0, .8 * f.stop, .26);
-    }
-    if (!f.active || f.hover || f.stop) this.front = 0;
+    if (!f.active) this.front = 0;
     if (f.land) {
       this.ring(feet, Y, .095, 2 + 4.2 * f.impact, Math.max(heat, f.impact), .6 + .6 * f.impact, .59);
       if (!f.low && f.impact > .45) this.ring(feet, Y, .17, 2.5, .82, .85, .42);
@@ -301,7 +305,7 @@ export class FlightFX {
     }
     this.ripples(dt, f.low);
     if (f.active) this.streaks(feet, color, f);
-    this.front = Math.max(0, this.front - dt / .3);
+    this.front = Math.max(0, this.front - dt / (.16 + this.stage * .07));
     this.geo.setDrawRange(0, this.indices);
     this.mesh.visible = this.indices > 0;
     if (this.mesh.visible)

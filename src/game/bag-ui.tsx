@@ -335,7 +335,7 @@ function Pack({ initial, engine, tell, browse, onClose, building, activeBlock, s
       icon: <ItemIcon item={i} />, count: countOf(save, i.id),
       mark: countOf(save, i.id) === 0 ? "Coletar" : undefined,
       tags: i.id.startsWith("reliquia:") ? "relíquia" : i.id.startsWith("liga:") ? "componente" : undefined,
-      active: a ? kit.worn[a.slot] === i.id : i.id === "amuleto" && kit.amulet,
+      active: a ? kit.worn[a.slot] === i.id : i.id === "asas" || (i.id === "amuleto" && kit.amulet),
       locked: a?.slot === "escudo" && !shield,
       life: a ? 1 - (kit.pieces[a.id]?.wear ?? 0) / a.life : undefined,
     };
@@ -983,10 +983,15 @@ function Detail({ engine, pick, tell, browse, build, selectTool, seeInAtlas }: {
   if (armor) return <ArmorDetail engine={engine} a={armor} tell={tell} />;
   const def = itemDef(pick.id);
   const n = countOf(save, def.id);
+  if (def.id === "asas") return <>
+    <p className="font-display text-lg text-fg">{def.name}</p>
+    <p className="my-2 text-sm text-muted">{def.text}</p>
+    <p className="text-sm text-accent">Equipadas automaticamente. Segure o ataque para disparar. Os tiros explodem ao atingir o alvo.</p>
+  </>;
   if (def.id === "fio") return <>
     <p className="font-display text-lg text-fg">{def.name} <span className="text-sm text-muted">{n} / {itemLimit(def.id)}</span></p>
     <p className="my-2 text-sm text-muted">{def.text}</p>
-    <p className="text-sm text-accent">Ativa sozinho. Na cena do fantoche, só a esquiva salva.</p>
+    <p className="text-sm text-accent">Ativa sozinho. Na cena do fantoche, saia da mira antes do golpe.</p>
   </>;
   if (def.id === "amuleto") return <>
     <p className="font-display text-lg text-fg">{def.name}</p>

@@ -28,7 +28,7 @@ Object.defineProperty(globalThis, "__NASCENTE_OWNER__", { value:true, configurab
 const { Hero } = await import("./hero.ts");
 const { developerSoul } = await import("./developer.ts");
 
-test("as asas pertencem apenas a ???, abrem em voo, batem e recolhem após o pouso", () => {
+test("as asas com coroa pertencem apenas a ???, abrem em voo, batem e recolhem após o pouso", () => {
   const common = developerSoul();
   delete common.developer;
   const knight = new Hero(common);
@@ -235,7 +235,7 @@ test("as cinco cores mudam na mesma esteira e uma cor antiga volta à Aurora", a
   owner.dispose();
 });
 
-test("a frente de pressão acompanha o turbo, aquece na reentrada e desaparece ao travar", async () => {
+test("a frente de pressão acompanha o turbo, aquece na reentrada e desaparece ao soltar", async () => {
   const { Flight, MAX_AIRSPEED } = await import("./flight.ts");
   for (const low of [true, false]) {
     const hero = new Hero(developerSoul()), scene = new Scene(), flight = new Flight();
@@ -262,6 +262,7 @@ test("a frente de pressão acompanha o turbo, aquece na reentrada e desaparece a
     const trail = geo.getAttribute("position");
     const light = geo.getAttribute("lightData");
     const cruise = geo.drawRange.count;
+    flight.frame.boom = 3;
     step(MAX_AIRSPEED);
     assert.ok(geo.drawRange.count > cruise);
     assert.ok(light.getZ(0) < .02);
@@ -274,7 +275,6 @@ test("a frente de pressão acompanha o turbo, aquece na reentrada e desaparece a
     assert.ok(light.getZ(0) > 1.95);
     assert.ok(geo.drawRange.count > cruise && geo.drawRange.count <= geo.index.count);
     assert.ok(trail.array.every(Number.isFinite) && light.array.every(Number.isFinite));
-    flight.toggleHover();
     step(0);
     assert.ok(wake.visible);
     for (let i = 0; i < 21; i++) step(0);
@@ -296,6 +296,7 @@ test("a corrente de tempestade usa os pulsos sem equipar as asas exclusivas", as
   flight.takeoff();
   for (let i = 0; i < 10; i++) {
     hero.group.position.y += .5;
+    hero.pose({ t: i/60, dt: 1/60, phase: 0, speed: 0, grounded: false, flying: true, vy: 30, roll: "none", rollU: 0 });
     hero.group.updateMatrixWorld(true);
     flight.motion(1/60, 0, 30, 0, 0, 180);
     hero.flightFX(scene, 1/60, flight.frame);
@@ -305,10 +306,91 @@ test("a corrente de tempestade usa os pulsos sem equipar as asas exclusivas", as
   assert.ok(wake instanceof Mesh && wake.visible);
   assert.equal(hero.group.getObjectByName("Asas e coroa de ???"), undefined);
   const tip = new Vector3().fromBufferAttribute(wake.geometry.getAttribute("position"), 0);
-  assert.ok(hero.bones.wristR.getWorldPosition(new Vector3()).distanceTo(tip) < .001);
+  const feather = hero.group.getObjectByName("Asa direita · 1")!;
+  const source = new Vector3(-1.17, -1.17 * .138, -1.17 * .09).applyMatrix4(feather.matrixWorld);
+  assert.ok(source.distanceTo(tip) < .001);
   flight.frame.steady = true;
   hero.flightFX(scene, 1/60, flight.frame);
   assert.equal(wake.visible, false);
   hero.dispose();
   assert.equal(scene.children.length, 0);
+});
+
+
+test("todos os personagens usam a mesma Repetidora no ar e recuperam o equipamento ao pousar", async () => {
+  const { ROSTER } = await import("./roster.ts");
+  const { Flight } = await import("./flight.ts");
+  for (const soul of ROSTER) {
+    const actor = new Hero(soul), scene = new Scene(), air = new Flight();
+    scene.add(actor.group);
+    actor.group.rotation.y = .64;
+    const pose = (t: number, dt = 1/30) => {
+      actor.pose({ t, dt, phase: 0, speed: 12, grounded: !air.frame.active, flying: air.frame.active,
+        flight: air.frame, vy: 0, roll: "none", rollU: 0 });
+      actor.group.updateMatrixWorld(true);
+      actor.flightFX(scene, dt, air.frame);
+      air.consumed();
+    };
+    assert.equal(actor.group.getObjectByName("Asas do Vendaval"), undefined);
+    air.takeoff();
+    Object.assign(air.frame, { armed: true, aimPitch: .49, bank: .61, speed: 24 });
+    for (let i = 0; i < 12; i++) pose(i / 30);
+    const wings = actor.group.getObjectByName("Asas do Vendaval");
+    const gun = actor.group.getObjectByName("Repetidora de Impacto");
+    const nozzle = actor.group.getObjectByName("Bocal da Repetidora");
+    const flare = actor.group.getObjectByName("Clarão da Repetidora");
+    assert.ok(wings instanceof SkinnedMesh && wings.visible);
+    assert.equal(actor.group.getObjectByName("Órbita"), undefined);
+    assert.ok(gun instanceof Mesh && gun.visible);
+    assert.equal(gun.parent, actor.bones.wristR);
+    assert.ok(flare instanceof Mesh && !flare.visible && nozzle);
+    assert.ok(nozzle.getWorldPosition(new Vector3()).distanceTo(actor.muzzle(new Vector3())) < .0001);
+    const expected = new Vector3(0, Math.sin(.49), Math.cos(.49)).applyQuaternion(actor.group.quaternion);
+    assert.ok(gun.getWorldDirection(new Vector3()).distanceTo(expected) < .0001, soul.cls);
+    const elbow = actor.bones.elbowR.rotation.x;
+    air.frame.recoil = 1;
+    pose(.42);
+    assert.ok(flare.visible && actor.bones.elbowR.rotation.x < elbow);
+    air.frame.steady = true;
+    pose(.45);
+    assert.ok(!flare.visible);
+    air.frame.armed = false;
+    pose(.48);
+    assert.ok(!gun.visible && wings.visible);
+    air.frame.armed = true;
+    pose(.51);
+    assert.equal(actor.group.getObjectByName("Repetidora de Impacto"), gun);
+    air.land(-6);
+    pose(1, .5);
+    assert.ok(!gun.visible && !wings.visible);
+    const grip = actor.weapon.hold === "left" ? actor.tipL.parent : actor.tipR.parent;
+    assert.ok(grip?.visible, soul.cls);
+    let released = 0;
+    for (const m of [gun, flare, wings]) m.geometry.addEventListener("dispose", () => released++);
+    actor.dispose();
+    assert.equal(released, 3);
+    assert.equal(scene.children.length, 0);
+  }
+});
+
+test("os três impulsos projetam frentes diferentes dentro do mesmo limite de vértices", async () => {
+  const { Flight } = await import("./flight.ts");
+  for (const low of [true, false]) {
+    const actor = new Hero(developerSoul()), scene = new Scene(), air = new Flight();
+    scene.add(actor.group);
+    const counts: number[] = [];
+    for (const stage of [1, 2, 3]) {
+      air.takeoff();
+      Object.assign(air.frame, { boom: stage, stage, low, speed: 14, boost: .1 });
+      actor.group.position.z += 100;
+      actor.group.updateMatrixWorld(true);
+      actor.flightFX(scene, 1/60, air.frame);
+      const fx = scene.getObjectByName("Esteiras e ondas de pressão");
+      assert.ok(fx instanceof Mesh && fx.visible);
+      counts.push(fx.geometry.drawRange.count);
+      assert.ok(fx.geometry.drawRange.count <= fx.geometry.index.count);
+    }
+    assert.ok(counts[0] < counts[1] && counts[1] < counts[2]);
+    actor.dispose();
+  }
 });

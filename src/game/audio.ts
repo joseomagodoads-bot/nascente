@@ -69,6 +69,13 @@ export const gameAudio = {
   warn() {
     play("parry", 0.38, 0.69, 0.28);
   },
+  repeater() {
+    play("splinter", .24, vary(1.8), .075);
+    play("thud", .32, vary(1.52), .075);
+  },
+  shellImpact(distance: number) {
+    play("blast", .44 / (1 + distance * .025), vary(1.31), .085);
+  },
   shot() {
     play("bow", 0.4, vary(1.23), 0.11);
     play("swing", 0.19, vary(1.7), 0.11);

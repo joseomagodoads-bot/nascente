@@ -365,4 +365,12 @@ test("voo e técnica suprema usam o maior enquadramento sem somar o afastamento"
   engine.placeCamera(1/60,512,107,565);
   assert.ok(Math.abs(engine.camFar-10.1)<1e-6);
   assert.ok(camera.matrixWorld.elements.every(Number.isFinite));
+  // Com a tela estreita, as penas cabem no quadro e o torso fica abaixo da mira livre.
+  camera.aspect=390/844;
+  engine.spectacle.lens.want=0;
+  engine.flight.frame.boost=0;
+  engine.placeCamera(1/60,512,107,565);
+  assert.ok(engine.camFar>12);
+  const torso=new Vector3(512,108.2,565).project(camera);
+  assert.ok(torso.y<-.1 && torso.y>-.6);
 });

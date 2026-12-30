@@ -2,6 +2,12 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.11.0 • Asas do Vendaval
+
+**Português** · Todas as classes podem fabricar asas. Com asas, o direcional tem oito posições. Toque duas vezes em ↑ para decolar e segure o ataque para disparar. [Receita e controles](README.pt-BR.md#voo-e-combate-aéreo).
+
+**English** · Craft wings for any class, double-tap forward to take off and hold attack to fire explosive rounds. [Flight controls](#aerial-combat).
+
 ## Nascente 2.9.1
 
 In build mode, hold the left mouse button to break blocks and use the right button to place them or interact. On phones, use the four arrows to move. Press **C** on dry land or open **Mochila → Fabricar** to craft by hand or use a nearby workshop. Select **Equipar** to put on armor or switch weapons.
@@ -36,13 +42,14 @@ In a **new world**, open the map and choose a destination under **Além do conti
 
 ## Aerial combat
 
-Hold jump under open sky during Canglong's visit, or fly at any time as the private developer character. Keep climbing past the cloud deck to see the planet, distant Sun and phased Moon. Flight ends at Y 1536. Hold forward for sustained acceleration up to 420 m/s in open space. Release movement to hover.
+At a workbench, open **Mochila → Fabricar → Ferramentas**. Craft **Asas do Vendaval** with four flight feathers, two iron bars and one light crystal. Keep the wings in your bag. On phones, choose the lower or raised position for the directional pad under **Configurações → Controles**. In build mode, double-tap **Pular** to take off. During a storm, Canglong's updraft also lets a character without wings take off under open sky.
 
-* **Space / Shift** or the up and down buttons control altitude. **T / Frear** holds position for attacks. Press again to release.
-* **X / Esquiva** dodges eight blocks in the chosen direction, including up and down. It releases the brake, respects obstacles and recharges in 1.15 s.
-* **R / right click / target button** toggles lock. Strafe to circle a target, or release lock to accelerate away. Dive below Y 112 to leave the fight. Building keeps precision flight.
+* Double-tap forward or jump to take off. Double-tap forward and hold the second tap to climb. Do the same with back to descend and land. Use W and S on a keyboard.
+* Hold a direction to accelerate through three audible stages and release to hover. Swipe across the eight-way pad to steer. Free flight reaches 420 m/s above the clouds and a ceiling of Y 1536.
+* Hold attack, F or the left mouse button to fire the **Repetidora de Impacto**. Rounds explode on contact. Solid blocks shield targets behind them. Your class weapon and abilities return on landing.
+* Toggle lock with R, right click or the target control. Strafe to circle Canglong. Headshots during a charge deal extra damage. Dive below Y 112 to escape. Building keeps precision flight.
 
-In the private edition use **Menu → Personagem → Invocar Canglong** to practice in orbit. In the campaign the hero descends automatically when the updraft ends.
+In the private edition use **Menu → Personagem → Invocar Canglong** to practice in orbit.
 
 ## Sky islands
 
@@ -246,7 +253,7 @@ Scroll or press `1` to `9` to select a material. Use Page Up and Page Down to sw
 | Input | Action |
 |---|---|
 | Four directional buttons | Hold one to move, press two adjacent arrows or slide between them to move diagonally |
-| Double tap the same arrow | Dodge in combat or toggle safe walking near edges in build mode |
+| Double tap the same arrow | Dodge in combat or toggle safe walking in build mode. With wings in combat, double-tap forward to take off |
 | Hold the dodge button while moving | Sprint |
 | Drag anywhere on the screen | Turn the camera |
 | Orange button | Tap to attack, hold and release to charge, or hold to harvest a resource |

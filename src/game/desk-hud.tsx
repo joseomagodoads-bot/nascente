@@ -190,7 +190,11 @@ export function DeskHud({ hud, held, engine, icons }: {
       </> : <>
         {!held && <div className="nv-mouse"><Mouse size={14}/> Clique no cenário para controlar a câmera</div>}
         <Vitals hud={hud} />
-        <SkillBar hud={hud} engine={engine} icons={icons}/>
+        {hud.flying ?
+          <div className="nv-build-help" role="group" aria-label="Combate aéreo">
+            <MouseHint button="left">Repetidora de Impacto · segure para disparar</MouseHint>
+            <MouseHint button="right">{hud.locked ? "Soltar alvo" : "Fixar alvo"}</MouseHint>
+          </div> : <SkillBar hud={hud} engine={engine} icons={icons}/>}
       </>}
     </div>
   </>;

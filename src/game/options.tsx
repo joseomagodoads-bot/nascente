@@ -88,7 +88,7 @@ export function Options({ prefs, refresh, noGpu }: { prefs: Prefs; refresh?: () 
   const reset = () => {
     const d = initialPrefs();
     if (tab === "audio") set({ effects: d.effects, ambience: d.ambience, music: d.music, muted: d.muted });
-    if (tab === "input") set({ device: d.device, look: d.look, follow: d.follow, invertY: d.invertY });
+    if (tab === "input") set({ device: d.device, padPosition: d.padPosition, look: d.look, follow: d.follow, invertY: d.invertY });
     if (tab === "screen") set({ quality: d.quality, steady: d.steady, meter: d.meter, fov: d.fov });
   };
   return <div className="nv-options">
@@ -125,6 +125,8 @@ export function Options({ prefs, refresh, noGpu }: { prefs: Prefs; refresh?: () 
       </>}
       {tab === "input" && <>
         <Choices<Prefs["device"]> title="Jogar com" value={v.device} choices={[["auto","Auto"],["touch","Toque"],["desk","Teclado e mouse"]]} change={device => set({ device })}/>
+        {v.device !== "desk" && <Choices<Prefs["padPosition"]> title="Posição do direcional" value={v.padPosition}
+          choices={[["bottom","Embaixo"],["side","Lateral"]]} change={padPosition => set({ padPosition })} />}
         <Slider name="Sensibilidade da câmera" value={Math.round(v.look * 100)} min={LOOK_MIN * 100} max={LOOK_MAX * 100} change={n => set({ look: n / 100 })} />
         <Switch label="Inverter eixo vertical" on={v.invertY} change={invertY => set({ invertY })} />
         <Switch label="Acompanhar o giro ao correr" on={v.follow} change={follow => set({ follow })} />

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { test, type TestContext } from "node:test";
-import { PerspectiveCamera, Scene, Vector3 } from "three";
+import { Scene } from "three";
 
 const base = new URL("./", import.meta.url);
 registerHooks({
@@ -177,14 +177,11 @@ for (const practice of [false, true]) {
     const pilot = Object.assign(player, { y: 154, flying: true, blocked: false, dead: false });
     tempest.step(1 / 60, 0, 19.5, pilot);
     assert.ok(tempest.hunting && tempest.head);
-    const camera = new PerspectiveCamera();
-    camera.position.copy(pilot);
-    camera.lookAt(tempest.head.x, tempest.head.y, tempest.head.z);
-    Object.assign(engine, { inFlight: true, tempest, camera, skyAim: new Vector3() });
+    Object.assign(engine, { inFlight: true, tempest });
     t.mock.method(Math, "random", () => 0.01);
     tempest.hp = 1;
-    engine.skyAttack(100, "basic");
-    engine.skyAttack(100, "basic");
+    engine.hitDragon(0, 1250);
+    engine.hitDragon(0, 1250);
     assert.equal(tempest.hp, 0);
     const n = practice ? 0 : 1;
     assert.equal(save.dragonKills ?? 0, n);

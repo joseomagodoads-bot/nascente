@@ -8,6 +8,10 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Nascente 2.11.0 • Asas do Vendaval
+
+Com asas, o direcional do celular ganha oito posições. Qualquer classe pode fabricar as asas na bancada e decolar com dois toques. [Veja os controles de voo e combate aéreo](#voo-e-combate-aéreo).
+
 ## Nascente 2.9.1
 
 ### Mineração e fundição
@@ -57,20 +61,25 @@ Explore a mata para encontrar a Onça de Líquen e a Boca-de-Cipó. Nas encostas
 
 ## Voo e combate aéreo
 
-Na campanha, segure o pulo a céu aberto durante a passagem de Canglong. O personagem de desenvolvedor pode decolar a qualquer momento. Mantenha a subida para passar pelas ilhas, atravessar as nuvens e ver Valdória do espaço. O limite é Y 1536. O Sol e a Lua acompanham o relógio do mundo e ficam ao longe.
+Na bancada, abra **Mochila → Fabricar → Ferramentas**. Faça as **Asas do Vendaval** com 4 penas de voo, 2 barras de ferro e 1 cristal de luz. Procure penas nos abutres e nas harpias. Basta levar as asas na mochila. Durante a passagem de Canglong, a corrente temporária também permite decolar a céu aberto.
 
-| Manobra | Teclado e mouse | Toque |
+| Manobra | Teclado e mouse | Celular |
 | --- | --- | --- |
-| Decolar e subir | Segure Espaço | Segure ↑ |
-| Mergulhar e pousar | Shift | ↓ |
-| Acelerar até 420 m/s em altitude | Mantenha W | Segure a seta para frente |
-| Frear, mirar parado e retomar | T | Frear ou Soltar |
-| Esquivar oito blocos | X com uma direção | Esquiva com uma direção pressionada |
-| Travar ou soltar o alvo | R ou clique direito | Botão de mira |
+| Decolar | Duas vezes W ou Espaço | Dois toques em ↑ ou Pular |
+| Subir | Duas vezes W, segure a segunda | Dois toques em ↑, segure o segundo |
+| Descer e pousar | Duas vezes S, segure a segunda | Dois toques em ↓, segure o segundo |
+| Acelerar | Segure uma direção | Segure uma seta e deslize para virar |
+| Estabilizar | Solte a direção | Solte o direcional |
+| Atirar | Segure F ou o botão esquerdo | Segure o ataque |
+| Travar ou soltar o alvo | R ou clique direito | Toque na mira |
 
-Com a mira travada, A e D circulam o alvo, e a subida e a descida continuam independentes. Sem direção, a esquiva sai para a direita. O freio permite continuar atacando e não impede dano. A esquiva libera o freio e recarrega em 1,15 s. A construção mantém o voo lento.
+No celular, escolha **Embaixo** ou **Lateral** em **Configurações → Controles → Posição do direcional**. A posição fica salva no aparelho. No modo de construção, toque duas vezes em Pular para decolar.
 
-Na edição privada, abra **Menu → Personagem → Invocar Canglong** para treinar em órbita. Para fugir, solte a mira e acelere ou desça abaixo de Y 112. Ao perder a corrente na campanha, o herói volta ao solo automaticamente.
+Cada um dos três níveis produz um estrondo e ondas de pressão. O voo livre chega a 420 m/s na alta atmosfera. A altura máxima é Y 1536. Para construir, use o voo de precisão.
+
+Ao decolar, a **Repetidora de Impacto** substitui a arma e os dons da classe. A rajada dispara dez tiros por segundo. A explosão atinge inimigos próximos ao ponto de impacto. Paredes dão cobertura e os blocos permanecem intactos. Ao pousar, o equipamento e os dons da classe voltam.
+
+Aproxime-se de Canglong acima de Y 134. Com a mira travada, use as laterais para circular o dragão e sair das marcas. Acerte a cabeça durante a carga para causar dano extra. Para fugir, solte a mira e acelere ou desça abaixo de Y 112. Na edição privada, abra **Menu → Personagem → Invocar Canglong** para treinar em órbita.
 
 ## Mundo Invertido
 
@@ -208,7 +217,7 @@ npm run dev
 
 Abre em `http://127.0.0.1:8080`. No telefone, use as quatro setas para andar e o botão laranja para atacar.
 
-No celular, segure uma seta para andar. Pressione duas setas vizinhas ou deslize entre elas para andar na diagonal. Toque duas vezes na mesma seta para rolar. Segure o botão de rolar enquanto anda para correr. Rolar e bater com arma gastam fôlego. Dons e golpes de mago gastam mana. A mira (ou R) trava a câmera na cria à frente, e deslizar o dedo troca de alvo; sem ninguém por perto, ela põe a câmera atrás do herói. Arrastar qualquer ponto da tela gira a câmera, até em cima dos botões, e para cima ela olha o céu. Sensibilidade e inversão ficam no menu.
+No celular, segure uma seta para andar. Pressione duas setas vizinhas ou deslize entre elas para andar na diagonal. Toque duas vezes na mesma seta para rolar. Com asas, o toque duplo para frente decola. Na construção, decole com dois toques em Pular. Segure o botão de rolar enquanto anda para correr. Rolar e bater com arma gastam fôlego. Dons e golpes de mago gastam mana. A mira (ou R) trava a câmera na cria à frente, e deslizar o dedo troca de alvo; sem ninguém por perto, ela põe a câmera atrás do herói. Arrastar qualquer ponto da tela gira a câmera, até em cima dos botões, e para cima ela olha o céu. Sensibilidade e inversão ficam no menu.
 
 No PC, use **WASD** para andar e o mouse para olhar em volta. Em combate, o clique esquerdo ataca, o direito trava o alvo e a roda ajusta a câmera. Pressione **Shift** para rolar ou segure para correr. **Espaço** pula ou sobe na água e **C** mergulha. As teclas **1 a 3** usam os dons, **4** ativa a habilidade suprema e **Z** consome um item de cura.
 

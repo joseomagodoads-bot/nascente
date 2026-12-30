@@ -376,7 +376,7 @@ export class Tempest {
         },
         Math.atan2(z, x),
       );
-      if (!high) this.on.message("Canglong nas nuvens · segure o pulo para voar");
+      if (!high) this.on.message("Canglong nas nuvens · toque duas vezes para frente e segure para subir");
     }
     this.move(dt, p);
     const d = this.range(p);
@@ -409,6 +409,13 @@ export class Tempest {
     );
     if (!this.sound) this.sound = "shot";
     if (!hit || distance(hit, from) > REACH) return;
+    return this.hitJoint(joint, power, lethal);
+  }
+
+  /** O projétil já percorreu o trajeto. A câmera pode ter virado desde o tiro. */
+  hitJoint(joint: number, power: number, lethal: boolean) {
+    const hit = this.path[joint];
+    if (!hit || !this.hunting || !this.hp) return;
     const critical = joint === 0;
     const damage = Math.min(
       this.hp,

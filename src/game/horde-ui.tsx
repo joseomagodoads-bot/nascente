@@ -145,7 +145,7 @@ export function Bestiary({ save }: { save: Save }) {
         </summary>
         <div className="grid gap-2 border-t border-line py-2 text-xs leading-relaxed text-muted">
           <p>Um clarão revela escamas azuis entre as nuvens. Canglong não guarda um covil. Na Lua de Sangue, ele aparece com mais frequência e ataca mais rápido.</p>
-          <p>Quando ele passar, segure o pulo a céu aberto. A partir de Y 134, aproxime-se para atraí-lo. Segure o ataque. A corrente conduz seus golpes até o dragão. Acertar a cabeça durante a carga causa mais dano.</p>
+          <p>Toque duas vezes para frente e segure para subir. Sem asas, use a corrente a céu aberto quando ele passar. A partir de Y 134, aproxime-se e segure o ataque para disparar a Repetidora de Impacto. Acerte a cabeça durante a carga para causar mais dano.</p>
           <p>Saia da marca da Presa Celeste. Suba ou mergulhe para escapar da Coroa de Raios. Contra o Sopro do Trovão, desvie para o lado. Abaixo de meia vida, ele entra em fúria.</p>
           <p className="text-accent">Mergulhe abaixo de Y 112 para encerrar a perseguição. Vitórias · {save.dragonKills ?? 0}</p>
         </div>

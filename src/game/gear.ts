@@ -10,7 +10,7 @@ import type { Plot } from "@/game/rules";
 /* ------------------------------- itens ------------------------------- */
 
 export type { BarId } from "@/game/ores";
-export type ItemId = HuntId | ComponentId | ArmorId | Infusion | "frasco" | "balde" | "amuleto" | "fio" | OreId | BarId | "coque" | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
+export type ItemId = HuntId | ComponentId | ArmorId | Infusion | "frasco" | "asas" | "balde" | "amuleto" | "fio" | OreId | BarId | "coque" | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
 
 /** A arma de classe usa -1. As demais usam seu número de série, inclusive o zero em partidas antigas. */
 export type EquipmentId = number | ArmorId | "amuleto";
@@ -82,6 +82,7 @@ export const ITEMS: ItemDef[] = [
   { id: "pocao", name: "Poção", color: 0xe0476a, group: "uso", text: "Cura 50% da vida." },
   { id: "reparo", name: "Kit de reparo", color: 0xc5864a, group: "uso", text: "Recupera até 35% da durabilidade. Selecione a ferramenta, a arma ou a proteção na mochila." },
   { id: "amuleto", name: "Amuleto da alvorada", color: 0xf8c25f, group: "defesa", text: "Ocupa o lugar do escudo. Ao sofrer dano fatal, o amuleto se desfaz e restaura 30% da vida. Protege de golpes por 2 s." },
+  { id: "asas", name: "Asas do Vendaval", color: 0x79eadf, group: "uso", text: "Servem para qualquer classe. Na mochila, liberam o voo e a Repetidora de Impacto. Toque duas vezes para frente e segure para subir. Repita para trás para pousar." },
   { id: "fio", name: "Fio do Titereiro", color: 0xd8d2e6, group: "uso", text: "Só existe no Mundo Invertido. Com ele na mochila, o golpe que mataria você acerta um boneco no seu lugar e o fio se rompe. Leve até três." },
   { id: "balde", name: "Balde de ferro", color: 0xa3acb7, group: "uso", text: "Em Construir, selecione Água ou Lava e mire na fonte. Cada balde leva uma unidade e volta vazio ao despejar." },
   ...KIT_ITEMS,
@@ -115,7 +116,7 @@ export const WEAPON_CAP = 48;
 export const RESERVE_CAP = 24;
 
 export function itemLimit(id: ItemId) {
-  return armorFor(id) || id === "amuleto" ? 1 : id === "fio" ? 3 : STACK;
+  return armorFor(id) || id === "asas" || id === "amuleto" ? 1 : id === "fio" ? 3 : STACK;
 }
 
 /* ----------------------------- ferramentas ---------------------------- */
@@ -476,6 +477,7 @@ function buildRecipes(): Recipe[] {
   block("enxaimel", 4, "bancada", [["b:reboco", 3], ["b:madeira", 1]]);
   out.push(
     { id: "amuleto", at: "mesa", tab: "defesa", make: { kind: "item", id: "amuleto", n: 1 }, cost: [["barra_ouro", 3], ["b:ametista", 4], ["b:cristal", 2]] },
+    { id: "asas", at: "bancada", tab: "ferramentas", make: { kind: "item", id: "asas", n: 1 }, cost: [["caca:pena", 4], ["barra_ferro", 2], ["b:cristal", 1]] },
     { id: "balde", at: "bancada", tab: "ferramentas", make: { kind: "item", id: "balde", n: 1 }, cost: [["barra_ferro", 3]] },
     { id: "reparo", at: "bancada", tab: "ferramentas", make: { kind: "item", id: "reparo", n: 1 }, cost: [["barra_cobre", 1], ["b:madeira", 2]] },
     { id: "carvoaria", at: "forja", tab: "fundir", make: { kind: "item", id: "carvao", n: 1 }, cost: [["b:madeira", 4]] },

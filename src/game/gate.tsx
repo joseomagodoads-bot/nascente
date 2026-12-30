@@ -1,7 +1,7 @@
 import { version } from "../../desktop/package.json";
 import { MaterialBook } from "@/game/material-book";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { BookOpen, ChevronLeft, Compass, Copy, Dices, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
+import { BookOpen, ChevronLeft, Compass, Copy, Dices, Feather, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
 import { gameAudio } from "./audio";
 import { classById } from "./classes";
 import { BUILD_KEYS, DESK_KEYS } from "./desk-keys";
@@ -46,6 +46,18 @@ function Panel({ title, close, children }: { title: string; close: () => void; c
   </dialog>;
 }
 
+export function FlightGuide({ desk }: { desk: boolean }) {
+  return <>
+    <p>{desk
+      ? "Aperte W ou Espaço duas vezes para decolar. Para subir, aperte W duas vezes e segure na segunda. Faça o mesmo com S para descer e pousar."
+      : "Toque duas vezes em ↑ ou em Pular para decolar. Para subir, toque duas vezes em ↑ e segure no segundo toque. Faça o mesmo em ↓ para descer e pousar."}</p>
+    <p>Segure uma direção para acelerar. Cada estrondo marca um dos três níveis. Solte para estabilizar o voo.</p>
+    <p>{desk
+      ? "Segure o botão esquerdo do mouse para disparar e use o direito para fixar o alvo."
+      : "Segure o ataque para disparar. Arraste o dedo para mirar ou toque na mira para fixar o alvo."} No ar, a Repetidora de Impacto substitui sua arma e seus dons. Os tiros explodem ao atingir o alvo ou o cenário.</p>
+  </>;
+}
+
 export function Guide({ desk }: { desk: boolean }) {
   return <div className="nv-guide">
     <h3><Flame /> O primeiro caminho</h3>
@@ -55,10 +67,13 @@ export function Guide({ desk }: { desk: boolean }) {
       "Segure uma seta para andar. Para andar na diagonal, combine duas setas vizinhas ou deslize entre elas. Arraste o cenário para olhar em volta. Toque no minimapa para viajar. Para conversar, toque no nome que aparece ao se aproximar."}</p>
     <h3><Swords /> Combate</h3>
     <p>{desk ? "Clique para atacar. Segure e solte para um golpe pesado. Use Shift para rolar e o botão direito para travar a mira." :
-      "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque duas vezes na mesma seta para rolar."} Esquive no instante do golpe para contra-atacar. Contra inimigos voadores, espere o rasante e ataque enquanto eles estão baixos.</p>
+      "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque na seta circular para rolar ou segure para correr."} Esquive no instante do golpe para contra-atacar. Contra inimigos voadores, espere o rasante e ataque enquanto eles estão baixos.</p>
+    <h3><Feather /> Voo e combate aéreo</h3>
+    <p>Na bancada, abra Fabricar → Ferramentas. Combine 4 penas de voo, 2 barras de ferro e 1 cristal de luz para fazer as Asas do Vendaval. Elas funcionam na mochila de qualquer classe.</p>
+    <FlightGuide desk={desk} />
     <h3><MapPinned /> Coleta e construção</h3>
     <p>Chegue perto de árvores ou veios e segure o ataque. {desk ? "Pressione C fora da água" : "Abra Mochila e toque em Fabricar"} para ver as receitas. Faça ferramentas de pedra à mão. A fogueira é protegida. Caminhe até uma área livre para começar a obra.</p>
-    <p>{desk ? "Pressione B ou clique na roda do mouse para construir. Gire a roda ou use 1 a 9 para escolher o material. Segure o botão esquerdo para quebrar. Use o direito para colocar um bloco, plantar, usar o balde ou abrir uma oficina. Segure o direito para colocar vários blocos." : "Toque no martelo e escolha o material na barra. Arraste para mirar. Toque em Colocar ou segure Quebrar. Você também pode tocar ou segurar diretamente no bloco. Toque duas vezes na mesma seta para andar sem cair da borda."}</p>
+    <p>{desk ? "Pressione B ou clique na roda do mouse para construir. Gire a roda ou use 1 a 9 para escolher o material. Segure o botão esquerdo para quebrar. Use o direito para colocar um bloco, plantar, usar o balde ou abrir uma oficina. Segure o direito para colocar vários blocos." : "Toque no martelo e escolha o material na barra. Arraste para mirar. Toque em Colocar ou segure Quebrar. Você também pode tocar ou segurar diretamente no bloco. Toque duas vezes na mesma seta para andar sem cair da borda. Na construção, use dois toques em Pular para decolar."}</p>
     <p>Os cantos marcam a face atingida. O cubo verde mostra onde o bloco vai ficar. Um X vermelho indica uma ação bloqueada. Olhe para os pés para cavar o chão ou colocar um bloco sob você. Abra a mochila, selecione um material e toque na posição que quiser na barra de baixo. No celular, deslize a barra para ver os demais blocos.</p>
     <p>Os materiais caem no chão. Passe sobre eles para recolher e guardar na mochila.</p>
     <p>A mira livre segue a altura da câmera. Para acertar um alvo voando, olhe para cima. Desative a trava para escolher um ângulo livre.</p>
@@ -105,8 +120,8 @@ function PrivateHero({ enter, desk }: { enter: () => string | void; desk: boolea
     </div>
     <section>
       <p className="nv-caption">Desenvolvedor · Asas da Aurora</p>
-      <p>{desk ? "Segure Espaço até sair da atmosfera. W acelera e Shift mergulha. Use T para frear e X para desviar." :
-        "Segure ↑ até sair da atmosfera e ↓ para mergulhar. Avance para acelerar. Use Frear e Esquiva no ar."}</p>
+      <p>{desk ? "Aperte W duas vezes e segure para subir. Faça o mesmo com S para pousar. Segure o clique esquerdo para atirar." :
+        "Toque duas vezes em ↑ e segure para subir. Faça o mesmo em ↓ para pousar. Segure o ataque para atirar."}</p>
       <p>Um golpe derrota até chefes. Quebre blocos à mão e construa nas ilhas do céu.</p>
       <p className="nv-sub">Progresso separado neste aparelho. Enfrente o dragão em Menu → Personagem → Invocar Canglong.</p>
       {error && <p role="alert">{error}</p>}

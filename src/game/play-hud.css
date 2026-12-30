@@ -363,28 +363,24 @@
   .nv-run[data-device=touch]:has(.nv-skybar) .nv-feedback {top:calc(251px + env(safe-area-inset-top));font-size:12px;max-width:90vw}
 }
 
-/* O par de manobras fica fora da mira e dos quatro dons. */
-.nv-pilot {position:absolute;z-index:20;left:14px;bottom:64px;display:flex;gap:6px}
-.nv-pilot button {
-  display:flex;align-items:center;justify-content:center;gap:5px;min-width:82px;height:36px;
-  background:var(--ink);color:var(--paper);border:1px solid var(--metal);border-radius:8px;
-  font:600 12px var(--font-sans);font-variant-numeric:tabular-nums;touch-action:none;
+/* O mostrador ocupa a mesma linha do bioma. Um traço por nível de aceleração. */
+.nv-region .nv-flight-stage {
+  display:inline-flex;align-items:center;gap:2px;margin:0 8px 0 2px;transform:skewX(-18deg);
+  vertical-align:middle
 }
-.nv-pilot button svg {color:var(--gold)}
-.nv-pilot button:active,.nv-pilot button[aria-pressed=true] {background:var(--gold);color:#101411}
-.nv-pilot button[aria-pressed=true] svg {color:inherit}
-.nv-pilot button:disabled {color:#e4dac6;border-color:var(--trim)}
-.nv-run[data-device=touch] .nv-pilot {bottom:calc(max(5px,env(safe-area-inset-bottom)) + 202px);left:max(10px,env(safe-area-inset-left))}
-.nv-run[data-device=touch] .nv-pilot button {height:44px;min-width:72px;padding-inline:5px;font-size:11px}
+.nv-flight-stage i {height:12px;width:6px;border:1px solid #d5faffaa;background:#0b1723b8}
+.nv-flight-stage i[data-on=true] {background:#8ef5ff;border-color:#ecffff;box-shadow:0 0 6px #61ffff8f}
 .nv-run[data-device=touch] .nv-region:has(.nv-flight-readout) {font-size:15px}
 .nv-run[data-device=touch] .nv-flight-readout {font-size:11px;margin-left:6px}
-@media(orientation:landscape) and (max-height:540px) {
-  .nv-run[data-device=touch] .nv-pilot {left:calc(100% - 295px - env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));flex-direction:column}
+
+.nv-touch-actions {position:absolute;inset:0;transform-origin:bottom right}
+@media(max-width:369px) {
+  .nv-touch-actions {transform:scale(.84)}
+  .nv-run[data-device=touch] .nv-region:has(.nv-flight-readout) {font-size:13px}
 }
-@media(max-width:950px) {
-  .nv-run[data-device=desk] .nv-pilot {flex-direction:column}
+@media(orientation:landscape) and (max-height:340px) {
+  .nv-touch-actions {transform:scale(.88)}
 }
-.nv-run:has(.nv-hintbox [aria-expanded=true]) .nv-pilot {display:none}
 
 /* O dorso sobe até o céu. A faixa do lago fica junto à borda do quadro. */
 @media (min-width: 835px) {

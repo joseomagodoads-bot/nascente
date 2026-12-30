@@ -95,19 +95,21 @@ export class DeveloperWings {
   private dive = 0;
   private thrust = 0;
   private rush = 0;
-  private brake = 0;
+  private impulse = 0;
   private steady = false;
   private readonly arms: Arm[] = [];
   private readonly orbit = new THREE.Bone();
   private open = 0;
 
-  constructor(body: THREE.SkinnedMesh, spine: THREE.Bone, head: THREE.Bone, material: HeroMaterial) {
+  constructor(body: THREE.SkinnedMesh, spine: THREE.Bone, head: THREE.Bone, material: HeroMaterial, private readonly crowned = true) {
     const joints = [spine, head, this.orbit];
     const sc = new Sculpt();
-    this.orbit.name = "Órbita";
-    head.add(this.orbit);
-    this.orbit.position.set(0, .155, -.211);
-    crown(sc, 2);
+    if (crowned) {
+      this.orbit.name = "Órbita";
+      head.add(this.orbit);
+      this.orbit.position.set(0, .155, -.211);
+      crown(sc, 2);
+    }
     sc.ball([0, .185, -.155], [.102, .141, .055], 0x182635, IRON, 0, [0,0,0], true);
     sc.ring([0, .19, -.201], [.056, .075, .041], GOLD, BRASS);
     sc.ball([0, .19, -.203], [.029, .048, .023], CYAN, RUNE, 0, [0,0,0], true);
@@ -187,7 +189,8 @@ export class DeveloperWings {
     };
     finish.customProgramCacheKey = () => "nascente-asas";
     this.mesh = new THREE.SkinnedMesh(sc.build(true), finish);
-    this.mesh.name = "Asas e coroa de ???";
+    this.mesh.name = crowned ? "Asas e coroa de ???" : "Asas do Vendaval";
+    this.mesh.visible = crowned;
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = body.castShadow;
     this.mesh.customDepthMaterial = BONE_SHADOW;
@@ -214,8 +217,8 @@ export class DeveloperWings {
     this.steady = f.steady;
     const k = 1 - Math.exp(-dt * 10);
     this.rush += ((f.active ? f.rush ?? 0 : 0) - this.rush) * k;
-    this.brake = !f.active || f.steady ? 0 : Math.max(f.stop ?? 0, this.brake * Math.exp(-dt * 7));
-    const intensity = f.active ? .27 + .65 * Math.min(1, f.speed / 32) + .28 * this.rush + .32 * this.brake : 0;
+    this.impulse = !f.active || f.steady ? 0 : Math.max((f.boom ?? 0) / 3, this.impulse * Math.exp(-dt * 7));
+    const intensity = f.active ? .27 + .65 * Math.min(1, f.speed / 32) + .28 * this.rush + .68 * this.impulse : 0;
     const heat = Math.max(f.reentry ?? 0, Math.max(this.dive, .84 * this.thrust) * (1 - THREE.MathUtils.smoothstep(f.altitude, .55, 1)));
     const light = this.radiance.value;
     light.x += (intensity - light.x) * k;
@@ -228,8 +231,10 @@ export class DeveloperWings {
   step(m: HeroMotion, turn: number) {
     this.clearAim.value = m.aimClear === true;
     const fold = m.swim || m.dead || m.roll !== "none";
-    const target = fold ? 0 : m.flying ? 1 : m.grounded ? 0 : .27;
+    const target = fold ? 0 : m.flying ? 1 : this.crowned && !m.grounded ? .27 : 0;
     this.open += (target - this.open) * (1 - Math.exp(-m.dt * 10));
+    this.mesh.visible = this.crowned || this.open > .018;
+    if (!this.mesh.visible) return;
     const thrust = this.thrust;
     const beat = Math.max(.1, 1 - .65 * thrust - .26 * this.dive - .26 * this.rush) * (this.steady ? .48 : 1);
     const armBeat = Math.sin(m.t * 4.8) * beat;
@@ -239,9 +244,10 @@ export class DeveloperWings {
     this.orbit.rotation.z = Math.sin(m.t * .84) * .13;
     this.orbit.rotation.x = .12 + Math.sin(m.t * 1.3) * .065;
     for (const {side, joint, fan} of this.arms) {
-      // Recolhe as penas no turbo e oferece a superfície inteira ao frear.
-      const shoulder = .19 + tremor + spread * (-.19 + .287 * armBeat + .27 * this.brake);
-      const sweep = (.32 * thrust + .15 * this.dive + .43 * this.rush) * (1 - this.brake);
+      // Cada arrancada dá uma batida curta. As penas se alinham ao vento logo depois.
+      const shoulder = .19 + tremor + spread * (-.19 + .287 * armBeat - .32 * this.impulse);
+      const sweep = .32 * thrust + .15 * this.dive + .43 * this.rush + .22 * this.impulse;
+      if (!this.crowned) joint.scale.setScalar(.12 + .88 * spread);
       joint.rotation.set(.07, side * (.56 - spread * (.435 - sweep)),
         side * shoulder - spread * .095 * turn, "YXZ");
       for (let i = 0; i < fan.length; i++) {

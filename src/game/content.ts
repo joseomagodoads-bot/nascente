@@ -392,7 +392,8 @@ export type HudSnap = {
   turning: number;
   inward: boolean;
   flying?: boolean;
-  flightStats?: { y: number; speed: number; state: string; hover: boolean; cooldown: number };
+  canFly?: boolean;
+  flightStats?: { y: number; speed: number; state: string; stage: number };
   stormLift?: boolean;
   refuge: boolean;
   hunt: string;

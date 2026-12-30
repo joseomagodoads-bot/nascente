@@ -14,11 +14,13 @@ export interface FlightFrame {
   altitude: number;
   low: boolean;
   steady: boolean;
-  sonic?: boolean;
-  stop?: number;
+  stage?: number;
+  boom?: number;
+  armed?: boolean;
+  recoil?: number;
+  aimPitch?: number;
   rush?: number;
   reentry?: number;
-  hover?: boolean;
 }
 
 // O céu da superfície termina na mesma altura dos mundos antigos.
@@ -26,9 +28,6 @@ export const ORBIT_Y = 288;
 export const SKY_CEILING = 1536;
 export const MAX_AIRSPEED = 420;
 export const SONIC_SPEED = 343;
-export const EVADE_COOLDOWN = 1.15;
-const EVADE_TIME = .18;
-const EVADE_RANGE = 8;
 export const PLUMAGE = [
   {name:"Aurora", color:0x48f6da},
   {name:"Violeta", color:0xb577ff},
@@ -43,70 +42,33 @@ const unit = (t: number) => Math.max(0, Math.min(1, t));
 const smooth = (t: number) => { const k = unit(t); return k * k * (3 - 2 * k); };
 export const skyHeight = (y: number) => unit((y - 64) / (ORBIT_Y - 64));
 
-/** Voo de precisão entre ilhas, impulso contínuo acima das nuvens e freio
- * independente da mira. O duelo usa o eixo vertical sem inclinar o avanço. */
+/** Aceleração em três marchas. O avanço, as curvas e a subida compartilham
+ * o mesmo tempo de impulso, inclusive com a mira fixa em uma criatura. */
 export class Flight {
   readonly frame: FlightFrame = {
     active:false, speed:0, vy:0, boost:0, dive:0, bank:0, launch:false,
     land:false, impact:0, altitude:0, low:false, steady:false,
-    sonic:false, stop:0, rush:0, reentry:0, hover:false,
+    stage:0, boom:0, rush:0, reentry:0, recoil:0, armed:false, aimPitch:0,
   };
-  private forward = 0;
-  private climb = 0;
-  private drop = 0;
+  private held = 0;
   private peak = 0;
-  private supersonic = false;
-  private remaining = 0;
-  private dx = 0;
-  private dz = 0;
-  private dy = 0;
-  cooldown = 0;
+  private accelerating = false;
   horizontal = 0;
   vertical = 0;
   limit = MAX_AIRSPEED;
-  get evading() { return this.remaining > 0; }
 
   reset() {
     this.brake();
-    this.cooldown = 0;
     const f = this.frame;
-    f.active = f.launch = f.land = f.sonic = false;
+    f.active = f.launch = f.land = f.armed = false;
     f.speed = f.vy = f.boost = f.dive = f.bank = f.impact = f.altitude = 0;
-    f.stop = f.rush = f.reentry = 0;
+    f.rush = f.reentry = f.recoil = f.aimPitch = 0;
   }
 
   brake() {
-    this.forward = this.climb = this.drop = this.peak = this.remaining = 0;
+    this.held = this.peak = this.frame.stage = this.frame.boom = 0;
     this.horizontal = this.vertical = 0;
-    this.supersonic = this.frame.hover = false;
-  }
-
-  toggleHover() {
-    const hold = !this.frame.hover;
-    this.brake();
-    this.frame.hover = hold;
-    if (hold) this.frame.stop = Math.max(.18, smooth(this.frame.speed / 90));
-  }
-
-  /** A direção é capturada no início. A câmera pode continuar seguindo o alvo.
-   * Não dá invulnerabilidade e não ignora colisões. */
-  evade(x: number, y: number, z: number) {
-    const n = Math.hypot(x, y, z);
-    if (!this.frame.active || this.cooldown > 0 || !(n > 0)) return false;
-    this.brake();
-    this.dx = x / n;
-    this.dy = y / n;
-    this.dz = z / n;
-    this.remaining = EVADE_TIME;
-    this.cooldown = EVADE_COOLDOWN;
-    return true;
-  }
-
-  evadeStep(dt: number) {
-    const before = this.remaining / EVADE_TIME;
-    this.remaining = Math.max(0, this.remaining - dt);
-    const length = EVADE_RANGE * (before * before - (this.remaining / EVADE_TIME) ** 2);
-    return { x: this.dx * length, y: this.dy * length, z: this.dz * length };
+    this.accelerating = false;
   }
 
   takeoff() {
@@ -114,59 +76,42 @@ export class Flight {
     this.frame.active = this.frame.launch = true;
   }
 
-  steer(dt:number, ahead:number, pitch:number, up:boolean, down:boolean, precision:boolean,
+  steer(dt:number, push:number, pitch:number, up:boolean, down:boolean, precision:boolean,
         y = 64, locked = false, returning = false) {
     const vertical = Number(up) - Number(down);
-    this.cooldown = Math.max(0, this.cooldown - dt);
-    if (returning) {
-      // Mesmo uma corrente que acaba em órbita devolve o herói ao solo.
+    if (returning || precision) {
       this.brake();
-      this.horizontal = 7;
-      this.vertical = -(8 + 160 * smooth((y - 148) / 230));
+      // A perda da corrente durante o voo devolve o piloto à superfície.
+      this.horizontal = returning ? 7 : 6;
+      this.vertical = returning ? -(8 + 160 * smooth((y - 148) / 230)) : vertical * 5.5;
       this.limit = Math.hypot(this.vertical, this.horizontal);
       return;
     }
-    if (this.evading || this.frame.hover) {
-      this.horizontal = this.vertical = 0;
-      return;
-    }
-    if (precision) {
-      this.brake();
-      this.horizontal = 6;
-      this.vertical = vertical * 5.5;
-      this.limit = 9;
-      return;
-    }
-    this.forward = ahead >= .8 && !locked ? this.forward + dt : 0;
-    this.climb = vertical === 1 ? this.climb + dt : 0;
-    this.drop = vertical === -1 ? this.drop + dt : 0;
-    const held = Math.max(this.climb, this.drop);
-    if (locked) {
-      this.horizontal = 22;
-      this.vertical = vertical * (16 + 80 * smooth((held - 1.1) / 1.4) * smooth((y - 145) / 50));
-      this.limit = Math.hypot(this.horizontal, this.vertical);
-      return;
-    }
-    const cruise = smooth((this.forward - .48) / 1.12);
+    this.accelerating = push > .6 || vertical !== 0;
+    this.held = this.accelerating ? this.held + dt : 0;
+    const second = smooth((this.held - .72) / .67);
+    const third = smooth((this.held - 1.88) / 1.12);
     const open = smooth((y - 148) / 215);
-    this.limit = 54 + (MAX_AIRSPEED - 54) * open;
-    const boost = smooth((this.forward - 1.65) / 1.65);
-    const fast = 12 + 22 * cruise + (this.limit - 34) * boost;
-    // Olhar ligeiramente para o horizonte ainda preserva a altura.
-    const lift = -Math.sign(pitch) * smooth((Math.abs(pitch) - .38) / .96);
-    const tilt = vertical ? 0 : lift * cruise;
-    this.horizontal = fast * Math.sqrt(Math.max(0, 1 - tilt * tilt));
-    const climb = 9 + 23 * smooth((this.climb - .65) / 1.05);
-    const dive = 10 + 40 * smooth((this.drop - .44) / .96);
-    const base = up ? climb : dive;
-    // Acelerar a subida antes da camada de nuvens evita um salto de velocidade.
-    const maxY = up ? Math.max(this.limit, 94) : this.limit;
-    this.vertical = vertical
-      ? vertical * (base + (maxY - base) * smooth((held - (up ? 1.55 : .6)) / 1.25))
-      : tilt * Math.max(fast, tilt < 0 ? 50 : 32);
+    const top = locked ? 38 : 54 + (MAX_AIRSPEED - 54) * open;
+    const cruise = locked ? 24 : 34;
+    const first = locked ? 16 : 12;
+    const speed = first + (cruise - first) * second + (top - cruise) * third;
+
     if (vertical) {
-      this.limit = maxY;
-      this.horizontal *= 1 - .48 * smooth((Math.abs(this.vertical) - 8) / 25);
+      const v1 = locked ? 16 : up ? 9 : 10;
+      const v2 = locked ? 27 : up ? 32 : 38;
+      const vmax = locked ? 38 + 58 * smooth((y - 145) / 50) : up ? Math.max(top, 94) : top;
+      this.vertical = vertical * (v1 + (v2 - v1) * second + (vmax - v2) * third);
+      this.horizontal = speed * (locked ? .8 : .52);
+      this.limit = locked ? Math.hypot(top, vmax) : vmax;
+    } else {
+      // O ângulo isométrico de repouso é neutro. Só mirar bem acima ou
+      // abaixo do horizonte em avanço livre inclina a trajetória.
+      const lift = locked ? 0 : smooth((-pitch - .38) / .96) - smooth((pitch - .76) / .56);
+      const tilt = lift * second;
+      this.horizontal = speed * Math.sqrt(Math.max(0, 1 - tilt * tilt));
+      this.vertical = tilt * speed;
+      this.limit = top;
     }
   }
 
@@ -176,9 +121,13 @@ export class Flight {
     f.altitude = skyHeight(y);
     f.vy = vy;
     f.speed = Math.hypot(planar, vy);
-    // Histerese evita novo estrondo a cada oscilação em torno do limiar.
-    if (!this.supersonic && f.speed >= SONIC_SPEED) f.sonic = this.supersonic = true;
-    if (f.speed < SONIC_SPEED - 28) this.supersonic = false;
+    // O pulso pertence à transição, não à tecla. Não toca contra uma
+    // parede nem dispara de novo ao alternar eixos durante uma curva.
+    if (!this.accelerating) f.stage = 0;
+    else if (f.speed > 3) {
+      const available = this.held >= 2.16 ? 3 : this.held >= .93 ? 2 : this.held >= .16 ? 1 : 0;
+      if ((f.stage ?? 0) < available) f.boom = f.stage = (f.stage ?? 0) + 1;
+    }
     f.rush = smooth((f.speed - 44) / 310);
     f.reentry = smooth((-vy - 60) / 160) * smooth((y - 148) / 105) * (1 - smooth((y - 318) / 160));
     const boost = smooth((f.speed - 11) / 21);
@@ -199,8 +148,8 @@ export class Flight {
 
   /** Chamado uma vez por imagem, após som e efeitos consumirem os pulsos. */
   consumed() {
-    this.frame.launch = this.frame.land = this.frame.sonic = false;
-    this.frame.stop = 0;
+    this.frame.launch = this.frame.land = false;
+    this.frame.boom = 0;
     this.frame.impact = 0;
   }
 }

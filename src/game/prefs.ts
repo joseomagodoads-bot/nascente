@@ -8,6 +8,7 @@ export type Prefs = {
   invertY: boolean;
   follow: boolean;
   device: DevicePref;
+  padPosition: "bottom" | "side";
   quality: QualityPref;
   meter: boolean;
   /** Degrau de desempenho lembrado pelo modo automático. */
@@ -27,7 +28,7 @@ export const LOOK_MIN = 0.4;
 export const LOOK_MAX = 2;
 export function initialPrefs(): Prefs {
   return {
-    look: 1, invertY: false, follow: true, device: "auto", quality: "auto", meter: false, rung: -1,
+    look: 1, invertY: false, follow: true, device: "auto", padPosition: "bottom", quality: "auto", meter: false, rung: -1,
     effects: 0.85, ambience: 0.62, music: 0.5, muted: false,
     steady: typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
     fov: 0,
@@ -50,6 +51,7 @@ export function loadPrefs(): Prefs {
     }
     if (raw.quality && ["ultra", "alta", "media", "leve", "minima"].includes(raw.quality)) base.quality = raw.quality;
     if (typeof raw.rung === "number" && Number.isInteger(raw.rung) && raw.rung >= 0 && raw.rung < 8) base.rung = raw.rung;
+    if (raw.padPosition === "side") base.padPosition = "side";
     if (raw.device === "touch" || raw.device === "desk") base.device = raw.device;
   } catch {
     /* Armazenamento desativado ou ilegível. */

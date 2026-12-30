@@ -139,3 +139,13 @@ test("sair do alcance do Titereiro não dá vitória nem fio", () => {
   assert.equal(record.wins, 0);
   assert.equal(log.includes("vence"), false);
 });
+
+test("no ar, sair da marca durante o bote evita o golpe sem botão de esquiva", () => {
+  for (const rise of [0, 2.5]) {
+    const { hero, p, log, until } = rig({ flying: () => true });
+    until(() => p.stage === "bote" && p.t > LUNGE - .18);
+    hero.y += rise;
+    until(() => log.includes(rise ? "erra" : "mata"));
+    assert.equal(log.includes("mata"), !rise);
+  }
+});

@@ -80,22 +80,31 @@ function start(bus: GainNode, low: boolean) {
     if (opening || !low) burst(.112, .012, .25, 3500 * pitch, 640, .087 * strength);
     if (opening) burst(.013, .016, .41, 155, 55, .21, true);
   }
-  function shock(strength: number, ground: boolean) {
-    burst(0, .005, .28, ground ? 1300 : 2800, 230, strength * .52);
+  function landing(strength: number) {
+    burst(0, .005, .28, 1300, 230, strength * .52);
     burst(.018, .026, 1.45, 370, 83, strength * .91);
     burst(.011, .009, .82, 166, 42, strength * .49, true);
     if (!low) burst(.152, .031, .89, 930, 93, strength * .43);
   }
-  function sonic(strength: number) {
-    // Dois estalos delimitam a onda de pressão. O grave decai mais devagar.
-    burst(0, .003, .22, 2450, 180, .82 * strength);
-    burst(.078, .004, .46, 1280, 90, .66 * strength);
-    burst(.015, .009, 1.07, 131, 37, .55 * strength, true);
-    if (!low) burst(.082, .038, 1.28, 330, 68, .74 * strength);
-  }
-  function brake(strength: number) {
-    burst(0, .043, .15, 360, 1900, .32 * strength);
-    burst(.04, .006, .37, 214, 62, .28 * strength, true);
+  // Mesmo no celular cada transição tem ataque, corpo grave e duração próprios.
+  // O primeiro golpe é seco, o segundo rebate e o terceiro arrasta um trovão.
+  function boom(stage: number, pressure: number) {
+    const strength = .66 + .34 * pressure;
+    if (stage === 1) {
+      burst(0, .005, .16, 3800, 490, .59 * strength);
+      burst(.011, .008, .36, 199, 67, .31 * strength, true);
+      if (!low) burst(.014, .019, .27, 872, 215, .33 * strength);
+    } else if (stage === 2) {
+      burst(0, .004, .21, 2780, 300, .65 * strength);
+      burst(.049, .006, .29, 1210, 155, .52 * strength);
+      burst(.01, .008, .62, 166, 48, .44 * strength, true);
+      if (!low) burst(.073, .023, .67, 522, 94, .57 * strength);
+    } else {
+      burst(0, .003, .22, 2450, 180, .82 * strength);
+      burst(.078, .004, .46, 1280, 90, .66 * strength);
+      burst(.015, .009, 1.07, 131, 37, .55 * strength, true);
+      if (!low) burst(.082, .038, 1.28, 330, 68, .74 * strength);
+    }
   }
   function quiet() {
     const now = ctx.currentTime;
@@ -103,20 +112,21 @@ function start(bus: GainNode, low: boolean) {
     for (const voice of voices) voice.stop(now + .06);
   }
   return {
-    bus, flap, shock, sonic, brake, quiet,
+    bus, flap, boom, quiet,
     steer(f: FlightFrame, t: number) {
       const now = ctx.currentTime;
       // O Web Audio interpola os controles entre estes pontos a 20 Hz.
-      if (next > now && !f.stop) return;
+      if (next > now && !f.boom) return;
       next = now + .049;
       const speed = Math.min(1, f.speed / 36);
       const rush = f.rush ?? 0, entry = f.reentry ?? 0;
-      const flow = f.hover ? .009 : (.014 + .214 * speed + .039 * f.boost + .09 * rush) * (1 - .8 * f.altitude) + .21 * entry;
-      stream.volume.setTargetAtTime(flow * (1 + .107 * Math.sin(t * 5.2) + .079 * Math.sin(t * 13.7)), now, f.hover ? .016 : .085);
+      const still = f.speed < .5;
+      const flow = still ? .009 : (.014 + .214 * speed + .039 * f.boost + .09 * rush) * (1 - .8 * f.altitude) + .21 * entry;
+      stream.volume.setTargetAtTime(flow * (1 + .107 * Math.sin(t * 5.2) + .079 * Math.sin(t * 13.7)), now, still ? .016 : .085);
       stream.hz.setTargetAtTime((275 + 628 * speed + 246 * f.dive + 84 * Math.sin(t * 6.5)) * (1 - .65 * f.altitude) + 640 * entry, now, .107);
       whistle.hz.setTargetAtTime(610 + 490 * speed + 1034 * f.dive + 320 * rush, now, .073);
       const hiss = Math.max(.73 * f.dive * (1 - f.altitude), .54 * entry, .11 * rush);
-      whistle.volume.setTargetAtTime(f.hover ? 0 : hiss, now, f.hover ? .01 : .092);
+      whistle.volume.setTargetAtTime(still ? 0 : hiss, now, still ? .01 : .092);
       if (turbulence) {
         turbulence.volume.setTargetAtTime(flow * (1.69 + .54 * Math.sin(t * 17.4)), now, .036);
         turbulence.hz.setTargetAtTime(92 + 129 * speed - 81 * rush + Math.sin(t * 4.16) * 49, now, .052);
@@ -124,7 +134,7 @@ function start(bus: GainNode, low: boolean) {
       pan?.pan.setTargetAtTime(.38 * f.bank, now, .08);
     },
     close(impact = 0) {
-      if (impact) shock(impact, true);
+      if (impact) landing(impact);
       const now = ctx.currentTime;
       for (const track of [stream, whistle, turbulence]) {
         if (!track) continue;
@@ -141,9 +151,8 @@ function start(bus: GainNode, low: boolean) {
 export function createFlightAudio() {
   let sound: ReturnType<typeof start> | undefined;
   let tail: (() => void) | undefined;
-  let cycle = 0, boosting = false, elapsed = 0;
-  let lastFlap = -1, lastShock = -1;
-  let lastSonic = -1, lastBrake = -1;
+  let cycle = 0, elapsed = 0;
+  let lastFlap = -1;
   function stop() {
     sound?.close();
     tail?.();
@@ -168,9 +177,7 @@ export function createFlightAudio() {
       tail = undefined;
       sound = start(bus, f.low);
       cycle = beat;
-      boosting = !f.launch && f.boost > .62;
       lastFlap = elapsed;
-      lastShock = lastSonic = lastBrake = elapsed - 1;
     }
     if (f.launch) {
       sound.flap(1.22 * airPressure, true);
@@ -180,20 +187,8 @@ export function createFlightAudio() {
       lastFlap = elapsed;
     }
     cycle = beat;
-    if (f.stop && elapsed - lastBrake > .18) {
-      sound.brake(f.stop * (.58 + .42 * airPressure));
-      lastBrake = elapsed;
-    } else if (f.sonic && elapsed - lastSonic > .45) {
-      sound.sonic(.55 + .45 * airPressure);
-      lastSonic = elapsed;
-      boosting = true;
-    } else if (!f.hover && f.boost > .62 && !boosting) {
-      boosting = true;
-      if (elapsed - lastShock > .65) {
-        sound.shock(.97 * airPressure, false);
-        lastShock = elapsed;
-      }
-    } else if (f.boost < .28) boosting = false;
+    // O motor consome o pulso depois do áudio e do desenho, uma vez por quadro.
+    if (f.boom) sound.boom(f.boom, airPressure);
     sound.steer(f, elapsed);
   }
   return { stop, step };

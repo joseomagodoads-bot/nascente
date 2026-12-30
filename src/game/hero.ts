@@ -1,6 +1,6 @@
 import { isDeveloper } from "./developer";
 import { DeveloperWings } from "./developer-wings";
-import { FlightFX } from "./flight-fx";
+import { HeroRepeater } from "./hero-repeater";
 import type { FlightFrame } from "./flight";
 import { HeroFocus } from "./hero-focus";
 import { presetNumber, acquireHD, type PreparedHD } from "./hd-model";
@@ -42,6 +42,7 @@ export type HeroMotion = {
   glide?: boolean;
   /** Voo sustentado pelas asas ou pela corrente da tempestade. */
   flying?: boolean;
+  flight?: FlightFrame;
   /** Mantém o centro da mira visível em terceira pessoa. */
   aimClear?: boolean;
   /** O golpe em `clip` é uma cambalhota: o corpo gira em torno do quadril, não dos pés. */
@@ -227,7 +228,8 @@ export class Hero {
   private displayAmount = 0;
   private focus?: HeroFocus;
   private wings?: DeveloperWings;
-  private stormWake?: FlightFX;
+  private readonly nativeSpan: number;
+  private repeater?: HeroRepeater;
   private bank = 0;
   private pitch = 0;
   private chestProp?: THREE.Mesh;
@@ -249,7 +251,7 @@ export class Hero {
   private lastVy = 0;
   /** Corpo deitado pela água; entra e sai devagar. */
   private prone = 0;
-  private swam = false;
+  private handsBusy = false;
 
   constructor(readonly soul: Soulful, o: { shadow?: boolean; ghost?: number; model?: PreparedHD; summoned?: boolean } = {}) {
     const cls = classById(soul.cls);
@@ -308,9 +310,9 @@ export class Hero {
     this.spin.add(this.frame);
     this.group.add(this.spin);
     this.group.scale.setScalar(this.height);
-    const wingScale = model ? 1 : 1.4;
-    bones.wingL.scale.setScalar(wingScale);
-    bones.wingR.scale.setScalar(wingScale);
+    this.nativeSpan = model ? 1 : 1.4;
+    bones.wingL.scale.setScalar(this.nativeSpan);
+    bones.wingR.scale.setScalar(this.nativeSpan);
 
     const w = this.weapon;
     // A arma não estica com a raça: um gigante usa a mesma espada, um pouco maior.
@@ -381,7 +383,7 @@ export class Hero {
 
   /** Chamado após atualizar as matrizes do personagem e posicionar a câmera. */
   flightFX(scene: THREE.Scene, dt: number, f: FlightFrame) {
-    if (!this.wings && !this.stormWake && !f.active && !this.pitch && !this.bank) return;
+    if (!this.wings) return;
     const k = 1 - Math.exp(-dt * 10);
     const glide = f.active ? smooth(f.speed, 2, 22) : 0;
     // No mergulho a cabeça aponta para o rumo da queda. Uma descida
@@ -394,22 +396,12 @@ export class Hero {
     const axis = pitch + (Math.acos(vertical) - pitch) * (f.rush ?? 0);
     this.pitch += (glide * axis - this.pitch) * k;
     this.bank += (glide * f.bank * (f.steady ? .13 : .55) - this.bank) * k;
-    if (this.wings) this.wings.flightFX(scene, dt, f, this.group);
-    else {
-      if (!this.stormWake && f.active && !f.steady) {
-        this.stormWake = new FlightFX(scene, (side, secondary, out) => {
-          const b = this.bones;
-          const bone = secondary ? (side ? b.ankleL : b.ankleR) : (side ? b.wristL : b.wristR);
-          out.setFromMatrixPosition(bone.matrixWorld);
-        });
-      }
-      this.stormWake?.step(dt, f, this.group, f.dive * (1 - f.altitude));
-    }
+    this.wings.flightFX(scene, dt, f, this.group);
   }
 
   dispose() {
     this.wings?.dispose();
-    this.stormWake?.dispose();
+    this.repeater?.dispose();
     this.focus?.dispose();
     this.releaseHD?.();
     this.protection.dispose();
@@ -428,12 +420,8 @@ export class Hero {
     this.tool?.removeFromParent();
     this.tool = tool;
     for (const g of [this.armR, this.armL]) for (const o of g.children) if (o instanceof THREE.Mesh || o instanceof THREE.Line) o.visible = !tool;
-    if (this.chestProp) this.chestProp.visible = !tool;
-    if (this.arrow) this.arrow.visible = !tool;
-    if (this.shield) this.shield.visible = !tool;
-    if (this.net) this.net.visible = !tool;
-    if (this.float) this.float.visible = !tool;
-    if (this.lash) this.lash.mesh.visible = !tool;
+    for (const prop of [this.chestProp, this.arrow, this.shield, this.net, this.float, this.lash?.mesh])
+      if (prop) prop.visible = !tool && !this.handsBusy;
     if (tool) this.armR.add(tool);
   }
 
@@ -454,6 +442,7 @@ export class Hero {
 
   /** Ponto de onde sai a magia ou o tiro, no mundo. */
   muzzle(out: THREE.Vector3, left = false) {
+    if (this.repeater?.body.visible) return this.repeater.muzzle.getWorldPosition(out);
     const o = this.weapon.hold === "left" || (left && (this.weapon.hold !== "chest")) ? this.bones.fingersL : this.tipR;
     return o.getWorldPosition(out);
   }
@@ -475,7 +464,6 @@ export class Hero {
     out[CH.sz] += Math.sin(m.t * 0.8) * 0.012;
     if (m.flying && !m.dead && !m.swim) {
       // Pés sem apoio. Uma perna acompanha o embalo e a outra fica recolhida.
-      // A arma fica em guarda, deixando a animação do golpe controlar as mãos.
       const lift = Math.sin(m.t * 4.8 - 0.9);
       out[CH.gl] = 0.26 + lift * 0.05 - run * 0.35;
       out[CH.gr] = -0.08 - run * 0.4;
@@ -492,6 +480,28 @@ export class Hero {
       out[CH.kr] *= 1 - .76 * stretch;
       out[CH.sx] *= 1 - .53 * stretch;
       out[CH.hx] -= stretch * .44;
+      if (m.flight?.armed) {
+        // Cotovelo acompanha a mira em relação ao tronco mesmo em queda
+        // vertical. A mão livre abre para equilibrar o peso na curva.
+        const aim = m.flight.aimPitch ?? 0;
+        const kick = clamp(m.flight.recoil ?? 0) * (m.flight.steady ? .25 : 1);
+        const elbow = .48 - .21 * stretch + .52 * kick;
+        out[CH.sy] = .115 - .09 * kick;
+        out[CH.sx] -= .055 * kick;
+        out[CH.rx] = clamp(Math.PI / 2 + this.pitch + out[CH.sx] + aim - elbow, -.42, 3.19);
+        out[CH.ry] = -.14;
+        out[CH.rz] = -.09;
+        out[CH.re] = elbow;
+        out[CH.lx] = .28 - .46 * stretch + .08 * lift;
+        out[CH.ly] = .08;
+        out[CH.lz] = .58 - .41 * stretch + .24 * m.flight.bank;
+        out[CH.le] = .76 - .5 * stretch;
+        out[CH.ol] = .82;
+        out[CH.or] = 0;
+        out[CH.hx] -= aim * .43;
+        out[CH.hy] = -out[CH.sy];
+        out[CH.free] = 1;
+      }
       return;
     }
     if (walk > 0.02) {
@@ -658,10 +668,17 @@ export class Hero {
     }
     this.prone += (lay - this.prone) * (this.fresh ? 1 : 1 - Math.exp(-m.dt * (swim ? 7 : 11)));
     if (m.roll === "none" && !m.dead) spinX += this.prone;
-    const bare = !!swim && !m.clip;
-    if (bare !== this.swam) {
+    const soaring = m.flying && !m.dead && !swim && m.roll === "none";
+    if (soaring && !this.wings)
+      this.wings = new DeveloperWings(this.mesh, b.spine, b.head, this.material, false);
+    const armed = !!(soaring && m.flight?.armed);
+    if (armed && !this.repeater)
+      this.repeater = new HeroRepeater(b.wristR, this.material, this.armR.scale.x);
+    if (this.repeater) this.repeater.body.visible = armed;
+    const bare = armed || (!!swim && !m.clip);
+    if (bare !== this.handsBusy) {
       this.armR.visible = this.armL.visible = !bare;
-      this.swam = bare;
+      this.handsBusy = bare;
     }
 
     if (m.flinch && !m.dead) {
@@ -722,7 +739,6 @@ export class Hero {
     this.hipY += (planted - this.hipY) * (this.fresh ? 1 : 1 - Math.exp(-m.dt * 42));
     b.hips.position.y = this.hipY;
 
-    const soaring = m.flying && !m.dead && !swim && m.roll === "none";
     const lean = soaring ? blend : 0;
     this.spin.rotation.set(spinX + c[CH.f] + lean * this.pitch, c[CH.t], c[CH.q]);
     if (lean && this.bank) this.spin.rotateOnWorldAxis(FLIGHT_AXIS, lean * this.bank);
@@ -744,11 +760,13 @@ export class Hero {
       (this.stance.cant ?? 0) * guard,
       "XZY",
     );
-    if (this.display && this.displayAmount > .001) {
+    if (!armed && this.display && this.displayAmount > .001) {
       present(this.armR, b.shoulderR, b.elbowR, b.wristR, this.display.right, this.displayAmount);
       present(this.armL, b.shoulderL, b.elbowL, b.wristL, this.display.left, this.displayAmount);
     }
-    if (this.ik > 0.02) this.reachGrip(this.ik);
+    if (!armed && this.ik > 0.02) this.reachGrip(this.ik);
+    if (armed && this.repeater && m.flight)
+      this.repeater.aim(this.group, m.flight.aimPitch ?? 0, clamp(m.flight.recoil ?? 0), m.flight.steady);
 
     this.dress(m, run);
     this.wings?.step(m, this.swayY);
@@ -756,7 +774,7 @@ export class Hero {
     this.focus?.step(m.t, Math.sin(u*Math.PI), !this.tool && !bare && !m.dead);
     this.material.tint.time.value = this.steel.tint.time.value = m.t;
     this.fresh = false;
-    if (this.lash) this.lash.step(this, m.dt, !!m.clip);
+    if (this.lash && !armed) this.lash.step(this, m.dt, !!m.clip);
   }
 
   /** Leva a mão esquerda até o cabo com duas juntas, cotovelo para baixo e para fora. */
@@ -852,13 +870,14 @@ export class Hero {
       e.z += (s * (open * 0.75 - 0.18 + flap + Math.sin(m.t * 1.7) * 0.03) - e.z) * kf;
       e.x += (run * 0.25 - e.x) * kf;
     }
-    // As asas de luz da guarda se recolhem sob o estandarte e se abrem no salto.
-    if (this.soul.race === "acolito" && this.soul.cls === "guerreiro") {
-      const target = m.glide || (!m.grounded && !m.swim) ? 1.4 : 0.001;
-      const size = b.wingL.scale.x + (target - b.wingL.scale.x) * kf;
-      b.wingL.scale.setScalar(size);
-      b.wingR.scale.setScalar(size);
-    }
+    // Recolhe as penas da raça por baixo do equipamento de voo. No pouso
+    // cada classe recupera a envergadura própria e a guarda fecha as asas.
+    const guard = this.soul.race === "acolito" && this.soul.cls === "guerreiro";
+    const folded = m.flying || (guard && !m.glide && (m.grounded || m.swim));
+    const target = folded ? .001 : guard ? 1.4 : this.nativeSpan;
+    const size = b.wingL.scale.x + (target - b.wingL.scale.x) * kf;
+    b.wingL.scale.setScalar(size);
+    b.wingR.scale.setScalar(size);
     if (m.t > this.blinkAt + 0.13) this.blinkAt = m.t + 1.6 + Math.random() * 3.6;
     const shut = m.dead ? m.dead.u > 0.5 : m.t > this.blinkAt;
     const blink = m.dead ? Number(shut) : smooth(m.t,this.blinkAt,this.blinkAt+.045)*(1-smooth(m.t,this.blinkAt+.055,this.blinkAt+.13));
@@ -869,7 +888,7 @@ export class Hero {
     const b = this.bones;
     const c = this.cur;
     for (const prop of [this.chestProp,this.shield,this.net,this.float,this.lash?.mesh]) {
-      if (prop) prop.visible = !this.tool && !this.swam;
+      if (prop) prop.visible = !this.tool && !this.handsBusy;
     }
     if (this.shield || this.net) {
       m1.identity();
@@ -911,7 +930,7 @@ export class Hero {
       const u = m.clip?.u ?? 0;
       const pulling = id.startsWith("bow") && u < 0.42;
       this.draw = pulling ? smooth(u, 0.08, 0.3) : 0;
-      this.arrow.visible = !this.tool && !this.swam && (pulling || (!m.clip && this.displayAmount < .5));
+      this.arrow.visible = !this.tool && !this.handsBusy && (pulling || (!m.clip && this.displayAmount < .5));
       const at = this.string.geometry.getAttribute("position") as THREE.BufferAttribute;
       if (this.draw > 0.05) {
         this.group.updateWorldMatrix(true, true);

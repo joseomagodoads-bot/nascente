@@ -11,7 +11,7 @@
   pointer-events: auto;
   -webkit-tap-highlight-color: transparent;
 }
-.nv-dpad::before {
+.nv-dpad:not(.nv-directions):not([data-precision])::before {
   content: "";
   grid-area: hub;
   place-self: center;
@@ -39,20 +39,30 @@
     inset 0 0 0 2px #f2c98812,
     0 2px 4px #0007;
 }
-.nv-dpad button:nth-child(1) {
-  grid-area: up;
-}
-.nv-dpad button:nth-child(2) {
-  grid-area: left;
-}
-.nv-dpad button:nth-child(3) {
-  grid-area: right;
-}
-.nv-dpad button:nth-child(4) {
-  grid-area: down;
-}
 .nv-dpad button svg {
   width: 54%;
+  pointer-events: none;
+}
+/* Com asas, os cantos mostram as quatro diagonais, sem mover as setas centrais. */
+.nv-directions button,
+.nv-pad-center {
+  margin: 1.5px;
+  border-radius: 7px;
+}
+.nv-directions button[data-diagonal] {
+  background: #09171f88;
+  border-color: #f2c98866;
+  color: #ffedcdcd;
+}
+.nv-directions button[data-diagonal] svg {
+  width: 43%;
+}
+.nv-pad-center {
+  grid-area: hub;
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  background: #09171f66;
   pointer-events: none;
 }
 .nv-dpad button[aria-pressed="true"] {
@@ -92,5 +102,22 @@
   .nv-run[data-mode="build"] .nv-dpad {
     width: clamp(105px, 32vh, 132px);
     bottom: 4px;
+  }
+}
+
+/* A posição lateral deixa o polegar mais alto. Em telas muito baixas
+   conserva o espaço do inventário de construção e dos indicadores. */
+.nv-run[data-pad="side"] {
+  --pad-rise: clamp(0px, calc(30dvh - 84px), 124px);
+}
+.nv-run[data-pad="side"][data-mode="build"] {
+  --pad-rise: clamp(0px, calc(30dvh - 126px), 94px);
+}
+.nv-run[data-pad="side"] .nv-dpad {
+  transform: translateY(calc(-1 * var(--pad-rise)));
+}
+@media (min-height: 501px) {
+  .nv-run[data-pad="side"] .hunt-button {
+    bottom: calc(175px + max(12px, env(safe-area-inset-bottom)) + var(--pad-rise));
   }
 }

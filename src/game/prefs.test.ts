@@ -10,10 +10,10 @@ test("preferências anteriores mantêm controles e recebem o novo mixer", () => 
   } });
   const prefs = loadPrefs();
   assert.deepEqual(prefs, { ...initialPrefs(), ...JSON.parse(value) });
-  const custom = { ...prefs, muted: true, effects: 0, music: 0.36, ambience: 0.7, steady: true, fov: 12 };
+  const custom = { ...prefs, padPosition: "side" as const, muted: true, effects: 0, music: 0.36, ambience: 0.7, steady: true, fov: 12 };
   savePrefs(custom);
   assert.deepEqual(loadPrefs(), custom);
-  value = '{"effects":-0.3,"music":1.2,"ambience":"0","muted":1,"fov":222,"rung":2.1}';
+  value = '{"padPosition":"invalid","effects":-0.3,"music":1.2,"ambience":"0","muted":1,"fov":222,"rung":2.1}';
   assert.deepEqual(loadPrefs(), { ...initialPrefs(), effects: 0, music: 1, fov: 15 });
   value = "null";
   assert.deepEqual(loadPrefs(), initialPrefs());

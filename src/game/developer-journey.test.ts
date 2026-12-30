@@ -30,6 +30,9 @@ const { worldShelf } = await import("./seed.ts");
 const { NascenteEngine } = await import("./engine.ts");
 const { World, MAX_Y } = await import("./world.ts");
 const { Flight, SKY_CEILING } = await import("./flight.ts");
+const { give, RECIPES, countOf, makeBatch } = await import("./gear.ts");
+const { ROSTER } = await import("./roster.ts");
+const { PerspectiveCamera, Vector3, Scene } = await import("three");
 const { rollSoul } = await import("./content.ts");
 
 function storage() {
@@ -114,7 +117,7 @@ function rig(developer=true) {
   const e = Object.assign(Object.create(NascenteEngine.prototype),{
     player,save:{soul},build:false,lock:-1,stick:{x:0,y:0},down:new Set<string>(),
     prefs:{follow:false},combat:{speed:1,jumpV:8.4,arts:{},cls:{id:"cavaleiroMorte"},basic:{shot:false}},horde:{drag:()=>1},
-    turn:0,camYaw:0,velX:0,velZ:0,wingTime:0,descending:false,holdJump:false,inFlight:false,req:{skill:-1},t:0,
+    turn:0,camYaw:0,velX:0,velZ:0,wingTime:0,lastJump:-1,liftAxis:0,liftUntil:0,holdJump:false,inFlight:false,req:{skill:-1},t:0,
     swim:{afloat:false,sub:0,step:()=>false,immersed:()=>false,current:()=>null},
     world:{solid:(x:number,y:number,z:number)=>y<60 || y===roof.height || z<0,
       floorY:()=>60,cell:()=>0,biomeId:()=>"floresta"},
@@ -150,10 +153,10 @@ test("voo no toque permite subir, pairar, avançar sem atravessar parede e pousa
     assert.equal(player.y,level);
     e.stick.y=0; e.build=true; frame(hz,hz);
     assert.equal(player.y,level);
-    e.pressDescent(true); frame(2*hz,hz);
+    e.pressFlightAxis(-1); frame(2*hz,hz);
     assert.equal(player.y,60);
     assert.equal(e.flying,false);
-    assert.equal(e.descending,false);
+    assert.equal(e.liftAxis,0);
   }
 });
 
@@ -178,7 +181,7 @@ test("turbo segue a mira, soltar faz pairar e a construção preserva a altura",
     e.stick.y=1; frame(hz*2,hz);
     assert.ok(e.flight.frame.speed > 32 && e.flight.frame.boost > .93);
     const start=player.y;
-    e.camPitch=-1.2; frame(hz/2,hz);
+    e.orbitManual=true; e.camPitch=-1.2; frame(hz/2,hz);
     assert.ok(player.y>start+10);
     e.stick.y=0; frame(hz/2,hz);
     const hover=player.y;
@@ -196,7 +199,7 @@ test("o mergulho não atravessa um piso de um bloco e dispara só um impacto", (
     e.world.floorY=()=>115;
     // Partindo do novo teto a reentrada desacelera antes de alcançar as ilhas.
     assert.equal(player.y,SKY_CEILING);
-    e.pressDescent(true);
+    e.pressFlightAxis(-1);
     let reentry=false;
     for(let i=0;i<7*hz && e.flying;i++) {
       frame(1,hz);
@@ -249,67 +252,148 @@ test("os três pousos são blocos editáveis e persistentes sem alterar a superf
   }
 });
 
-test("impulso no espaço, freio imediato, ataque sem avanço e retomada em voo", () => {
+test("as três acelerações funcionam sem comandos extras e soltar estabiliza o voo", () => {
   for (const hz of [20,30,60]) {
     const {e,player,frame} = rig();
     e.flight = new Flight();
     e.resumeFlight({inFlight:true,x:2.5,y:815,z:4000});
     player.z = 4000;
     e.down.add("KeyW");
-    let pulses = 0;
+    const pulses: number[] = [];
     for (let i=0;i<hz*5;i++) {
       frame(1,hz);
-      if (e.flight.frame.sonic) pulses++;
+      if (e.flight.frame.boom) pulses.push(e.flight.frame.boom);
       assert.ok(e.flight.frame.speed <= 420.0001);
       e.flight.consumed();
     }
-    assert.equal(pulses,1);
+    assert.deepEqual(pulses,[1,2,3]);
     assert.ok(e.flight.frame.speed > 419 && player.z < 3100);
-    e.toggleAirBrake();
-    assert.equal(e.flight.frame.stop,1);
+    e.down.clear();
+    frame(hz,hz);
     const stop = player.z;
+    assert.equal(e.flight.frame.stage,0);
+    assert.equal(e.flight.frame.speed,0);
     Object.assign(player,{lunge:1.4,lungeX:0,lungeZ:-1,poseT:.4});
-    e.down.add("Space");
     frame(hz,hz);
     assert.equal(player.z,stop);
     assert.equal(player.y,815);
-    assert.equal(e.flight.frame.speed,0);
-    assert.equal(e.flight.frame.hover,true);
-    e.down.delete("Space");
-    e.toggleAirBrake();
+    e.down.add("KeyW");
     player.poseT=0;
     frame(hz,hz);
     assert.ok(player.z < stop-10 && e.flight.frame.speed < 35);
   }
 });
 
-test("a esquiva conserva os oito blocos, respeita paredes, recarga e o eixo vertical", () => {
-  for (const hz of [20,30,60]) {
-    const {e,player,frame} = rig();
-    e.flight = new Flight();
-    e.resumeFlight({inFlight:true,x:2.5,y:85,z:2.5});
-    e.airDodge(-1,0);
-    const dodgeAt = e.t;
-    assert.equal(e.rolledAt, dodgeAt, "a esquiva aérea conta para a cena do fantoche");
-    frame(Math.ceil(.2*hz),hz);
-    assert.ok(Math.abs(player.x + 5.5)<1e-5);
-    e.airDodge(1,0);
-    assert.equal(e.rolledAt, dodgeAt, "a recarga não concede outra esquiva");
-    frame(hz,hz);
-    assert.ok(Math.abs(player.x + 5.5)<1e-5);
-    e.airDodge(0,1);
-    frame(2*hz,hz);
-    assert.ok(player.z > 0 && player.z < 1);
-    e.down.add("Space");
-    e.airDodge();
-    e.down.clear();
-    frame(hz,hz);
-    assert.ok(Math.abs(player.y-93)<1e-5);
-    e.build=true;
-    e.airDodge(1,0);
-    frame(hz,hz);
-    assert.ok(Math.abs(player.x + 5.5)<1e-5);
+test("todas as classes fabricam asas, salvam em voo e pousam sem a tempestade", () => {
+  const recipe = RECIPES.find(r=>r.id === "asas")!;
+  assert.equal(recipe.at,"bancada");
+  assert.equal(recipe.tab,"ferramentas");
+  assert.deepEqual(recipe.cost,[["caca:pena",4],["barra_ferro",2],["b:cristal",1]]);
+  for (const soul of ROSTER) {
+    storage();
+    const {e,player,frame}=rig(false);
+    e.save=freshSave(101,{...rollSoul(()=>.5),...soul},2.5,60,2.5);
+    assert.equal(e.canFly,false);
+    for(const [id,n] of recipe.cost) give(e.save,id,n*2);
+    assert.equal(makeBatch(e.save,recipe,1),1);
+    assert.equal(makeBatch(e.save,recipe,1),0);
+    assert.equal(e.canFly,true);
+    e.pressFlightAxis(1);
+    e.pressFlightAxis(0);
+    frame(24);
+    assert.ok(player.y > 61.5 && e.flying);
+    Object.assign(e.save,{inFlight:true,y:player.y});
+    assert.ok(writeSave(e.save));
+    const saved = loadSave()!;
+    assert.equal(countOf(saved,"asas"),1);
+    const second = rig(false);
+    second.e.save = saved;
+    second.e.flight = new Flight();
+    second.e.resumeFlight(saved);
+    second.frame(24);
+    assert.equal(second.e.flying,true);
+    assert.equal(second.player.y,player.y);
+    second.e.pressFlightAxis(-1);
+    second.frame(54);
+    assert.ok(!second.e.flying && second.player.grounded);
   }
+});
+
+test("duplo toque com asas decola, curvas e ataques não ativam esquiva nem dons", () => {
+  for (const key of ["KeyW","ArrowUp","Space","touch"]) {
+    const {e,player,frame}=rig(false);
+    e.save.gear={items:{asas:1}};
+    player.z=240;
+    const tap=()=> {
+      if(key==="touch") {e.pressJump(true); e.pressJump(false);}
+      else {e.pilotTap(key); if (e.axisKey === key) e.pressFlightAxis(0);}
+    };
+    tap(); frame(6);
+    assert.equal(e.flying,false);
+    tap(); frame(26);
+    assert.ok(e.flying && player.y>61);
+    const height=player.y;
+    frame(45);
+    assert.equal(e.verticalInput(),0,key);
+    assert.equal(player.y,height,key);
+    assert.equal(player.vy,0,key);
+    e.stick.x=-1; frame(30);
+    assert.ok(player.x < 0);
+    e.stick.x=1; frame(60);
+    assert.ok(player.x>2.5);
+    e.requestDodge(); e.requestSkill(3); e.requestAttack(); e.takeWish();
+    assert.equal(e.wish,null);
+    assert.equal(e.cast(3),false);
+    assert.equal(e.basicAttack(),false);
+    assert.equal(e.req.skill,-1);
+    assert.ok(!e.req.dodge);
+    e.resetPilot();
+    assert.equal(e.verticalInput(),0);
+  }
+});
+
+test("recuar ou voar de lado entre disparos mantém o corpo voltado para a mira", () => {
+  for (const key of ["KeyA", "KeyS", "KeyD"]) {
+    const {e,player,frame}=rig(false);
+    e.save.gear={items:{asas:1}};
+    e.flight=new Flight();
+    e.resumeFlight({inFlight:true,x:player.x,y:145,z:player.z});
+    e.down.add(key);
+    e.req.attack=true;
+    const initial=player.yaw;
+    frame(30);
+    assert.equal(player.yaw,initial);
+    assert.ok(e.flight.frame.speed>3);
+    e.req.attack=false;
+    frame(10);
+    assert.notEqual(player.yaw,initial);
+  }
+});
+
+test("segurar ataque em voo dispara dez tiros por segundo e a construção interrompe a rajada", () => {
+  const {e,player}=rig(false);
+  const camera=new PerspectiveCamera();
+  const scene=new Scene();
+  const v=()=>new Vector3();
+  let shots=0, impacts=0;
+  Object.assign(player,{y:73,visual:1,level:4});
+  Object.assign(e,{inFlight:true,flight:new Flight(),scene,camera,mobs:[],tempest:{hunting:false},
+    barrel:v(),airReticle:v(),skyAim:v(),ray:v(),nextRound:0,
+    hero:{muzzle:(out:InstanceType<typeof Vector3>)=>out.copy(player).add(new Vector3(0,1,0)),group:{position:v().copy(player)}},
+    audio:{repeater:()=>shots++,shellImpact:()=>impacts++}});
+  camera.position.set(player.x,player.y+1,player.z+5);
+  e.flight.takeoff();
+  for(let tick=0;tick<120;tick++) {
+    e.t=tick/60;
+    e.req.attack=tick<90;
+    e.build=tick>=60 && tick<90;
+    e.stepAirGun(1/60);
+  }
+  assert.equal(shots,10);
+  assert.equal(impacts,10);
+  assert.equal(e.flight.frame.recoil,0);
+  e.airGun.dispose();
+  assert.equal(scene.children.length,0);
 });
 
 test("A e D contornam Canglong com a mira travada, sem mergulho automático", () => {

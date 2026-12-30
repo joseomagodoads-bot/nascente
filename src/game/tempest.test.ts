@@ -121,7 +121,7 @@ test("encontro livre, articulações equidistantes, segue além de 280 blocos e 
   assert.ok(s.head);
 });
 
-test("Canglong acompanha subida, esquiva e reentrada sem saltar nem sair do alcance", () => {
+test("Canglong acompanha subida, curva diagonal e reentrada sem saltar nem sair do alcance", () => {
   for (const hz of [20, 30, 60]) {
     const { s, p, fly, run } = sim();
     fly();
@@ -131,14 +131,13 @@ test("Canglong acompanha subida, esquiva e reentrada sem saltar nem sair do alca
     for (const up of [true, false]) {
       for (let frame = 0; frame < 22 * hz; frame++) {
         const old = { ...s.head! };
-        if (frame === hz * 6) assert.ok(flight.evade(0, 0, 1));
-        flight.steer(dt, 1, 0, up, !up, false, p.y, true);
-        if (flight.evading) {
-          p.z += flight.evadeStep(dt).z;
-        } else {
-          p.x += flight.horizontal * dt;
-          p.y = Math.min(SKY_CEILING, Math.max(144, p.y + flight.vertical * dt));
-        }
+        const diagonal = frame >= 6 * hz && frame < 8 * hz;
+        flight.steer(dt, 1, 0, up && !diagonal, !up && !diagonal, false, p.y, true);
+        if (diagonal) assert.equal(flight.horizontal, 38);
+        const advance = flight.horizontal * dt * (diagonal ? Math.SQRT1_2 : 1);
+        p.x += advance;
+        if (diagonal) p.z += advance;
+        p.y = Math.min(SKY_CEILING, Math.max(144, p.y + flight.vertical * dt));
         run(dt);
         assert.ok(s.hunting && s.locked && s.range(p) < REACH);
         const h = s.head!;
@@ -328,6 +327,7 @@ test("uma classe comum usa o pulo durante a passagem, pousa após perder a corre
     down: new Set(),
     lock: -1,
     holdJump: true,
+    req: { attack: false },
     build: false,
     planar: 0,
     turn: 0,
