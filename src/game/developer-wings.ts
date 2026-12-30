@@ -94,6 +94,8 @@ export class DeveloperWings {
   private effects?: FlightFX;
   private dive = 0;
   private thrust = 0;
+  private rush = 0;
+  private brake = 0;
   private steady = false;
   private readonly arms: Arm[] = [];
   private readonly orbit = new THREE.Bone();
@@ -210,15 +212,17 @@ export class DeveloperWings {
     this.dive = f.active ? f.dive : 0;
     this.thrust = f.active ? f.boost : 0;
     this.steady = f.steady;
-    const intensity = f.active ? .27 + .65 * Math.min(1, f.speed / 32) : 0;
-    const heat = Math.max(this.dive, .84 * this.thrust);
-    const light = this.radiance.value;
     const k = 1 - Math.exp(-dt * 10);
+    this.rush += ((f.active ? f.rush ?? 0 : 0) - this.rush) * k;
+    this.brake = !f.active || f.steady ? 0 : Math.max(f.stop ?? 0, this.brake * Math.exp(-dt * 7));
+    const intensity = f.active ? .27 + .65 * Math.min(1, f.speed / 32) + .28 * this.rush + .32 * this.brake : 0;
+    const heat = Math.max(f.reentry ?? 0, Math.max(this.dive, .84 * this.thrust) * (1 - THREE.MathUtils.smoothstep(f.altitude, .55, 1)));
+    const light = this.radiance.value;
     light.x += (intensity - light.x) * k;
     light.y += (heat - light.y) * k;
     light.z = f.altitude;
-    if (!this.effects && f.active && !f.steady) this.effects = new FlightFX(scene, this.plume);
-    this.effects?.step(dt, f, group, this, light.y);
+    if (!this.effects && f.active && !f.steady) this.effects = new FlightFX(scene, this.tip.bind(this), this.plume);
+    this.effects?.step(dt, f, group, light.y);
   }
 
   step(m: HeroMotion, turn: number) {
@@ -227,7 +231,7 @@ export class DeveloperWings {
     const target = fold ? 0 : m.flying ? 1 : m.grounded ? 0 : .27;
     this.open += (target - this.open) * (1 - Math.exp(-m.dt * 10));
     const thrust = this.thrust;
-    const beat = Math.max(.1, 1 - .65 * thrust - .26 * this.dive) * (this.steady ? .48 : 1);
+    const beat = Math.max(.1, 1 - .65 * thrust - .26 * this.dive - .26 * this.rush) * (this.steady ? .48 : 1);
     const armBeat = Math.sin(m.t * 4.8) * beat;
     const spread = this.open;
     const tremor = .027 * Math.sin(m.t * 1.9);
@@ -235,8 +239,10 @@ export class DeveloperWings {
     this.orbit.rotation.z = Math.sin(m.t * .84) * .13;
     this.orbit.rotation.x = .12 + Math.sin(m.t * 1.3) * .065;
     for (const {side, joint, fan} of this.arms) {
-      const shoulder = .19 + tremor + spread * (-.19 + .287 * armBeat);
-      joint.rotation.set(.07, side * (.56 - spread * (.435 - .32 * thrust - .15 * this.dive)),
+      // Recolhe as penas no turbo e oferece a superfície inteira ao frear.
+      const shoulder = .19 + tremor + spread * (-.19 + .287 * armBeat + .27 * this.brake);
+      const sweep = (.32 * thrust + .15 * this.dive + .43 * this.rush) * (1 - this.brake);
+      joint.rotation.set(.07, side * (.56 - spread * (.435 - sweep)),
         side * shoulder - spread * .095 * turn, "YXZ");
       for (let i = 0; i < fan.length; i++) {
         // As primárias seguem a batida com um pequeno atraso em sequência.

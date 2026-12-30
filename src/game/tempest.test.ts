@@ -22,7 +22,8 @@ registerHooks({
 });
 
 import * as THREE from "three";
-const { Tempest, forecast, aimJoint, insideSpell, DRAGON_HP } = await import("./tempest.ts");
+const { Tempest, forecast, aimJoint, insideSpell, DRAGON_HP, REACH } = await import("./tempest.ts");
+const { Flight, MAX_AIRSPEED, SKY_CEILING } = await import("./flight.ts");
 const { TempestFX } = await import("./tempest-fx.ts");
 const { BOSS_BY_KIND } = await import("./bestiary.ts");
 const { advanceSky } = await import("./sky-clock.ts");
@@ -118,6 +119,73 @@ test("encontro livre, articulações equidistantes, segue além de 280 blocos e 
   run(1 / 60);
   assert.ok(!s.hunting && !s.spell && !s.locked);
   assert.ok(s.head);
+});
+
+test("Canglong acompanha subida, esquiva e reentrada sem saltar nem sair do alcance", () => {
+  for (const hz of [20, 30, 60]) {
+    const { s, p, fly, run } = sim();
+    fly();
+    const dt = 1 / hz,
+      flight = new Flight();
+    flight.takeoff();
+    for (const up of [true, false]) {
+      for (let frame = 0; frame < 22 * hz; frame++) {
+        const old = { ...s.head! };
+        if (frame === hz * 6) assert.ok(flight.evade(0, 0, 1));
+        flight.steer(dt, 1, 0, up, !up, false, p.y, true);
+        if (flight.evading) {
+          p.z += flight.evadeStep(dt).z;
+        } else {
+          p.x += flight.horizontal * dt;
+          p.y = Math.min(SKY_CEILING, Math.max(144, p.y + flight.vertical * dt));
+        }
+        run(dt);
+        assert.ok(s.hunting && s.locked && s.range(p) < REACH);
+        const h = s.head!;
+        assert.ok(Math.abs(h.y - old.y) <= 120 * dt + 1e-6);
+        assert.ok(Math.hypot(h.x - old.x, h.z - old.z) <= 55 * dt);
+        if (frame % hz === 0) {
+          const dir = new THREE.Vector3().subVectors(h, p).normalize();
+          assert.ok(aimJoint(s.path, p, dir) >= 0);
+          for (let i = 1; i < s.path.length; i++) {
+            const a = s.path[i - 1],
+              b = s.path[i];
+            assert.ok(Math.abs(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) - 1.6) < 1e-6);
+          }
+        }
+      }
+      assert.equal(p.y, up ? SKY_CEILING : 144);
+      if (up) assert.ok(s.head!.y >= SKY_CEILING - 8);
+    }
+    p.y = 111;
+    run(dt);
+    assert.ok(!s.hunting && !s.locked && !s.spell);
+  }
+});
+
+test("treino em órbita preserva altitude e mira livre, patrulha natural continua nas nuvens", () => {
+  let seed = 1;
+  while (!forecast(seed, 0, 19.5).dragon) seed++;
+  const normal = sim(seed, false);
+  Object.assign(normal.p, { y: SKY_CEILING, flying: true });
+  normal.run(1 / 60, 180);
+  assert.ok(!normal.s.hunting && normal.s.head && normal.s.head.y < 180);
+
+  const { s, p, run, callbacks } = sim();
+  Object.assign(p, { y: SKY_CEILING, flying: true });
+  run(1 / 60, 90);
+  assert.ok(s.hunting && s.locked && s.range(p) < REACH);
+  const dir = new THREE.Vector3().subVectors(s.head!, p).normalize();
+  assert.ok(s.shoot(p, p, dir, 3000, true)?.damage);
+  s.locked = false;
+  const resumed = new Tempest(139, callbacks, JSON.parse(JSON.stringify(s.save())), true);
+  assert.deepEqual(resumed.head, s.head);
+  assert.ok(resumed.hunting && !resumed.locked && resumed.hp === s.hp);
+  for (let tick = 0; tick < 60; tick++) {
+    p.x += MAX_AIRSPEED / 60;
+    resumed.step(1 / 60, 0, 19.5, p);
+  }
+  assert.ok(!resumed.hunting && !resumed.locked && !resumed.spell);
 });
 
 test("todas as técnicas acertam parado, despistam no eixo Y e respeitam o sinal congelado", () => {

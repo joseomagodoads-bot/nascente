@@ -32,7 +32,7 @@ const { availableTo, countOf, give, readGear, RECIPES, STACK, weaponName, weapon
 function bench(cls: ClassId = "guerreiro") {
   const save = freshSave(17, { ...rollSoul(() => 0), cls, race: "humano" }, 0, 64, 0);
   const player = { x: 0.5, y: 64, z: 0.5 };
-  const host = { save, player, held: () => classById(save.soul.cls).weapon, say() {}, float() {} };
+  const host = { save, player, world: { ruined: false }, held: () => classById(save.soul.cls).weapon, say() {}, float() {} };
   const works: Workshop = Object.assign(Object.create(Works.prototype), { host, gear: save.gear, publicStations: [] });
   for (const [x, kind] of (["bancada", "bigorna", "forja"] as const).entries()) {
     save.gear.stations.push({ kind, x, y: 64, z: 0 });

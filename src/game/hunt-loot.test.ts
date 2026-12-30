@@ -7,7 +7,7 @@ import { hunts } from "./hunts/rules.ts";
 registerHooks({
   resolve(spec, context, next) {
     if (spec.startsWith("@/")) spec = new URL(`../${spec.slice(2)}.ts`, import.meta.url).href;
-    if (spec === "./bestiary") spec += ".ts";
+    if (spec === "./bestiary" || spec === "./flight") spec += ".ts";
     return next(spec, context);
   },
 });

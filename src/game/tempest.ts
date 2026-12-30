@@ -1,10 +1,14 @@
 import { BOSS_BY_KIND } from "./bestiary";
+import { SKY_CEILING } from "./flight";
 
 export type Point = { x: number; y: number; z: number };
 export const DRAGON = "Canglong";
 export const DRAGON_HP = 100 * Math.max(...Object.values(BOSS_BY_KIND).map((b) => b.hp));
 export const CLOUD_GATE = 134;
 export const REACH = 110;
+const MIN_HEAD = 149;
+const MAX_HEAD = SKY_CEILING - 3;
+const LINK = 1.6;
 const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const towards = (a: Point, b: Point, u: number) => ({
@@ -51,6 +55,7 @@ export type TempestSave = {
   head?: Point;
   heading?: number;
   hunting?: boolean;
+  locked?: boolean;
   phase?: number;
 };
 export type AttackName = "Presa celeste" | "Coroa de raios" | "Sopro do trovão";
@@ -157,9 +162,9 @@ export class Tempest {
     const h = saved.head;
     if (h && [h.x, h.y, h.z, saved.heading, saved.phase].every(Number.isFinite) && this.hp > 0) {
       this.phase = saved.phase!;
-      this.spawn({ x: h.x, y: clamp(h.y, 149, 285), z: h.z }, saved.heading!);
+      this.spawn({ x: h.x, y: clamp(h.y, MIN_HEAD, MAX_HEAD), z: h.z }, saved.heading!);
       this.hunting = !!saved.hunting;
-      this.locked = this.hunting;
+      this.locked = this.hunting && saved.locked !== false;
     }
   }
   save(): TempestSave {
@@ -170,6 +175,7 @@ export class Tempest {
       head: this.head && { ...this.head },
       heading: this.heading,
       hunting: this.hunting,
+      locked: this.locked,
       phase: this.phase,
     };
   }
@@ -177,7 +183,7 @@ export class Tempest {
     return this.path[0];
   }
   get mouth() {
-    return towards(this.path[0], this.path[1], -2.7 / 1.6);
+    return towards(this.path[0], this.path[1], -2.7 / LINK);
   }
   get charge() {
     return this.spell ? 1 - clamp(this.spell.left / this.spell.duration) : 0;
@@ -205,9 +211,9 @@ export class Tempest {
     this.path.length = 0;
     for (let i = 0; i < 37; i++)
       this.path.push({
-        x: h.x - Math.cos(yaw) * 1.6 * i,
+        x: h.x - Math.cos(yaw) * LINK * i,
         y: h.y,
-        z: h.z - Math.sin(yaw) * 1.6 * i,
+        z: h.z - Math.sin(yaw) * LINK * i,
       });
   }
   private calm() {
@@ -236,28 +242,55 @@ export class Tempest {
     // Em combate dá voltas no jogador e acelera quando este tenta ganhar distância.
     const a = t * (this.hunting ? 0.57 : 0.21);
     const radius = this.hunting ? 29 + 11 * Math.sin(t * 0.89) : 62 + 13 * Math.sin(t * 0.4);
-    const dx = p.x + Math.cos(a) * radius - h.x,
-      dz = p.z + Math.sin(a) * radius - h.z;
+    // Ao encurtar a distância, abre a curva pela tangente em vez de cruzar
+    // o corpo do jogador e inverter a câmera travada.
+    const rx = h.x - p.x,
+      rz = h.z - p.z;
+    const gap = Math.hypot(rx, rz);
+    const peel = this.hunting ? clamp((32 - gap) / 18) : 0;
+    const side = peel / Math.max(gap, 0.01);
+    const dx = Math.cos(a) * radius - rx + (rx * 70 - rz * 45) * side,
+      dz = Math.sin(a) * radius - rz + (rz * 70 + rx * 45) * side;
     const yaw = Math.atan2(dz, dx) + 0.16 * Math.sin(t * 1.84);
-    const turn = this.hunting ? 1.68 : 0.55;
+    const range = this.range(p);
+    const chase = this.hunting ? clamp((range - 40) / 36) : 0;
+    const turn = this.hunting ? 1.68 + chase + peel * 2.8 : 0.55;
     this.heading += clamp(
       Math.atan2(Math.sin(yaw - this.heading), Math.cos(yaw - this.heading)),
       -turn * dt,
       turn * dt,
     );
     const speed = this.hunting
-      ? clamp(18 + (this.range(p) - 39) * 0.48, 15, 44)
+      ? clamp(18 + (range - 39) * 0.48 + 10 * chase + peel * 16, 15, 54)
       : clamp(Math.hypot(dx, dz) * 0.37, 12, 27);
+    // Acompanha a subida de combate (96 m/s) com atraso. O disparo em voo
+    // livre ainda permite escapar tanto na vertical quanto na horizontal.
     const alt = this.hunting
-      ? clamp(p.y + 6 + Math.sin(t * 0.77) * 10, 149, 281)
+      ? clamp(p.y + 6 + Math.sin(t * 0.77) * 10, MIN_HEAD, MAX_HEAD)
       : 161 + Math.sin(t * 0.5) * 11;
-    h.y = clamp(h.y + clamp((alt - h.y) * 2, -29, 29) * dt, 149, 285);
-    h.x += Math.cos(this.heading) * speed * dt;
-    h.z += Math.sin(this.heading) * speed * dt;
+    const lift = this.hunting ? 120 : 29;
+    const rise = clamp(
+      (alt - h.y) * Math.min(1, dt * (this.hunting ? 5 : 2)),
+      -lift * dt,
+      lift * dt,
+    );
+    // Mesmo num mergulho com poucos quadros, a cabeça nunca salta um elo.
+    const travel = speed * dt;
+    const steps = Math.max(1, Math.ceil(Math.hypot(travel, rise) / (LINK * 0.75)));
+    const mx = (Math.cos(this.heading) * travel) / steps,
+      mz = (Math.sin(this.heading) * travel) / steps;
+    for (let step = 0; step < steps; step++) {
+      h.x += mx;
+      h.y += rise / steps;
+      h.z += mz;
+      this.followHead();
+    }
+  }
+  private followHead() {
     for (let i = 1; i < this.path.length; i++) {
       const prev = this.path[i - 1],
         n = this.path[i],
-        k = 1.6 / (distance(prev, n) || 1);
+        k = LINK / (distance(prev, n) || 1);
       n.x = prev.x + (n.x - prev.x) * k;
       n.y = prev.y + (n.y - prev.y) * k;
       n.z = prev.z + (n.z - prev.z) * k;
@@ -331,13 +364,19 @@ export class Tempest {
       const x = Math.cos(p.yaw),
         z = -Math.sin(p.yaw);
       const pass = this.practice && p.y < 105;
+      // Só a invocação de treino pode iniciar o encontro acima das nuvens.
+      const high = this.practice && p.flying && p.y > 180 && !p.blocked && !p.dead;
       const reach = pass ? 83 : 50,
         lead = pass ? 29 : 42;
       this.spawn(
-        { x: p.x + z * reach - x * lead, y: 160, z: p.z - x * reach - z * lead },
+        {
+          x: p.x + z * reach - x * lead,
+          y: high ? Math.min(MAX_HEAD, p.y + 6) : 160,
+          z: p.z - x * reach - z * lead,
+        },
         Math.atan2(z, x),
       );
-      this.on.message("Canglong nas nuvens · segure o pulo para voar");
+      if (!high) this.on.message("Canglong nas nuvens · segure o pulo para voar");
     }
     this.move(dt, p);
     const d = this.range(p);

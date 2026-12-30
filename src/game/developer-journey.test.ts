@@ -113,7 +113,7 @@ function rig(developer=true) {
   const roof = {height: Infinity};
   const e = Object.assign(Object.create(NascenteEngine.prototype),{
     player,save:{soul},build:false,lock:-1,stick:{x:0,y:0},down:new Set<string>(),
-    prefs:{follow:false},combat:{speed:1,jumpV:8.4},horde:{drag:()=>1},
+    prefs:{follow:false},combat:{speed:1,jumpV:8.4,arts:{},cls:{id:"cavaleiroMorte"},basic:{shot:false}},horde:{drag:()=>1},
     turn:0,camYaw:0,velX:0,velZ:0,wingTime:0,descending:false,holdJump:false,inFlight:false,req:{skill:-1},t:0,
     swim:{afloat:false,sub:0,step:()=>false,immersed:()=>false,current:()=>null},
     world:{solid:(x:number,y:number,z:number)=>y<60 || y===roof.height || z<0,
@@ -194,7 +194,16 @@ test("o mergulho não atravessa um piso de um bloco e dispara só um impacto", (
     e.pressJump(true); frame(hz*10,hz); e.pressJump(false);
     roof.height=114;
     e.world.floorY=()=>115;
-    e.pressDescent(true); frame(hz*5,hz);
+    // Partindo do novo teto a reentrada desacelera antes de alcançar as ilhas.
+    assert.equal(player.y,SKY_CEILING);
+    e.pressDescent(true);
+    let reentry=false;
+    for(let i=0;i<7*hz && e.flying;i++) {
+      frame(1,hz);
+      if (e.flight.frame.reentry > .5) reentry=true;
+      assert.ok(player.y >= 115);
+    }
+    assert.ok(reentry);
     assert.equal(player.y,115);
     assert.equal(e.flying,false);
     assert.equal(e.flight.frame.land,true);
@@ -238,4 +247,97 @@ test("os três pousos são blocos editáveis e persistentes sem alterar a superf
     assert.ok(block!==M.AIR && block===sky.cell(x,y+1,z));
     assert.equal(copy.cell(x+1,y,z),M.AIR);
   }
+});
+
+test("impulso no espaço, freio imediato, ataque sem avanço e retomada em voo", () => {
+  for (const hz of [20,30,60]) {
+    const {e,player,frame} = rig();
+    e.flight = new Flight();
+    e.resumeFlight({inFlight:true,x:2.5,y:815,z:4000});
+    player.z = 4000;
+    e.down.add("KeyW");
+    let pulses = 0;
+    for (let i=0;i<hz*5;i++) {
+      frame(1,hz);
+      if (e.flight.frame.sonic) pulses++;
+      assert.ok(e.flight.frame.speed <= 420.0001);
+      e.flight.consumed();
+    }
+    assert.equal(pulses,1);
+    assert.ok(e.flight.frame.speed > 419 && player.z < 3100);
+    e.toggleAirBrake();
+    assert.equal(e.flight.frame.stop,1);
+    const stop = player.z;
+    Object.assign(player,{lunge:1.4,lungeX:0,lungeZ:-1,poseT:.4});
+    e.down.add("Space");
+    frame(hz,hz);
+    assert.equal(player.z,stop);
+    assert.equal(player.y,815);
+    assert.equal(e.flight.frame.speed,0);
+    assert.equal(e.flight.frame.hover,true);
+    e.down.delete("Space");
+    e.toggleAirBrake();
+    player.poseT=0;
+    frame(hz,hz);
+    assert.ok(player.z < stop-10 && e.flight.frame.speed < 35);
+  }
+});
+
+test("a esquiva conserva os oito blocos, respeita paredes, recarga e o eixo vertical", () => {
+  for (const hz of [20,30,60]) {
+    const {e,player,frame} = rig();
+    e.flight = new Flight();
+    e.resumeFlight({inFlight:true,x:2.5,y:85,z:2.5});
+    e.airDodge(-1,0);
+    frame(Math.ceil(.2*hz),hz);
+    assert.ok(Math.abs(player.x + 5.5)<1e-5);
+    e.airDodge(1,0);
+    frame(hz,hz);
+    assert.ok(Math.abs(player.x + 5.5)<1e-5);
+    e.airDodge(0,1);
+    frame(2*hz,hz);
+    assert.ok(player.z > 0 && player.z < 1);
+    e.down.add("Space");
+    e.airDodge();
+    e.down.clear();
+    frame(hz,hz);
+    assert.ok(Math.abs(player.y-93)<1e-5);
+    e.build=true;
+    e.airDodge(1,0);
+    frame(hz,hz);
+    assert.ok(Math.abs(player.x + 5.5)<1e-5);
+  }
+});
+
+test("A e D contornam Canglong com a mira travada, sem mergulho automático", () => {
+  for(const side of [-1,1]) {
+    const {e,player,frame}=rig();
+    player.z=600;
+    e.flight=new Flight();
+    e.resumeFlight({inFlight:true,x:2.5,y:700,z:600});
+    e.tempest={locked:true,hunting:true,head:{x:2.5,y:650,z:570}};
+    e.camPitch=1.2;
+    e.down.add(side<0?"KeyA":"KeyD");
+    frame(30);
+    assert.ok((player.x-2.5)*side>5);
+    assert.ok(Math.abs(Math.hypot(player.x-2.5,player.z-570)-30)<.2);
+    e.down.clear();
+    e.down.add("KeyW");
+    frame(180);
+    assert.equal(player.y,700);
+    assert.ok(e.flight.frame.speed<1);
+    assert.ok(Math.hypot(player.x-2.5,player.z-570)>5);
+  }
+});
+
+test("a trava aérea não busca nem conserva inimigos muito abaixo do jogador", () => {
+  const {e,player}=rig();
+  e.inFlight=true;
+  player.y=1430;
+  e.mobs=[{id:5,alive:true,team:"wild",x:2.5,y:60,z:1,alt:0,crown:2,scale:1}];
+  e.inSight=()=>assert.fail("não deve varrer a coluna até a superfície");
+  assert.equal(e.pickLock(18,0), null);
+  e.lock=5;
+  e.keepLock(1/60);
+  assert.equal(e.lock,-1);
 });

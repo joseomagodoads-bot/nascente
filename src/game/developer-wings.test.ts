@@ -234,3 +234,81 @@ test("as cinco cores mudam na mesma esteira e uma cor antiga volta à Aurora", a
   assert.equal(shades.size,5);
   owner.dispose();
 });
+
+test("a frente de pressão acompanha o turbo, aquece na reentrada e desaparece ao travar", async () => {
+  const { Flight, MAX_AIRSPEED } = await import("./flight.ts");
+  for (const low of [true, false]) {
+    const hero = new Hero(developerSoul()), scene = new Scene(), flight = new Flight();
+    scene.add(hero.group);
+    const dt = 1/30;
+    flight.takeoff();
+    flight.frame.low = low;
+    let t = 0;
+    const step = (speed: number, vy = 0) => {
+      t += dt;
+      hero.group.position.y += vy * dt;
+      hero.group.position.z += speed * dt;
+      flight.motion(dt, speed, vy, 0, 0, hero.group.position.y);
+      hero.pose({ t, dt, phase: 0, speed, grounded: false, flying: true, vy, roll: "none", rollU: 0 });
+      hero.group.updateMatrixWorld(true);
+      hero.flightFX(scene, dt, flight.frame);
+      flight.consumed();
+    };
+    hero.group.position.y = 500;
+    for (let i = 0; i < 25; i++) step(85);
+    const wake = scene.getObjectByName("Esteiras e ondas de pressão");
+    assert.ok(wake instanceof Mesh);
+    const geo = wake.geometry;
+    const trail = geo.getAttribute("position");
+    const light = geo.getAttribute("lightData");
+    const cruise = geo.drawRange.count;
+    step(MAX_AIRSPEED);
+    assert.ok(geo.drawRange.count > cruise);
+    assert.ok(light.getZ(0) < .02);
+    for (let i = 0; i < 18; i++) step(MAX_AIRSPEED);
+    // À velocidade máxima, não confundir um quadro de 14 metros com teleporte.
+    assert.ok(Math.abs(trail.getZ(0) - trail.getZ(2)) > 12);
+    // O histórico de cada fita pode oscilar em um segmento entre amostras.
+    assert.ok(Math.abs(geo.drawRange.count - cruise) <= 4 * 6);
+    for (let i = 0; i < 16; i++) step(0, -360);
+    assert.ok(light.getZ(0) > 1.95);
+    assert.ok(geo.drawRange.count > cruise && geo.drawRange.count <= geo.index.count);
+    assert.ok(trail.array.every(Number.isFinite) && light.array.every(Number.isFinite));
+    flight.toggleHover();
+    step(0);
+    assert.ok(wake.visible);
+    for (let i = 0; i < 21; i++) step(0);
+    assert.equal(wake.visible, false);
+    assert.equal(geo.drawRange.count, 0);
+    hero.dispose();
+    assert.equal(scene.children.length, 0);
+  }
+});
+
+test("a corrente de tempestade usa os pulsos sem equipar as asas exclusivas", async () => {
+  const { Flight } = await import("./flight.ts");
+  const common = developerSoul();
+  delete common.developer;
+  const hero = new Hero(common), scene = new Scene(), flight = new Flight();
+  scene.add(hero.group);
+  hero.flightFX(scene, 1/60, flight.frame);
+  assert.equal(scene.children.length, 1);
+  flight.takeoff();
+  for (let i = 0; i < 10; i++) {
+    hero.group.position.y += .5;
+    hero.group.updateMatrixWorld(true);
+    flight.motion(1/60, 0, 30, 0, 0, 180);
+    hero.flightFX(scene, 1/60, flight.frame);
+    flight.consumed();
+  }
+  const wake = scene.getObjectByName("Esteiras e ondas de pressão");
+  assert.ok(wake instanceof Mesh && wake.visible);
+  assert.equal(hero.group.getObjectByName("Asas e coroa de ???"), undefined);
+  const tip = new Vector3().fromBufferAttribute(wake.geometry.getAttribute("position"), 0);
+  assert.ok(hero.bones.wristR.getWorldPosition(new Vector3()).distanceTo(tip) < .001);
+  flight.frame.steady = true;
+  hero.flightFX(scene, 1/60, flight.frame);
+  assert.equal(wake.visible, false);
+  hero.dispose();
+  assert.equal(scene.children.length, 0);
+});

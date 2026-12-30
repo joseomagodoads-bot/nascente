@@ -30,10 +30,10 @@ const { blockIndex, rollSoul } = await import("./content.ts");
 const { countOf, give, STACK, RESERVE_CAP, stow } = await import("./gear.ts");
 const { M } = await import("./blocks.ts");
 
-function field() {
+function field(previous?: ReturnType<typeof freshSave>, ruined = false) {
   const player = { x: 520.5, y: 64, z: 530.5, yaw: 0 };
-  const save = freshSave(17, rollSoul(() => 0.5), player.x, player.y, player.z);
-  const world = new World(save.seed, true);
+  const save = previous ?? freshSave(17, rollSoul(() => 0.5), player.x, player.y, player.z);
+  const world = new World(save.seed, true, true, true, ruined);
   const scene = new Scene();
   const noop = () => {};
   const works = new Works({
@@ -382,4 +382,33 @@ test("brutos da bancada entram na fila de uma fornalha e viram material de const
   assert(works.craft("b_bloco_tungstenio", 0.5, 4).ok);
   assert.equal(countOf(save, "b:bloco_tungstenio"), 8);
   assert.equal(countOf(save, "barra_tungstenio"), 0);
+});
+
+test("o Mundo Invertido preserva os itens no chão e as bancadas de Valdória após recarregar", (t) => {
+  const { works, save, player } = field();
+  t.after(() => works.dispose());
+  works.drop("ferro", 1, player.x, player.y, player.z);
+  assert.ok(works.claim().ok);
+  assert.ok(works.craft("c_bancada").ok);
+
+  const { works: ruins } = field(save, true);
+  t.after(() => ruins.dispose());
+  assert.equal(ruins.stepDrops(1), 0);
+  assert.equal(ruins.drops.nearby.length, 0);
+  ruins.drop("niquel", 3, player.x, player.y, player.z);
+  assert.equal(ruins.drops.nearby.length, 1);
+  assert.equal(ruins.drops.nearby[0].id, "niquel");
+  assert.deepEqual(ruins.nearStations(), []);
+  assert.ok(!ruins.abandon().ok);
+  assert.ok(!ruins.takeStation("bancada").ok);
+  assert.ok(!ruins.claim().ok);
+
+  const restored = unpackSave(JSON.stringify(save), null);
+  assert.ok(restored);
+  assert.deepEqual(restored.underDrops?.map(d => d.id), ["niquel"]);
+  assert.deepEqual(restored.groundDrops?.map(d => d.id), ["ferro"]);
+  assert.equal(restored.gear.stations.length, 1);
+  const { works: returned } = field(restored);
+  t.after(() => returned.dispose());
+  assert.deepEqual(returned.nearStations(), ["bancada"]);
 });

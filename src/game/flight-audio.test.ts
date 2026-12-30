@@ -101,3 +101,40 @@ test("o vento acompanha velocidade, altitude, curva e mergulho", () => {
   audio.stop();
   assert.equal(count.stops, count.loops);
 });
+
+test("a barreira sonora tem um só estrondo e o freio corta o vento mesmo entre amostras", () => {
+  for (const low of [true, false]) {
+    const { count, tick, fly, audio } = device();
+    fly.takeoff();
+    fly.frame.low = low;
+    tick(0);
+    fly.motion(.5, 82, 0, 0, 0, 356);
+    tick(.5);
+    const cruise = count.pulses;
+    fly.motion(.3, 355, 0, 0, 0, 401);
+    tick(.8);
+    const high = count.air;
+    assert.equal(count.pulses, cruise + 1);
+    assert.ok(high > 0 && count.whistle > 0);
+    for (let i = 1; i <= 12; i++) {
+      fly.motion(.05, 420, 0, 0, 0, 404);
+      tick(.8 + .05 * i);
+    }
+    assert.equal(count.pulses, cruise + 1);
+    fly.toggleHover();
+    fly.motion(.01, 0, 0, 0, 0, 404);
+    tick(1.41);
+    assert.equal(count.pulses, cruise + 2);
+    assert.ok(count.air < high * .25);
+    assert.equal(count.whistle, 0);
+    tick(1.9);
+    assert.equal(count.pulses, cruise + 2);
+    fly.toggleHover();
+    fly.motion(.3, 0, -241, 0, 0, 305);
+    tick(2.2);
+    assert.ok(count.whistle >= .5 && count.air > 2 * high);
+    assert.equal(count.noise, 1);
+    audio.stop();
+    assert.equal(count.stops, count.loops);
+  }
+});

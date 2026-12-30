@@ -1,5 +1,6 @@
 import { isDeveloper } from "./developer";
 import { DeveloperWings } from "./developer-wings";
+import { FlightFX } from "./flight-fx";
 import type { FlightFrame } from "./flight";
 import { HeroFocus } from "./hero-focus";
 import { presetNumber, acquireHD, type PreparedHD } from "./hd-model";
@@ -39,7 +40,7 @@ export type HeroMotion = {
   flinch?: { id: string; u: number } | null;
   dead?: { id: string; u: number } | null;
   glide?: boolean;
-  /** Voo sustentado do personagem exclusivo. */
+  /** Voo sustentado pelas asas ou pela corrente da tempestade. */
   flying?: boolean;
   /** Mantém o centro da mira visível em terceira pessoa. */
   aimClear?: boolean;
@@ -226,6 +227,7 @@ export class Hero {
   private displayAmount = 0;
   private focus?: HeroFocus;
   private wings?: DeveloperWings;
+  private stormWake?: FlightFX;
   private bank = 0;
   private pitch = 0;
   private chestProp?: THREE.Mesh;
@@ -379,21 +381,35 @@ export class Hero {
 
   /** Chamado após atualizar as matrizes do personagem e posicionar a câmera. */
   flightFX(scene: THREE.Scene, dt: number, f: FlightFrame) {
-    if (!this.wings && !f.active && !this.pitch && !this.bank) return;
+    if (!this.wings && !this.stormWake && !f.active && !this.pitch && !this.bank) return;
     const k = 1 - Math.exp(-dt * 10);
     const glide = f.active ? smooth(f.speed, 2, 22) : 0;
     // No mergulho a cabeça aponta para o rumo da queda. Uma descida
     // curta para ajustar a construção mantém a guarda quase vertical.
     const vertical = clamp(f.vy / Math.max(1, f.speed), -1, 1);
-    const pitch = glide * Math.max(.08, .65 + .52 * f.boost +
+    const pitch = Math.max(.08, .65 + .52 * f.boost +
       1.43 * f.dive * Math.max(0, -vertical) - 1.05 * Math.max(0, vertical));
-    this.pitch += (pitch - this.pitch) * k;
+    // Em alta velocidade, alinhe o eixo do corpo à trajetória. O peso da
+    // animação de ataque continua prevalecendo sobre a inclinação em pose().
+    const axis = pitch + (Math.acos(vertical) - pitch) * (f.rush ?? 0);
+    this.pitch += (glide * axis - this.pitch) * k;
     this.bank += (glide * f.bank * (f.steady ? .13 : .55) - this.bank) * k;
-    this.wings?.flightFX(scene, dt, f, this.group);
+    if (this.wings) this.wings.flightFX(scene, dt, f, this.group);
+    else {
+      if (!this.stormWake && f.active && !f.steady) {
+        this.stormWake = new FlightFX(scene, (side, secondary, out) => {
+          const b = this.bones;
+          const bone = secondary ? (side ? b.ankleL : b.ankleR) : (side ? b.wristL : b.wristR);
+          out.setFromMatrixPosition(bone.matrixWorld);
+        });
+      }
+      this.stormWake?.step(dt, f, this.group, f.dive * (1 - f.altitude));
+    }
   }
 
   dispose() {
     this.wings?.dispose();
+    this.stormWake?.dispose();
     this.focus?.dispose();
     this.releaseHD?.();
     this.protection.dispose();

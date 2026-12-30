@@ -628,10 +628,10 @@ export function poseMonster(rig: MonsterRig, s: PoseState) {
       h.tx += s.daze * 0.4;
     }
   }
-  if (look.a === "abismo") {
+  if (look.a === "abismo" || look.a === "titereiro") {
     push(tag("chest"), run * 0.3, 0, 0, calm);
     push(tag("jaw"), 0.12 + Math.max(0, Math.sin(n * 1.7)) * 0.18, 0, 0, calm * live);
-    tag("tail")!.forEach((j, i) => (j.tx += 0.08 + run * 0.3 + Math.sin(n * 2 - i * 0.7) * 0.09));
+    tag("tail")?.forEach((j, i) => (j.tx += 0.08 + run * 0.3 + Math.sin(n * 2 - i * 0.7) * 0.09));
     push(tag("armL"), Math.sin(n * 1.1) * 0.12 - (s.alert ? 0.4 : 0), 0, 0.12, calm);
     push(tag("armR"), Math.sin(n * 1.1 + 1.4) * 0.12 - (s.alert ? 0.4 : 0), 0, -0.12, calm);
     // O par de baixo repete o de cima com atraso, em vez de copiar.

@@ -18,9 +18,27 @@ Android, iPhone and desktop share one campaign. Check the version on the title s
 
 Progress stays in the current browser and site or the local installation. Running the same version on a second device does not transfer worlds.
 
+## Aerial combat
+
+Hold jump under open sky during Canglong's visit, or fly at any time as the private developer character. Keep climbing past the cloud deck to see the planet, distant Sun and phased Moon. Flight ends at Y 1536. Hold forward for sustained acceleration up to 420 m/s in open space. Release movement to hover.
+
+* **Space / Shift** or the up and down buttons control altitude. **T / Frear** holds position for attacks. Press again to release.
+* **X / Esquiva** dodges eight blocks in the chosen direction, including up and down. It releases the brake, respects obstacles and recharges in 1.15 s.
+* **R / right click / target button** toggles lock. Strafe to circle a target, or release lock to accelerate away. Dive below Y 112 to leave the fight. Building keeps precision flight.
+
+In the private edition use **Menu → Personagem → Invocar Canglong** to practice in orbit. In the campaign the hero descends automatically when the updraft ends.
+
 ## Beyond the continent
 
 In a **new world**, open the map and choose a destination under **Além do continente**. Each takes you to a landmark entrance. The first ring contains all seven new biomes in seed-dependent directions. Further out, dense forests, stone landscapes and savannas are common. Blue mangroves and amber groves are less frequent. Pink salt flats and crystal valleys are rare. Each region has a harvestable building material and three architectural designs. The forest, stone and crystal habitats each introduce two wild species. The existing boss arenas and previously saved worlds keep their original locations.
+
+## Mundo Invertido · the Upside Down
+
+- **Way in.** Fall through the Golden Threshold, below the last cave layer. You arrive at the dead campfire of the same Valdória, a very long time later.
+- **Ruins.** The terrain matches your world. The village, the landmarks and your own builds stand half broken, and the living Valdória hangs upside down in the sky. The original world is untouched, and nothing can be built or gathered down there.
+- **The fake player.** A notice says that someone joined the game. From afar it is a person walking among the houses. Up close it is a body that the Titereiro moves with strings. Roll when the warning shows, or die. The next puppet wears the look of the hero it killed. Sometimes it simply vanishes.
+- **Fio do Titereiro.** Beating the Titereiro grants a thread, up to three. Each one prevents a death in either world, except the one in the puppet scene.
+- **Way out.** Stand still by the campfire and choose **Reacender a fogueira** (V on a computer). Falling through the threshold again or dying also brings you back. Death takes no items.
 
 ## Sky islands
 
@@ -46,7 +64,7 @@ Boss bodies have separate geometry for moving components such as feathers, tails
 
 ## Building by touch or mouse
 
-Leave the protected camp area, tap the hammer or press **B**, then choose a block from the bar. Tap the exact face where you want to place it. On desktop, aim at the face and click. Hold your finger or the left mouse button down to dig through successive blocks. Each block has its own progress bar. Release to stop. Dragging before mining begins turns the camera.
+Leave the protected camp area, tap the hammer or press **B**, then choose a block from the bar. A white crosshair centers on the target. Corner marks identify the face, a green transparent cube shows the destination, and a red X indicates a blocked action. On touch screens, drag to aim and use **Colocar** to place or hold **Quebrar** to mine. Direct taps and holds on the world still work. On desktop, right-click or tap the left button to place, and hold the left button to dig through successive blocks. An amber ring tracks each break. Each block has its own progress bar. Release to stop. Dragging before mining begins turns the camera.
 
 Look down at the block supporting your feet. Hold to dig down or tap once with a solid block selected to jump and build under your feet. Clear space above your head first. Walk over fallen blocks, logs and ores to collect them. Overflow goes into the saddlebags. If those fill up, the remaining items stay on the ground across saves.
 
@@ -68,7 +86,7 @@ At the camp workbench, use two stone and two wood to make a stone pickaxe. Mine 
 
 Craft a furnace with eight stone and one wood, place it on open ground and use **Fabricar → Fundir** nearby. Collect completed batches before moving it. Plant wheat on tilled soil near water for the shortest growing time. The furnace and crops keep time while the game is closed.
 
-The last cave layer opens onto a golden reflection of the landscape. There is no floor under the openings. Falling through kills the hero.
+The last cave layer opens onto a golden reflection of the landscape. There is no floor under the openings. Falling through leads to the Upside Down.
 
 ## Character creation · 30 classes and 20 races
 

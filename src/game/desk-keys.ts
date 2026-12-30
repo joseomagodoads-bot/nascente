@@ -33,3 +33,16 @@ export const DESK_KEYS: [string[], string][] = [
   [["M", "Esc"], "Abrir ou fechar menu"],
   [["H"], "Ver e ocultar controles"],
 ];
+
+export const FLIGHT_KEYS: [string[], string][] = [
+  [["W"], "Acelerar na direção da câmera"],
+  [["A", "D", "S"], "Mover de lado ou recuar"],
+  [["Espaço", "Shift"], "Subir ou mergulhar"],
+  [["T"], "Frear no ar ou soltar o freio"],
+  [["X"], "Esquivar na direção do movimento"],
+  [["R", "Clique direito"], "Travar ou soltar o alvo"],
+  [["F", "Clique esquerdo"], "Atacar"],
+  [["1 a 4"], "Usar dons e habilidade suprema"],
+  [["B"], "Construir em voo lento"],
+  [["M", "Esc"], "Abrir ou fechar menu"],
+];

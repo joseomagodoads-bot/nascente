@@ -37,6 +37,23 @@ Android, iPhone e computador usam a mesma campanha. A versão aparece na tela in
 
 O progresso fica neste navegador e endereço ou na instalação local. Abrir a mesma versão em outro aparelho não transfere mundos.
 
+## Voo e combate aéreo
+
+Na campanha, segure o pulo a céu aberto durante a passagem de Canglong. O personagem de desenvolvedor pode decolar a qualquer momento. Mantenha a subida para passar pelas ilhas, atravessar as nuvens e ver Valdória do espaço. O limite é Y 1536. O Sol e a Lua acompanham o relógio do mundo e ficam ao longe.
+
+| Manobra | Teclado e mouse | Toque |
+| --- | --- | --- |
+| Decolar e subir | Segure Espaço | Segure ↑ |
+| Mergulhar e pousar | Shift | ↓ |
+| Acelerar até 420 m/s em altitude | Mantenha W | Avance com o manche até o fim |
+| Frear, mirar parado e retomar | T | Frear ou Soltar |
+| Esquivar oito blocos | X com uma direção | Esquiva com o manche ou as setas |
+| Travar ou soltar o alvo | R ou clique direito | Botão de mira |
+
+Com a mira travada, A e D circulam o alvo, e a subida e a descida continuam independentes. Sem direção, a esquiva sai para a direita. O freio permite continuar atacando e não impede dano. A esquiva libera o freio e recarrega em 1,15 s. A construção mantém o voo lento.
+
+Na edição privada, abra **Menu → Personagem → Invocar Canglong** para treinar em órbita. Para fugir, solte a mira e acelere ou desça abaixo de Y 112. Ao perder a corrente na campanha, o herói volta ao solo automaticamente.
+
 ## Além do continente
 
 Crie um **novo mundo**, abra o mapa e vá até **Além do continente**. Cada destino deixa você perto da entrada de uma construção. A semente muda as direções desses lugares. Mundos anteriores continuam com o terreno e as construções que você já conhece.
@@ -54,6 +71,14 @@ Os territórios têm centros espaçados em média por 1.176 blocos em cada eixo.
 | Vale dos Cristais | Raro | Observatório de Vidro | Cristal prismático |
 
 Explore a mata para encontrar a Onça de Líquen e a Boca-de-Cipó. Nas encostas de pedra vivem o Tatu de Laje e o Quebra-Falha. No vale aparecem a Vespa de Vidro e o Espelho Errante. São criaturas comuns do mundo, com recompensas próprias. As arenas dos chefes continuam no continente.
+
+## Mundo Invertido
+
+- **Entrada.** Caia pelo vão do Limiar Dourado, abaixo da última camada de cavernas. Você chega à fogueira apagada da mesma Valdória, muito tempo depois.
+- **Ruínas.** O relevo é o do seu mundo. A vila, os pontos do mapa e as suas construções aparecem meio quebrados, e a Valdória viva fica de cabeça para baixo no céu. O mundo original não muda, e nada se constrói nem se colhe lá embaixo.
+- **O falso jogador.** Um aviso diz que alguém entrou na partida. De longe é uma pessoa andando pelas casas. De perto é o corpo que o Titereiro controla por fios. Role quando o aviso aparecer, ou morra. O próximo fantoche usa a aparência de quem ele matou. Às vezes ele apenas some.
+- **Fio do Titereiro.** Vencer o Titereiro rende um fio, até o limite de três. Cada fio evita uma morte em qualquer um dos mundos, menos a da cena do fantoche.
+- **Saída.** Fique parado ao lado da fogueira e escolha **Reacender a fogueira** (V no computador). Cair no vão outra vez ou morrer também traz de volta. A morte não tira itens.
 
 ## Ilhas de Valdória
 
@@ -79,17 +104,19 @@ Os 18 modelos em `src/game/bosses` têm esqueleto, texturas, repouso e ataque. S
 
 ## Construção por toque e mouse
 
-Saia da área protegida da fogueira, ative **Construir** e escolha um bloco na barra.
+Saia da área protegida da fogueira, ative **Construir** e escolha um bloco na barra. Arraste para mover a câmera no celular ou mova o mouse no computador.
+
+A cruz branca marca a mira. Os quatro cantos mostram a face atingida e o cubo verde transparente indica onde o bloco entrará. Um X vermelho indica que a ação está bloqueada. O motivo aparece no alto da tela. Ao segurar para quebrar, o arco âmbar mostra o progresso no bloco atual.
 
 | Ação | Celular | Mouse e teclado |
 | --- | --- | --- |
 | Entrar ou sair da construção | Toque no martelo | Clique na roda ou pressione **B** |
 | Escolher material | Toque no bloco da barra | Gire a roda ou use **1 a 9** |
 | Virar a câmera | Arraste no cenário | Mova o mouse |
-| Colocar um bloco | Toque na face desejada | Mire na face e clique |
-| Quebrar em sequência | Mantenha o dedo no bloco | Segure o botão esquerdo ou **X** |
+| Colocar um bloco | Mire e toque em **Colocar** ou toque na face | Clique com o direito ou dê um clique curto com o esquerdo |
+| Quebrar em sequência | Segure **Quebrar** ou mantenha o dedo no bloco | Segure o botão esquerdo ou **X** |
 | Passo seguro nas bordas | Toque duas vezes no manche para ativar ou desativar | Segure **Shift** |
-| Abrir a oficina | Toque na bancada ou fornalha próxima | Mire nela e clique |
+| Abrir a oficina | Mire e toque em **Abrir** ou toque na estação | Mire nela e clique |
 
 Para **descer**, olhe para os pés e segure o bloco de apoio. Para **subir**, selecione um bloco sólido e dê um toque ou clique curto nesse apoio. O personagem salta e coloca o bloco sob os pés. Se o teto estiver baixo, abra espaço acima da cabeça antes de subir. Para abrir um túnel, mantenha a pressão. Cada bloco começa com sua própria barra de progresso. Soltar interrompe a quebra e arrastar antes de começar a cavar só gira a câmera.
 
@@ -113,7 +140,7 @@ Abra **Blocos** no menu inicial ou acrescente `?materiais=1` ao endereço do jog
 3. **Corte uma árvore.** Compare um tronco fino com um tronco de seção 2 × 2. A altura, a espessura, a dureza e o machado alteram o tempo até a queda. Serre os troncos para obter tábuas.
 4. **Acenda a fornalha.** Na bancada, use oito pedras e uma madeira. Selecione a fornalha na mochila e coloque-a em terreno livre fora da área protegida. Toque ou clique nela de perto e abra **Fundir**, escolha uma receita e recolha o lote quando ficar pronto. Recolha o conteúdo antes de desmontar a fornalha.
 5. **Plante trigo.** Selecione sementes e plante sobre terra ou grama. Sem água, o trigo amadurece em 120 segundos na terra comum e em 60 segundos na terra arada. Com água próxima no plantio, a terra arada leva 36 segundos. Mantenha o dedo ou o botão esquerdo pressionado na base do trigo dourado para receber dois trigos e duas sementes. Asse três trigos com um carvão para obter dois pães. Tanto o cultivo como a fornalha continuam contando o tempo com a partida fechada.
-6. **Explore em segurança.** As 12 camadas de cavernas chegam a Y −224. O Limiar Dourado reflete o relevo e exibe uma floresta ao fundo. O reflexo não tem colisão. Cair pelo vão mata o personagem.
+6. **Explore em segurança.** As 12 camadas de cavernas chegam a Y −224. O Limiar Dourado reflete o relevo e exibe uma floresta ao fundo. O reflexo não tem colisão. Cair pelo vão leva ao Mundo Invertido.
 
 O catálogo tem 25 minérios e oito níveis de ferramentas. Os índices do inventário antigo foram mantidos. O jogo dá três sementes e três blocos de terra arada ao criar um mundo ou abrir pela primeira vez uma mochila anterior a esta versão.
 

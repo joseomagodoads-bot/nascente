@@ -44,3 +44,5 @@ Para incrustar, aproxime-se da bigorna, abra os detalhes de uma arma épica comp
 ## Caça nas fronteiras
 
 As seis criaturas das novas regiões garantem um material. A Onça de Líquen deixa garra, a Boca-de-Cipó deixa seiva, o Tatu de Laje deixa quitina, o Quebra-Falha deixa cristal, a Vespa de Vidro deixa ferrão e o Espelho Errante deixa orvalho de luz. O segundo item pode ser o minério regional. A chance vai de 25% na classe F até 57% em SSS+. A partir de S, o sorteio rende duas unidades do minério.
+
+No Mundo Invertido, o Titereiro deixa Névoa espectral na mochila. A vitória também rende um Fio do Titereiro, até três. O fio é consumido automaticamente quando um golpe seria fatal. A cena do fantoche exige uma esquiva mesmo com fios na mochila.

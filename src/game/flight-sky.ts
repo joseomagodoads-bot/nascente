@@ -3,7 +3,7 @@ import type { SkyUniforms } from "./atmosphere";
 import type { FlightFrame } from "./flight";
 
 // Perspectiva de Valdória vista do alto. A câmara observa uma esfera com
-// distância ao centro unitária. O ângulo do limbo diminui de 89° a 21°.
+// distância ao centro unitária. O limbo passa de 89° a 21° e depois a 7°.
 // Só o fundo usa esta escala, nunca as colisões, a altitude nem a velocidade.
 const VERT = /* glsl */ `
   uniform float uDepth;
@@ -17,8 +17,8 @@ const VERT = /* glsl */ `
 
 const FRAG = /* glsl */ `
   uniform sampler2D uNoise;
-  uniform vec3 uSunDir, uSunGlow, uLow, uHigh;
-  uniform float uHour, uDay, uCover, uHeight, uLite, uMoon, uBlood;
+  uniform vec3 uSunDir, uSunGlow, uLow, uHigh, uSolar, uLunar;
+  uniform float uHour, uCover, uHeight, uLite, uMoon, uBlood, uRadius, uLight, uPhase;
   varying vec3 vRay;
 
   // Campo de estrelas em coordenadas celestes, sem cintilar ao bater as asas.
@@ -33,9 +33,60 @@ const FRAG = /* glsl */ `
     vec3 color = vec3(.00065, .0012, .0036);
     if (uLite < .5) {
       vec3 dust = texture2D(uNoise, ray.xy * .85 + ray.z * .27).rgb;
-      color += vec3(.009, .013, .033) * belt * belt * dust.r * dust.g;
+      float filament = texture2D(uNoise, ray.xy * 2.8 + ray.z * .75 + dust.bg * .28).g;
+      vec3 tint = mix(vec3(.023,.046,.102), vec3(.091,.029,.074), smoothstep(.34,.67,dust.b));
+      color += tint * belt * belt * dust.r * dust.g * (.4 + filament);
     }
     return color + mix(vec3(.56, .74, 1.), vec3(1., .85, .56), p.z - floor(p.z)) * intensity;
+  }
+
+  // Os discos têm tamanho angular fixo. Só os poucos pixels da Lua amostram
+  // o relevo, e os dois astros ficam atrás da silhueta do planeta.
+  vec3 celestial(vec3 c, vec3 d, float space) {
+    float nightSide = step(0., uMoon);
+    float sun = clamp(dot(d, uSolar), 0., 1.);
+    float moon = clamp(dot(d, uLunar), 0., 1.);
+    float pixel = max(.0001, length(fwidth(d)) * .48);
+    if (sun > .85) {
+      float r = length(d - uSolar);
+      float disc = 1. - smoothstep(.032 - pixel, .032 + pixel, r);
+      float corona = exp(-max(0.,r - .032) * 58.);
+      vec3 gold = mix(uSunGlow, vec3(1.,.64,.285), space);
+      float halo = .13 * pow(sun,28.) * smoothstep(.85,.955,sun);
+      c += (gold * (halo + .39 * pow(sun,190.) + .77 * corona)
+         + vec3(1.8,1.5,1.14) * disc) * mix((1. - nightSide) * uLight, 1., space);
+    }
+    if (moon > .95) {
+      float visible = mix(nightSide * uLight, 1., space);
+      vec3 right = abs(uLunar.y) > .99999 ? vec3(1.,0.,0.) : normalize(cross(uLunar, vec3(0.,1.,0.)));
+      float radius = mix(.042, .081, uBlood);
+      vec2 uv = vec2(dot(d, right), dot(d, cross(right, uLunar))) / radius;
+      float r = length(uv);
+      c += visible * mix(vec3(.017,.024,.045), vec3(.58,.042,.009), uBlood)
+        * exp(-2.35 * abs(r - 1.)) * smoothstep(.95,.98,moon);
+      if (r < 1. + pixel / radius) {
+        float z = sqrt(max(0., 1. - r*r));
+        vec3 n = right * uv.x + cross(right, uLunar) * uv.y - uLunar * z;
+        // Perto das nuvens acompanha a fase exibida na superfície. Já no
+        // espaço o próprio Sol ilumina a esfera e aponta o lado crescente.
+        float lit = mix(uv.x * sin(uPhase) + z * cos(uPhase), dot(n, uSolar), space);
+        vec3 regolith = texture2D(uNoise, uv * .11 + .3).rgb;
+        float sea = smoothstep(.42,.62,regolith.r);
+        float albedo = 1. - .4 * sea + .45 * (regolith.g - .5);
+        if (uLite < .5) {
+          vec2 ground = texture2D(uNoise, uv * .72 + regolith.gb * .21).rg;
+          albedo += (ground.y - .5) * .52;
+          lit += (ground.x - .5) * .25;
+        }
+        vec3 reflected = vec3(.016,.026,.048) * (.54 + .46 * z);
+        vec3 ice = reflected + vec3(.91,.94,1.) * smoothstep(-.055,.18,lit) * (.41 + .59 * max(0.,lit));
+        vec3 copper = mix(vec3(.42,.018,.012),vec3(1.,.13,.037),smoothstep(-.6,1.2,uv.y + .6*r*r));
+        copper += vec3(.76,.21,.06) * smoothstep(.7,.98,r*r);
+        c = mix(c, mix(ice,copper,uBlood) * albedo,
+          visible * (1. - smoothstep(1. - pixel / radius, 1. + pixel / radius, r)));
+      }
+    }
+    return c;
   }
 
   // Uma camada de nuvens cruza o jogador antes de a curvatura aparecer.
@@ -83,7 +134,7 @@ const FRAG = /* glsl */ `
     vec3 d = normalize(vRay);
     float orbit = smoothstep(.49, .98, uHeight);
     float nightSky = smoothstep(.44, .735, uHeight);
-    float t = mix(.016, .93358, orbit);
+    float t = mix(.016, sqrt(1. - uRadius*uRadius), orbit);
     float mu = -d.y;
     float gap = mu - t;
     float alpha = smoothstep(.30, .635, uHeight);
@@ -92,14 +143,7 @@ const FRAG = /* glsl */ `
     vec3 air = mix(uLow, uHigh * (.95 - .68 * nightSky), 1. - exp(-3.7 * max(.0, d.y)));
     vec3 c = air;
     if (nightSky > .0) c = mix(c, night(d), nightSky * (1. - smoothstep(.0, .024, gap)));
-    // Sol ou lua na mesma posição usada na superfície.
-    c += uSunGlow * (shine * .13 + pow(s, 380.) * .76 + 3. * smoothstep(.99948, .99968, s) * (1. - uBlood));
-    if (uBlood > .0 && s > .94) {
-      float limb = (1. - s) / mix(.00088, .00328, uBlood);
-      c += vec3(.42,.019,.006) * uBlood * pow(s, 97.);
-      vec3 copper = vec3(.60,.052,.021) + vec3(.6,.21,.06) * smoothstep(.58,.97,limb);
-      c = mix(c, copper, uBlood * (1. - smoothstep(.88,1.,limb)));
-    }
+    c = celestial(c, d, nightSky);
     if (orbit < 1.) {
       float path = max(12., cameraPosition.y - 155.) / max(.06, mu + .06);
       float edge = smoothstep(-.01, .23, mu);
@@ -110,10 +154,9 @@ const FRAG = /* glsl */ `
       c = mix(c, haze, max(edge, crossing * .58) * sheet * (1. - orbit));
     }
     if (orbit > .0) {
-      vec2 azimuth = uSunDir.xz * (1. - step(.0, uMoon) * 2.);
-      vec3 light = normalize(vec3(azimuth.x, .72 * (uDay - .44), azimuth.y));
+      vec3 light = uSolar;
       float blend = smoothstep(.005, .54, orbit);
-      float width = max(.00075, .6 * fwidth(gap));
+      float width = max(.00006, .6 * fwidth(gap));
       if (gap > -width) {
         float depth = sqrt(max(.0, mu * mu - t * t));
         vec3 n = normalize(vec3(0., 1., 0.) + (mu - depth) * d);
@@ -121,7 +164,7 @@ const FRAG = /* glsl */ `
         c = mix(c, surface, blend * smoothstep(-width, width, gap));
       }
       // A espessura angular diminui à medida que a curvatura se fecha.
-      float rim = abs(gap) * (19. + 95. * orbit);
+      float rim = abs(gap) * (19. + 12.2 * orbit / (uRadius * uRadius));
       vec3 tangent = normalize(vec3(0., 1., 0.) + t * d);
       float strength = .16 + .84 * smoothstep(-.5, .55, dot(tangent, light));
       vec3 halo = vec3(.017, .29, .97) * exp(-rim * .93) + vec3(.77, 1., .78) * exp(-rim * 3.8);
@@ -135,13 +178,22 @@ const FRAG = /* glsl */ `
 /** Camada de alta atmosfera. Usa a textura de céu já mantida pelo terreno. */
 export class FlightSky {
   private readonly plane: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private readonly clock?: { day: number; hour: number };
+  private readonly solar = new THREE.Vector3();
+  private readonly lunar = new THREE.Vector3();
+  private readonly horizon = new THREE.Vector3();
+  private readonly arc = new THREE.Quaternion();
+  private readonly turn = new THREE.Quaternion();
 
-  constructor(scene: THREE.Scene, sky: SkyUniforms) {
+  constructor(scene: THREE.Scene, sky: SkyUniforms, clock?: { day: number; hour: number }) {
+    this.clock = clock;
     const material = new THREE.ShaderMaterial({
       transparent: true, depthTest: true, depthWrite: false,
       uniforms: {
         uSunDir: sky.uSunDir, uSunGlow: sky.uSunGlow, uLow: sky.uLow, uHigh: sky.uHigh,
-        uDay: sky.uDay, uCover: sky.uCover, uNoise: sky.uNoise, uMoon: sky.uMoon, uBlood: sky.uBlood ?? { value: 0 },
+        uCover: sky.uCover, uNoise: sky.uNoise, uMoon: sky.uMoon, uBlood: sky.uBlood ?? { value: 0 },
+        uSolar: { value: this.solar }, uLunar: { value: this.lunar }, uRadius: { value: .3584 },
+        uLight: { value: 1 }, uPhase: { value: 0 },
         uHour: sky.uTime, uHeight: { value: 0 }, uDepth: { value: 78 }, uLite: { value: 0 },
       },
       vertexShader: VERT, fragmentShader: FRAG,
@@ -165,7 +217,51 @@ export class FlightSky {
     const u = sky.material.uniforms;
     u.uHeight.value = h;
     u.uLite.value = frame.low ? 1 : 0;
-    u.uDepth.value = Math.min(camera.far * .95, 78);
+    const y = camera.position.y;
+    // Mantém o combate no primeiro plano sem revelar os blocos além da névoa.
+    u.uDepth.value = Math.min(camera.far * .95, Math.max(78, y - 158));
+    u.uRadius.value = .3584 / (1 + Math.max(0, y - 288) / 640);
+    this.orbits(h);
+  }
+
+  private orbits(h: number) {
+    const u = this.plane.material.uniforms;
+    const source: THREE.Vector3 = u.uSunDir.value;
+    const moon = u.uMoon.value as number;
+    if (!this.clock) {
+      this.solar.copy(source).normalize().multiplyScalar(moon < 0 ? 1 : -1);
+      this.lunar.copy(this.solar).negate();
+      u.uPhase.value = moon * 2 * Math.PI;
+      return;
+    }
+    const { day, hour } = this.clock;
+    const a = (hour - 6) * Math.PI / 12;
+    // A fase muda ao meio-dia na superfície. Interpolamos durante as horas
+    // diurnas para que a Lua avance sem saltos mesmo vista do espaço.
+    const phase = ((day % 8) - 1 + THREE.MathUtils.smoothstep(hour, 6, 18)) * Math.PI / 4;
+    u.uPhase.value = phase;
+    const b = a + Math.PI - phase;
+    const space = THREE.MathUtils.smoothstep(h, .44, .735);
+    // Mesmo plano oblíquo do Sol de superfície. A inclinação da órbita da
+    // Lua separa os discos até na fase nova, inclusive na Lua de Sangue.
+    const sy = Math.sin(a), my = Math.sin(b);
+    u.uLight.value = THREE.MathUtils.smoothstep(Math.abs(sy + .03), 0, .1);
+    this.solar.set(Math.cos(a), .65 * sy, .52 * sy).normalize();
+    this.lunar.set(Math.cos(b), .65 * my - .104, .52 * my + .13).normalize();
+    if (space < 1) {
+      // No crepúsculo a luz do terreno muda de astro e troca o sinal de X.
+      // Alinhar também o outro disco evita que ele salte entre horizontes.
+      this.align(moon < 0 ? this.solar : this.lunar, source, 1 - space);
+      if (u.uLight.value < 1) {
+        this.horizon.set(-source.x, source.y, source.z);
+        this.align(moon < 0 ? this.lunar : this.solar, this.horizon, (1 - space) * (1 - u.uLight.value));
+      }
+    }
+  }
+
+  private align(body: THREE.Vector3, target: THREE.Vector3, amount: number) {
+    this.arc.setFromUnitVectors(body, target);
+    body.applyQuaternion(this.turn.identity().slerp(this.arc, amount));
   }
 
   dispose() {

@@ -640,6 +640,15 @@ function decorate(world: World, x: number, y: number, z: number, top: number, bi
   const flower: Rgb = [0.95, 0.95, 0.95];
   if (DEFS[top].kind !== "ground" || DEFS[top].ore || top === M.PATH || top === M.LAVA) return;
   if (Math.hypot(x + 0.5 - SPAWN_X, z + 0.5 - SPAWN_Z) < 3.4) return;
+  if (world.ruined) {
+    // Nada cresce no Mundo Invertido. Sobraram hastes secas, espinho e osso.
+    if (y < WATER) return;
+    if (roll < 0.075) tuft(px, y, pz, 1.02, 0.42 + rnd(4) * 0.46, spin, SPRITE.dry, [0.5, 0.46, 0.44], light, 0.5);
+    else if (roll < 0.095) tuft(px, y, pz, 1.1, 0.5 + rnd(4) * 0.8, spin, SPRITE.thorn, [0.42, 0.36, 0.4], light, 0.6);
+    else if (roll > 0.993) for (let i = 0; i < 4; i++) pebble(x + i * 0.27, y, z + 0.5, 0.07, M.BONE, light, 7 - Math.abs(i - 1.5) * 2);
+    else if (roll > 0.981) pebble(px, y, pz, 0.16 + rnd(4) * 0.36, M.COBBLE, light);
+    return;
+  }
   if (top === M.SOIL) {
     for (let i = 0; i < 2; i++) tuft(x + 0.28 + i * 0.44, y, z + 0.5, 0.95, 0.85 + rnd(5 + i) * 0.25, spin + i, SPRITE.wheat, [1, 0.92, 0.72], light, 0.7);
     return;
@@ -941,7 +950,7 @@ export function meshFar(world: World, tx: number, tz: number): Mesh | null {
   for (const m of world.minisIn(x0, z0, x0 + TILE - 1, z0 + TILE - 1)) {
     if (m.x >> 6 === tx && m.z >> 6 === tz) coarse(m.plan(), m.x, m.y - 1, m.z);
   }
-  if (world.useSky) for (const s of SKY_ISLANDS) {
+  if (world.useSky && !world.ruined) for (const s of SKY_ISLANDS) {
     if (s.x >> 6 === tx && s.z >> 6 === tz) coarse(skyPlan(s), s.x, s.y, s.z, true);
   }
   const mesh = farQ.take();

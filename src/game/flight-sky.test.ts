@@ -11,12 +11,13 @@ function setup() {
   const air: SkyUniforms = {
     uLow: { value: new Color() }, uHigh: { value: new Color() }, uAirLow: { value: new Color() },
     uAirHigh: { value: new Color() }, uDeep: { value: 0 }, uFineSky: { value: 1 }, uTime: { value: 0 },
-    uDay: { value: 1 }, uCover: { value: .4 }, uSunDir: { value: new Vector3(.4, .8, .3) },
-    uSunGlow: { value: new Color() }, uMoon: { value: -1 }, uLamp: { value: .8 },
+    uDay: { value: 1 }, uCover: { value: .4 }, uSunDir: { value: new Vector3(.4, .8, .3).normalize() },
+    uSunGlow: { value: new Color() }, uMoon: { value: -1 }, uLamp: { value: .8 }, uBlood: { value: 0 },
     uTwilight: { value: new Vector4() }, uFirmament: { value: new Vector2() }, uRidge: { value: new Vector2() },
     uNoise: { value: new DataTexture() },
   };
-  const sky = new FlightSky(scene, air);
+  const clock = { day: 0, hour: 12 };
+  const sky = new FlightSky(scene, air, clock);
   const mesh = scene.children[0];
   assert.ok(mesh instanceof Mesh && mesh.material instanceof ShaderMaterial);
   function move(y: number) {
@@ -24,7 +25,7 @@ function setup() {
     frame.altitude = skyHeight(y);
     sky.update(camera, frame, 1 / 60);
   }
-  return { scene, sky, frame, air, camera, mesh, move };
+  return { scene, sky, frame, air, camera, mesh, move, clock };
 }
 
 test("a alta atmosfera usa uma única malha, preserva a visão das ilhas e recolhe no retorno ao chão", () => {
@@ -54,6 +55,80 @@ test("a alta atmosfera usa uma única malha, preserva a visão das ilhas e recol
   assert.equal(scene.children.length, 1);
   sky.dispose();
   assert.equal(scene.children.length, 0);
+});
+
+test("o planeta encolhe depois da órbita e volta na reentrada, sem arrastar o Sol e a Lua", t => {
+  const { move, mesh, camera, frame, sky, air } = setup();
+  t.after(() => sky.dispose());
+  const u = mesh.material.uniforms;
+  move(284);
+  const radius = u.uRadius.value;
+  const sun = u.uSolar.value.clone(), moon = u.uLunar.value.clone();
+  assert.ok(radius > .35 && radius < .37);
+  assert.ok(sun.y > .7 && moon.y < -.7);
+  assert.equal(air.uMoon.value, -1, "a Lua também aparece em órbita durante o dia");
+  frame.low = true;
+  move(1536);
+  camera.position.x += 500;
+  camera.position.z -= 300;
+  camera.rotateY(2.7);
+  sky.update(camera, frame, 1/30);
+  assert.ok(u.uRadius.value > .11 && u.uRadius.value < .13);
+  assert.ok(u.uDepth.value > 600 && u.uDepth.value < camera.far);
+  assert.ok(sun.equals(u.uSolar.value) && moon.equals(u.uLunar.value));
+  move(284);
+  assert.equal(u.uRadius.value, radius);
+  move(142);
+  assert.ok(u.uSolar.value.distanceTo(air.uSunDir.value) < 1e-6);
+});
+
+test("a Lua conserva o ciclo de oito noites, sem saltar à meia-noite ou ao meio-dia", t => {
+  const { move, mesh, sky, clock, air } = setup();
+  t.after(() => sky.dispose());
+  const u = mesh.material.uniforms;
+  assert.equal(u.uBlood, air.uBlood);
+  clock.hour = 23.999;
+  for (let day = 0; day < 8; day++) {
+    clock.day = day;
+    air.uMoon.value = day / 8;
+    move(142);
+    assert.ok(u.uLunar.value.distanceTo(air.uSunDir.value) < 1e-6);
+    move(512);
+    const sun = u.uSolar.value as Vector3, moon = u.uLunar.value as Vector3;
+    assert.ok(Math.abs(sun.length() - 1) < 1e-6 && Math.abs(moon.length() - 1) < 1e-6);
+    assert.ok(sun.angleTo(moon) > .15, "os discos não se sobrepõem na lua nova");
+    const lit = (1 - sun.dot(moon)) / 2;
+    assert.ok(Math.abs(lit - (.5 + .5 * Math.cos(day * Math.PI / 4))) < .05);
+  }
+  for (const hour of [0, 12]) {
+    clock.day = 3;
+    clock.hour = hour ? 11.999 : 23.999;
+    air.uMoon.value = hour ? -1 : .375;
+    move(900);
+    const before = u.uLunar.value.clone();
+    if (!hour) clock.day++;
+    clock.hour = hour + .001;
+    move(900);
+    assert.ok(before.angleTo(u.uLunar.value) < .001);
+  }
+});
+
+test("trocar a luz da superfície no amanhecer não desloca os astros entre as nuvens", t => {
+  const { move, mesh, sky, clock, air } = setup();
+  t.after(() => sky.dispose());
+  const u = mesh.material.uniforms;
+  clock.day = 5;
+  const sunrise = 6 + Math.asin(-.03) * 12 / Math.PI;
+  clock.hour = sunrise - .0001;
+  air.uMoon.value = .5;
+  air.uSunDir.value.set(-1, .09, .156).normalize();
+  move(200);
+  const moon = u.uLunar.value.clone(), sun = u.uSolar.value.clone();
+  clock.hour = sunrise + .0001;
+  air.uMoon.value = -1;
+  air.uSunDir.value.set(1, .09, .156).normalize();
+  move(200);
+  assert.ok(moon.angleTo(u.uLunar.value) < .001 && sun.angleTo(u.uSolar.value) < .001);
 });
 
 test("céu em voo compartilha o sol, o vento e o ruído do terreno, inclusive no modo leve", () => {

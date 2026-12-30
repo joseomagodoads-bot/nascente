@@ -422,6 +422,7 @@ export class Horde {
   /** Todos os covis, os do bioma e os escondidos. */
   private dens(): Lair[] {
     const w = this.on.world;
+    if (w.ruined) return (this.denList ??= []);
     return (this.denList ??= [
       ...w.lairs.map((l) => ({ x: l.x, z: l.z, r: l.r, boss: BOSSES[l.biome as keyof typeof BOSSES] })),
       ...w.secretLairs.map((l) => ({ x: l.x, z: l.z, r: l.r, boss: SECRET_BOSSES[l.kind] })),
@@ -623,8 +624,22 @@ export class Horde {
     return best;
   }
 
+  /** Põe uma criatura já caçando em (x, y, z), sem passar pelo sorteio nem pelo habitat. */
+  loose(kind: string, rank: Rank, level: number, at: Position): Mob {
+    const m = this.createMob(kind, rank, "wild");
+    this.mobs.push(m);
+    this.placeMob(m, kind, rank, "wild", at.x, at.y, at.z, undefined, level);
+    m.age = 1;
+    m.yaw = m.face = Math.atan2(at.x - this.on.hero.x, at.z - this.on.hero.z);
+    m.aggro = true;
+    m.mind = "caca";
+    m.provoked = 6;
+    return m;
+  }
+
+  /** O Mundo Invertido não tem bicho solto: o silêncio é parte da cena. */
   spawnWild(first = false) {
-    if (this.fight || this.hunts.active) return;
+    if (this.fight || this.hunts.active || this.on.world.ruined) return;
     const m = this.free();
     if (m) this.relocate(m, first);
   }
@@ -926,7 +941,8 @@ export class Horde {
     const w = this.on.world;
     const kinds: string[] = [];
     const deep = w.caveAt(p.x, p.y + 0.5, p.z);
-    if (deep) for (const r of CAVE_SPAWNS[deep]) kinds.push(r.kind);
+    if (w.ruined) kinds.push("titereiro");
+    else if (deep) for (const r of CAVE_SPAWNS[deep]) kinds.push(r.kind);
     else {
       for (const [dx, dz] of AROUND) for (const r of SPAWNS[w.biomeId(p.x + dx, p.z + dz)]) kinds.push(r.kind);
       if (w.mouths(p.x, p.z, 30).length) for (const r of CAVE_SPAWNS[1]) kinds.push(r.kind);

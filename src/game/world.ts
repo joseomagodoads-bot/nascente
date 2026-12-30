@@ -4,7 +4,8 @@ import { FRONTIER_PLANS } from "@/game/frontier-plans";
 import { BIOMES, CORE_BIOMES, isFrontier, type CoreBiomeId, type BiomeId } from "@/game/content";
 import { DEFS, M, ORES, ORE_BLOCK, PLACED, type Rgb, type VeinOre } from "@/game/blocks";
 import { clamp, fbm, h32, hash01, ridge, rng, smooth, step01 } from "@/game/noise";
-import { Blueprint, CARVE, CITY_WALL, DEMON_YARD, HOLY_YARD, LANDMARKS, MINIS, SITES, type Site, SMITHY as SMITHY_LOT } from "@/game/structures";
+import { HUTS, UNDER_NAME, deadGround, deadTint, deadTree, wear, wornPlan } from "@/game/ruins";
+import { Blueprint, CARVE, CITY_WALL, DEMON_YARD, HOLY_YARD, HUT_R, LANDMARKS, MINIS, SITES, ruinedHouse, type Site, SMITHY as SMITHY_LOT } from "@/game/structures";
 
 /** Lado do continente central, desenhado à mão: cidade, castelo, covis e fogueira. */
 export const WORLD = 1024;
@@ -236,7 +237,7 @@ export type Edit = { k: number; t: number; cut: boolean } | { tree: number; down
 
 export type Tree = { x: number; z: number; y: number; kind: number; h: number; r: number; log: number; leaf: number; roll: number };
 type Cell = { x: number; y: number; z: number };
-type MiniSpot = { x: number; z: number; y: number; r: number; name: string; landmark?: boolean; monument?: boolean; plan: () => Blueprint };
+type MiniSpot = { x: number; z: number; y: number; r: number; name: string; landmark?: boolean; monument?: boolean; door?: number; plan: () => Blueprint };
 
 const SPAN = 2 ** 20;
 const HALF = SPAN / 2;
@@ -289,6 +290,8 @@ export class World {
   readonly useSky: boolean;
   readonly useFrontiers: boolean;
   private readonly frontier?: Frontiers;
+  /** O Mundo Invertido: o mesmo relevo, muito mais velho. Ver `ruins.ts`. */
+  readonly ruined: boolean;
   readonly placed = new Map<number, number>();
   readonly carved = new Set<number>();
   private readonly wetCells = new Set<number>();
@@ -354,18 +357,21 @@ export class World {
   private readonly pW: Float32Array;
   private readonly keepW: Float32Array;
 
-  constructor(seed: number, useLandmarks = false, useSky = false, useFrontiers = false) {
+  constructor(seed: number, useLandmarks = false, useSky = false, useFrontiers = false, ruined = false) {
     this.useFrontiers = useFrontiers;
     if (useFrontiers) this.frontier = new Frontiers(seed);
     this.pW = new Float32Array(useFrontiers ? BIOMES.length : CORE_BIOMES.length);
     this.keepW = new Float32Array(this.pW.length);
     this.useSky = useSky;
+    this.ruined = ruined;
     this.seed = seed;
     this.useLandmarks = useLandmarks;
     this.lairY = this.lairs.map((l) => {
       this.climate(l.x, l.z);
       return clamp(Math.floor(this.shape(l.x, l.z)), WATER + 2, BASE + 40);
     });
+    // Já aqui: o relevo consulta a vila, e a ordem não pode depender de quem perguntou primeiro.
+    if (ruined) this.huts = this.settleHamlet();
   }
 
   // ---------------------------------------------------------------- relevo
@@ -676,6 +682,7 @@ export class World {
     const edge = 2.3 + smooth(x * 0.4, z * 0.4, s + 34) * 1.2;
     if (this.pRoad < edge && h > WATER) out[0] = M.PATH;
     if (beyond(x, z) <= 0) this.arenaFloor(x + 0.5, z + 0.5, out);
+    if (this.ruined) out[0] = deadGround(out[0], x, z, s);
   }
 
   /** Lajes no mesmo nível do solo. Oito portas na orla, quatro cortes na pista
@@ -719,6 +726,7 @@ export class World {
   /** Cor do capim em (x, z). */
   tintAt(x: number, z: number): Rgb {
     this.climate(x, z);
+    if (this.ruined) return deadTint(x, z, this.seed);
     const out: Rgb = [0, 0, 0];
     for (let i = 0; i < this.pW.length; i++) for (let k = 0; k < 3; k++) out[k] += GRASS_TINT[i][k] * this.pW[i];
     const n = fbm(x * 0.03, z * 0.03, this.seed + 77);
@@ -744,6 +752,7 @@ export class World {
   }
 
   sitePlan(s: Site): Blueprint {
+    if (this.ruined) return this.plan(s.id, () => wornPlan(s.build(), s.x, s.z, this.seed));
     return this.plan(s.id, s.build);
   }
 
@@ -868,10 +877,41 @@ export class World {
       const m = this.miniIn(a, c);
       if (m && Math.hypot(x + 0.5 - m.x, z + 0.5 - m.z) < (m.monument ? m.r + 24 : m.r * 1.5 + 9)) out.push(m);
     }
+    if (this.ruined && beyond(x, z) <= 0) for (const m of this.huts) {
+      if (Math.hypot(x + 0.5 - m.x, z + 0.5 - m.z) < m.r * 1.5 + 9) out.push(m);
+    }
     this.pB = b;
     this.pVx = vx;
     this.pVz = vz;
     this.pW.set(keep);
+    return out;
+  }
+
+  private huts: MiniSpot[] = [];
+  /** Vila em volta da fogueira, que só existe nas ruínas. É onde os fantoches moram. */
+  get hamlet(): readonly { x: number; y: number; z: number; r: number; door?: number }[] {
+    return this.huts;
+  }
+
+  private settleHamlet(): MiniSpot[] {
+    const out: MiniSpot[] = [];
+    for (let i = 0; i < HUTS; i++) {
+      const a = (i / HUTS) * Math.PI * 2 + hash01(i, 1, this.seed + 901) * 0.5;
+      const d = 27 + hash01(i, 2, this.seed + 902) * 21;
+      const x = Math.round(SPAWN_X + Math.cos(a) * d);
+      const z = Math.round(SPAWN_Z + Math.sin(a) * d);
+      this.climate(x, z);
+      const h = this.shape(x, z);
+      // O terreiro da fogueira puxa o relevo para perto da altura dele.
+      const y = Math.floor(h + (SPAWN_Y - h) * 0.7);
+      if (y < WATER + 1 || this.linksNear(0, x, z, 20).length || this.placeAt(x, z)) continue;
+      if (this.lairs.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 14)) continue;
+      if (out.some((m) => Math.hypot(m.x - x, m.z - z) < 15)) continue;
+      // A porta fica do lado da casa que olha para a fogueira: 0 sul, 1 norte, 2 leste, 3 oeste.
+      const dx = SPAWN_X - x, dz = SPAWN_Z - z;
+      const door = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 2 : 3) : dz > 0 ? 0 : 1;
+      out.push({ x, z, y, r: HUT_R, door, name: "Vila sem nome", plan: () => this.plan(`v${i}`, () => ruinedHouse(door, rng(h32(i, 7, this.seed)))) });
+    }
     return out;
   }
 
@@ -884,6 +924,7 @@ export class World {
         if (m && m.x + m.r >= x0 && m.x - m.r <= x1 && m.z + m.r >= z0 && m.z - m.r <= z1) out.push(m);
       }
     }
+    for (const m of this.huts) if (m.x + m.r >= x0 && m.x - m.r <= x1 && m.z + m.r >= z0 && m.z - m.r <= z1) out.push(m);
     return out;
   }
 
@@ -915,6 +956,11 @@ export class World {
 
   /** Árvore, cacto ou rocha que nasce em (x, z), ou null. */
   treeAt(x: number, z: number): Tree | null {
+    const t = this.livingTree(x, z);
+    return t && this.ruined ? deadTree(t) : t;
+  }
+
+  private livingTree(x: number, z: number): Tree | null {
     const s = this.seed;
     const luck = hash01(x, z, s + 99);
     if (luck > 0.026) return null;
@@ -1871,11 +1917,12 @@ export class World {
       stamp(this.sitePlan(s), s.x, s.y, s.z);
     }
 
-    if (this.useSky) for (const s of SKY_ISLANDS) {
+    if (this.useSky && !this.ruined) for (const s of SKY_ISLANDS) {
       if (s.x+s.r<x0 || s.x-s.r>=x0+CHUNK || s.z+s.r<z0 || s.z-s.r>=z0+CHUNK) continue;
       stamp(skyPlan(s),s.x,s.y,s.z);
     }
     this.overlay(cx, cz, vox, 0);
+    if (this.ruined) wear(vox, col, x0, z0, this.seed);
     const c: Chunk = { cx, cz, vox, col, bio, low: 0, high: 0, lights: [] };
     this.survey(c);
     return c;
@@ -2112,6 +2159,7 @@ export class World {
 
   /** Nome do lugar protegido em (x, z), onde ninguém cava nem ergue. null = livre. */
   guard(x: number, z: number, y?: number): string | null {
+    if (this.ruined) return UNDER_NAME;
     // As fundações são protegidas, mas a cidade não bloqueia a mina inteira.
     if (y !== undefined && y < 36) return null;
     if (this.useSky && y !== undefined && y>=95 && islandHere({x,y,z})) return null;

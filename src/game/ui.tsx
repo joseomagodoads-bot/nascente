@@ -40,6 +40,7 @@ import {
   Bird,
   Bomb,
   Bone,
+  Box,
   BrickWall,
   CircleDashed,
   Coins,
@@ -84,7 +85,7 @@ import { Birth } from "@/game/birth";
 import { classById, domsOf, type ActKind, type Dom } from "@/game/classes";
 import { NascenteEngine } from "@/game/engine";
 import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
-import { BlockBar, Breath, BuildTarget, DeskHud, Sight, Key, Vitals } from "@/game/desk-hud";
+import { BlockBar, Breath, BuildSight, BuildTarget, DeskHud, Sight, Key, Vitals } from "@/game/desk-hud";
 import { useDevice } from "@/game/device";
 import { loadPrefs, type Prefs } from "@/game/prefs";
 import { raceById } from "@/game/races";
@@ -160,6 +161,8 @@ export function NascenteApp() {
     };
   }, [phase]);
 
+  const [trip, setTrip] = useState({ n: 0, inward: false });
+
   function enter(save: Save) {
     saveRef.current = save;
     setPhase("world");
@@ -183,7 +186,7 @@ export function NascenteApp() {
 
   function born(soul: Soul) {
     if (same && existing) {
-      const restart = { ...existing, level: 1, xp: 0, hp: 9999, x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z, yaw: 0, cam: 0 };
+      const restart = { ...existing, level: 1, xp: 0, hp: 9999, x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z, yaw: 0, cam: 0, under: undefined, underDrops: undefined, inFlight: false };
       activate(chooseSoul(restart, soul), true);
       return;
     }
@@ -229,7 +232,9 @@ export function NascenteApp() {
           onBack={() => setPhase("gate")}
         />
       ) : (
-        <World save={saveRef.current!} onWorlds={() => {
+        <World key={trip.n} save={saveRef.current!} arrival={trip.n ? trip.inward ? "down" : "up" : null}
+          onCross={(inward) => setTrip((t) => ({ n: t.n + 1, inward }))} onWorlds={() => {
+          setTrip({ n: 0, inward: false });
           setShelf(worldShelf());
           setSeed(randomSeed());
           setError("");
@@ -240,7 +245,57 @@ export function NascenteApp() {
   );
 }
 
-function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
+type Arrival = "down" | "up" | null;
+
+/** O falso bate-papo, o aviso da cena e a fogueira apagada. */
+function UnderHud({ under, dead, desk, onRelight }: { under: NonNullable<HudSnap["under"]>; dead: boolean; desk: boolean; onRelight: () => void }) {
+  return (
+    <>
+      <ul className="nv-feed" aria-live="polite">
+        {under.feed.map(({ id, text, kind }) => <li key={id} data-kind={kind}>{text}</li>)}
+      </ul>
+      {!dead && under.omen && (
+        <div key={under.omen} role="alert" className="nv-omen" data-omen={under.omen}>
+          {under.omen === "olhe" ? "Isso não é um jogador." : <>Role!{desk && <Key>Shift</Key>}</>}
+        </div>
+      )}
+      {!dead && under.near && !under.omen && (
+        <button type="button" onClick={onRelight}
+          className="absolute bottom-60 left-1/2 z-20 flex h-12 -translate-x-1/2 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold whitespace-nowrap text-bg sm:bottom-40">
+          <Flame className="size-5" />
+          Reacender a fogueira
+          {desk && <Key>V</Key>}
+        </button>
+      )}
+      {!dead && under.fire > 0 && (
+        <div className="nv-dig">
+          <strong>Reacendendo a fogueira</strong>
+          <span>Fique parado para voltar</span>
+          <progress aria-label="Fogueira" max={1} value={under.fire} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A tela fecha num mundo e abre no outro. */
+function Crossing({ leaving, down, ready }: { leaving: boolean; down: boolean; ready: boolean }) {
+  return (
+    <div className="nv-crossing" data-step={leaving ? "fecha" : ready ? "abre" : "espera"}>
+      <p>{down ? "O mundo vira do avesso" : "A fogueira chama você de volta"}</p>
+    </div>
+  );
+}
+
+function World({ save, arrival, onCross, onWorlds }: {
+  save: Save;
+  /** Chegou agora do outro mundo: a tela abre do escuro em que a travessia terminou. */
+  arrival: Arrival;
+  onCross: (inward: boolean) => void;
+  onWorlds: () => void;
+}) {
+  const crossRef = useRef(onCross);
+  crossRef.current = onCross;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const floatRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<HTMLCanvasElement>(null);
@@ -303,6 +358,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
         live = engine;
         engineRef.current = engine;
         engine.onCraft = () => openPanel("fabricar");
+        engine.onCross = (inward) => crossRef.current(inward);
         engine.mouseControls = deskRef.current;
         engine.onMouse = (on, asked) => {
           setHeld(on);
@@ -340,6 +396,10 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       const bag = panel === "mochila" || panel === "fabricar";
       // Na água o C afunda, não abre a bancada.
       if (e.code === "KeyC" && engineRef.current?.swimming) return;
+      if (e.code === "KeyV" && panel === "none" && engineRef.current?.below) {
+        engineRef.current.relight();
+        return;
+      }
       const want = e.code === "Escape" ? (panel === "none" ? "menu" : panel) : PANEL_KEYS[e.code];
       if (!want) return;
       if (want === "visit" && panel !== "visit" && (panel !== "none" || !engineRef.current?.nearby())) return;
@@ -384,7 +444,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
 
   const doms = domsOf(save.soul.cls, save.soul.dom);
   const biome = BIOMES.find((b) => b.id === hud?.biomeId);
-  const vignette =
+  const vignette = hud?.under ? "vignette-under" :
     hud?.biomeId === "trevas"
       ? "vignette-trevas"
       : hud?.biomeId === "sagrado"
@@ -403,7 +463,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
 
   return (
     <div className="game-lock nv-run absolute inset-0" data-mode={hud?.build ? "build" : "fight"} data-device={desk ? "desk" : "touch"}>
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none" />
+      <canvas ref={canvasRef} className={`absolute inset-0 h-full w-full touch-none ${hud?.turning ? "nv-turning" : ""}`} />
       <div ref={floatRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
       <div className={`pointer-events-none absolute inset-0 ${vignette} ${hud && hud.hurt > 0 ? "hurt-flash" : ""}`} />
 
@@ -500,7 +560,7 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       </header>
 
       {panel === "visit" && engineRef.current && <VisitPanel engine={engineRef.current} onClose={closePanel} />}
-      {panel === "none" && !sheet && !birth && hud?.contact && !(hud.stormLift && hud.toast) && (
+      {panel === "none" && !sheet && !birth && hud?.contact && !hud.build && !(hud.stormLift && hud.toast) && (
         <VisitPrompt id={hud.contact} station={atStation} desk={desk} onOpen={() => openPanel("visit")} />
       )}
       {panel === "map" && engineRef.current && <WorldMap engine={engineRef.current} onClose={closePanel} />}
@@ -518,8 +578,8 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       {hud?.banner && <BannerView banner={hud.banner} />}
       {hud?.ail && !hud.dead && <p className="pointer-events-none absolute top-52 left-3 text-xs font-semibold text-accent sm:top-28">{hud.ail}</p>}
 
-      {hud?.toast && (
-        <p style={desk && hud.build ? { top: 12, maxWidth: "min(20rem, 35vw)" } : undefined} className="nv-feedback pointer-events-none absolute top-64 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
+      {hud?.toast && !hud.build && (
+        <p className="nv-feedback pointer-events-none absolute top-64 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
           {hud.toast}
         </p>
       )}
@@ -557,18 +617,31 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
           <progress aria-label="Travessia" max={1} value={hud.rift} />
         </div>
       )}
-      {hud?.build && !hud.rift && panel === "none" && !sheet && !birth && <BuildTarget hud={hud} />}
-      {hud?.denied && !hud.toast && <p style={desk && hud.build ? { top: 12, maxWidth: "min(20rem, 35vw)" } : undefined} className="nv-feedback pointer-events-none absolute top-64 left-1/2 w-64 -translate-x-1/2 rounded-lg bg-bg/85 px-3 py-2 text-center text-sm text-fg">{hud.denied}</p>}
-
       {hud && !hud.dead && panel === "none" && !sheet && !birth && (
         <>
-          {(desk || !hud.build) && <Sight on={hud.aimAt} />}
+          {hud.build ? !hud.rift && engineRef.current && <>
+            <BuildSight engine={engineRef.current} hud={hud} />
+            <BuildTarget hud={hud} />
+          </> : <Sight on={hud.aimAt} />}
           {hud.breath < 0.99 && <Breath value={hud.breath} />}
           {!!hud.burn && <div className="nv-burn pointer-events-none absolute inset-0">
             <span><Flame size={15} fill="currentColor" />{hud.burn < 0 ? "Lava" : `Em chamas · ${hud.burn}s`}</span>
           </div>}
         </>
       )}
+      {hud?.flightStats && !hud.build && !hud.dead && panel === "none" && !sheet && !birth &&
+        <div className="nv-pilot" role="group" aria-label="Manobras aéreas">
+          <button type="button" aria-pressed={hud.flightStats.hover} aria-label={hud.flightStats.hover ? "Soltar freio aéreo" : "Frear e ficar suspenso"}
+            {...press(() => engineRef.current?.toggleAirBrake())}>
+            {desk ? <Key>T</Key> : <Anchor size={16}/>}
+            {hud.flightStats.hover ? "Soltar" : "Frear"}
+          </button>
+          <button type="button" aria-label="Esquiva aérea" disabled={hud.flightStats.cooldown > 0}
+            {...press(() => engineRef.current?.airDodge())}>
+            {desk ? <Key>X</Key> : <ChevronsRight size={17}/>}
+            {hud.flightStats.cooldown > 0 ? hud.flightStats.cooldown.toFixed(1) + " s" : "Esquiva"}
+          </button>
+        </div>}
       {hud?.perf && panel === "none" && <p className={`pointer-events-none absolute bottom-1 z-10 rounded bg-bg/75 px-2 py-0.5 text-[0.6875rem] text-fg tabular-nums ${desk ? "right-2" : "left-1/2 -translate-x-1/2"}`}>{hud.perf}</p>}
 
       {desk && panel === "none" && !sheet && !birth && hud && !hud.dead && engineRef.current &&
@@ -712,12 +785,17 @@ function World({ save, onWorlds }: { save: Save; onWorlds: () => void }) {
       {hud?.dead && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-bg/70 px-6">
           <div className="max-w-sm text-center">
-            <p className="font-display text-3xl text-fg">Caiu</p>
+            <p className="font-display text-3xl text-fg">{hud.under ? "Puf." : "Caiu"}</p>
             <p className="mt-2 text-sm leading-relaxed text-muted">{hud.deadText}</p>
-            <p className="mt-3 text-xs text-accent">O sangue dessa cria subiu. Ela pode voltar mais alta.</p>
+            <p className="mt-3 text-xs text-accent">{hud.under ? "Você acorda na fogueira, com tudo o que levava." : "O sangue dessa cria subiu. Ela pode voltar mais alta."}</p>
           </div>
         </div>
       )}
+
+      {hud?.under && !hud.turning && panel === "none" && !sheet && !birth && (
+        <UnderHud under={hud.under} dead={hud.dead} desk={desk} onRelight={() => engineRef.current?.relight()} />
+      )}
+      {(hud?.turning || arrival) && <Crossing leaving={!!hud?.turning} down={hud?.turning ? hud.inward : arrival === "down"} ready={!!hud} />}
 
       {panel === "menu" && (
         <Menu
@@ -880,18 +958,36 @@ function hold(down: () => void, up: () => void) {
   };
 }
 
-/** O próprio cenário recebe a construção. Aqui só ficam movimentos. */
+/** A mão direita usa a mira sem cobrir o ponto de encaixe. */
 function TouchBuilder({ hud, engine }: { hud: HudSnap; engine: NascenteEngine }) {
+  const action = hud.buildAction;
+  const bucket = action === "Encher" || action === "Despejar";
+  const Icon = bucket ? Droplets : action === "Abrir" ? Anvil : action === "Subir" ? ChevronsRight :
+    action === "Plantar" ? Flower2 : Box;
+  const buildButton = (kind: "place" | "dig") => hold(
+    () => engine.pressBuildButton(kind, true),
+    () => engine.pressBuildButton(kind, false),
+  );
   return <div className="nv-touch-build">
-    {(hud.swim || hud.flying) && <button type="button" aria-label={hud.flying ? "Descer e pousar" : "Mergulhar"}
-      {...hold(() => { if (engine.flying) engine.pressDescent(true); else engine.holdRun = true; },
-        () => { engine.pressDescent(false); engine.holdRun = false; })}>
-      <ArrowDown size={23} />
-    </button>}
-    <button type="button" aria-label={hud.swim ? "Nadar" : hud.flying ? "Subir em voo" : (isDeveloper(engine.save.soul) || hud.stormLift) ? "Pular. Segure para voar" : "Pular"}
-      {...hold(() => engine.pressJump(true), () => engine.pressJump(false))}>
-      <ArrowUp size={25}/>
-    </button>
+    <div className="nv-build-tools">
+      {!bucket && <button type="button" aria-label="Segurar para quebrar na mira" {...buildButton("dig")}>
+        <Pickaxe size={21} /><span>Quebrar</span>
+      </button>}
+      <button type="button" className="nv-place" aria-label={action + " na mira"} {...buildButton("place")}>
+        <Icon size={22} style={action === "Subir" ? { transform: "rotate(-90deg)" } : undefined}/><span>{action}</span>
+      </button>
+    </div>
+    <div className="nv-build-move">
+      <button type="button" aria-label={hud.swim ? "Nadar" : hud.flying ? "Subir em voo" : (isDeveloper(engine.save.soul) || hud.stormLift) ? "Pular. Segure para voar" : "Pular"}
+        {...hold(() => engine.pressJump(true), () => engine.pressJump(false))}>
+        <ArrowUp size={23}/>
+      </button>
+      {(hud.swim || hud.flying) && <button type="button" aria-label={hud.flying ? "Descer e pousar" : "Mergulhar"}
+        {...hold(() => { if (engine.flying) engine.pressDescent(true); else engine.holdRun = true; },
+          () => { engine.pressDescent(false); engine.holdRun = false; })}>
+        <ArrowDown size={23} />
+      </button>}
+    </div>
   </div>;
 }
 
@@ -1183,7 +1279,7 @@ function Menu({
         {isDeveloper(save.soul) && <>
           {engine && <section className="nv-building-options">
             <h3>Lua de Sangue</h3>
-            <button type="button" className="nv-line" disabled={!!hud?.hunt || hud?.dead}
+            <button type="button" className="nv-line" disabled={!!hud?.hunt || hud?.dead || !!hud?.under}
               onClick={() => { engine.summonTempest(); onClose(); }}>Invocar Canglong</button>
             <p className="text-sm text-muted">Avança até a noite e chama a tempestade. Treino sem golpe fatal contra o dragão e sem recompensas.</p>
           </section>}
@@ -1198,15 +1294,27 @@ function Menu({
           </section>
           <div className="nv-wing-help">
             <p>{desk ? "Segure Espaço para subir e Shift para mergulhar. Mantenha W para ganhar velocidade." : "Segure ↑ para subir e ↓ para mergulhar. Leve o manche ao máximo para acelerar."}</p>
-            <p>Solte para pairar. Em velocidade, olhe para cima ou para baixo para mudar de altitude. Na construção, o voo fica mais lento.</p>
+            <p>Solte para pairar. Mantenha a subida para sair da atmosfera. Acima das nuvens o impulso chega a 420 m/s. Olhe para cima ou para baixo ao avançar para mudar de altitude.</p>
             <p>O Arco do Vento fica 35 blocos ao norte da fogueira, na altura Y 105. Siga as arraias celestes até as outras ilhas.</p>
           </div>
         </>}
+        {(isDeveloper(save.soul) || hud?.stormLift) && <div className="nv-wing-help">
+          <p>{desk ? "T suspende ou libera o voo. Use X com uma direção para desviar." : "Toque em Frear para parar no ar e em Soltar para voltar a se mover. Toque em Esquiva com o manche ou as setas para desviar."} Você pode atacar enquanto paira.</p>
+          <p>Com a mira travada, mova-se de lado para circular o alvo. Solte a mira para voltar à velocidade máxima.</p>
+        </div>}
         {hud?.stormLift && <div className="nv-wing-help">
           <p>Segure o pulo a céu aberto e suba até Y 134. Mire na cabeça e segure o ataque. A mira trava ao se aproximar. Use o comando de alvo para soltá-la.</p>
           <p>Saia das marcas antes da descarga. Mergulhe abaixo de Y 112 para fugir.</p>
         </div>}
         {!!save.dragonKills && <p className="text-sm text-muted">Vitórias sobre Canglong · {save.dragonKills}</p>}
+
+        {isDeveloper(save.soul) && engine && !hud?.hunt && <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold text-fg">Teste do Mundo Invertido</h3>
+          <button type="button" className="nv-line" onClick={() => { onClose(); engine.testUnder("atravessar"); }}>
+            {hud?.under ? "Voltar ao mundo vivo" : "Ir ao Mundo Invertido"}
+          </button>
+          {hud?.under && <button type="button" className="nv-line" onClick={() => { onClose(); engine.testUnder("fantoche"); }}>Chamar o fantoche agora</button>}
+        </section>}
         {hud?.build && engine && <section className="nv-building-options">
           <h3>Construção</h3>
           <button type="button" className="nv-line" onClick={() => { onClose(); engine.toggleBuildView(); }}>

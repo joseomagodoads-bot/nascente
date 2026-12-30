@@ -1,7 +1,7 @@
-import { Apple, ChevronLeft, ChevronRight, Droplet, Heart, Mouse, Shield, Swords, Wind, type LucideIcon } from "lucide-react";
+import { Ban, Scan, Pickaxe, Apple, ChevronLeft, ChevronRight, Droplet, Heart, Mouse, Shield, Swords, Wind, type LucideIcon } from "lucide-react";
 import type { NascenteEngine } from "@/game/engine";
 import "./play-hud.css";
-import { DESK_KEYS, BUILD_KEYS } from "@/game/desk-keys";
+import { DESK_KEYS, BUILD_KEYS, FLIGHT_KEYS } from "@/game/desk-keys";
 import { useEffect, useRef, useState } from "react";
 import { countOf } from "@/game/gear";
 import { BlockIcon } from "@/game/block-icon";
@@ -35,27 +35,51 @@ function MouseHint({ button, children }: { button: "left" | "right" | "wheel"; c
 
 function MouseGuide({ hud }: { hud: HudSnap }) {
   const liquid = hud.block === WATER_BLOCK || hud.block === LAVA_BLOCK;
-  const placing = liquid ? hud.facingLiquid ? "Encher balde" : "Despejar"
-    : BLOCKS[hud.block].id === "sementes" ? "Plantar" : hud.atFeet ? "Subir um bloco" : "Colocar";
   return (
     <div className="nv-build-help" role="group" aria-label="Controles de construção">
-      <MouseHint button="left">{liquid ? placing : "Clique para colocar · Segure para quebrar"}</MouseHint>
+      {!liquid && <MouseHint button="left">Segure para quebrar</MouseHint>}
+      <MouseHint button="right">{hud.buildAction === "Subir" ? "Subir um bloco" : hud.buildAction}</MouseHint>
       <MouseHint button="wheel">Trocar bloco</MouseHint>
     </div>
   );
 }
 
-/** A barra mede a quebra do alvo atual, independentemente dos avisos de coleta. */
+/** A mira e o arco ficam sobre o ponto de impacto. Os textos ficam fora da obra. */
+export function BuildSight({ hud, engine }: { hud: HudSnap; engine: NascenteEngine }) {
+  const progress = hud.digging && hud.excavation?.progress;
+  const arms = "M-12 0H-5 M5 0H12 M0 -12V-5 M0 5V12";
+  return <svg ref={node => { engine.buildSight = node; }} className="nv-build-sight"
+    viewBox="-22 -22 44 44" width="44" height="44" aria-hidden="true" fill="none">
+    <g strokeLinecap="round">
+      <path d={arms} stroke="#071014" strokeWidth="4.5" />
+      <path d={arms} stroke="#fffdf3" strokeWidth="2.25" />
+      <circle className="nv-aim-point" r="2" fill="currentColor" stroke="#071014" strokeWidth="1.2" />
+      <path className="nv-aim-cross" d="M-3 -3L3 3 M-3 3L3 -3" stroke="#071014" strokeWidth="4.5" />
+      <path className="nv-aim-cross" d="M-3 -3L3 3 M-3 3L3 -3" stroke="currentColor" strokeWidth="2.5" />
+    </g>
+    {!!progress && <g transform="rotate(-90)">
+      <circle r="17" stroke="#071014" strokeOpacity=".84" strokeWidth="4" />
+      <circle r="17" pathLength="1" stroke="#ffc25e" strokeWidth="2.5" strokeLinecap="round"
+        strokeDasharray={Math.min(1, progress) + " 1"} />
+    </g>}
+  </svg>;
+}
+
 export function BuildTarget({ hud }: { hud: HudSnap }) {
   const target = hud.excavation;
-  if (!target) return null;
-  const liquid = hud.block === WATER_BLOCK || hud.block === LAVA_BLOCK;
-  const working = !target.why && !liquid && target.progress > 0;
-  if (hud.denied && !working) return null;
-  return <div className="nv-build-target" data-active={working} data-blocked={!!target.why}>
-    <strong>{target.name}</strong>
-    <span>{target.why || target.tool}</span>
-    {working && <progress aria-label="Escavação" max={1} value={target.progress} />}
+  const working = hud.digging && target && !hud.denied;
+  const notice = !working && (hud.toast || hud.denied);
+  if (!target && !notice) return null;
+  const Icon = notice && hud.denied && !hud.toast ? Ban : working ? Pickaxe : Scan;
+  const extra = working || hud.buildAction === "Encher" || hud.buildAction === "Despejar" ||
+    target?.name.startsWith("Trigo") || hud.buildAction === "Plantar";
+  return <div className="nv-build-target" data-blocked={!!hud.denied && !hud.toast}>
+    <Icon size={16} aria-hidden="true"/>
+    {notice ? <span>{notice}</span> : target && <div>
+      <strong>{target.name}</strong>
+      {extra && <span>{target.tool}</span>}
+      {working && <progress aria-label="Escavação" max={1} value={target.progress}/>}
+    </div>}
   </div>;
 }
 
@@ -156,7 +180,7 @@ export function DeskHud({ hud, held, engine, icons }: {
 
   return <>
     <aside className="nv-hintbox">
-      {hints && <KeyList rows={hud.build ? BUILD_KEYS : DESK_KEYS} />}
+      {hints && <KeyList rows={hud.build ? BUILD_KEYS : hud.flying ? FLIGHT_KEYS : DESK_KEYS} />}
       <button type="button" aria-expanded={hints} onClick={() => setHints(!hints)}><Key>H</Key>{hints ? "Ocultar" : "Controles"}</button>
     </aside>
     <div className="nv-dock">

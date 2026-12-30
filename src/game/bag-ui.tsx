@@ -935,7 +935,7 @@ function Detail({ engine, pick, tell, browse, build, selectTool, seeInAtlas }: {
           onClick={() => tell(engine.act((w) => w.drink(def.id)))}>
           {save.gear.kit.wait > 0 ? `Espere ${Math.ceil(save.gear.kit.wait)} s` : "Beber infusão"}
         </button>}
-        {def.group === "uso" && !isBrew(def.id) && !["reparo", "frasco", "balde", "trigo"].includes(def.id) && (
+        {def.group === "uso" && !isBrew(def.id) && !["reparo", "frasco", "balde", "trigo", "fio"].includes(def.id) && (
           <button type="button" className={go} disabled={n <= 0} onClick={() => tell(engine.use(def.id))}>
             Usar
           </button>

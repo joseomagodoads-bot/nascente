@@ -16,7 +16,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
  */
 export type Body =
   | "fera" | "cervo" | "gente" | "bruto" | "gosma" | "arvore" | "aranha" | "sapo" | "cobra" | "alma" | "inseto"
-  | "planta" | "ave" | "genio" | "nucleo" | "olho" | "dragao" | "hidra" | "abismo" | "tita" | "fungo" | "veio" | "lacraia";
+  | "planta" | "ave" | "genio" | "nucleo" | "olho" | "dragao" | "hidra" | "abismo" | "tita" | "fungo" | "veio" | "lacraia" | "titereiro";
 
 export type Arms = "nada" | "garras" | "espada" | "duas" | "montante" | "machado" | "malho" | "lanca" | "tridente" | "cajado" | "arco";
 
@@ -1929,8 +1929,72 @@ function lacraia(k: Kit, l: Look) {
   k.height = 0.85;
 }
 
+/** Titereiro: alto, seco, quatro braços, dedos de agulha e um rosto de porcelana que não é dele. */
+function titereiro(k: Kit, l: Look) {
+  const bone = 0xe9e2d6;
+  k.crestOn = "chest";
+  k.j("body", null, 0, 1.34, 0);
+  k.sweep("body", dim(l.c, 0.8), [[0, -0.1, 0, 0.1, 0.08], [0, 0.02, 0, 0.13, 0.1], [0, 0.16, -0.01, 0.08, 0.07]], 0, 10);
+  for (const [s, x] of [["L", 0.1], ["R", -0.1]] as const) {
+    k.j(`leg${s}`, "body", x, -0.03, 0, [-0.16, 0, 0]);
+    k.limb(`leg${s}`, 0.66, 0.062, 0.04, l.c);
+    k.j(`shin${s}`, `leg${s}`, 0, -0.66, 0, [0.3, 0, 0]);
+    k.limb(`shin${s}`, 0.6, 0.042, 0.024, dim(l.c, 0.8));
+    for (const i of [-1, 0, 1]) k.put(`shin${s}`, "cone", dim(l.c, 0.55), [0.04, 0.26, 0.04], [i * 0.03, -0.62, 0.02], [Math.PI * 0.58, 0, i * 0.35]);
+  }
+  // Trapos do manto, em tiras que terminam no ar.
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + 0.2, r = 0.15, len = 0.5 + ((i * 7) % 5) * 0.09;
+    k.sweep("body", i % 2 ? l.b : dim(l.b, 0.75), [[Math.sin(a) * r, 0.08, Math.cos(a) * r * 0.8, 0.075, 0.02], [Math.sin(a) * r * 1.6, -len * 0.5, Math.cos(a) * r * 1.4, 0.06, 0.016],
+      [Math.sin(a + 0.15) * r * 1.9, -len, Math.cos(a + 0.15) * r * 1.6, 0.008, 0.006]], 0, 6);
+  }
+  k.j("chest", "body", 0, 0.16, 0, [0.34, 0, 0]);
+  k.sweep("chest", l.c, [[0, -0.05, 0, 0.075, 0.07], [0, 0.18, -0.03, 0.15, 0.12], [0, 0.42, -0.05, 0.21, 0.15], [0, 0.55, -0.04, 0.17, 0.12], [0, 0.63, 0, 0.06, 0.06]], 0, 14);
+  for (const side of [-1, 1]) for (let i = 0; i < 5; i++) {
+    const y = 0.14 + i * 0.075, x = 0.1 + i * 0.022;
+    k.sweep("chest", bone, [[0, y, -0.13, 0.012], [side * x * 1.1, y - 0.01, -0.03, 0.014], [side * x * 0.7, y - 0.05, 0.1, 0.012], [0.01 * side, y - 0.045, 0.12, 0.008]], 1, 6);
+  }
+  // Carretéis nas costas, de onde saem os fios.
+  for (const side of [-1, 1]) {
+    k.put("chest", "cyl", 0x3a2a20, [0.13, 0.2, 0.13], [side * 0.13, 0.42, -0.2], [0.2, 0, side * 0.5]);
+    k.shine("chest", "cyl", l.g, [0.1, 0.12, 0.1], [side * 0.13, 0.42, -0.2], [0.2, 0, side * 0.5]);
+  }
+  k.j("neck", "chest", 0, 0.6, 0.02, [0.1, 0, 0]);
+  k.sweep("neck", dim(l.c, 0.9), [[0, -0.04, 0, 0.05], [0, 0.14, 0.05, 0.034], [0, 0.3, 0.04, 0.038]], 0, 8);
+  k.j("head", "neck", 0, 0.3, 0.04, [-0.3, 0, 0]);
+  k.sweep("head", dim(l.c, 0.55), [[0, 0, -0.04, 0.07, 0.07], [0, 0.14, -0.06, 0.13, 0.13], [0, 0.28, -0.06, 0.11, 0.12], [0, 0.36, -0.05, 0.02, 0.02]], 0, 12);
+  // Máscara lisa: dois buracos, um risco de sorriso e uma rachadura.
+  k.sweep("head", bone, [[0, -0.06, 0.08, 0.035, 0.03], [0, 0.03, 0.08, 0.09, 0.06], [0, 0.16, 0.07, 0.125, 0.075], [0, 0.28, 0.05, 0.1, 0.06], [0, 0.34, 0.03, 0.03, 0.02]], 0, 16);
+  for (const side of [-1, 1]) {
+    k.put("head", "ball", 0x050308, [0.062, 0.085, 0.04], [side * 0.047, 0.185, 0.132], [0, 0, side * 0.18]);
+    k.shine("head", "ball", l.g, [0.014, 0.018, 0.014], [side * 0.047, 0.185, 0.152]);
+    k.sweep("head", 0x8c1c24, [[side * 0.047, 0.14, 0.142, 0.006], [side * 0.05, 0.07, 0.14, 0.004], [side * 0.052, 0.03, 0.13, 0.002]], 0, 5);
+  }
+  k.sweep("head", 0x120608, [[-0.062, 0.085, 0.124, 0.004], [-0.034, 0.055, 0.142, 0.008], [0, 0.046, 0.146, 0.009], [0.034, 0.055, 0.142, 0.008], [0.062, 0.085, 0.124, 0.004]], 1, 6);
+  k.sweep("head", 0x2a2024, [[0.02, 0.34, 0.07, 0.003], [0.05, 0.28, 0.108, 0.004], [0.034, 0.24, 0.13, 0.003]], 0, 5);
+  k.j("jaw", "head", 0, 0, 0.06);
+  for (const [low, y, x, len] of [["", 0.5, 0.2, 0.6], ["low", 0.32, 0.17, 0.5]] as const) {
+    for (const [S, s] of [["L", 1], ["R", -1]] as const) {
+      const arm = k.j(`${low}arm${S}`, "chest", x * s, y, -0.03, [low ? -0.7 : -0.35, 0, s * (low ? 0.95 : 0.5)]);
+      k.limb(arm, len, 0.048, 0.03, l.c);
+      const fore = k.j(`${low}fore${S}`, arm, 0, -len, 0, [low ? -1.25 : -1.05, 0, 0]);
+      k.limb(fore, len, 0.034, 0.022, dim(l.c, 0.85));
+      const hand = k.j(`${low}hand${S}`, fore, 0, -len - 0.02, 0);
+      k.put(hand, "ball", dim(l.c, 0.7), [0.08, 0.1, 0.05]);
+      for (let i = 0; i < 4; i++) k.sweep(hand, dim(l.c, 0.55), [[(i - 1.5) * 0.02, -0.03, 0, 0.012], [(i - 1.5) * 0.045, -0.17, 0.03, 0.009], [(i - 1.5) * 0.05, -0.34, -0.01, 0.002]], 0, 5);
+      k.shine(hand, "gem", l.g, [0.02, 0.03, 0.02], [0, -0.33, 0]);
+    }
+  }
+  for (const s of [1, -1]) {
+    k.spike(1, bone, 0.2, [0.17 * s, 0.56, -0.08], [-0.4, 0, -s * 0.6]);
+    k.spike(2, bone, 0.26, [0.1 * s, 0.5, -0.16], [-0.9, 0, -s * 0.3]);
+    k.spike(3, bone, 0.32, [0.2 * s, 0.36, -0.12], [-0.7, 0, -s * 0.9]);
+  }
+  k.height = 2.5;
+}
+
 const BODIES: Record<Body, (k: Kit, l: Look) => void> = {
-  fera, cervo, gente, bruto, gosma, arvore, aranha, sapo, cobra, alma, inseto, planta, ave, genio, nucleo, olho, dragao, hidra, abismo, tita, fungo, veio, lacraia,
+  fera, cervo, gente, bruto, gosma, arvore, aranha, sapo, cobra, alma, inseto, planta, ave, genio, nucleo, olho, dragao, hidra, abismo, tita, fungo, veio, lacraia, titereiro,
 };
 
 /** As peças acompanham os ossos nas duas resoluções, sem criar malhas por detalhe. */

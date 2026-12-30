@@ -57,8 +57,8 @@ export function Guide({ desk }: { desk: boolean }) {
       "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque duas vezes no manche para rolar."} Esquive no instante do golpe para contra-atacar. Contra inimigos voadores, espere o rasante e ataque enquanto eles estão baixos.</p>
     <h3><MapPinned /> Coleta e construção</h3>
     <p>Chegue perto de árvores ou veios e segure o ataque. Na ferraria da fogueira, use a bancada para fabricar ferramentas. A fogueira é protegida. Caminhe até uma área livre para começar a obra.</p>
-    <p>{desk ? "Pressione B ou clique na roda do mouse para construir. Gire a roda ou use 1 a 9 para escolher o material. Clique para colocar e segure para quebrar em sequência. O botão direito também coloca blocos." : "Toque no martelo, escolha um bloco na barra e toque no mundo para colocá-lo. Segure o dedo no bloco para quebrar e continue segurando para escavar. Arraste para olhar em volta. Toque duas vezes no manche para andar sem cair da borda."}</p>
-    <p>Olhe para os pés para cavar o chão ou colocar um bloco sob você. Abra a mochila, selecione um material e toque na posição que quiser na barra de baixo. No celular, deslize a barra para ver os demais blocos.</p>
+    <p>{desk ? "Pressione B ou clique na roda do mouse para construir. Gire a roda ou use 1 a 9 para escolher o material. Clique para colocar e segure para quebrar em sequência. O botão direito também coloca blocos." : "Toque no martelo e escolha o material na barra. Arraste para mirar. Toque em Colocar ou segure Quebrar. Você também pode tocar ou segurar diretamente no bloco. Toque duas vezes no manche para andar sem cair da borda."}</p>
+    <p>Os cantos marcam a face atingida. O cubo verde mostra onde o bloco vai ficar. Um X vermelho indica uma ação bloqueada. Olhe para os pés para cavar o chão ou colocar um bloco sob você. Abra a mochila, selecione um material e toque na posição que quiser na barra de baixo. No celular, deslize a barra para ver os demais blocos.</p>
     <p>Os materiais caem no chão. Passe sobre eles para recolher e guardar na mochila.</p>
     <p>A mira livre segue a altura da câmera. Para acertar um alvo voando, olhe para cima. Desative a trava para escolher um ângulo livre.</p>
     <p>Em Mochila, fixe a pá, o machado ou a picareta. O modo automático troca de ferramenta conforme o alvo. Na construção, a barra de quebra mostra a duração do trabalho.</p>
@@ -104,8 +104,8 @@ function PrivateHero({ enter, desk }: { enter: () => string | void; desk: boolea
     </div>
     <section>
       <p className="nv-caption">Desenvolvedor · Asas da Aurora</p>
-      <p>{desk ? "Segure Espaço para subir, W para acelerar e Shift para mergulhar. Solte para pairar." :
-        "Segure ↑ para subir e ↓ para mergulhar. Avance para acelerar. Solte para pairar."}</p>
+      <p>{desk ? "Segure Espaço até sair da atmosfera. W acelera e Shift mergulha. Use T para frear e X para desviar." :
+        "Segure ↑ até sair da atmosfera e ↓ para mergulhar. Avance para acelerar. Use Frear e Esquiva no ar."}</p>
       <p>Um golpe derrota até chefes. Quebre blocos à mão e construa nas ilhas do céu.</p>
       <p className="nv-sub">Progresso separado neste aparelho. Enfrente o dragão em Menu → Personagem → Invocar Canglong.</p>
       {error && <p role="alert">{error}</p>}

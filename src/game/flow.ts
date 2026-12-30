@@ -229,9 +229,13 @@ export class Flow {
     return natural ? "natural" : "player";
   }
 
+  canAdd(x: number, y: number, z: number): boolean {
+    return this.mine.size < MAX_SPRINGS && valid(x, y, z) && !!this.bed.open(x, y, z)
+      && !this.source(x, y, z) && !this.look(x, y, z);
+  }
+
   add(x: number, y: number, z: number): boolean {
-    if (this.mine.size >= MAX_SPRINGS || !valid(x, y, z) || !this.bed.open(x, y, z)) return false;
-    if (this.source(x, y, z) || this.look(x, y, z)) return false;
+    if (!this.canAdd(x,y,z)) return false;
     this.mine.add(cellKey(x, y, z));
     this.edit = true;
     return true;

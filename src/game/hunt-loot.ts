@@ -64,6 +64,7 @@ export const HUNT_TABLE: Record<string, DropRule> = {
   serpente: prey("veneno", "presa", 0.4),
   bruxa: prey("tecido", "veneno", 0.45),
   fantasma: prey("espectro"),
+  titereiro: prey("espectro"),
   mosquito: prey("ferrao", "membrana", 0.25),
   planta: prey("seiva", "presa"),
   // Deserto

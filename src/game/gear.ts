@@ -10,7 +10,7 @@ import type { Plot } from "@/game/rules";
 /* ------------------------------- itens ------------------------------- */
 
 export type { BarId } from "@/game/ores";
-export type ItemId = HuntId | ComponentId | ArmorId | Infusion | "frasco" | "balde" | "amuleto" | OreId | BarId | "coque" | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
+export type ItemId = HuntId | ComponentId | ArmorId | Infusion | "frasco" | "balde" | "amuleto" | "fio" | OreId | BarId | "coque" | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
 
 export type ItemDef = { id: ItemId; name: string; color: number; group: "caca" | "defesa" | "bloco" | "minerio" | "barra" | "uso"; text: string };
 
@@ -79,6 +79,7 @@ export const ITEMS: ItemDef[] = [
   { id: "pocao", name: "Poção", color: 0xe0476a, group: "uso", text: "Cura 50% da vida." },
   { id: "reparo", name: "Kit de reparo", color: 0xc5864a, group: "uso", text: "Recupera até 35% da durabilidade. Selecione a ferramenta, a arma ou a proteção na mochila." },
   { id: "amuleto", name: "Amuleto da alvorada", color: 0xf8c25f, group: "defesa", text: "Ocupa o lugar do escudo. Ao sofrer dano fatal, o amuleto se desfaz e restaura 30% da vida. Protege de golpes por 2 s." },
+  { id: "fio", name: "Fio do Titereiro", color: 0xd8d2e6, group: "uso", text: "Só existe no Mundo Invertido. Com ele na mochila, o golpe que mataria você acerta um boneco no seu lugar e o fio se rompe. Leve até três." },
   { id: "balde", name: "Balde de ferro", color: 0xa3acb7, group: "uso", text: "Em Construir, selecione Água ou Lava e mire na fonte. Cada balde leva uma unidade e volta vazio ao despejar." },
   ...KIT_ITEMS,
   ...HUNT_ITEMS,
@@ -111,7 +112,7 @@ export const WEAPON_CAP = 48;
 export const RESERVE_CAP = 24;
 
 export function itemLimit(id: ItemId) {
-  return armorFor(id) || id === "amuleto" ? 1 : STACK;
+  return armorFor(id) || id === "amuleto" ? 1 : id === "fio" ? 3 : STACK;
 }
 
 /* ----------------------------- ferramentas ---------------------------- */

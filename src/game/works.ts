@@ -165,7 +165,7 @@ export class Works {
 
     const now = Date.now();
     for (const [id, at] of this.gear.veins) this.spentVeins.set(id, at);
-    for (const [id] of this.gear.trees) host.world.fell(id, true);
+    if (!host.world.ruined) for (const [id] of this.gear.trees) host.world.fell(id, true);
     this.publicStations = SHOPS.flatMap(({ x, z }): Station[] => {
       const y = host.world.groundColumn(x, z);
       return [
@@ -174,7 +174,7 @@ export class Works {
         { kind: "bancada", x: x + 1, y, z: z - 1 },
       ];
     });
-    this.regrow(now);
+    if (!host.world.ruined) this.regrow(now);
     this.showStations();
     this.showPlots();
     this.look();
@@ -208,6 +208,8 @@ export class Works {
 
   step(dt: number, calm: boolean, viewYaw = this.host.player.yaw) {
     this.hitch = Math.max(0, this.hitch - dt);
+    // Nas ruínas não há o que colher, e o relógio dos veios do mundo vivo fica quieto.
+    if (this.host.world.ruined) return;
     this.seek -= dt;
     this.tick -= dt;
     if (this.tick <= 0) {
@@ -265,7 +267,7 @@ export class Works {
     const { world, player } = this.host;
     // Grutas ficam embaixo dos veios de fora: conta também a altura.
     const far = (v: Vein) => Math.hypot(v.x - player.x, v.y - player.y, v.z - player.z);
-    const candidates = world
+    const candidates = world.ruined ? [] : world
       .veinsNear(player.x, player.z, SIGHT, player.y)
       .filter((v) => !this.spentVeins.has(v.id))
       .sort((a, b) => far(a) - far(b));
@@ -712,7 +714,11 @@ export class Works {
   }
 
   get drops() {
-    return this.ground ??= new GroundItems(this.host.save);
+    if (this.ground) return this.ground;
+    const { save, world } = this.host;
+    // Só a lista do chão muda. A travessia não desloca nem duplica peças do outro lado.
+    const source = world.ruined ? { ...save, groundDrops: save.underDrops ??= [] } : save;
+    return this.ground = new GroundItems(source);
   }
 
   drop(id: ItemId, count: number, x: number, y: number, z: number) {
@@ -722,7 +728,7 @@ export class Works {
   /** Só credita a parte que entrou na mochila ou no alforje. */
   stepDrops(dt: number): number {
     const { world, player, save } = this.host;
-    if (!save.groundDrops?.length) return 0;
+    if (!(world.ruined ? save.underDrops : save.groundDrops)?.length) return 0;
     let total = 0;
     const lines: string[] = [];
     this.fullWarning = Math.max(0, (this.fullWarning || 0) - dt);
@@ -818,11 +824,13 @@ export class Works {
   }
 
   mine(): Plot | null {
+    if (this.host.world.ruined) return null;
     return plotOf(this.gear.plots, this.gear.me);
   }
 
   /** Tem dono? Monstro não nasce dentro de terreno. */
   landAt(x: number, z: number): boolean {
+    if (this.host.world.ruined) return false;
     return plotAt(this.gear.plots, x, z) !== null;
   }
 
@@ -831,6 +839,7 @@ export class Works {
     const p = this.host.player;
     const x = Math.floor(p.x);
     const z = Math.floor(p.z);
+    if (this.host.world.ruined) return "A mesma terra, muito tempo depois";
     const place = this.host.world.guard(x, z, p.y);
     if (place) return `${place} · obras bloqueadas`;
     const plot = plotAt(this.gear.plots, x, z);
@@ -939,6 +948,7 @@ export class Works {
   }
 
   claim(): Done {
+    if (this.host.world.ruined) return fail("Volte ao mundo vivo para fincar um marco.");
     const p = this.host.player;
     const x = Math.floor(p.x);
     const z = Math.floor(p.z);
@@ -991,6 +1001,7 @@ export class Works {
   private showPlots() {
     for (const m of this.markers) dropGroup(m);
     this.markers.length = 0;
+    if (this.host.world.ruined) return;
     for (const p of this.gear.plots) {
       const m = makeMarker(p.owner === this.gear.me ? 0xd06a32 : 0x4a6fa8);
       m.position.set(p.x + 0.5, p.y, p.z + 0.5);
@@ -1001,7 +1012,16 @@ export class Works {
 
   /* ----------------------------- estações ---------------------------- */
 
+  // O raio de construção percorre várias células por quadro. Evite montar
+  // uma cópia de todas as estações a cada consulta.
+  stationAt(x: number, y: number, z: number): Station | undefined {
+    if (this.host.world.ruined) return;
+    for (const s of this.publicStations) if (s.x === x && s.y === y && s.z === z) return s;
+    for (const s of this.gear.stations) if (s.x === x && s.y === y && s.z === z) return s;
+  }
+
   stations(): Station[] {
+    if (this.host.world.ruined) return [];
     return [...this.publicStations, ...this.gear.stations];
   }
 
@@ -1051,7 +1071,7 @@ export class Works {
 
   kilns() {
     const { world, player, save } = this.host;
-    if (!world.placed?.size) return [];
+    if (world.ruined || !world.placed?.size) return [];
     return nearbyKilns(world.placed, player).map(key => {
       const [x, y, z] = cellAt(key);
       return { key, x, y, z, burn: save.burns?.find(b => b.key === key) };
@@ -1079,6 +1099,7 @@ export class Works {
   }
 
   private nearestStation(kind: StationKind, reach: number) {
+    if (this.host.world.ruined) return;
     const p = this.host.player;
     let closest: Station | undefined;
     let distance = Infinity;

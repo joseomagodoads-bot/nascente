@@ -530,7 +530,8 @@ export class Terrain {
     if (under === this.under) return;
     this.under = under;
     for (const o of this.group.children) if (o.userData.cave !== true) o.visible = !under;
-    this.water.visible = this.beam.visible = !under;
+    this.water.visible = !under;
+    this.beam.visible = !under && !this.world.ruined;
   }
 
   private setCave(id: number, data: ChunkMeshes) {
@@ -655,7 +656,7 @@ export class Terrain {
   private showSites(x: number, z: number) {
     // Mais longe que isto a neblina já cobriu, e o endereço dos pedaços dá a volta.
     for (const m of this.sites.children) m.visible = Math.hypot(m.position.x - x, m.position.z - z) < 392;
-    this.beam.visible = !this.under && Math.hypot(this.beam.position.x - x, this.beam.position.z - z) < 760;
+    this.beam.visible = !this.under && !this.world.ruined && Math.hypot(this.beam.position.x - x, this.beam.position.z - z) < 760;
   }
 
   private setNear(id: number, data: ChunkMeshes) {
