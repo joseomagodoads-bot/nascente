@@ -1,3 +1,4 @@
+import { isDoor, doorMaterial, doorTop, doorOpen, doorAlongZ, doorRight, swingDoor } from "@/game/door";
 import { BOREAL_LAKE, BOREAL_LANDING, BOREAL_OPEN_RADIUS, borealElevation, borealWeight, inBorealLake } from "@/game/boreal-lake";
 import { UnderRuins, type RuinKind, type RuinSpot } from "@/game/under-ruins";
 import { SKY_ISLANDS, skyPlan, islandHere } from "@/game/sky-islands";
@@ -235,7 +236,7 @@ export type Chunk = {
 };
 
 /** O que muda no mundo por ação do jogador. Serve para manter duas cópias iguais. */
-export type Edit = { k: number; t: number; cut: boolean } | { tree: number; down: boolean } | { crop: number; planted: boolean };
+export type Edit = { k: number; t: number; cut: boolean; door?: number } | { tree: number; down: boolean } | { crop: number; planted: boolean };
 
 export type Tree = { x: number; z: number; y: number; kind: number; h: number; r: number; log: number; leaf: number; roll: number };
 type Cell = { x: number; y: number; z: number };
@@ -296,6 +297,8 @@ export class World {
   /** O Mundo Invertido: o mesmo relevo, muito mais velho. Ver `ruins.ts`. */
   readonly ruined: boolean;
   readonly placed = new Map<number, number>();
+  /** Materiais das duas metades. Uma porta gerada e aberta não vira propriedade do jogador. */
+  private readonly doors = new Map<number, number>();
   readonly carved = new Set<number>();
   private readonly wetCells = new Set<number>();
   private readonly waterDirty = new Set<number>();
@@ -1322,7 +1325,8 @@ export class World {
         const [px, , pz] = cellAt(k);
         if (Math.abs(px - x) > r || Math.abs(pz - z) > r) continue;
         const t = this.placed.get(k);
-        if (t !== undefined) back.push(t);
+        if (t !== undefined && !doorTop(this.doors.get(k) ?? 0)) back.push(t);
+        this.doors.delete(k);
         this.placed.delete(k);
         this.carved.delete(k);
         this.remember(k);
@@ -1339,6 +1343,8 @@ export class World {
     if ("tree" in e) return this.fell(e.tree, e.down);
     if (e.t >= 0) this.placed.set(e.k, e.t);
     else this.placed.delete(e.k);
+    if (e.door) this.doors.set(e.k, e.door);
+    else this.doors.delete(e.k);
     if (e.cut) this.carved.add(e.k);
     else this.carved.delete(e.k);
     this.remember(e.k);
@@ -1353,7 +1359,7 @@ export class World {
     if (y < WATER) this.waterDirty.add(k);
     const id = chunkId(x >> 4, z >> 4);
     let set = this.marks.get(id);
-    if (this.placed.has(k) || this.carved.has(k)) {
+    if (this.placed.has(k) || this.carved.has(k) || this.doors.has(k)) {
       if (!set) this.marks.set(id, (set = new Set()));
       set.add(k);
     } else if (set?.delete(k) && !set.size) this.marks.delete(id);
@@ -1916,15 +1922,19 @@ export class World {
 
   /** Reaplica as obras e minas só na parte do pedaço que foi gerada. */
   private overlay(cx: number, cz: number, vox: Uint8Array, base: number) {
-    const put = (k: number, mat: number) => {
+    const put = (k: number, mat: number, generatedDoor = false) => {
       const [x, y, z] = cellAt(k);
       if (x >> 4 !== cx || z >> 4 !== cz || y < base || y >= base + vox.length / 256) return;
-      vox[(x & 15) + (z & 15) * CHUNK + (y - base) * 256] = mat;
+      const i = (x & 15) + (z & 15) * CHUNK + (y - base) * 256;
+      // Se a planta mudou, uma antiga porta da cidade não substitui a parede nova.
+      if (!generatedDoor || (isDoor(vox[i]) && swingDoor(vox[i]) === mat)) vox[i] = mat;
     };
     for (const [k,m] of this.fixed) put(k,m);
     for (const k of this.marks.get(chunkId(cx,cz)) ?? []) {
       const t = this.placed.get(k);
-      put(k,t === undefined ? M.AIR : (PLACED[t] ?? M.DIRT));
+      const door = this.doors.get(k);
+      if (door) put(k, door, t === undefined);
+      else put(k, t === undefined ? M.AIR : (PLACED[t] ?? M.DIRT));
     }
   }
 
@@ -2168,7 +2178,7 @@ export class World {
   solid(x: number, y: number, z: number): boolean {
     if (y < MIN_Y) return false;
     const m = this.cell(x, y, z);
-    return ((m !== M.AIR && m !== M.LAVA) || (this.blockers.size > 0 && this.blockers.has(cellKey(x, y, z))));
+    return ((m !== M.AIR && m !== M.LAVA && !doorOpen(m)) || (this.blockers.size > 0 && this.blockers.has(cellKey(x, y, z))));
   }
 
   /** Chão e construção. A câmera atravessa árvore, mas não parede. */
@@ -2176,7 +2186,7 @@ export class World {
     if (y < MIN_Y) return false;
     if (this.blockers.size && this.blockers.has(cellKey(x,y,z))) return true;
     const m = this.cell(x, y, z);
-    if (!m || m === M.LAVA) return false;
+    if (!m || m === M.LAVA || doorOpen(m)) return false;
     const kind = DEFS[m].kind;
     return kind === "ground" || kind === "build";
   }
@@ -2331,6 +2341,49 @@ export class World {
     return this.placed.get(cellKey(x, y, z)) ?? DEFS[this.cell(x, y, z)]?.drop ?? 0;
   }
 
+  /** Muda uma folha por inteiro. A linha que monta a malha recebe os mesmos dois bytes. */
+  private writeDoor(x: number, y: number, z: number, m: number, own: boolean) {
+    for (let h = 0; h < 2; h++) {
+      const k = cellKey(x, y + h, z);
+      const material = m ? m + h : 0;
+      const door = own || doorOpen(material) ? material : undefined;
+      if (door) this.doors.set(k, door);
+      else this.doors.delete(k);
+      if (own && m) this.placed.set(k, DEFS[m].drop);
+      else this.placed.delete(k);
+      this.write(x, y + h, z, material);
+      this.remember(k);
+      this.onEdit?.({ k, t: this.placed.get(k) ?? -1, cut: this.carved.has(k), door });
+    }
+  }
+
+  /** A maçaneta de uma porta dupla move as duas folhas, mesmo entre pedaços. */
+  doorLeaves(x: number, y: number, z: number): Cell[] {
+    const m = this.cell(x, y, z);
+    if (!isDoor(m)) return [];
+    if (doorTop(m)) y--;
+    const base = this.cell(x, y, z);
+    if (!isDoor(base) || doorTop(base) || this.cell(x, y + 1, z) !== base + 1) return [];
+    const leaves = [{ x, y, z }];
+    const alongZ = doorAlongZ(base), sign = doorRight(base) ? -1 : 1;
+    const a = x + (alongZ ? 0 : sign), b = z + (alongZ ? sign : 0);
+    const pair = doorMaterial(alongZ, !doorRight(base));
+    const other = this.cell(a, y, b);
+    if (other === (doorOpen(base) ? swingDoor(pair) : pair) && this.cell(a, y + 1, b) === other + 1 &&
+        this.placed.has(cellKey(x, y, z)) === this.placed.has(cellKey(a, y, b))) leaves.push({ x: a, y, z: b });
+    return leaves;
+  }
+
+  toggleDoor(x: number, y: number, z: number, occupied: (c: Cell) => boolean = () => false): Cell[] {
+    const leaves = this.doorLeaves(x, y, z);
+    if (doorOpen(this.cell(x, y, z)) && leaves.some(occupied)) return [];
+    for (const c of leaves) {
+      const m = this.cell(c.x, c.y, c.z);
+      this.writeDoor(c.x, c.y, c.z, swingDoor(m), this.placed.has(cellKey(c.x, c.y, c.z)));
+    }
+    return leaves;
+  }
+
   /** Quebra e devolve o índice em BLOCKS do que caiu. */
   breakCell(x: number, y: number, z: number): number | null {
     if (!this.inBounds(x, y, z)) return null;
@@ -2340,6 +2393,13 @@ export class World {
     if (!m) return null;
     const k = cellKey(x, y, z);
     const placed = this.placed.get(k);
+    if (isDoor(m)) {
+      if (placed === undefined || !this.doorLeaves(x, y, z).length) return null;
+      this.writeDoor(x, y - Number(doorTop(m)), z, 0, true);
+      return placed;
+    }
+    // Tirar o piso não pode deixar uma porta flutuando.
+    if (isDoor(this.cell(x, y + 1, z))) return null;
     this.write(x, y, z, 0);
     if (placed !== undefined) this.placed.delete(k);
     else this.carved.add(k);
@@ -2348,11 +2408,22 @@ export class World {
     return placed ?? DEFS[m].drop;
   }
 
-  placeCell(x: number, y: number, z: number, block: number, quench = false): boolean {
+  placeCell(x: number, y: number, z: number, block: number, quench = false, alongZ = false): boolean {
     // Água e lava não são blocos sólidos. Um índice inválido nunca vira terra.
     if (!Number.isInteger(block) || block < 0 || block >= PLACED.length || !PLACED[block] || PLACED[block] === M.SEED || !this.inBounds(x, y, z)) return false;
     if (this.guarded(x, z, y)) return false;
-    if (this.solid(x, y, z)) return false;
+    if (this.solid(x, y, z) || isDoor(this.cell(x, y, z))) return false;
+    if (PLACED[block] === M.DOOR) {
+      if (!this.inBounds(x, y + 1, z) || this.guarded(x, z, y + 1) ||
+          !this.solid(x, y - 1, z) || !this.cell(x, y - 1, z) || isDoor(this.cell(x, y - 1, z)) ||
+          this.cell(x, y, z) || this.cell(x, y + 1, z) || this.solid(x, y + 1, z) ||
+          this.isWater(x, y, z) || this.isWater(x, y + 1, z)) return false;
+      // Outra folha à esquerda permite fazer uma porta dupla com duas unidades.
+      const left = this.cell(x - Number(!alongZ), y, z - Number(alongZ));
+      const right = left === doorMaterial(alongZ) && this.placed.has(cellKey(x - Number(!alongZ), y, z - Number(alongZ)));
+      this.writeDoor(x, y, z, doorMaterial(alongZ, right), true);
+      return true;
+    }
     const source = this.moltenAt(x, y, z);
     if (source && !(quench && PLACED[block] === M.OBSIDIAN)) return false;
     if (!source && !this.solid(x, y - 1, z) && !this.solid(x, y + 1, z) && !this.solid(x + 1, y, z) && !this.solid(x - 1, y, z) && !this.solid(x, y, z + 1) && !this.solid(x, y, z - 1)) {
@@ -2379,7 +2450,7 @@ export class World {
       }
       if (!DEFS[m].loose) break;
       let to = from;
-      while (to >= MIN_Y && !this.solid(x, to - 1, z) && !this.moltenAt(x, to - 1, z) && !keepOut(to - 1)) to--;
+      while (to >= MIN_Y && !this.solid(x, to - 1, z) && !isDoor(this.cell(x, to - 1, z)) && !this.moltenAt(x, to - 1, z) && !keepOut(to - 1)) to--;
       // Parou na cabeça de alguém: fica onde está.
       if (to === from || (to >= MIN_Y && !this.solid(x, to - 1, z))) break;
       const block = this.dropAt(x, from, z);
@@ -2390,17 +2461,42 @@ export class World {
     return out;
   }
 
-  loadEdits(placed: { k: number; t: number }[], carved: number[], _flooded: number[] = []) {
+  loadEdits(placed: { k: number; t: number }[], carved: number[], _flooded: number[] = [], doors: [number, number][] = []) {
     // Partidas antigas podem trazer água atrás de barragens. Derivamos a água
     // das obras e do terreno, mantendo o formato anterior de leitura e escrita.
     if (this.placed.size || this.carved.size) this.changes++;
     this.placed.clear();
+    this.doors.clear();
     this.carved.clear();
     this.wetCells.clear();
     this.waterDirty.clear();
     this.marks.clear();
     this.ruins = undefined;
     for (const p of placed) this.placed.set(p.k, p.t);
+    // O save tem um só item por porta. A metade superior ocupa a célula
+    // para a física e a mineração, mas não é um segundo item reembolsável.
+    for (const [k, m] of doors) {
+      if (!Number.isSafeInteger(k) || !isDoor(m) || doorTop(m) || !Number.isInteger(m)) continue;
+      const [x, y, z] = cellAt(k);
+      if (!this.inBounds(x, y, z) || !this.inBounds(x, y + 1, z) || this.placed.has(k + SLICE)) continue;
+      const t = this.placed.get(k);
+      if (t !== undefined && PLACED[t] !== M.DOOR) continue;
+      if (t !== undefined) this.placed.set(k + SLICE, t);
+      this.doors.set(k, m);
+      this.doors.set(k + SLICE, m + 1);
+    }
+    // Quem só restaurar a lista de blocos ainda recebe uma porta fechada.
+    for (const { k, t } of placed) {
+      if (PLACED[t] !== M.DOOR || this.doors.has(k)) continue;
+      if (this.placed.has(k + SLICE) || Math.floor(k / SLICE) >= MAX_Y - 1) {
+        this.placed.delete(k);
+        continue;
+      }
+      this.placed.set(k + SLICE, t);
+      this.doors.set(k, M.DOOR);
+      this.doors.set(k + SLICE, M.DOOR_TOP);
+    }
+    for (const k of this.doors.keys()) if (!this.placed.has(k)) this.remember(k);
     for (const c of carved) this.carved.add(c);
     for (const k of this.placed.keys()) this.remember(k);
     for (const k of this.carved) this.remember(k);
@@ -2408,9 +2504,10 @@ export class World {
     this.last = null;
   }
 
-  exportEdits(): { placed: { k: number; t: number }[]; carved: number[]; flooded: number[] } {
+  exportEdits() {
     const placed: { k: number; t: number }[] = [];
-    for (const [k, t] of this.placed) placed.push({ k, t });
-    return { placed, carved: [...this.carved], flooded: [...this.flooded] };
+    for (const [k, t] of this.placed) if (!doorTop(this.doors.get(k) ?? 0)) placed.push({ k, t });
+    const doors = [...this.doors].filter(([, m]) => !doorTop(m));
+    return { placed, carved: [...this.carved], flooded: [...this.flooded], doors };
   }
 }

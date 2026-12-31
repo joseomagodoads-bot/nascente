@@ -9,7 +9,8 @@ registerHooks({
   },
 });
 
-const { GATES, PEOPLE, CONTACTS, arrive, routes, conversation, transact, contactAt, landing } = await import("./crossroads.ts");
+const { GATES, PEOPLE, CONTACTS, CityResidents, arrive, routes, conversation, transact, contactAt, landing } = await import("./crossroads.ts");
+const { SITES } = await import("./structures.ts");
 const { World, SPAWN_X, SPAWN_Y, SPAWN_Z, cellKey } = await import("./world.ts");
 const { M } = await import("./blocks.ts");
 const { freshSave } = await import("./save.ts");
@@ -226,4 +227,50 @@ test("se o acesso inteiro estiver bloqueado, o viajante fica no portal de origem
     for (let y = ground; y < ground + 4; y++) w.blockers.add(cellKey(i, y, k));
   }
   assert.equal(arrive(w, target), null);
+});
+
+test("a cidade tem sentinelas nos quatro acessos, comerciantes e patrulhas com caminho livre", () => {
+  const town = new CityResidents(), world = new World(42, true);
+  const city = SITES[0];
+  const people = town.contacts.filter(c => c.kind !== "gate" && Math.abs(c.x - city.x) < 110 && Math.abs(c.z - city.z) < 110);
+  assert.equal(people.length, 40);
+  assert.equal(people.filter(c => c.kind === "guard").length, 20);
+  assert.equal(people.filter(c => c.kind !== "gate" && c.offer).length, 13);
+  const walkers = people.filter(c => c.kind !== "gate" && c.route);
+  assert.equal(walkers.length, 6);
+  for (const actor of walkers) {
+    if (actor.kind === "gate" || !actor.route) continue;
+    const { dx, dz } = actor.route;
+    const steps = Math.ceil(Math.hypot(dx, dz));
+    for (let i = 0; i <= steps; i++) {
+      const x = actor.x + dx * i / steps, z = actor.z + dz * i / steps;
+      clearColumn(world, Math.floor(x), actor.y, Math.floor(z), 3, actor.name);
+    }
+  }
+  // O aviso, a conversa e a posição do modelo acompanham a pessoa em movimento.
+  for (let i = 0; i < 75; i++) {
+    town.advance(1, atCamp);
+    assert.equal(contactAt(world, {x: city.x+.5, y: city.y+1, z: city.z+51.5}, town.visits), undefined);
+    for (const c of walkers) {
+      assert.equal(contactAt(world, c, town.visits), c, c.name);
+      assert.ok(Number.isFinite(c.yaw));
+    }
+  }
+});
+
+test("o visitante interrompe a ronda e as posições não vazam de uma partida para outra", () => {
+  const town = new CityResidents();
+  const c = town.contacts.find(p => p.id === "nara")!;
+  const start = person("nara");
+  town.advance(8, atCamp);
+  assert.ok(Math.abs(c.z - start.z) > 8);
+  const stopped = c.z;
+  const visitor = {x: c.x + 1, y: c.y, z: stopped};
+  for (let i = 0; i < 120; i++) town.advance(1 / 30, visitor);
+  assert.equal(c.z, stopped);
+  assert.equal(c.moving, 0);
+  assert.equal(contactAt(new World(42), visitor, town.visits), c);
+  assert.equal(new CityResidents().contacts.find(q => q.id === c.id)?.z, start.z);
+  town.advance(.5, atCamp);
+  assert.ok(c.z > stopped);
 });

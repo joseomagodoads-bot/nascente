@@ -44,6 +44,53 @@ const cast: Record<string, Identity> = {
   sira:  { height: 1.02, shoulder: 0.172, face: 0xeac3a4, locks: 0xe9dcc3, iris: 0x927549, coat: 0xd49d49 },
 };
 
+// Os novos habitantes vestem a cor da sua corporação no brasão ou na túnica.
+// Um rosto por pessoa, com largura do corpo, estatura e barba independentes.
+type Features = [height: number, shoulder: number, skin: number, hair: number, iris: number, beard?: number];
+const features: Record<string, Features> = {
+  dante: [1.08, .225, 0x9c613f, 0x38211d, 0x594027, .04],
+  yara:  [1.06, .208, 0xdd986a, 0x8a4325, 0x604325],
+  caio:  [1.05, .218, 0xc88a62, 0x624130, 0x7b6430, .07],
+  talia: [1.04, .197, 0xfaaf8b, 0x261a12, 0x64765a],
+  omar:  [1.07, .225, 0x975329, 0x241916, 0x42311d, .06],
+  maia:  [1.03, .182, 0xb17856, 0x49271f, 0x493024],
+  breno: [1.01, .214, 0xeeba95, 0x9e763f, 0x416276, .03],
+  salma: [1.02, .194, 0x874b34, 0x2b1611, 0x412d1e],
+  rui:   [1.06, .193, 0xd0936b, 0x4b2d25, 0x58431f, .013],
+  agnes: [.995, .179, 0xb57151, 0x31221f, 0x473328],
+  nero:  [1.03, .223, 0xe8ad82, 0x8d5832, 0x4b4d27, .07],
+  bela:  [.967, .186, 0xf1b38b, 0x7d391f, 0x516b5f],
+  saul:  [1.01, .201, 0xb47d59, 0x9a8c7f, 0x3a2d26, .085],
+  nara:  [1.03, .196, 0xc78158, 0x2b1815, 0x76512a],
+  gil:   [1.04, .208, 0xedb683, 0x8e5531, 0x548077, .026],
+  levi:  [.998, .199, 0x965737, 0x291d18, 0x412822, 0],
+  zelia: [1.02, .183, 0xefad81, 0x7a4223, 0x526330],
+  cora:  [.957, .186, 0xc47a5b, 0x4b251b, 0x64421a],
+  tomas: [1.03, .225, 0xd79b6f, 0x543422, 0x644230, .071],
+  luzia: [.942, .175, 0x986244, 0x282022, 0x4e3520],
+  noe:   [1.01, .188, 0xcc8963, 0xbcb2a7, 0x626b68, .035],
+  dalva: [.978, .193, 0xf0b08c, 0x803624, 0x566942],
+  dimas: [.964, .222, 0xab6a45, 0x312222, 0x382a1e, .027],
+  elis:  [1.01, .174, 0xe8bd93, 0xb5773a, 0x659684],
+  teo:   [.967, .199, 0xc08050, 0x2b1919, 0x3e2618, 0],
+  elias: [.987, .199, 0xdd946d, 0x955132, 0x566039, .049],
+  luan:  [1.04, .232, 0xd2936d, 0x3a221d, 0x59392a, .083],
+  ines:  [.936, .179, 0xac7652, 0x311916, 0x462a20],
+  filipe:[1.07, .228, 0x9f6040, 0x24201b, 0x372b1e, .022],
+  ira:   [.975, .193, 0xe5b185, 0xa1998b, 0x577062],
+  bina:  [.949, .182, 0x955b3b, 0x241719, 0x36271c],
+  aline: [.985, .172, 0xe2976f, 0x812c15, 0x66472c],
+  raoni: [1.02, .196, 0xb87a56, 0x27191a, 0x402e23, 0],
+};
+function identity(a: TravelActor): Identity {
+  if (cast[a.id]) return cast[a.id];
+  const f = features[a.id];
+  if (!f) return { ...cast.joca, coat: a.color };
+  const [height, shoulder, face, locks, iris, beard] = f;
+  return { height, shoulder, face, locks, iris, beard, masculine: beard !== undefined, coat: a.color };
+}
+const royal = new Set(["dante", "yara", "caio", "talia", "omar", "maia"]);
+
 // Pequenos volumes e filetes com poucos segmentos. A silhueta externa
 // (capuz, rosto, manto) recebe mais amostras que as fivelas e rebites.
 function oval(s: Sculpt, p: Vec3, r: Vec3 | number, c: number, m: Surf, tilt = 0) {
@@ -179,12 +226,20 @@ function headwear(h: Sculpt, a: TravelActor, who: Identity) {
     for (const j of [0, 24]) cord(h, Array.from({ length: 10 }, (_, i) => hood(i, j)), 0.006, id === "lia" ? 0xb2985a : 0x884f42, hide);
   } else if (kind === "guard") {
     const cap = id === "dario";
-    const crest = cap ? brass : 0x375599;
+    const crest = cap ? brass : coat;
     h.loft([[1.638, 0.117, 0.143], [1.691, 0.109, 0.128], [1.752, 0.081, 0.087], [1.78, 0.008, 0.008]], steel, metal, 0, smooth);
     h.loft([[1.636, 0.12, 0.147], [1.654, 0.119, 0.146]], brass, metal, 0, smooth);
     for (const d of sides) {
       h.loft([[1.496, 0.021, 0.034, d * 0.085, 0.022], [1.589, 0.016, 0.058, d * 0.102], [1.652, 0.019, 0.06, d * 0.094]], steel, metal, 0, short);
       stud(h, [d * 0.096, 1.619, 0.054], 0.009);
+    }
+    if (royal.has(id)) {
+      // Viseira com fenda horizontal e proteção nasal da guarda de honra.
+      h.loft([[1.502,.091,.103],[1.57,.118,.142],[1.605,.124,.154]], silver, metal, 0, smooth);
+      h.loft([[1.604,.115,.139],[1.638,.12,.14]], ink, metal, 0, short);
+      h.box([0,1.594,.152],[.022,.108,.014],brass,metal);
+      h.loft([[1.703,.103,.126],[1.766,.073,.084],[1.811,.007,.011]], silver,metal,0,short);
+      return;
     }
     for (let i = 0; i < 10; i++) {
       const t = i * 0.214;
@@ -201,10 +256,10 @@ function headwear(h: Sculpt, a: TravelActor, who: Identity) {
     h.loft([[1.644, 0.111, 0.13], [1.681, 0.116, 0.135], [1.72, 0.105, 0.128], [1.79, 0.052, 0.066], [1.821, 0.002, 0.003]], coat, fabric, 0, smooth);
     for (const y of [1.644, 1.673]) h.cyl([0, y, 0], 0.12, 0.007, brass, metal, 0, [0, 0, 0], 1.22);
     h.box([0, 1.638, 0.146], [0.022, 0.022, 0.008], brass, metal, 0, [0, 0, Math.PI / 4]);
-  } else if (id === "elsa") {
+  } else if (kind === "scribe") {
     h.ball([-0.021, 1.711, 0], [0.158, 0.062, 0.145], coat, fabric, 0, [0, 0, 0.22]);
     h.cyl([0, 1.655, 0], 0.113, 0.036, coat, fabric, 0, [0, 0, 0], 1.19);
-  } else if (id === "nilo") {
+  } else if (kind === "keeper") {
     h.loft([[1.653, 0.114, 0.131], [1.697, 0.126, 0.138], [1.752, 0.092, 0.096], [1.8, 0.064, 0.053, 0, -0.046], [1.784, 0.006, 0.006, 0, -0.141]],
       coat, fabric, 0, smooth);
     h.cyl([0, 1.672, 0], 0.129, 0.043, 0x763b28, fabric, 0, [0, 0, 0], 1.15);
@@ -214,8 +269,10 @@ function headwear(h: Sculpt, a: TravelActor, who: Identity) {
   }
 }
 
-function legs(b: Sculpt, armor: boolean, long: boolean, wide: number, step: number) {
+export type Strides = [Sculpt, Sculpt];
+function legs(body: Sculpt, armor: boolean, long: boolean, wide: number, step: number, strides?: Strides) {
   for (const d of sides) {
+    const b = strides ? strides[d < 0 ? 0 : 1] : body;
     const x = d * wide;
     const stride = d * step;
     const shoe: Ring[] = [[0.002, 0.002, 0.002, x], [0.005, 0.067, 0.131, x, 0.055],
@@ -246,17 +303,17 @@ function legs(b: Sculpt, armor: boolean, long: boolean, wide: number, step: numb
   }
 }
 
-function dress(b: Sculpt, a: TravelActor, who: Identity) {
+function dress(b: Sculpt, a: TravelActor, who: Identity, strides?: Strides) {
   const { shoulder: w, coat, face } = who;
   const { kind, id } = a;
   const armor = kind === "guard", sage = id === "sira" || id === "elsa";
-  const long = sage || kind === "merchant" || id === "nilo";
-  const apron = id === "rute" || id === "bento";
+  const long = sage || (kind === "merchant" && !who.masculine) || kind === "keeper";
+  const apron = id === "rute" || id === "cora" || id === "dalva" || kind === "smith";
   const waist = w * 0.77, depth = id === "bento" ? 0.143 : 0.122;
   const torso = armor ? steel : kind === "ranger" ? leather : coat;
-  const hem = sage ? 0.07 : kind === "merchant" ? 0.184 : id === "nilo" ? 0.262 : armor ? 0.553 : 0.718;
+  const hem = sage ? 0.07 : kind === "merchant" && long ? 0.184 : kind === "keeper" ? 0.262 : armor ? 0.553 : 0.718;
   const edge = long ? 0.315 : 0.234;
-  legs(b, armor, long, Math.min(w * 0.645, 0.137), id === "lia" || id === "joca" ? -0.061 : armor ? 0.043 : long ? 0.022 : 0.055);
+  legs(b, armor, long, Math.min(w * 0.645, 0.137), strides ? 0 : id === "lia" || id === "joca" ? -0.061 : armor ? 0.043 : long ? 0.022 : 0.055, strides);
   b.loft([[1.361, 0.081, 0.078], [1.462, 0.056, 0.061], [1.553, 0.054, 0.056]], face, skin, 0, short);
   b.loft([[0.875, 0.184, 0.133], [1.019, waist, depth], [1.144, waist * 1.045, 0.126], [1.298, w, 0.144, 0, 0.012],
     [1.365, w, 0.126], [1.408, w * 0.97, 0.099], [1.45, 0.068, 0.074]], torso, armor ? metal : fabric, 0, smooth);
@@ -304,12 +361,12 @@ function dress(b: Sculpt, a: TravelActor, who: Identity) {
   if (sage || armor) band(0.3, tau - 0.6, 0.099, coat, fabric);
   if (id === "lia") band(0.19, tau - 0.38, 0.12, coat, fabric);
   if (apron) {
-    band(-0.97, 1.94, id === "rute" ? 0.15 : -0.62, id === "bento" ? strap : linen, id === "bento" ? hide : fabric);
-    const top = id === "bento" ? strap : linen;
+    band(-0.97, 1.94, kind === "smith" ? -0.62 : 0.15, kind === "smith" ? strap : linen, kind === "smith" ? hide : fabric);
+    const top = kind === "smith" ? strap : linen;
     b.grid(5, 14, (i, j) => {
       const q = j / 6.5 - 1, t = i / 4;
       return [q * (waist + 0.012 - 0.04 * t), 1.033 + 0.276 * t, 0.139 + 0.026 * t - 0.034 * q * q];
-    }, false, top, id === "bento" ? hide : fabric, 0, true);
+    }, false, top, kind === "smith" ? hide : fabric, 0, true);
   }
   if (armor) {
     for (let i = 0; i < 3; i++) {
@@ -347,7 +404,7 @@ const guardPose: Pose = [[-0.319, 1.104, 0.306], [0.316, 1.021, 0.257]];
 
 function arms(b: Sculpt, a: TravelActor, who: Identity, grip: Pose) {
   const { kind, id } = a;
-  const armor = kind === "guard", smith = id === "bento";
+  const armor = kind === "guard", smith = kind === "smith";
   const glove = armor || kind === "ranger";
   const rolled = smith || kind === "merchant";
   const sleeve = kind === "ranger" ? 0x78543c : id === "sira" ? linen : who.coat;
@@ -410,12 +467,37 @@ function arms(b: Sculpt, a: TravelActor, who: Identity, grip: Pose) {
   }
 }
 
+// Escudo ogival azul, com uma estrela de quatro pontas em alto-relevo.
+function royalShield(b: Sculpt, simple: boolean) {
+  const [x,y,z] = guardPose[1];
+  for (const inset of [0, .027]) {
+    b.grid(5,5,(i,j) => {
+      const u = j/2 - 1, w = [.018,.165,.248,.251,.239][i];
+      return [x + w*u*(1-4*inset),y + [-.563,-.394,-.184,.249,.401][i]*(1-2.7*inset) - (i===4 ? .045*Math.abs(u) : 0), z+.144+inset*.4-.059*u*u*w/.25];
+    },false,inset ? 0x13347e : brass, inset ? hide : metal,0,true);
+  }
+  const star = [[0,.242],[.047,.063],[.153,0],[.047,-.063],[0,-.242],[-.047,-.063],[-.153,0],[-.047,.063],[0,.242]];
+  b.grid(2,star.length,(i,j) => [x+star[j][0]*i,y+star[j][1]*i,z+.194-.038*i],false,0xffc949,metal,0,true);
+  if (!simple) for (const d of sides) for (let i=-1;i<=2;i++) stud(b,[x+d*.231,y+i*.127,z+.096],.009);
+  // As pregas da capa terminam atrás das botas.
+  b.grid(5,simple ? 7 : 25,(i,j) => {
+    const t = i/4, u = 2*j/(simple ? 6 : 24)-1;
+    return [u*(.225+.149*t),1.417-t*1.296+.038*u*u,-.144-.178*t+.047*u*u+.027*Math.cos(u*14)];
+  },false,0x173984,fabric,0,true);
+}
+
 function guards(b: Sculpt, id: string, coat: number, propsOnly = false) {
   const [x, , z] = guardPose[0];
   b.cyl([x, 1.006, z], 0.019, 2.005, boot, hide);
   for (const y of [0.056, 0.97, 1.201, 1.92, 1.96]) b.cyl([x, y, z], 0.024, 0.023, brass, metal);
   b.loft([[1.951, 0.019, 0.013, x, z], [2.019, 0.052, 0.019, x, z], [2.223, 0.001, 0.001, x, z]], silver, metal, 0, { segs: 4, steps: 1 });
   cord(b, [[x, 1.965, z + 0.017], [x, 2.19, z + 0.005]], [0.005, 0.001], brass, metal);
+  if (royal.has(id)) {
+    royalShield(b, false);
+    b.box([0,1.24,.156],[.168,.284,.023],coat,fabric);
+    b.box([0,1.269,.174],[.081,.081,.012],brass,metal,0,[0,0,Math.PI/4]);
+    return;
+  }
   const [u, v, w] = guardPose[1];
   // Escudo curvo, guarnição contínua e umbos em relevo.
   for (const [size, dz, col] of [[1, 0.071, brass], [0.973, 0.075, steel], [0.881, 0.082, coat]]) {
@@ -529,6 +611,30 @@ function keepers(b: Sculpt, id: string, [grip]: Pose, coat: number, propsOnly = 
   }
 }
 
+function marketBasket(b: Sculpt, id: string) {
+  b.loft([[1,.102,.066,0,.239],[1.164,.193,.109,0,.239],[1.168,.003,.003,0,.239]],leather,hide,0,short);
+  for (let i = 0; i < 4; i++) {
+    const y = 1.04 + i*.041, w = .131 + i*.022;
+    b.loft([[y,w,.086+i*.009,0,.239],[y+.012,w+.007,.089+i*.009,0,.239]],0xc38c55,hide,0,short);
+  }
+  if (id === "dalva") {
+    b.cyl([0,1.183,.239],.119,.047,0xd58838,fabric,0,[0,0,0],.76);
+    for (let i=-2;i<=2;i++) b.box([i*.039,1.207,.239],[.012,.007,.157-i*i*.009],0xf3c879,fabric);
+  } else if (id === "cora") {
+    for (let i=-1;i<=1;i++) for (const d of sides) {
+      const x = .091*i + d*.008, y = 1.193 - .019*Math.abs(i), z = .236 + d*.039;
+      oval(b,[x,y,z],.052,i*d<0 ? 0xd96e27 : 0xb42921,gleam);
+      oval(b,[x+.014,y+.049,z],[.026,.01,.018],0x536633,fabric,.42);
+    }
+  } else {
+    for (let i=-4;i<=4;i++) {
+      const x = i*.036, y = 1.307 - .028*Math.abs(i);
+      cord(b,[[x*.6,1.16,.238],[x,y,.238]],.006,0x907036,fabric,4,1);
+      oval(b,[x,y,.238],[.023,.076,.019],id === "bina" ? 0xedbf5b : 0x759335,fabric,-i*.18);
+    }
+  }
+}
+
 function merchants(b: Sculpt, id: string, propsOnly = false) {
   const rute = id === "rute";
   if (!propsOnly) {
@@ -611,18 +717,40 @@ function scribe(b: Sculpt, [[x, y, z]]: Pose) {
 }
 
 export function residentHeight(id: string) {
-  return cast[id]?.height ?? 1;
+  return cast[id]?.height ?? features[id]?.[0] ?? 1;
 }
 
-export function resident(a: TravelActor, propsOnly = false): [Sculpt, Sculpt] {
+export function resident(a: TravelActor, propsOnly = false, strides?: Strides): [Sculpt, Sculpt] {
   const body = new Sculpt(), head = new Sculpt();
-  const who = cast[a.id] ?? { ...cast.joca, coat: a.color };
-  const pose = hands[a.id] ?? guardPose;
+  const who = identity(a);
+  const basket = a.id === "cora" || a.id === "dalva" || a.id === "bina" || a.id === "elias";
+  const cargo = a.id === "tomas" || a.id === "dimas" || a.id === "filipe";
+  const pose = hands[a.id] ?? (basket || cargo ? hands.rute : a.kind === "scribe" ? hands.elsa :
+    a.kind === "smith" ? hands.bento : a.kind === "ranger" ? hands.ivo : a.kind === "keeper" ? hands.nilo :
+    a.kind === "merchant" ? hands.iris : guardPose);
   if (!propsOnly) {
     portrait(head, a.id, who);
     headwear(head, a, who);
-    dress(body, a, who);
+    dress(body, a, who, strides);
     arms(body, a, who, pose);
+  }
+  if (a.id === "elis") {
+    body.box([0,1.223,.274],[.226,.303,.03],0x60b7ba,gleam);
+    for (const x of [-.115,0,.115]) body.box([x,1.223,.274],[.017,.328,.044],leather,hide);
+    for (const y of [1.066,1.29,1.38]) body.box([0,y,.274],[.24,.017,.044],leather,hide);
+    return [body, head];
+  }
+  if (basket || cargo) {
+    if (basket) marketBasket(body, a.id);
+    else {
+      const wood = a.id === "tomas", tile = a.id === "dimas";
+      for (let j = 0; j < 3; j++) {
+        const y = 1.047 + j * .062;
+        body.box([0,y,.243],[wood ? .52 : .33,.06,.16],wood ? 0xb77c43 : tile ? 0xb54c2d : 0x959184,wood ? hide : metal);
+        if (wood) for (const x of [-.18, .18]) body.box([x,y,.243],[.019,.065,.167],strap,hide);
+      }
+    }
+    return [body, head];
   }
   switch (a.kind) {
     case "guard": guards(body, a.id, who.coat, propsOnly); break;
@@ -633,4 +761,66 @@ export function resident(a: TravelActor, propsOnly = false): [Sculpt, Sculpt] {
     case "scribe": scribe(body, pose); break;
   }
   return [body, head];
+}
+
+/** Silhuetas distantes mantêm os adereços do ofício em uma única malha.
+ * Só as pessoas em movimento precisam de pernas separadas. */
+export function distantResident(a: TravelActor, strides?: Strides) {
+  const b = new Sculpt();
+  const who = identity(a), { coat, face, locks } = who;
+  const armored = a.kind === "guard", merchant = a.kind === "merchant";
+  const keeper = a.kind === "keeper", smith = a.kind === "smith", ranger = a.kind === "ranger";
+  const long = keeper || (merchant && !who.masculine);
+  const small = { segs: 8, steps: 1 };
+  for (const d of sides) {
+    const x = d * .116;
+    const leg = strides ? strides[d < 0 ? 0 : 1] : b;
+    leg.loft([[0,.064,.105,x,.047],[.08,.06,.102,x,.04],[.16,.052,.069,x],[.4,.08,.085,x],
+      [.5,.076,.079,x],[.89,.072,.084,d*.073]],(_x,y,_z,c) => c.set(y < .15 ? boot : armored ? steel : strap),hide,0,small);
+    const elbow = d * (who.shoulder+.077);
+    const palm = armored || keeper || ranger ? d * .32 : d * .129;
+    const wrist: Vec3 = [palm,1.09, .277];
+    cord(b,[[who.shoulder*d,1.385,0],[elbow,1.12,.066],wrist], [.1,.077,.045], armored ? steel : coat,armored ? metal : fabric,6,1);
+    oval(b,wrist,.056,armored ? boot : face,hide);
+    if (armored) oval(b,[d*.219,1.34,0],[.122,.128,.154],silver,metal);
+  }
+  b.loft([[long ? .18 : .65, long ? .325 : .239, long ? .283 : .199],[.96,.182,.148],[.98,.184,.152],[1.032,.18,.155],[1.042,.171,.135],
+    [1.325,who.shoulder,.157],[1.398,who.shoulder,.123],[1.458,.086,.073],[1.537,.057,.061]],
+    (_x,y,_z,c)=>c.set(y>1.46 ? face : y>.975 && y<1.04 ? strap : armored && y>1.04 ? steel : coat),fabric,0,small);
+  oval(b,[0,1.604,0],[.101,.133,.124],face,skin);
+  oval(b,[0,1.644,-.043],[.114,.112,.11],locks,hair);
+  if (!royal.has(a.id)) {
+    for (const d of sides) b.box([d*.034,1.6,.11],[.032,.009,.007],ink,skin);
+    if (who.beard) b.loft([[1.488-who.beard,.019,.028,0,.07],[1.554,.081,.098,0,.012]],locks,hair,0,small);
+  }
+  if (armored) {
+    b.loft([[1.634,.124,.146],[1.668,.12,.142],[1.748,.094,.107],[1.801,.004,.004]],silver,metal,0,small);
+    b.cyl([-.319,1,.306],.022,2,boot,hide);
+    b.cone([-.319,1.982,.306],.06,.247,silver,metal);
+    if (royal.has(a.id)) {
+      b.box([0,1.576,.105],[.177,.14,.061],silver,metal);
+      b.box([0,1.616,.14],[.18,.022,.015],ink,metal);
+      royalShield(b,true);
+    } else {
+      oval(b,[0,1.78,-.059],[.039,.114,.177],coat,fabric);
+      b.box([.316,1.021,.324],[.38,.684,.041],brass,metal);
+      b.box([.316,1.021,.348],[.345,.651,.034],coat,hide);
+      oval(b,[.316,1.021,.386],[.079,.171,.041],brass,metal);
+    }
+  } else if (keeper) {
+    b.cone([0,1.668,0],.142,.153,coat,fabric);
+    b.cyl([-.316,.884,.298],.026,1.745,leather,hide);
+    oval(b,[-.316,1.824,.298],[.066,.095,.058],0xff9b32,glow);
+  } else if (ranger) {
+    oval(b,[0,1.607,-.064],[.154,.193,.164],coat,fabric);
+    cord(b,[[.35,.464,.062],[.35,1.055,.29],[.35,1.661,.061]],.026,leather,hide,5,3);
+  } else if (a.kind === "scribe") {
+    oval(b,[-.02,1.703,0],[.154,.077,.149],coat,fabric);
+    b.box([.126,1.23,.237],[.243,.32,.103],0x76282a,hide);
+  } else {
+    if (merchant) b.loft([[1.648,.226,.221],[1.69,.121,.132],[1.771,.103,.116],[1.78,.005,.005]],
+      (_x,y,_z,c)=>c.set(y<1.69 ? 0xd9ae6f : coat),fabric,0,small);
+    b.box([0,1.105,.25],[smith ? .4 : .311,.207,.169],smith ? leather : 0xb67530,hide);
+  }
+  return b;
 }

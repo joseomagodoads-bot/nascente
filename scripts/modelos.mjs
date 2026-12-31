@@ -23,7 +23,9 @@ const number = (i) => String(i + 1).padStart(2, "0");
 
 assert.deepEqual(ROSTER.map(r => r.cls), CLASSES.map(c => c.id));
 assert.deepEqual(new Set(ROSTER.map(r => r.race)), new Set(RACES.map(r => r.id)));
-assert.equal(PEOPLE.length, 11);
+// Apenas os 11 retratos com arquivos .n3d têm uma prancha JPEG para exportar.
+const portraits = PEOPLE.filter(p => actorNumber(p.id));
+assert.equal(portraits.length, 11);
 
 // Usar o decodificador e o esqueleto do jogo, inclusive para o teste sem navegador.
 async function loadHD(id) {
@@ -307,7 +309,7 @@ for (const [i, preset] of ROSTER.entries()) {
 const scene = new T.Scene();
 let loaded;
 const people = new TravelersView(scene, () => loaded);
-for (const [i, person] of PEOPLE.entries()) {
+for (const [i, person] of portraits.entries()) {
   const actor = { ...person, x: 0, y: 0, z: 0, yaw: 0 };
   const pose = u => people.update([actor], 0, 6, u * 2.62);
   const hd = loaded = await loadHD(actorNumber(actor.id));
@@ -326,4 +328,4 @@ for (const [i, person] of PEOPLE.entries()) {
   }
 }
 people.dispose();
-console.log(tested, "heróis e", PEOPLE.length, "moradores", checking ? "verificados." : "exportados.");
+console.log(tested, "heróis e", portraits.length, "moradores HD", checking ? "verificados." : "exportados.");

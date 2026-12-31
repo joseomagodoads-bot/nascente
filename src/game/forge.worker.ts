@@ -10,7 +10,7 @@ port.onmessage = (e) => {
   const o = e.data;
   if (o.t === "start") {
     world = new World(o.seed, o.useLandmarks, o.useSky, o.useFrontiers, o.ruined, o.useBoreal);
-    world.loadEdits(o.placed, o.carved);
+    world.loadEdits(o.placed, o.carved, [], o.doors);
     for (const id of o.felled) world.felled.add(id);
     for (const k of o.crops) world.crops.add(k);
     return;

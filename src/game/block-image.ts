@@ -72,6 +72,30 @@ function draw(i: number): string {
   c.width = c.height = 64;
   const g = c.getContext("2d")!;
   g.imageSmoothingEnabled = false;
+  if (PLACED[i] === M.DOOR) {
+    // Tábuas verticais, cintas de ferro, rebites e puxador de latão.
+    g.fillStyle = "#382218";
+    g.fillRect(12, 2, 40, 60);
+    for (let j = 0; j < 5; j++) {
+      const x = 15 + j * 7;
+      g.fillStyle = j % 2 ? "#ad6030" : "#c17a40";
+      g.fillRect(x, 5, 6, 54);
+      g.fillStyle = "#e3a35b";
+      g.fillRect(x, 5, 1, 54);
+    }
+    for (const y of [10, 46]) {
+      g.fillStyle = "#2c2a2a";
+      g.fillRect(10, y, 33, 8);
+      g.fillStyle = "#807768";
+      g.fillRect(10, y, 33, 2);
+      g.fillStyle = "#e5bc80";
+      for (const x of [17, 27, 37]) g.fillRect(x, y + 3, 3, 3);
+    }
+    g.fillStyle = "#382218"; g.fillRect(35, 25, 12, 14);
+    g.fillStyle = "#eba93e"; g.fillRect(37, 28, 9, 8);
+    g.fillStyle = "#ffea9c"; g.fillRect(37, 28, 8, 3);
+    return c.toDataURL();
+  }
   if (PLACED[i] === M.SEED) {
     // Estas sementes cabem na barra de construção, mas são plantadas, não empilhadas.
     for (const [x, y, angle] of [[20, 20, -0.55], [39, 28, 0.75], [22, 45, 0.94], [46, 48, -0.3]]) {

@@ -1,7 +1,7 @@
 import { version } from "../../desktop/package.json";
 import { MaterialBook } from "@/game/material-book";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { BookOpen, ChevronLeft, Compass, Copy, Dices, Feather, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
+import { BookOpen, Castle, ChevronLeft, Compass, Copy, Dices, Feather, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
 import { gameAudio } from "./audio";
 import { classById } from "./classes";
 import { BUILD_KEYS, DESK_KEYS } from "./desk-keys";
@@ -20,6 +20,7 @@ import { Wordmark } from "./wordmark";
 
 type Screen = "developer" | "materials" | "new" | "library" | "same" | "options" | "guide" | Archive;
 type Props = {
+  onVisit?: () => void;
   onEclipseTrial?: () => void;
   onDeveloper?: () => string | void;
   existing: Save | null; copies: Archive[]; seed: string;
@@ -132,7 +133,7 @@ function PrivateHero({ enter, desk }: { enter: () => string | void; desk: boolea
   </div>;
 }
 
-export function Gate({ onEclipseTrial, onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
+export function Gate({ onVisit, onEclipseTrial, onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
   const [screen, show] = useState<Screen | null>(null);
   useEffect(()=>{
     if(new URLSearchParams(location.search).get("materiais")==="1"){
@@ -230,6 +231,7 @@ export function Gate({ onEclipseTrial, onDeveloper, existing, copies, seed, onSe
           onClick={() => existing ? onContinue() : candidate === null ? show("new") : onBorn(false)}>
           <span>{existing ? "Continuar" : "Entrar no mundo"}</span>
         </button>
+        {onVisit && <button type="button" data-sound="confirm" onClick={onVisit}><Castle />Visitar Valdória</button>}
         {onEclipseTrial && <button type="button" data-sound="confirm" onClick={onEclipseTrial}><Waves />Treinar com Orvath</button>}
         {existing && <p className="nv-current">{existing.unborn ? "Escolher classe" : classById(existing.soul.cls).name + " · " + raceById(existing.soul.race).name} · Nv. {existing.level}</p>}
         <button type="button" onClick={() => show("new")}><Compass />{existing ? "Novo mundo" : "Escolher semente"}</button>

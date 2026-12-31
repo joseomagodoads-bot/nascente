@@ -149,9 +149,10 @@ export class GroundView {
       const shape = aspect && this.hunt[aspect];
       const mesh = shape?.mesh ?? (def ? cubes : pieces);
       const seed = material === M.SEED;
-      const height = shape?.height ?? (def ? 0.36 : seed ? 0.15 : 0.28);
+      const height = shape?.height ?? (material === M.DOOR ? .54 : def ? 0.36 : seed ? 0.15 : 0.28);
       pose.position.set(d.x, d.y + height / 2, d.z);
       if (shape) pose.scale.setScalar(1);
+      else if (material === M.DOOR) pose.scale.set(.29, height, .065);
       else pose.scale.set(def ? 0.36 : 0.32, height, seed ? 0.2 : 0.36);
       pose.rotation.set(d.vy === undefined ? 0 : Math.min(0.7, Math.abs(d.vy) * 0.12), d.yaw, 0);
       pose.updateMatrix();

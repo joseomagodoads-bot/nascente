@@ -25,6 +25,7 @@ const BLOCK_TEXT: Partial<Record<BlockId, string>> = {
   grama: "A cobertura acompanha a cor da região. Remova a grama na bancada para obter terra.",
   terra_arada: "Canteiro para trigo. Coloque no chão e selecione as sementes para plantar.",
   sementes: "Selecione na construção e plante sobre terra arada. Colha as espigas douradas para obter trigo e novas sementes.",
+  porta: "Ocupa dois blocos de altura. Use V ou toque no aviso para abrir e fechar. Na construção, use o botão direito ou toque na porta.",
   fornalha: "Coloque no chão e toque nela para fundir metais, queimar tijolos ou assar alimentos.",
   areia_vermelha: "Cai sem apoio. Vira arenito rubro na bancada.",
   areia_negra: "Areia vulcânica solta. Funda com carvão para fazer vidro.",
@@ -455,6 +456,7 @@ function buildRecipes(): Recipe[] {
   block("marmore_lavrado", 4, "bancada", [["b:marmore", 4]]);
   block("tijolo_sombrio", 4, "forja", [["b:rocha_sombria", 4], ["carvao", 1]]);
   block("lampiao_solar", 3, "bancada", [["b:lanterna", 3], ["barra_solarita", 1]]);
+  block("porta", 1, "bancada", [["b:madeira", 6]]);
   block("janela", 2, "bancada", [["b:madeira", 2], ["b:vidro", 2]]);
   block("janela_abissal", 2, "bancada", [["b:tabua_abissal", 2], ["b:vidro", 2]]);
   block("vitral_celeste", 4, "forja", [["b:vidro", 4], ["gelaria", 1], ["carvao", 1]]);

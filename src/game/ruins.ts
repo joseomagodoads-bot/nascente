@@ -1,4 +1,5 @@
 import { DEFS, M, type Rgb } from "@/game/blocks";
+import { isDoor } from "@/game/door";
 import { clamp, fbm, hash01, smooth } from "@/game/noise";
 import { Blueprint, CARVE } from "@/game/structures";
 
@@ -17,6 +18,7 @@ const AIR = 0;
 const DARK: Partial<Record<number, number>> = {
   [M.LAMP]: AIR, [M.HOLYLAMP]: AIR, [M.GLOWSTONE]: AIR, [M.WINDOW]: AIR, [M.DWINDOW]: AIR, [M.GLASS]: AIR, [M.STAINED]: AIR, [M.ROSE]: AIR, [M.FURNACE]: M.COBBLE,
   [M.CLOTHRED]: AIR, [M.CLOTHBLUE]: AIR, [M.HEDGE]: AIR, [M.HAY]: AIR, [M.GOLD]: M.COBBLE,
+  [M.FLOWERBOX]: AIR, [M.FRUITBOX]: AIR, [M.BREADBOX]: AIR,
 };
 /** O que o tempo fez com cada material. O segundo valor é a chance, por célula. */
 const AGED: Partial<Record<number, [number, number]>> = {
@@ -62,6 +64,8 @@ export function wornHeight(x: number, z: number, seed: number): number {
 
 /** O material que restou da obra em (x, y, z), `rise` blocos acima do chão. */
 export function worn(m: number, x: number, y: number, z: number, rise: number, seed: number, scale = 1): number {
+  // Portas quebradas não podem deixar meia folha bloqueando o caminho.
+  if (isDoor(m)) return AIR;
   const dark = DARK[m];
   if (dark !== undefined) m = dark;
   if (!m) return AIR;

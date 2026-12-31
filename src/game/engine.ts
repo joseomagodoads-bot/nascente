@@ -1,7 +1,8 @@
 import { bossReady, hasBossModel, prepareBoss } from "./boss-model";
 import * as THREE from "three";
+import { CityTrim } from "@/game/city-trim";
 import { BiomeDetails } from "@/game/biome-details";
-import { CONTACTS, GATES, arrive, contactAt, landing, routes, transact } from "@/game/crossroads";
+import { CityResidents, GATES, arrive, contactAt, landing, routes, transact } from "@/game/crossroads";
 import { TravelersView } from "@/game/travelers-view";
 import {
   BIOMES,
@@ -32,7 +33,7 @@ import { Tempest, DRAGON, DRAGON_HP, aimJoint } from "./tempest";
 import { EclipseFight, ECLIPSE_NAME, LEVIATHAN, SUMMON_RADIUS, eclipseNight } from "./boreal";
 import { BOREAL_LAKE, BOREAL_LANDING, inBorealLake } from "./boreal-lake";
 import { EclipseView } from "./boreal-view";
-import { isEclipseTrial } from "./save";
+import { isCityVisit, isEclipseTrial } from "./save";
 import { TempestFX } from "./tempest-fx";
 import { TempestDragon } from "./tempest-dragon";
 import { TempestWeather } from "./tempest-weather";
@@ -80,7 +81,8 @@ import { BuildFace } from "./build-face";
 import { traceBlock } from "@/game/block-target";
 import { isPlaceTap, moveStroke, startStroke, triggerBreak, type BuildPoint, type BuildStroke } from "@/game/build-gesture";
 import { skyLabel } from "@/game/sky-clock";
-import { MAX_CARVED } from "@/game/rules";
+import { doorOpen, doorTop, isDoor } from "@/game/door";
+import { MAX_CARVED, MAX_PLACED } from "@/game/rules";
 import { lineOfSight } from "@/game/monster-mind";
 import { DEFS, M, MATTER } from "@/game/blocks";
 import { Portals, portalExit, type Portal } from "@/game/portals";
@@ -279,6 +281,7 @@ export class NascenteEngine {
   private pendingReturn = "";
   private huntRequest = 0;
   private camPitch = CAM_PITCH;
+  private cityIntro = 0;
   private camSide = 0;
   private camLift = 0;
   private camSlope = 0;
@@ -749,6 +752,8 @@ export class NascenteEngine {
   };
 
   private readonly travelers: TravelersView;
+  private readonly residents = new CityResidents();
+  private readonly cityTrim: CityTrim;
   private readonly biomeDetails: BiomeDetails;
 
   constructor(
@@ -772,8 +777,9 @@ export class NascenteEngine {
     this.depths=new GoldenDepths(this.scene,this.world);
     this.fields=new FarmView(this.scene);
     this.travelers = new TravelersView(this.scene);
+    this.cityTrim = new CityTrim(this.scene);
     this.biomeDetails = new BiomeDetails(this.scene, this.world);
-    this.world.loadEdits(save.placed, save.carved, save.flooded);
+    this.world.loadEdits(save.placed, save.carved, save.flooded, save.doors);
     this.audio = createAudio();
     this.audio.mix(this.prefs);
     this.player.x = Number.isFinite(save.x) ? save.x : SPAWN_X;
@@ -781,6 +787,7 @@ export class NascenteEngine {
     this.player.z = Number.isFinite(save.z) ? save.z : SPAWN_Z;
     this.player.yaw = this.player.face = save.yaw || 0;
     this.camYaw = save.cam || 0;
+    if (isCityVisit(save)) { this.camPitch = -.12; this.cityIntro = 1; }
     // `save.x/y/z` guarda para onde voltar. Lá embaixo sempre se chega pela fogueira.
     if (this.below) [this.player.x, this.player.y, this.player.z] = [SPAWN_X, SPAWN_Y, SPAWN_Z];
     this.player.level = save.level || 1;
@@ -1677,7 +1684,7 @@ export class NascenteEngine {
     const { x, y, z } = this.aimBreak;
     const vein = this.works.veinAt(x, y, z);
     const i = vein ? blockIndex(`bruto_${vein.ore}`) : this.world.dropAt(x, y, z);
-    if (!this.world.solid(x, y, z) || !BLOCKS[i] || !this.save.bag[i]) {
+    if ((!this.world.solid(x, y, z) && !isDoor(this.world.cell(x, y, z))) || !BLOCKS[i] || !this.save.bag[i]) {
       this.say("Você não tem esse bloco na mochila.");
       return;
     }
@@ -1848,6 +1855,7 @@ export class NascenteEngine {
     this.audio.falls(0);
     this.audio.menu();
     this.travelers.dispose();
+    this.cityTrim.dispose();
     this.biomeDetails.dispose();
     this.terrain.dispose();
     this.airGun?.dispose();
@@ -2062,6 +2070,7 @@ export class NascenteEngine {
   private step(dt: number) {
     if (this.turning > 0 && this.turnOver(dt)) return;
     this.t += dt;
+    if (!this.below) this.residents.advance(dt, this.player);
     this.player.ox = this.player.x;
     this.player.oy = this.player.y + this.player.lift;
     this.player.oz = this.player.z;
@@ -3683,7 +3692,7 @@ export class NascenteEngine {
     const {x,y,z}=a;
     const law=this.works.may("place",x,y+1,z);
     if(!law.ok)return this.refuse(law.why);
-    if(!this.world.inBounds(x,y+1,z)||this.world.solid(x,y+1,z)||this.flow.look(x,y+1,z)||this.lava.look(x,y+1,z))
+    if(!this.world.inBounds(x,y+1,z)||this.world.solid(x,y+1,z)||isDoor(this.world.cell(x,y+1,z))||this.flow.look(x,y+1,z)||this.lava.look(x,y+1,z))
       return this.refuse("Deixe espaço livre sobre a terra.");
     let wet=false;
     for(let i=-2;i<=2&&!wet;i++)for(let j=-2;j<=2&&!wet;j++)for(let h=y-1;h<=y+1;h++)
@@ -3746,6 +3755,62 @@ export class NascenteEngine {
       ? "Chegue mais perto da estação." : "";
   }
 
+  private doorInWay(c: Cell) {
+    const p = this.player;
+    return Math.abs(p.x - c.x - .5) < .5 + HERO_R && Math.abs(p.z - c.z - .5) < .5 + HERO_R &&
+      p.y + 1.85 > c.y && p.y < c.y + 2;
+  }
+
+  private doorIssue({ x, y, z }: Cell): string {
+    const p = this.player;
+    if (Math.hypot(x + .5 - p.x, y + .5 - (p.y + 1), z + .5 - p.z) > 3.6) return "Aproxime-se da porta.";
+    if (doorOpen(this.world.cell(x, y, z)) && this.world.doorLeaves(x, y, z).some(c => this.doorInWay(c)))
+      return "Saia do vão para fechar a porta.";
+    return "";
+  }
+
+  private useDoor(c: Cell) {
+    const issue = this.doorIssue(c);
+    if (issue) return this.refuse(issue);
+    const leaves = this.world.toggleDoor(c.x, c.y, c.z, cell => this.doorInWay(cell));
+    if (!leaves.length) return;
+    for (const leaf of leaves) this.terrain.touch(leaf.x, leaf.z);
+    this.audio.block("madeira", doorOpen(this.world.cell(c.x, c.y, c.z)) ? .42 : .78);
+  }
+
+  /** Em combate, só oferece uma porta ao alcance e sem outra parede no caminho. */
+  private doorAtHand() {
+    const p = this.player;
+    if (this.below || this.build || p.dead || this.horde.rival()) return;
+    const ix = Math.floor(p.x), iz = Math.floor(p.z), iy = Math.floor(p.y + .8);
+    let best = 2.5;
+    let near: (Cell & { action: "Abrir" | "Fechar" }) | undefined;
+    for (let x = ix - 2; x <= ix + 2; x++) for (let z = iz - 2; z <= iz + 2; z++) {
+      const m = this.world.cell(x, iy, z);
+      if (!isDoor(m)) continue;
+      const y = iy - Number(doorTop(m));
+      const dx = x + .5 - p.x, dz = z + .5 - p.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance >= best || Math.abs(p.y - y) > 1.15) continue;
+      if (distance > .1) {
+        const ray = traceBlock({ x: p.x, y: p.y + 1, z: p.z },
+          { x: dx / distance, y: 0, z: dz / distance }, 0, distance, (a,b,c) => this.world.wall(a,b,c));
+        if (ray && (ray.hit.x !== x || ray.hit.z !== z)) continue;
+      }
+      near = { x, y, z, action: doorOpen(m) ? "Fechar" : "Abrir" };
+      best = distance;
+    }
+    return near;
+  }
+
+  useNearbyDoor() {
+    if (this.paused || this.veiled) return false;
+    const door = this.doorAtHand();
+    if (!door) return false;
+    this.useDoor(door);
+    return true;
+  }
+
   private stepConstruction(dt: number) {
     const p = this.player;
     if (this.paused || this.veiled || p.dead) return this.resetConstruction();
@@ -3775,6 +3840,12 @@ export class NascenteEngine {
     else if (this.req.brk || this.digHeld || point || (this.camera && (this.req.place || this.holdPlace))) {
       if (this.eyeView) this.buildView();
       this.aim(direct);
+    }
+    if (this.req.place && this.aimBreak &&
+        isDoor(this.world.cell(this.aimBreak.x, this.aimBreak.y, this.aimBreak.z)) && !this.steadyStep()) {
+      this.req.place = this.holdPlace = false;
+      this.dig = null;
+      return this.useDoor(this.aimBreak);
     }
     if (this.req.place && this.facingLiquid) {
       this.req.place = false;
@@ -3863,6 +3934,19 @@ export class NascenteEngine {
       if (this.block === WATER_BLOCK) return "Encha um balde em um rio, lago ou nascente.";
       return "Sem blocos. Escolha outro material.";
     }
+    if (this.block === blockIndex("porta")) {
+      const upper = this.works.may("place", x, y + 1, z);
+      if (!upper.ok) return upper.why;
+      if (this.world.placed.size + 2 > MAX_PLACED) return "Reserve dois blocos no limite de construção.";
+      if (!this.world.solid(x, y - 1, z) || !this.world.cell(x, y - 1, z) || isDoor(this.world.cell(x, y - 1, z)))
+        return "Apoie a porta num piso sólido.";
+      if (this.doorInWay(cell)) return "Saia do vão para colocar a porta.";
+      for (const h of [y, y + 1]) {
+        if (!this.world.inBounds(x, h, z) || this.world.cell(x, h, z) || this.world.solid(x, h, z) ||
+            this.world.isWater(x, h, z) || this.flow.look(x, h, z) || this.lava.look(x, h, z))
+          return "A porta precisa de dois blocos livres e secos na vertical.";
+      }
+    }
     if (bucket) {
       if (countOf(this.save, "balde") >= STACK) return "Libere espaço para o balde vazio.";
       const lava = this.block === LAVA_BLOCK;
@@ -3871,6 +3955,10 @@ export class NascenteEngine {
       if ((lava && this.flow.look(x,y,z)) || !flow.canAdd(x,y,z)) return "Mire em um espaço livre e seco.";
     } else if (this.world.moltenAt?.(x,y,z)) return "Recolha a lava com o balde ou resfrie a fonte com água.";
     return "";
+  }
+
+  private get doorAlongZ() {
+    return Math.abs(Math.sin(this.camYaw)) > Math.abs(Math.cos(this.camYaw));
   }
 
   private doPlace(cell: Cell | null = this.aimPlace) {
@@ -3892,12 +3980,14 @@ export class NascenteEngine {
       this.audio.splash(0.4);
       return;
     }
-    if (!this.world.placeCell(cell.x, cell.y, cell.z, this.block)) return;
+    if (!this.world.placeCell(cell.x, cell.y, cell.z, this.block, false, this.doorAlongZ)) return;
     this.save.bag[this.block] -= 1;
     this.terrain.touch(cell.x, cell.z);
     this.audio.block(MATTER[this.world.cell(cell.x, cell.y, cell.z)], 0.5);
     this.settle(cell.x, cell.y, cell.z);
     this.noteFrame(cell.x, cell.y, cell.z);
+    if (this.block === blockIndex("porta"))
+      this.say(this.mouseControls ? "Clique direito na porta para abrir." : "Toque na porta para abrir.");
     if (this.block === blockIndex("fornalha"))
       this.say(this.mouseControls ? "Clique na fornalha para fundir." : "Toque na fornalha para fundir.");
   }
@@ -3920,8 +4010,10 @@ export class NascenteEngine {
 
   private excavation(): HudSnap["excavation"] {
     if (!this.build || this.player.dead) return null;
-    if (this.buildAction === "Abrir" && this.aimBreak && !this.digHeld) {
+    if ((this.buildAction === "Abrir" || this.buildAction === "Fechar") && this.aimBreak && !this.digHeld) {
       const { x,y,z } = this.aimBreak;
+      if (isDoor(this.world.cell(x, y, z)))
+        return { name: "Porta de madeira", tool: this.buildAction, why: this.denied, progress: 0 };
       const s = this.works.stationAt(x,y,z);
       return { name: s ? STATION_NAME[s.kind] : "Fornalha", tool: "Abrir", why: "", progress: 0 };
     }
@@ -4118,7 +4210,7 @@ export class NascenteEngine {
     }
     this.bursts.emit(x + 0.5, y + 0.5, z + 0.5, { n: 9, color, size: 0.12, speed: 2, up: 1.6, life: 0.5, spread: 0.45, fall: 8 });
     this.terrain.touch(x, z);
-    this.settle(x, y, z);
+    this.settle(x, isDoor(m) && !doorTop(m) ? y + 1 : y, z);
     this.noteFrame(x, y, z);
   }
 
@@ -4325,6 +4417,24 @@ export class NascenteEngine {
     this.lakeView?.pose(this.eclipse, this.tier >= 2);
     this.poseBody(dt, x, y, z);
     this.placeCamera(dt, x, y, z);
+    // A visita começa com a vista da avenida. Qualquer movimento devolve a câmera.
+    if (this.cityIntro > 0) {
+      if (this.t > 8 || this.planar > .1 || this.dragging || this.flying ||
+          Math.abs(this.camYaw) > .04 || Math.abs(this.camPitch + .12) > .04 ||
+          this.build || this.chargeStart !== null || this.cityIntro < 1) {
+        this.cityIntro = this.prefs.steady || this.build ? 0 : Math.max(0, this.cityIntro - dt * 2.2);
+      }
+      if (this.cityIntro) {
+        const city = SITES[0], w = THREE.MathUtils.smoothstep(this.cityIntro, 0, 1);
+        const portrait = this.camera.aspect < .9;
+        this.camera.position.lerp(this.eye.set(city.x + .5, city.y + 3.6, city.z + (portrait ? 50.5 : 48.5)), w);
+        this.camera.quaternion.slerp(this.downView.setFromAxisAngle(this.ray.set(1, 0, 0), .296), w);
+        this.camera.fov = THREE.MathUtils.lerp(this.baseFov + this.prefs.fov, portrait ? 98 : 82, w);
+        this.camera.updateProjectionMatrix();
+        this.camera.updateMatrixWorld(true);
+        this.heroView.value.set(x, y + 1, z).applyMatrix4(this.camera.matrixWorldInverse);
+      }
+    }
     const depth = this.world.caveAt(p.x, p.y + 0.5, p.z);
     const underwater = this.sunk();
     this.air.update(dt, this.t, biome.id, this.camera.position, x, y, z, this.camSnap, depth, this.terrain.sight, underwater);
@@ -4359,7 +4469,8 @@ export class NascenteEngine {
     this.depths.update(x,y,z,this.t);
     if (!this.below) this.fields.update(this.save,x,y,z,this.t);
     const objective = this.save.dispatch === "levando" ? "dario" : this.save.dispatch ? "" : "lia";
-    if (!this.below) this.travelers.update(CONTACTS, x, z, this.t, objective, this.tier === 3);
+    if (!this.below) this.travelers.update(this.residents.contacts, x, z, this.t, objective, this.tier === 3);
+    if (!this.below) this.cityTrim.update(x, z);
     if (!this.below) this.biomeDetails.update(x, y, z, TIERS[this.tier].rich);
     this.overhead?.update(x, z, this.air.sky.uAirHigh.value);
     this.ruinsFX?.update(x, z, this.t, low, steady, this.air.fog.far, underwater || depth > 0);
@@ -5007,7 +5118,7 @@ export class NascenteEngine {
     const stations = this.onCraft && (this.req.place || (preview && !this.digHeld))
       && this.solidSelected && !this.steadyStep();
     const hit = traceBlock(o, d, this.eyeView ? 0 : Math.max(0.5, dist - 0.4), dist + 7,
-      (x,y,z) => y >= MIN_Y && y < MAX_Y && (this.world.solid(x,y,z) ||
+      (x,y,z) => y >= MIN_Y && y < MAX_Y && (this.world.solid(x,y,z) || doorOpen(this.world.cell(x,y,z)) ||
         !!(stations && this.works.stationAt(x,y,z))),
       this.block === WATER_BLOCK ? (x,y,z) => this.world.waterSurface(x,y,z) ?? this.flow.surfaceAt(x,y,z)
         : this.block === LAVA_BLOCK ? (x,y,z) => this.lava.surfaceAt(x,y,z) : undefined);
@@ -5017,6 +5128,11 @@ export class NascenteEngine {
   }
 
   private get actionAtAim(): HudSnap["buildAction"] {
+    if (this.aimBreak) {
+      const { x, y, z } = this.aimBreak;
+      const m = this.world.cell(x, y, z);
+      if (isDoor(m) && !this.steadyStep()) return doorOpen(m) ? "Fechar" : "Abrir";
+    }
     if (this.block === WATER_BLOCK || this.block === LAVA_BLOCK) return this.facingLiquid ? "Encher" : "Despejar";
     if (this.block === blockIndex("sementes")) return "Plantar";
     const c = this.aimBreak;
@@ -5034,6 +5150,7 @@ export class NascenteEngine {
       const law = crop ? this.works.may("place",x,y+1,z) : this.works.may("dig", x, y, z, this.digSight);
       return law.ok ? "" : law.why;
     }
+    if (action === "Fechar" || (action === "Abrir" && isDoor(this.world.cell(x,y,z)))) return this.doorIssue(hit);
     if (action === "Abrir") return this.stationIssue(hit);
     if (action === "Encher") {
       if (!countOf(this.save, "balde")) return "Precisa de um balde vazio.";
@@ -5049,7 +5166,7 @@ export class NascenteEngine {
       const law = this.works.may("place",x,y+1,z);
       if (!law.ok) return law.why;
       if (!soilForWheat(this.world.cell(x,y,z))) return "Mire em terra ou grama.";
-      if (!this.world.inBounds(x,y+1,z) || this.world.solid(x,y+1,z) || this.flow.look(x,y+1,z) || this.lava.look(x,y+1,z)) return "Deixe espaço sobre a terra.";
+      if (!this.world.inBounds(x,y+1,z) || this.world.solid(x,y+1,z) || isDoor(this.world.cell(x,y+1,z)) || this.flow.look(x,y+1,z) || this.lava.look(x,y+1,z)) return "Deixe espaço sobre a terra.";
       if (this.save.crops?.some(c => c.key === cellKey(x,y,z))) return "Já há trigo aqui.";
       if ((this.save.crops?.length ?? 0) >= MAX_FIELDS) return "Colha uma das plantações primeiro.";
       return this.save.bag[this.block] ? "" : "Sem sementes.";
@@ -5094,7 +5211,9 @@ export class NascenteEngine {
     this.blockOutline.material.color.setHex(this.denied ? 0xff7867 : digging ? 0xffc25e : 0xfff5df);
     this.faceMarker.show(hit, face, state === "idle" ? "use" : state);
     if (face && state === "place") {
-      this.ghost.position.set(face.x + .5, face.y + .5, face.z + .5);
+      const door = this.block === blockIndex("porta");
+      this.ghost.position.set(face.x + .5, face.y + (door ? 1 : .5), face.z + .5);
+      this.ghost.scale.set(door && this.doorAlongZ ? .15 : 1, door ? 2 : 1, door && !this.doorAlongZ ? .15 : 1);
       this.ghost.visible = true;
     }
   }
@@ -5281,13 +5400,13 @@ export class NascenteEngine {
       ctx.restore();
     }
     ctx.save();
-    if (!this.below) for (const c of CONTACTS) {
+    if (!this.below) for (const c of this.residents.contacts) {
       const x = (c.x - left) * k, y = (c.z - top) * k;
       if (x < 3 || y < 3 || x > w - 3 || y > w - 3) continue;
       const portal = c.kind === "gate";
       ctx.beginPath();
       ctx.arc(x, y, portal ? 4 : 2.6, 0, Math.PI * 2);
-      ctx.fillStyle = portal ? "#191212" : c.id === "dario" && this.save.dispatch === "levando" ? "#ffb84d" : "#fff4c9";
+      ctx.fillStyle = portal ? "#191212" : c.id === "dario" && this.save.dispatch === "levando" ? "#ffb84d" : c.kind === "guard" ? "#96c7ff" : "#fff4c9";
       ctx.strokeStyle = portal ? "#" + c.color.toString(16).padStart(6, "0") : "#201a15";
       ctx.lineWidth = portal ? 2 : 1;
       ctx.fill();
@@ -5414,7 +5533,7 @@ export class NascenteEngine {
 
   nearby() {
     if (this.below || this.player.dead || this.build || this.horde.rival()) return undefined;
-    return contactAt(this.world, this.player);
+    return contactAt(this.world, this.player, this.residents.visits);
   }
 
   excursions() {
@@ -5831,6 +5950,7 @@ export class NascenteEngine {
       rift: this.rift > 0 ? Math.min(1, this.rift / 1.5) : 0,
       aimAt: p.dead ? "" : this.sightOn,
       contact: this.nearby()?.id,
+      door: this.doorAtHand()?.action,
       perf: this.prefs.meter ? `${Math.round(this.fps)} FPS · ${this.prefs.quality === "ultra" ? "Ultra" : TIERS[this.tier].name} · relevo ${this.terrain.reliefSize} px · ${this.world.activeChunks} trechos` : "",
     });
   }

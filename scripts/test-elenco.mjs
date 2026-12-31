@@ -23,8 +23,8 @@ try {
     export {Stage} from "@/game/stage";
     export {Vfx} from "@/game/vfx";
     export {TravelersView} from "@/game/travelers-view";
-    export {PEOPLE} from "@/game/crossroads";
-    export {prepareHD,hasHD,displaySoul,presetNumber} from "@/game/hd-model";
+    export {PEOPLE,CityResidents} from "@/game/crossroads";
+    export {actorNumber,prepareHD,hasHD,displaySoul,presetNumber} from "@/game/hd-model";
     export {Scene,ShaderLib,Vector3,PerspectiveCamera,Object3D} from "three";
   `,
   );
@@ -87,7 +87,7 @@ try {
     Vfx,
     ROSTER, RACES, selectRace, raceMesh,
     TravelersView,
-    PEOPLE,
+    PEOPLE, CityResidents, actorNumber,
     Scene,
     ShaderLib,
     Vector3,
@@ -336,7 +336,9 @@ try {
   console.log("OK: 600 combinações de classe e raça com um esqueleto, malha HD e articulações raciais.");
   const scene = new Scene(),
     residents = new TravelersView(scene);
-  for (const [i, actor] of PEOPLE.entries()) {
+  const portraits = PEOPLE.filter(actor => actorNumber(actor.id));
+  assert.equal(portraits.length, 11);
+  for (const [i, actor] of portraits.entries()) {
     const update = () => residents.update([{ ...actor, x: 0, y: 0, z: 0, yaw: 0 }], 0, 3, 0.5);
     update();
     assert(!scene.getObjectByName("traveler:" + actor.id));
@@ -417,6 +419,31 @@ try {
     "ready",
   );
   assert.equal(globalThis.oldBodies, 0);
+  const crowd = new CityResidents();
+  const ward = crowd.contacts.filter(actor => actor.kind !== "gate" && !actorNumber(actor.id));
+  const townView = new TravelersView(scene);
+  assert.equal(ward.length, 33);
+  crowd.advance(0.5, {x: 0, z: 0, y: 0});
+  for (const actor of ward) {
+    let detailed = 0;
+    for (const distance of [3, 22]) {
+      townView.update([actor], actor.x, actor.z + distance, 0.5);
+      const figure = scene.getObjectByName("traveler:" + actor.id);
+      const legs = actor.route ? 2 : 0;
+      assert.equal(figure.children.length, (distance === 3 ? 2 : 1) + legs, actor.name);
+      let triangles = 0;
+      for (const mesh of figure.children) {
+        triangles += mesh.geometry.index.count / 3;
+        for (const attr of Object.values(mesh.geometry.attributes))
+          assert(attr.array.every(Number.isFinite), actor.name);
+      }
+      if (distance === 3) detailed = triangles;
+      else assert(triangles > 0 && triangles < detailed / 5, actor.name);
+    }
+  }
+  townView.dispose();
+  assert(!scene.children.some(o => o.name.startsWith("traveler:")));
+  console.log("OK: moradores e sentinelas com malhas próprias, pernas articuladas e nível de detalhe para distância.");
   stage.hero.dispose();
   stage.vfx.dispose();
   console.log(

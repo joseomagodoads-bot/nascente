@@ -8,6 +8,12 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Nascente 2.13.0 • A coroa de Valdória
+
+Entre pelo portão sul ou escolha **Feira de Valdória** no arco da fogueira. Contorne a fonte e siga pela avenida entre os sobrados de telhas vermelhas. Duas escadas no pátio levam às muralhas e a escada à direita do trono leva à galeria. A capital tem 52 casas, 20 civis e 20 guardas. Seis moradores circulam entre postos e comércios. Os guardas conversam e patrulham, sem atuar como aliados de combate.
+
+Na **bancada**, use 6 unidades de **Madeira** em duas colunas de três para criar uma **Porta de madeira**. Tomás troca três carvões por essa quantidade de madeira na feira. Em terreno liberado, coloque a porta sobre piso sólido e deixe dois blocos livres na vertical. Para abrir e fechar, aproxime-se e use **V** no PC ou toque no aviso. No modo de construção, use o botão direito ou toque na folha. Uma porta dupla abre as duas folhas. Nas áreas protegidas, é possível usar as portas, mas a construção permanece bloqueada.
+
 ## Nascente 2.12.0 • Orvath abissal
 
 Quando surgir o anel, toque nele ou pressione **J** uma vez. **Fincar arpão** trava a mordida e faz Orvath recuar. **Romper vórtice** interrompe a corrente e impulsiona o nadador para a superfície. O acerto abre uma janela de dano ×4 por 4 segundos. Acerte a faixa dourada para ganhar 7 segundos. Você também pode sair da marca da mordida ou nadar até a superfície.

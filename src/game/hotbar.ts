@@ -68,5 +68,5 @@ export function carefulStep(x: number, z: number, dx: number, dz: number, suppor
 }
 
 export function repeatable(block: number) {
-  return block !== WATER_BLOCK && block !== LAVA_BLOCK && BLOCKS[block]?.id !== "sementes";
+  return block !== WATER_BLOCK && block !== LAVA_BLOCK && BLOCKS[block]?.id !== "sementes" && BLOCKS[block]?.id !== "porta";
 }

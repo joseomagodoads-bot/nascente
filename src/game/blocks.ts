@@ -63,6 +63,11 @@ export const M = {
   ...BASE_M,
   CHARBRICK: RUIN_START, BONESTONE: RUIN_START + 1, BLIGHT: RUIN_START + 2,
   RIFT: RUIN_START + 3, CINDERLOG: RUIN_START + 4,
+  DOOR: 178, DOOR_TOP: 179, DOOR_OPEN: 180, DOOR_OPEN_TOP: 181,
+  DOOR_RIGHT: 182, DOOR_RIGHT_TOP: 183, DOOR_RIGHT_OPEN: 184, DOOR_RIGHT_OPEN_TOP: 185,
+  DOOR_Z: 186, DOOR_Z_TOP: 187, DOOR_Z_OPEN: 188, DOOR_Z_OPEN_TOP: 189,
+  DOOR_Z_RIGHT: 190, DOOR_Z_RIGHT_TOP: 191, DOOR_Z_RIGHT_OPEN: 192, DOOR_Z_RIGHT_OPEN_TOP: 193,
+  FLOWERBOX: 194, FRUITBOX: 195, BREADBOX: 196,
 } as const;
 
 export type Kind = "ground" | "tree" | "leaf" | "build";
@@ -244,6 +249,9 @@ def(M.BONESTONE, T.boneStone, "build", 15);
 def(M.BLIGHT, [T.blight, T.blight, T.peat], "ground", 0);
 def(M.RIFT, T.rift, "build", 14);
 def(M.CINDERLOG, [T.cinderEnd, T.cinderLog, T.cinderEnd], "build", 1);
+// Jardineiras e expositores da cidade. Os detalhes saem na própria malha do terreno.
+def(M.FLOWERBOX, [T.soil, T.plank, T.plank], "build", 1);
+for (const m of [M.FRUITBOX, M.BREADBOX]) def(m, [T.hay, T.plank, T.plank], "build", 1);
 
 const ORIGINAL_METALS = [
   ["prata", M.SILVERBLOCK], ["mitril", M.MITHRILBLOCK], ["gelaria", M.FROSTBLOCK], ["umbrita", M.UMBRITEBLOCK],
@@ -344,6 +352,7 @@ export const ADDITIONS = [
   [M.BLUE_PEAT, "turfa_azul", "Turfa azul", 0x356f79],
   [M.SALT, "sal_gema", "Sal-gema", 0xf5e7db],
   [M.AMBER, "ambar", "Âmbar", 0xe89729],
+  [M.DOOR, "porta", "Porta de madeira", 0xbf844b],
 ] as const;
 
 /**
@@ -381,6 +390,10 @@ for (const ore of ORES) {
 }
 // A escavação de minério natural entrega o item solto (ore). A desmontagem
 // deve devolver exatamente o bloco original, inclusive nos IDs mais antigos.
+for (let m: number = M.DOOR; m <= M.DOOR_Z_RIGHT_OPEN_TOP; m++) {
+  def(m, T.boards, "build", PLACED.indexOf(M.DOOR), [0.85, 0.54, 0.3]);
+  defs[m].clear = true; // Folha fina. As faces dos batentes continuam visíveis.
+}
 PLACED.forEach((m, i) => { if (m !== M.AIR) defs[m].drop = i; });
 for (const m of [M.GLASS]) defs[m].clear = true;
 for (const m of [M.SAND, M.GRAVEL, M.REDSAND, M.WHITESAND, M.BLACKSAND]) defs[m].loose = true;
@@ -432,10 +445,12 @@ sounds("terra", M.LOAM, M.PEAT, M.REDDIRT, M.PODZOL, M.BLIGHT);
 sounds("areia", M.REDSAND, M.WHITESAND, M.BLACKSAND);
 sounds("madeira", M.HOLYLOG, M.ABYSSLOG, M.PINELOG, M.MANGROVE, M.PALEPLANK, M.DARKPLANK, M.HOLYPLANK, M.ABYSSPLANK, M.PINEPLANK, M.MANGROVEPLANK, M.PINEBEAM, M.HOLYBEAM, M.ABYSSBEAM);
 sounds("madeira", M.OAKPANEL, M.DARKPANEL, M.HOLYLAMP, M.CINDERLOG);
+sounds("madeira", M.FLOWERBOX, M.FRUITBOX, M.BREADBOX);
 sounds("vidro", M.STAINED, M.ROSE, M.WINDOW, M.DWINDOW);
 sounds("folha", M.SEED);
 sounds("vidro", M.HAIL);
 sounds("terra", M.MULCH, M.OCHRE, M.BLUE_PEAT);
 sounds("vidro", M.PRISM, M.AMBER);
 sounds("metal", ...METAL_BLOCKS.map(([, m]) => m));
+for (let m: number = M.DOOR; m <= M.DOOR_Z_RIGHT_OPEN_TOP; m++) matter[m] = "madeira";
 export const MATTER: readonly Matter[] = matter;

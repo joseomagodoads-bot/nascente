@@ -1,4 +1,6 @@
+import { citadel, gatehouse, turret } from "@/game/citadel";
 import { M } from "@/game/blocks";
+import { setDoor } from "@/game/door";
 import type { BiomeId, CoreBiomeId } from "@/game/content";
 import { rng } from "@/game/noise";
 
@@ -112,8 +114,117 @@ export class Blueprint {
 
 type HouseStyle = { wall: number; beam: number; roof: number; foot: number };
 
-/** Casa com porta, janelas, telhado de duas águas, chaminé e luz dentro. */
+/** A empena olha para a rua. u percorre a fachada e v cresce dos fundos até a porta. */
 function house(b: Blueprint, cx: number, cz: number, hw: number, hd: number, floors: number, s: HouseStyle, door: number, rnd: () => number) {
+  const swap = door >= 2, sign = door % 2 ? -1 : 1;
+  const w = swap ? hd : hw, d = swap ? hw : hd;
+  const x = (u: number, v: number) => cx + (swap ? v * sign : u);
+  const z = (u: number, v: number) => cz + (swap ? u : v * sign);
+  const put = (u: number, y: number, v: number, m: number) => b.set(x(u, v), y, z(u, v), m);
+  const fill = (u0: number, y0: number, v0: number, u1: number, y1: number, v1: number, m: number) => {
+    const ax = x(u0, v0), bx = x(u1, v1), az = z(u0, v0), bz = z(u1, v1);
+    b.box(Math.min(ax, bx), y0, Math.min(az, bz), Math.max(ax, bx), y1, Math.max(az, bz), m);
+  };
+  // Um único sorteio por casa preserva as quadras e os jardins nas mesmas posições.
+  const roll = rnd();
+  const top = floors * 4, front = floors > 1 ? d + 1 : d;
+  const infill = s.wall === M.TIMBER ? M.PLASTER : s.wall;
+  const cloth = (cx || roll - 0.5) < 0 ? M.CLOTHBLUE : M.CLOTHRED;
+  fill(-w, 0, -d, w, 0, d, s.foot);
+  fill(-w + 1, 0, -d + 1, w - 1, 0, d - 1, M.PLANK);
+  fill(-w + 1, 1, -d + 1, w - 1, top - 1, d - 1, CARVE);
+  for (let f = 0; f < floors; f++) {
+    const y = f * 4, face = f ? front : d;
+    // Pavimento superior em balanço, com travessas sob as janelas.
+    fill(-w, y + 4, -d, w, y + 4, front, s.beam);
+    fill(-w + 1, y + 4, -d + 1, w - 1, y + 4, front - 1, M.PLANK);
+    for (const v of [-d, face]) {
+      fill(-w, y + 1, v, w, y + 3, v, infill);
+      fill(-w, y + 1, v, w, y + 1, v, f ? M.TIMBER : s.foot);
+      fill(0, y + 1, v, 0, y + 3, v, s.beam);
+      for (const side of [-1, 1]) {
+        const u = side * (w - 1);
+        fill(u, y + 2, v, u, y + 3, v, M.WINDOW);
+        if (w >= 4) fill(side * (w - 2), y + 2, v, side * (w - 2), y + 3, v, M.WINDOW);
+        if (v === face && (f || u < -1 || u > 2)) put(u, y + 1, face + 1, M.FLOWERBOX);
+      }
+    }
+    for (const side of [-1, 1]) {
+      const u = side * w;
+      fill(u, y + 1, -d, u, y + 3, face, infill);
+      fill(u, y + 1, -d, u, y + 1, face, f ? M.TIMBER : s.foot);
+      for (const v of [-d, face]) fill(u, y + 1, v, u, y + 3, v, s.beam);
+      for (const v of [-d + 1, face - 1]) put(u, y + 2, v, M.WINDOW);
+      for (let h = 1; h <= 3; h++) for (const a of [-1, 1]) put(u, y + h, a * (h - 2), s.beam);
+      put(u, y + 3, face + 1, s.beam);
+    }
+
+    // Mobiliário nas laterais. A passagem da soleira aos fundos fica livre.
+    fill(-w + 1, y + 1, 1, -w + 1, y + 2, d - 1, f || roll > 0.4 ? M.SHELF : M.OAKPANEL);
+    put(w - 1, y + 1, d - 1, f ? M.PALEPLANK : M.OAKPANEL);
+    put(w - 1, y + 1, d - 2, f ? cloth : roll < 0.5 ? M.HAY : M.PLANK);
+    put(0, y + 3, 1, M.LAMP);
+    if (f > 0) {
+      // Lances paralelos em sentidos opostos, com patamar e vão de três blocos.
+      const row = -d + f, dir = f === 1 ? 1 : -1;
+      for (let i = 1; i <= 4; i++) {
+        const u = (i - 2) * dir;
+        fill(u, y - 3, row, u, y - 4 + i, row, M.PINEPLANK);
+        if (i < 4) put(u, y, row, CARVE);
+      }
+    }
+  }
+  fill(0, 0, d + 1, 1, 0, d + 1, s.foot);
+  for (const u of [-1, 2]) fill(u, 1, d, u, 3, d, s.beam);
+  fill(-1, 3, d, 2, 3, d, M.OAKPANEL);
+  setDoor(b, x(0, d), 1, z(0, d), door, true);
+  put(-1, 3, d + 1, M.LAMP);
+  if (floors > 1 && roll < 0.4) {
+    // Toldo sobre a vitrine, sob o primeiro andar.
+    for (let u = -w + 1; u < w; u++) {
+      if (u !== -1) put(u, 3, d + 1, s.beam);
+      put(u, 3, d + 2, u % 2 ? M.PLASTER : cloth);
+    }
+    put(-w, 3, d + 2, M.LAMP);
+  }
+
+  // Duas águas, beirais de telha sobrepostos e sótão envidraçado.
+  for (let i = 1; i <= w + 1; i++) {
+    const r = w + 1 - i;
+    for (const side of [-1, 1]) {
+      for (const u of [side * r, side * (r + 1)]) fill(u, top + i, -d - 1, u, top + i, front + 1, s.roof);
+    }
+    for (const v of [-d, front]) for (let u = 1 - r; u < r; u++) {
+      const trim = Math.abs(u) === r - 1 || !u;
+      put(u, top + i, v, !u && i <= 2 ? M.WINDOW : trim ? s.beam : infill);
+    }
+  }
+  if (w >= 4 && roll < 0.75) {
+    // Pequena água-furtada perpendicular à cumeeira.
+    const u = roll < 0.35 ? w : -w;
+    for (let v = -1; v <= 1; v++) {
+      put(u, top + 2, v, v ? s.beam : M.WINDOW);
+      const h = top + (v ? 3 : 4);
+      for (let a = w - 2; a <= w + 1; a++) put(Math.sign(u) * a, h, v, s.roof);
+    }
+    put(u, top + 3, 0, M.TIMBER);
+  }
+  if (roll < 0.85) {
+    const cap = Math.min(b.high - 1, top + w + 3);
+    fill(1, top + 1, -d + 1, 1, cap - 1, -d + 1, M.BRICK);
+    put(1, cap, -d + 1, M.SLATEBRICK);
+  }
+}
+
+const STYLES: HouseStyle[] = [
+  { wall: M.PLASTER, beam: M.BEAM, roof: M.ROOFRED, foot: M.COBBLE },
+  { wall: M.PLASTER, beam: M.BEAM, roof: M.ROOFRED, foot: M.BRICK },
+  { wall: M.PALEPLANK, beam: M.BEAM, roof: M.ROOFBROWN, foot: M.STONEBRICK },
+  { wall: M.PLASTER, beam: M.BEAM, roof: M.ROOFBLUE, foot: M.REDBRICK },
+];
+
+/** O povoado dos fantoches conserva a planta antiga e os vãos abertos. */
+function hauntedHouse(b: Blueprint, cx: number, cz: number, hw: number, hd: number, floors: number, s: HouseStyle, door: number, rnd: () => number) {
   const top = floors * 4;
   const x0 = cx - hw;
   const x1 = cx + hw;
@@ -180,7 +291,7 @@ function house(b: Blueprint, cx: number, cz: number, hw: number, hd: number, flo
   }
 }
 
-const STYLES: HouseStyle[] = [
+const RUIN_STYLES: HouseStyle[] = [
   { wall: M.TIMBER, beam: M.BEAM, roof: M.ROOFRED, foot: M.COBBLE },
   { wall: M.PLASTER, beam: M.BEAM, roof: M.ROOFBROWN, foot: M.COBBLE },
   { wall: M.TIMBER, beam: M.BEAM, roof: M.ROOFBLUE, foot: M.BRICK },
@@ -191,7 +302,7 @@ export const HUT_R = 7;
 /** Casa solta da vila que só existe no Mundo Invertido. A porta olha para a fogueira. */
 export function ruinedHouse(door: number, rnd: () => number): Blueprint {
   const b = new Blueprint(HUT_R, -1, 20, M.COBBLE);
-  house(b, 0, 0, 4 + Math.floor(rnd() * 2), 3 + Math.floor(rnd() * 2), rnd() < 0.35 ? 2 : 1, STYLES[Math.floor(rnd() * STYLES.length)], door, rnd);
+  hauntedHouse(b, 0, 0, 4 + Math.floor(rnd() * 2), 3 + Math.floor(rnd() * 2), rnd() < 0.35 ? 2 : 1, RUIN_STYLES[Math.floor(rnd() * RUIN_STYLES.length)], door, rnd);
   return b;
 }
 
@@ -213,7 +324,7 @@ function reliquary(b: Blueprint, id: keyof typeof RELIQUARIES, rim: number, foot
 
 /** Valdória: muralha com fosso, quatro portões, bairros, feira e castelo no centro. */
 function buildCity(): Blueprint {
-  const b = new Blueprint(108, -7, 74);
+  const b = new Blueprint(108, -8, 80);
   const rnd = rng(4021);
   const W = CITY_WALL;
   const R = 108;
@@ -222,10 +333,19 @@ function buildCity(): Blueprint {
       const d = Math.hypot(x, z);
       const onAve = Math.min(Math.abs(x), Math.abs(z)) <= 3;
       if (d < W && (onAve || Math.abs(d - 58) <= 1.6 || Math.abs(d - 86) <= 1.5 || (Math.max(Math.abs(x), Math.abs(z)) <= 33 && Math.max(Math.abs(x), Math.abs(z)) >= 28))) b.set(x, 0, z, M.COBBLE);
+      if (d < W - 4 && onAve) {
+        const edge = Math.min(Math.abs(x), Math.abs(z));
+        if (edge === 3) b.set(x, 0, z, M.STONEBRICK);
+        else if (edge === 2 && (x + z) % 6 === 0) b.set(x, 0, z, M.CARVED);
+      }
       if (d >= W - 4 && d <= W) {
         b.box(x, 0, z, x, 11, z, d > W - 0.9 || d < W - 3.2 ? M.BRICK : M.COBBLE);
-        b.box(x, 1, z, x, 2, z, M.COBBLE);
+        b.box(x, 1, z, x, 2, z, M.STONEBRICK);
         if (d > W - 1.2) {
+          const along = Math.round(Math.atan2(z, x) * W);
+          b.set(x, 3, z, M.MBRICK);
+          b.set(x, 11, z, M.MBRICK);
+          if (Math.abs(along) % 8 === 4) b.box(x, 6, z, x, 8, z, M.WINDOW);
           b.set(x, 12, z, M.BRICK);
           if (Math.floor((Math.atan2(z, x) * W) / 2 + 400) % 2) b.set(x, 13, z, M.BRICK);
         }
@@ -240,35 +360,9 @@ function buildCity(): Blueprint {
   }
   for (let k = 0; k < 12; k++) {
     const a = ((k + 0.5) / 12) * Math.PI * 2;
-    b.tower(Math.round(Math.cos(a) * (W - 2)), Math.round(Math.sin(a) * (W - 2)), 5, 19, M.BRICK, M.WINDOW, k % 2 ? M.ROOFBLUE : M.ROOFRED, 10);
+    turret(b, Math.round(Math.cos(a) * (W - 2)), Math.round(Math.sin(a) * (W - 2)), 5, 1, 23, 10, k % 2 ? M.ROOFBLUE : M.ROOFRED);
   }
-  // Portões: túnel no muro, duas torres quadradas e estandartes.
-  for (let g = 0; g < 4; g++) {
-    const put = (a: number, y: number, o: number, m: number) => {
-      const p = g < 2 ? a : (g === 2 ? 1 : -1) * o;
-      const q = g < 2 ? (g === 0 ? 1 : -1) * o : a;
-      b.set(p, y, q, m);
-    };
-    for (let o = W - 6; o <= W + 2; o++) {
-      for (let a = -10; a <= 10; a++) {
-        const side = Math.abs(a) >= 4;
-        const h = side ? 19 : 14;
-        for (let y = 1; y <= h; y++) {
-          const hole = !side && y <= 6 - (Math.abs(a) === 3 ? 1 : 0);
-          const core = side && Math.abs(a) >= 5 && Math.abs(a) <= 9 && o > W - 6 && o < W + 2;
-          put(a, y, o, hole ? CARVE : core && y < h ? M.COBBLE : M.BRICK);
-        }
-        if ((a + o) % 2 === 0 && (Math.abs(a) === 10 || Math.abs(a) === 4 || o === W - 6 || o === W + 2)) put(a, h + 1, o, M.BRICK);
-      }
-    }
-    for (let a = -2; a <= 2; a++) if (a % 2 === 0) for (let y = 6; y <= 7; y++) put(a, y, W, M.DARKLOG);
-    for (const a of [-7, 7]) {
-      for (let y = 8; y <= 15; y++) for (let k = -1; k <= 1; k++) put(a + k, y, W + 3, M.CLOTHBLUE);
-      put(a, 13, W + 3, M.GOLD);
-    }
-    put(-4, 3, W + 3, M.LAMP);
-    put(4, 3, W + 3, M.LAMP);
-  }
+  for (let g = 0; g < 4; g++) gatehouse(b, W, g);
   // Bairros.
   for (let gz = -5; gz <= 5; gz++) {
     for (let gx = -5; gx <= 5; gx++) {
@@ -284,9 +378,12 @@ function buildCity(): Blueprint {
       }
       const kind = rnd();
       if (kind < 0.12) {
+        b.ring(cx, cz, 2.7, 4.3, 0, 0, M.COBBLE);
         b.tree(cx, cz, 1, 5, M.LOG, M.LEAF);
         b.tree(cx + 4, cz - 3, 1, 4, M.BIRCH, M.LEAF);
         b.box(cx - 4, 1, cz + 3, cx - 2, 1, cz + 3, M.PLANK);
+        b.box(cx - 4, 1, cz + 4, cx - 2, 2, cz + 4, M.OAKPANEL);
+        b.box(cx + 2, 1, cz + 3, cx + 4, 1, cz + 3, M.FLOWERBOX);
         b.lampPost(cx - 1, cz + 4, M.BEAM);
         continue;
       }
@@ -294,7 +391,13 @@ function buildCity(): Blueprint {
       const hd = 3 + Math.floor(rnd() * 3);
       const floors = rnd() < 0.3 ? 1 : rnd() < 0.72 ? 2 : 3;
       const door = Math.abs(cx) < Math.abs(cz) ? (cx > 0 ? 3 : 2) : cz > 0 ? 1 : 0;
-      house(b, cx, cz, hw, hd, floors, STYLES[Math.floor(rnd() * STYLES.length)], door, rnd);
+      const style = STYLES[Math.floor(rnd() * STYLES.length)];
+      if (Math.abs(cx) === 11 && cz === 41) {
+        // Os dois sobrados de telha vermelha emolduram a entrada do castelo.
+        house(b, cx + 2 * Math.sign(cx), cz, 4, 4, floors + 1, STYLES[0], door, rnd);
+      } else {
+        house(b, cx, cz, hw, hd, floors, style, door, rnd);
+      }
     }
   }
   // Praça da feira, com fonte e barracas.
@@ -304,22 +407,27 @@ function buildCity(): Blueprint {
   b.box(0, 1, 63, 0, 4, 63, M.MARBLE);
   b.ring(0, 63, 0, 1, 4, 4, M.MBRICK);
   b.set(0, 5, 63, M.FOUNT);
-  let c = 0;
-  for (const [x, z] of [[-10, 57], [-10, 68], [10, 57], [10, 68]]) {
-    for (const [dx, dz] of [[-2, -1], [2, -1], [-2, 2], [2, 2]]) b.box(x + dx, 1, z + dz, x + dx, 3, z + dz, M.BEAM);
-    for (let q = -3; q <= 3; q++) b.box(x + q, 4, z - 2, x + q, 4, z + 3, q % 2 ? M.PLASTER : c % 2 ? M.CLOTHBLUE : M.CLOTHRED);
-    b.box(x - 1, 1, z, x + 1, 1, z, c % 2 ? M.HAY : M.PLANK);
-    c++;
+  b.ring(0, 63, 5.6, 6, 0, 0, M.MBRICK);
+  b.ring(0, 63, 8.6, 9, 0, 0, M.STONEBRICK);
+  for (const [x, z] of [[-4, 63], [4, 63], [0, 59], [0, 67]]) b.set(x, 1, z, M.CARVED);
+  for (const [x, z] of [[-1, 63], [1, 63], [0, 62], [0, 64]]) {
+    b.box(x, 2, z, x, 3, z, M.FOUNT);
+    b.set(x, 4, z, M.FOUNT);
   }
+  b.set(0, 6, 63, M.HOLYLAMP);
+  stall(b, -10, 57, M.CLOTHBLUE, M.FRUITBOX, M.OAKPANEL);
+  stall(b, 10, 57, M.CLOTHRED, M.LOG, M.PINEPLANK);
+  stall(b, -10, 68, M.CLOTHRED, M.BREADBOX, M.HAY);
+  stall(b, 10, 68, M.CLOTHBLUE, M.FLOWERBOX, M.SHELF);
   for (let d = 36; d < W - 8; d += 10) {
     for (const s of [-1, 1]) {
-      if (Math.abs(d - 63) > 9) b.lampPost(s * 4, d, M.BEAM);
+      if (Math.abs(d - 63) > 9) b.lampPost(s * (d === 36 ? 6 : 4), d, M.BEAM);
       b.lampPost(s * 4, -d, M.BEAM);
       b.lampPost(d, s * 4, M.BEAM);
       b.lampPost(-d, s * 4, M.BEAM);
     }
   }
-  castle(b);
+  citadel(b);
   archive(b);
   return b;
 }
@@ -357,69 +465,58 @@ function archive(b: Blueprint) {
   reliquary(b, "cidade", M.CLOTHBLUE, M.CARVED);
 }
 
+/** Vão central voltado para a chegada pela avenida sul. O feirante fica em (x, z + 2). */
+function stall(b: Blueprint, x: number, z: number, fabric: number, goods: number, stock: number) {
+  b.box(x - 2, 0, z - 1, x + 2, 0, z + 2, M.PINEPLANK);
+  b.box(x - 1, 1, z - 1, x + 1, 2, z - 1, stock);
+  b.box(x - 1, 1, z, x + 1, 1, z, goods);
+  for (const side of [-1, 1]) {
+    const u = x + side * 2;
+    for (const v of [z - 1, z + 2]) b.box(u, 1, v, u, 4, v, M.BEAM);
+    b.box(u, 4, z, u, 4, z + 1, M.BEAM);
+    b.set(u, 3, z + 3, M.LAMP);
+    b.set(u, 1, z + 3, goods);
+  }
+  // Listras contínuas até a franja e cumeeira um bloco acima dos beirais.
+  for (let dx = -3; dx <= 3; dx++) {
+    const m = dx % 2 ? M.PLASTER : fabric;
+    b.box(x + dx, 4, z - 2, x + dx, 4, z + 3, m);
+    b.box(x + dx, 5, z, x + dx, 5, z + 1, m);
+    if (dx % 2) b.set(x + dx, 3, z + 3, m);
+  }
+}
+
 /** Ferraria aberta perto da feira. O miolo fica livre para bancada e bigorna. */
 export const SMITHY = { dx: 26, dz: 56 };
 function smithy(b: Blueprint, cx: number, cz: number) {
-  b.box(cx - 5, 0, cz - 4, cx + 5, 0, cz + 4, M.COBBLE);
-  for (const x of [-5, 0, 5]) for (const z of [-4, 4]) if (x || z < 0) b.box(cx + x, 1, cz + z, cx + x, 4, cz + z, M.BEAM);
-  b.box(cx - 5, 1, cz - 4, cx + 5, 3, cz - 4, M.TIMBER);
-  for (let i = 0; i <= 5; i++) b.box(cx - 6, 5 + (i >> 1), cz - 5 + i, cx + 6, 5 + (i >> 1), cz + 5 - i, M.ROOFBROWN);
-  b.box(cx + 3, 1, cz - 3, cx + 5, 10, cz - 2, M.CLAY);
-  b.set(cx + 3, 2, cz - 2, M.LAVA);
-  b.set(cx - 5, 3, cz + 3, M.LAMP);
-  b.box(cx - 4, 1, cz - 3, cx - 3, 2, cz - 3, M.HAY);
-}
-
-function castle(b: Blueprint) {
-  const S = 25;
-  b.box(-S, 0, -S, S, 0, S, M.BRICK);
-  for (let t = 0; t < 3; t++) b.shell(-S + t, 1, -S + t, S - t, 13, S - t, t === 1 ? M.COBBLE : M.BRICK);
-  b.crown(-S, -S, S, S, 14, M.BRICK);
-  for (const x of [-S, S]) for (const z of [-S, S]) b.tower(x, z, 5, 25, M.BRICK, M.WINDOW, M.ROOFBLUE, 12);
-  b.box(-3, 1, S - 2, 3, 6, S, CARVE);
-  b.shell(-6, 1, S - 3, -4, 18, S + 1, M.BRICK);
-  b.shell(4, 1, S - 3, 6, 18, S + 1, M.BRICK);
-  b.box(-6, 14, S - 3, 6, 18, S + 1, M.BRICK);
-  b.crown(-6, S - 3, 6, S + 1, 19, M.BRICK);
-  for (const x of [-5, 5]) {
-    b.box(x, 7, S + 2, x, 14, S + 2, M.CLOTHBLUE);
-    b.set(x, 12, S + 2, M.GOLD);
-  }
-  // Torre de menagem com salão do trono.
-  b.box(-14, 1, -18, 14, 24, 7, M.BRICK);
-  b.box(-12, 1, -16, 12, 13, 5, CARVE);
-  b.box(-12, 0, -16, 12, 0, 5, M.MARBLE);
-  b.box(-12, 15, -16, 12, 23, 5, CARVE);
-  b.crown(-14, -18, 14, 7, 25, M.BRICK);
-  for (const z of [-18, 7]) for (let x = -10; x <= 10; x += 5) if (x || z < 0) for (const y of [5, 10, 18]) b.box(x, y, z, x, y + 1, z, M.WINDOW);
-  for (const x of [-14, 14]) for (let z = -14; z <= 3; z += 4) for (const y of [5, 10, 18]) b.box(x, y, z, x, y + 1, z, M.WINDOW);
-  b.box(-12, 5, -17, 12, 6, -17, CARVE);
-  b.box(-12, 10, -17, 12, 11, -17, CARVE);
-  b.box(-2, 1, 6, 2, 6, 7, CARVE);
-  b.box(-2, 1, 8, 2, 7, 8, 0);
-  b.box(-1, 0, -13, 1, 0, 24, M.CLOTHRED);
-  for (const x of [-7, 7]) {
-    for (let z = -13; z <= 3; z += 5) {
-      b.box(x, 1, z, x, 13, z, M.MARBLE);
-      b.set(x, 5, z, M.LAMP);
+  b.box(cx - 5, 0, cz - 4, cx + 5, 0, cz + 4, M.SLATEBRICK);
+  b.box(cx - 4, 0, cz - 3, cx + 4, 0, cz + 3, M.COBBLE);
+  b.box(cx - 5, 1, cz - 4, cx + 5, 4, cz - 4, M.BRICK);
+  b.shell(cx - 5, 5, cz - 4, cx + 5, 5, cz + 4, M.BEAM);
+  for (const side of [-1, 1]) {
+    const x = cx + side * 5;
+    for (const v of [cz - 4, cz + 4]) {
+      b.box(x, 1, v, x, 2, v, M.STONEBRICK);
+      b.box(x, 3, v, x, 5, v, M.BEAM);
+    }
+    b.set(x - side, 4, cz + 4, M.LAMP);
+    b.box(x, 5, cz, x, 10, cz, M.BEAM);
+    b.box(cx + side * 2, 2, cz - 4, cx + side * 2, 3, cz - 4, M.WINDOW);
+    for (let i = 0; i <= 5; i++) {
+      const v = cz + side * (5 - i);
+      b.box(cx - 6, 5 + i, v, cx + 6, 6 + i, v, M.ROOFBROWN);
+      b.set(x, 6 + i, cz + side * (4 - i), M.BEAM);
     }
   }
-  b.box(-4, 1, -16, 4, 1, -13, M.MBRICK);
-  b.box(-1, 2, -16, 1, 5, -16, M.GOLD);
-  b.box(-1, 2, -15, 1, 2, -15, M.CLOTHRED);
-  for (const x of [-4, 4]) b.box(x, 5, -16, x, 11, -16, M.CLOTHBLUE);
-  for (const x of [-14, 14]) for (const z of [-18, 7]) b.tower(x, z, 3, 33, M.BRICK, M.WINDOW, M.ROOFBLUE, 9);
-  b.ring(0, -7, 0, 7, 25, 47, M.BRICK);
-  b.ring(0, -7, 0, 5, 26, 45, CARVE);
-  for (const [x, z] of [[7, -7], [-7, -7], [0, 0], [0, -14]]) for (const y of [30, 38]) b.box(x, y, z, x, y + 2, z, M.WINDOW);
-  b.ring(0, -7, 6, 8, 47, 48, M.COBBLE);
-  b.cone(0, -7, 8, 49, 17, M.ROOFBLUE);
-  b.box(0, 66, -7, 0, 71, -7, M.GOLD);
-  b.box(1, 69, -7, 4, 71, -7, M.CLOTHRED);
-  for (const x of [-18, 18]) {
-    b.tree(x, 14, 1, 5, M.LOG, M.LEAF);
-    b.lampPost(x - Math.sign(x) * 9, 14, M.COBBLE);
-  }
+  // Encontro de tijolo refratário e ferro em torno da boca da chaminé.
+  b.box(cx + 3, 1, cz - 3, cx + 5, 5, cz - 1, M.REDBRICK);
+  b.box(cx + 3, 2, cz - 2, cx + 4, 2, cz - 1, M.LAMP);
+  b.box(cx + 3, 3, cz - 3, cx + 5, 3, cz - 1, M.IRONBLOCK);
+  b.box(cx + 3, 6, cz - 3, cx + 4, 13, cz - 2, M.BRICK);
+  b.box(cx + 3, 14, cz - 3, cx + 4, 14, cz - 2, M.SLATEBRICK);
+  b.box(cx - 4, 1, cz - 3, cx - 3, 2, cz - 3, M.COKEBLOCK);
+  b.box(cx - 4, 1, cz - 2, cx - 3, 1, cz - 2, M.COPPERBLOCK);
+  b.box(cx - 4, 1, cz - 1, cx - 4, 1, cz + 1, M.OAKPANEL);
 }
 
 /** Praça do príncipe demônio, dentro da muralha: raio livre para a luta. */
@@ -773,18 +870,30 @@ const cabin = (b: Blueprint, rnd: () => number) => {
   b.box(6, 1, -2, 7, 2, 1, M.LOG);
 };
 const well = (b: Blueprint, x: number, z: number) => {
-  b.ring(x, z, 1.2, 2, 0, 1, M.COBBLE);
+  b.ring(x, z, 1.2, 2, 0, 1, M.STONEBRICK);
   b.ring(x, z, 0, 1, 0, 0, M.FOUNT);
   for (const s of [-2, 2]) b.box(x + s, 2, z, x + s, 4, z, M.BEAM);
-  b.box(x - 3, 5, z - 1, x + 3, 5, z + 1, M.ROOFBROWN);
+  b.box(x - 2, 4, z, x + 2, 4, z, M.PLANK);
+  b.set(x, 3, z, M.LAMP);
+  for (let i = 0; i <= 2; i++) b.box(x - 3, 5 + i, z - 2 + i, x + 3, 5 + i, z + 2 - i, M.ROOFRED);
 };
 const village = (b: Blueprint, rnd: () => number) => {
+  b.ring(0, 0, 1, 4.5, 0, 0, M.COBBLE);
   well(b, 0, 0);
   for (let k = 0; k < 5; k++) {
     const a = (k / 5) * Math.PI * 2 + 0.3;
     const x = Math.round(Math.cos(a) * 14);
     const z = Math.round(Math.sin(a) * 14);
-    house(b, x, z, 3 + (k % 2), 3, 1 + (k % 2), STYLES[k % STYLES.length], Math.abs(x) > Math.abs(z) ? (x > 0 ? 3 : 2) : z > 0 ? 1 : 0, rnd);
+    const alongX = Math.abs(x) > Math.abs(z), w = 3 + (k % 2);
+    const door = alongX ? (x > 0 ? 3 : 2) : z > 0 ? 1 : 0;
+    const dx = x - (alongX ? Math.sign(x) * (w + 1) : 0);
+    const dz = z - (alongX ? 0 : Math.sign(z) * 4);
+    const length = Math.hypot(dx, dz);
+    for (let i = 4; i <= Math.ceil(length); i++) {
+      const t = Math.min(1, i / length);
+      b.ring(Math.round(dx * t), Math.round(dz * t), 0, 1, 0, 0, M.COBBLE);
+    }
+    house(b, x, z, w, 3, 1 + (k % 2), STYLES[k % STYLES.length], door, rnd);
   }
   for (const [x, z] of [[5, 5], [-5, -5], [5, -5], [-5, 5]]) b.lampPost(x, z, M.BEAM);
 };

@@ -1,3 +1,4 @@
+import { isDoor, doorTop, doorOpen, doorRight, doorAlongZ } from "@/game/door";
 import { SKY_ISLANDS, skyPlan } from "@/game/sky-islands";
 import { DEFS, M, SPRITE, TEX, type Rgb } from "@/game/blocks";
 import { FLORA } from "@/game/foliage";
@@ -214,6 +215,47 @@ export function caveBand(y: number): number {
   return Math.max(MIN_Y, y >= 18 ? 1 : -32 * Math.ceil((18 - y) / 32));
 }
 
+/** Ferragens, pranchas e puxador na malha do próprio pedaço, sem draw calls por casa. */
+function meshDoor(x: number, y: number, z: number, material: number, k: number, day: number) {
+  const right = doorRight(material), open = doorOpen(material), upper = doorTop(material);
+  const alongZ = doorAlongZ(material) !== open;
+  const depth = open ? (right ? .895 : .105) : .5;
+  const dayLight = Math.min(1, day * 1.05);
+  const red = Math.min(255, lamp[k*3] * 120);
+  const green = Math.min(255, lamp[k*3+1] * 120);
+  const blue = Math.min(255, lamp[k*3+2] * 120);
+  const iron: Rgb = [.12, .15, .2], gold: Rgb = [1, .81, .39], oak: Rgb = [.72, .41, .19];
+  const box = (left: number, bottom: number, width: number, height: number, thickness: number, layer: number, tint: Rgb) => {
+    const start = right && !open ? 1 - left - width : left;
+    const x0 = x + (alongZ ? depth - thickness/2 : start), z0 = z + (alongZ ? start : depth - thickness/2);
+    const dx = alongZ ? thickness : width, dz = alongZ ? width : thickness;
+    for (const { n, u, v } of FACES) {
+      for (const [a, b] of CORNER) {
+        const vx = x0 + ((n[0] > 0 ? 1 : 0) + u[0]*a + v[0]*b) * dx;
+        const vy = y + bottom + ((n[1] > 0 ? 1 : 0) + u[1]*a + v[1]*b) * height;
+        const vz = z0 + ((n[2] > 0 ? 1 : 0) + u[2]*a + v[2]*b) * dz;
+        solidQ.vert(vx, vy, vz, n[0], n[1], n[2], 0, tint[0], tint[1], tint[2],
+          dayLight * (n[1] < 0 ? .7 : .95), red, green, blue, layer);
+      }
+      solidQ.close();
+    }
+  };
+  // Almas escuras recuadas entre as tábuas impedem frestas de luz.
+  box(.006, 0, .988, 1, .084, TEX.boards, [.21, .105, .05]);
+  for (let i = 0; i < 5; i++) {
+    box(.01 + .197*i, 0, .185, 1, .115, TEX.boards, i % 2 ? [.96, .59, .3] : oak);
+  }
+  const hinge = upper ? .69 : .19;
+  box(.004, hinge, .735, .12, .145, TEX.metal, iron);
+  box(.735, hinge + .03, .092, .06, .144, TEX.metal, iron);
+  box(.005, hinge - .065, .09, .25, .17, TEX.metal, iron);
+  for (const at of [.145, .36, .61]) box(at, hinge + .035, .042, .05, .166, TEX.metal, [.65, .59, .47]);
+  if (upper) {
+    box(.741, .01, .19, .235, .15, TEX.metal, iron);
+    box(.78, .065, .105, .11, .2, TEX.gold, gold);
+  }
+}
+
 /** Malha da superfície ou de uma faixa vertical de no máximo 80 blocos. */
 export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band = 1): ChunkMeshes {
   lushness = lush;
@@ -400,6 +442,10 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
           lavaCell(k, x0 + x, y + offset, z0 + z);
           continue;
         }
+        if (isDoor(m)) {
+          meshDoor(x0 + x, y + offset, z0 + z, m, k, daylight(k));
+          continue;
+        }
         const def = DEFS[m];
         const leafy = def.kind === "leaf";
         const q = leafy || def.kind === "tree" || def.clear ? treeQ : solidQ;
@@ -470,6 +516,9 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
           q.close(ao[0] + ao[2] < ao[1] + ao[3]);
         }
         if (leafy && open) bushy(wx, wy, wz, m, open, exposed, (a, b, i) => (def.tint === "biome" ? tint(a, b, i) : (def.tint as Rgb)[i]));
+        if ((m === M.FLOWERBOX || m === M.FRUITBOX || m === M.BREADBOX) && !pad[k + PP]) {
+          displayBox(wx, wy + 1, wz, m, daylight(k + PP));
+        }
       }
     }
   }
@@ -624,6 +673,25 @@ function pebble(x: number, y: number, z: number, r: number, m: number, light: nu
       solidQ.vert(x + Math.cos(q) * r * k, y + top + (k ? 0 : r * 0.12 + (tall > 1 ? r : 0)), z + Math.sin(q) * r * k, c * 0.2, 0.97, s * 0.2, 0, t[0], t[1], t[2], light, e, e * 0.6, e * 0.7, def.top);
     }
     solidQ.close();
+  }
+}
+
+/** As jardineiras e bancas reaproveitam a malha vegetal e a de pedra, sem objetos por flor. */
+function displayBox(x: number, y: number, z: number, m: number, light: number) {
+  const roll = hash01(x, z, y);
+  if (m === M.FLOWERBOX) {
+    const flower = roll < 0.6 ? SPRITE.poppy : roll < 0.85 ? SPRITE.daisy : SPRITE.bell;
+    tuft(x + 0.5, y, z + 0.5, 1.1, 0.52, roll * 6, SPRITE.fern, [0.2, 0.56, 0.14], light);
+    for (let k = 0; k < 3; k++) {
+      const a = roll * 6 + k * 2.094;
+      tuft(x + 0.5 + Math.cos(a) * 0.28, y, z + 0.5 + Math.sin(a) * 0.28, 0.65, 0.68, a, flower, WHITE, light);
+    }
+    return;
+  }
+  const fruit = m === M.FRUITBOX, n = fruit ? 3 : 2;
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+    const color = fruit ? ((a + b + roll * 4) % 3 < 1 ? M.AMBER : M.CLOTHRED) : M.HAY;
+    pebble(x + (a + 0.5) / n, y, z + (b + 0.5) / n, 0.49 / n, color, light, fruit ? 1.3 : 0.86);
   }
 }
 
@@ -987,7 +1055,10 @@ function coarse(p: Blueprint, ox: number, oy: number, oz: number, suspended = fa
       n++;
       if (!mat || DEFS[m].light || k & 2) mat = m;
     }
-    if (n >= 3) g[x + z * N + y * N * N] = mat;
+    // Uma ponta de telhado e o mastro ocupam às vezes só uma das oito
+    // células. Sem eles, a bandeira de Valdória parece flutuar no horizonte.
+    const tip = mat === M.GOLD || mat === M.CLOTHBLUE || mat === M.ROOFBLUE;
+    if (n >= 3 || (tip && by + 2 * (y - 1) > oy + 25)) g[x + z * N + y * N * N] = mat;
   }
   const step = [1, -1, N * N, -N * N, N, -N];
   for (let f = 0; f < 6; f++) {

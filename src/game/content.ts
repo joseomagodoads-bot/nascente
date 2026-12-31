@@ -437,7 +437,7 @@ export type HudSnap = {
   banner: Banner | null;
   ail: string;
   build: boolean;
-  buildAction: "Colocar" | "Subir" | "Abrir" | "Encher" | "Despejar" | "Plantar";
+  buildAction: "Colocar" | "Subir" | "Abrir" | "Fechar" | "Encher" | "Despejar" | "Plantar";
   digging: boolean;
   block: number;
   bag: number[];
@@ -475,5 +475,6 @@ export type HudSnap = {
   aimAt: "" | "cria" | "bloco" | "nao";
   /** Quadros por segundo e qualidade, quando o medidor está ligado. */
   contact?: string;
+  door?: "Abrir" | "Fechar";
   perf: string;
 };

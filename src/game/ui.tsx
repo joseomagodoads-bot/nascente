@@ -49,6 +49,7 @@ import {
   Dna,
   Drama,
   Droplets,
+  DoorOpen,
   FastForward,
   Fence,
   Flower2,
@@ -98,7 +99,7 @@ import { parseSeed, randomSeed, switchWorld, worldShelf, type Archive } from "@/
 import { PLUMAGE, safePlumage } from "./flight";
 import { DEV_NAME, OWNER_EDITION, isDeveloper } from "./developer";
 import { BOREAL_LANDING } from "./boreal-lake";
-import { chooseSoul, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
+import { chooseSoul, visitCity, isCityVisit, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
 import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
@@ -205,6 +206,10 @@ export function NascenteApp() {
           {shelf ? (
             <Gate
               existing={shelf.save}
+              onVisit={OWNER_EDITION ? () => {
+                setError("");
+                enter(visitCity(existing?.seed ?? 860304646));
+              } : undefined}
               onEclipseTrial={OWNER_EDITION ? () => {
                 setError("");
                 enter(eclipseTrial(existing?.seed ?? 860304646, BOREAL_LANDING.x + .5, BOREAL_LANDING.z + .5));
@@ -416,6 +421,10 @@ function World({ save, arrival, onCross, onWorlds }: {
       }
       const want = e.code === "Escape" ? (panel === "none" ? "menu" : panel) : PANEL_KEYS[e.code];
       if (!want) return;
+      if (want === "visit" && panel === "none" && !sheet && engineRef.current.useNearbyDoor()) {
+        e.preventDefault();
+        return;
+      }
       if (want === "visit" && panel !== "visit" && (panel !== "none" || !engineRef.current?.nearby())) return;
       e.preventDefault();
       // A mochila conhece a aba ativa, que pode ter mudado por clique.
@@ -577,7 +586,15 @@ function World({ save, arrival, onCross, onWorlds }: {
       </header>
 
       {panel === "visit" && engineRef.current && <VisitPanel engine={engineRef.current} onClose={closePanel} />}
-      {panel === "none" && !sheet && !birth && hud?.contact && !hud.build && !(hud.stormLift && hud.toast) && (
+      {panel === "none" && !sheet && !birth && hud?.door && !hud.build && (
+        <button type="button" onClick={() => engineRef.current?.useNearbyDoor()}
+          className={"absolute left-1/2 z-20 flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-lg border border-[#ac9269] bg-bg/95 px-3 py-2 text-sm font-semibold whitespace-nowrap text-fg shadow-lg " +
+            (atStation ? "bottom-[19rem] sm:bottom-56" : "bottom-60 sm:bottom-40")}>
+          <DoorOpen className="size-5 text-[#ffd28f]" />{hud.door} porta
+          {desk && <kbd className="rounded border border-line bg-[#332a20] px-2 py-0.5 font-sans text-xs">V</kbd>}
+        </button>
+      )}
+      {panel === "none" && !sheet && !birth && hud?.contact && !hud.door && !hud.build && !(hud.stormLift && hud.toast) && (
         <VisitPrompt id={hud.contact} station={atStation} desk={desk} onOpen={() => openPanel("visit")} />
       )}
       {panel === "map" && engineRef.current && <WorldMap engine={engineRef.current} onClose={closePanel} />}
@@ -961,7 +978,8 @@ function hold(down: () => void, up: () => void) {
 function TouchBuilder({ hud, engine }: { hud: HudSnap; engine: NascenteEngine }) {
   const action = hud.buildAction;
   const bucket = action === "Encher" || action === "Despejar";
-  const Icon = bucket ? Droplets : action === "Abrir" ? Anvil : action === "Subir" ? ChevronsRight :
+  const Icon = action === "Fechar" || (action === "Abrir" && hud.excavation?.name === "Porta de madeira")
+    ? DoorOpen : bucket ? Droplets : action === "Abrir" ? Anvil : action === "Subir" ? ChevronsRight :
     action === "Plantar" ? Flower2 : Box;
   const buildButton = (kind: "place" | "dig") => hold(
     () => engine.pressBuildButton(kind, true),
@@ -1223,7 +1241,7 @@ function Menu({
         </section>}
         <button type="button" onClick={() => setFailed(!onWorlds())}
           className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg">
-          <LogOut className="size-4" /> {isEclipseTrial(save) ? "Sair do treino" : "Salvar e voltar aos mundos"}
+          <LogOut className="size-4" /> {isCityVisit(save) ? "Sair da visita sem salvar" : isEclipseTrial(save) ? "Sair do treino" : "Salvar e voltar aos mundos"}
         </button>
         {failed && <p role="alert" className="text-sm text-[#ff957a]">Falha ao salvar. A partida continua aberta. Verifique o espaço e o acesso ao armazenamento deste aparelho.</p>}
 

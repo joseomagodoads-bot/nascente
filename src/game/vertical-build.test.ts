@@ -917,3 +917,47 @@ test("a prévia da bancada e do apoio sob os pés nunca promete pôr um cubo na 
   assert.equal(engine.buildSight.dataset.state, "blocked");
   assert.match(engine.denied,/cabeça/);
 });
+
+for (const mouse of [true, false]) test(`porta de madeira por ${mouse ? "mouse" : "toque"} ocupa dois blocos e responde sem gastar outra unidade`, () => {
+  const { world, engine, tick, save, player, look } = mouseShaft();
+  const id = blockIndex("porta");
+  save.bag[id] = 2;
+  engine.block = id;
+  engine.mouseControls = mouse;
+  for (let i = 1; i <= 4; i++) for (let h = y; h <= y + 1; h++) world.breakCell(x, h, z - i);
+  const use = () => {
+    if (mouse) engine.pressBuildMouse(2, 3, 20);
+    else {
+      engine.startBuildStroke(touch(300));
+      engine.endBuildStroke(false, 420);
+    }
+    tick(5);
+    if (mouse) engine.pressPlace(false);
+  };
+  engine.camPitch = Math.atan(1.55 / 2);
+  look(0, 0);
+  assert.deepEqual(engine.aimPlace, { x, y, z: z - 2 });
+  use();
+  assert.equal(save.bag[id], 1);
+  assert.ok(world.solid(x, y, z-2) && world.solid(x, y+1, z-2));
+  engine.camPitch = 0;
+  look(0, 0);
+  assert.equal(engine.actionAtAim, "Abrir");
+  use();
+  assert.ok(!world.solid(x, y, z-2) && !world.solid(x, y+1, z-2));
+  assert.equal(engine.actionAtAim, "Fechar");
+  use();
+  assert.ok(world.solid(x, y, z-2));
+  assert.equal(save.bag[id], 1);
+  engine.build = false;
+  engine.horde.rival = () => undefined;
+  assert.equal(engine.doorAtHand()?.action, "Abrir");
+  assert.ok(engine.useNearbyDoor());
+  player.z = z - 1.5;
+  assert.equal(engine.doorAtHand()?.action, "Fechar");
+  assert.ok(engine.useNearbyDoor());
+  assert.ok(!world.solid(x, y, z-2), "não fecha em cima do herói");
+  player.z = z - 3.5;
+  assert.ok(engine.useNearbyDoor());
+  assert.ok(world.solid(x, y, z-2));
+});

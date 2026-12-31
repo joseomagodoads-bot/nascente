@@ -1,7 +1,7 @@
 import { portrait } from "./portrait-rig";
 import { actorNumber, prepareHD, acquireHD, hasHD, type PreparedHD } from "./hd-model";
 import { shadeCharacter } from "./character-shade";
-import { NECK, resident, residentHeight } from "./resident-model";
+import { NECK, resident, residentHeight, distantResident, type Strides } from "./resident-model";
 import * as THREE from "three";
 import { makeHeroMaterial, Sculpt, type Surf, type Vec3 } from "./sculpt";
 
@@ -11,6 +11,8 @@ export type TravelActor = {
   y: number;
   z: number;
   yaw: number;
+  stride?: number;
+  moving?: number;
   kind: "gate" | "guard" | "smith" | "merchant" | "scribe" | "keeper" | "ranger";
   color: number;
 };
@@ -126,6 +128,8 @@ type Model = {
   root: THREE.Group;
   body: THREE.Mesh;
   head?: THREE.Mesh;
+  distant?: boolean;
+  legs?: THREE.Mesh[];
   portrait?: ReturnType<typeof portrait>;
   releaseHD?: () => void;
   props?: THREE.Mesh;
@@ -157,7 +161,7 @@ export class TravelersView {
     scene.add(this.signal);
   }
 
-  private spawn(a: TravelActor): Model | undefined {
+  private spawn(a: TravelActor, distant: boolean): Model | undefined {
     const id = a.kind === "gate" ? 0 : actorNumber(a.id);
     if (id && !this.supplied && !hasHD(id)) {
       const old = this.waiting.get(a.id);
@@ -194,12 +198,15 @@ export class TravelersView {
       this.actors.set(a.id, model);
       return model;
     }
-    const pieces = hd ? undefined : a.kind !== "gate" ? resident(a) : undefined;
-    const body = hd ? add(hd.body, hd.material) : add(pieces ? shadeCharacter(pieces[0].build(false)) : gate(a, seed).build(false), this.surface);
+    const legs: Strides | undefined = a.stride === undefined ? undefined : [new Sculpt(), new Sculpt()];
+    const pieces = !hd && !distant && a.kind !== "gate" ? resident(a, false, legs) : undefined;
+    const body = hd ? add(hd.body, hd.material) : add(pieces ? shadeCharacter(pieces[0].build(false)) :
+      (distant ? distantResident(a, legs) : gate(a, seed)).build(false), this.surface);
     const head = hd?.head ? add(hd.head, hd.material) : pieces ? add(shadeCharacter(pieces[1].build(false)).translate(0,-NECK,0), this.surface) : undefined;
-    const model: Model = { root, body, head, color: a.color, releaseHD:hd?.release,
+    const model: Model = { root, body, head, distant, color: a.color, releaseHD:hd?.release,
       kind: a.kind, phase: (seed % 257) / 257 * tau, seen: this.frame };
-    if (head) {
+    if (legs) model.legs = legs.map(leg => add(leg.build(false).translate(0, -.84, 0), this.surface));
+    if (head || distant) {
       root.scale.setScalar(residentHeight(a.id));
       if (hd) {
         const props = new THREE.Mesh(resident(a, true)[0].build(false), this.surface);
@@ -228,6 +235,7 @@ export class TravelersView {
     m.portrait?.dispose();
     m.releaseHD?.();
     m.props?.geometry.dispose();
+    m.legs?.forEach(leg => leg.geometry.dispose());
     if (!m.releaseHD) {
       m.body.geometry.dispose();
       m.head?.geometry.dispose();
@@ -256,7 +264,15 @@ export class TravelersView {
         }
         continue;
       }
-      if (!m) m = this.spawn(a);
+      // A diferença entre as duas distâncias impede a troca repetida de
+      // malhas quando o jogador anda perto da borda do nível de detalhe.
+      const detail = (minimal ? 8 : 14) + (m && !m.distant ? 4 : 0);
+      const distant = a.kind !== "gate" && !actorNumber(a.id) && d2 > detail * detail;
+      if (m && !!m.distant !== distant) {
+        this.remove(a.id, m);
+        m = undefined;
+      }
+      if (!m) m = this.spawn(a, distant);
       if (!m) continue;
       m.seen = this.frame;
       m.root.visible = true;
@@ -267,6 +283,23 @@ export class TravelersView {
         this.signal.visible = true;
         this.signal.position.set(a.x, a.y + 2.32 + 0.07 * Math.sin(2.5 * t), a.z);
         this.signal.rotation.y = t * 1.4;
+      }
+      if (m.legs) {
+        const phase = a.stride ?? 0, weight = a.moving ?? 0;
+        const swing = Math.sin(phase) * weight, lift = Math.cos(phase) * weight;
+        m.body.rotation.y = -.067 * swing;
+        const rise = .023 * lift * lift;
+        m.body.position.y = rise;
+        for (let k = 0; k < 2; k++) {
+          const leg = m.legs[k], side = k ? 1 : -1;
+          leg.position.y = .84 + .072 * Math.max(0, -side * lift);
+          leg.rotation.x = side * swing * .262;
+          leg.castShadow = d2 < 20 ** 2;
+        }
+      }
+      if (m.distant) {
+        m.body.castShadow = d2 < 20 ** 2;
+        continue;
       }
       if (m.portrait || m.head) {
         const breath = 0.01 * Math.sin(2.4 * t);
@@ -281,7 +314,7 @@ export class TravelersView {
         }
         if (!m.head) continue;
         m.body.scale.y = 1 + breath;
-        m.head.position.y = NECK * m.body.scale.y;
+        m.head.position.y = NECK * m.body.scale.y + m.body.position.y;
         m.head.rotation.set(0.029 * Math.sin(t * 1.9), turn * look + 0.085 * Math.sin(0.87 * t), 0.024 * Math.cos(t));
         m.body.castShadow = m.head.castShadow = d2 < 25 ** 2;
         if (m.props) m.props.castShadow = m.body.castShadow;

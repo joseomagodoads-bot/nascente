@@ -20,6 +20,7 @@ const shapes: Record<string, string[]> = {
   reparo: [".A.", "B.B"],
   b_painel_carvalho: ["A.A", "...", "A.A"],
   b_painel_escuro: ["A.A", "...", "A.A"],
+  b_porta: ["AA", "AA", "AA"],
   b_fornalha: ["AAA", "ABA", "AAA"],
   b_terra_arada: ["AAA"],
   b_arenito_rubro: ["AA", "AA"],

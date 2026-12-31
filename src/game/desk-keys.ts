@@ -1,6 +1,6 @@
 export const BUILD_KEYS: [string[], string][] = [
   [["Clique esquerdo"], "Segurar para quebrar ou colher"],
-  [["Clique direito"], "Colocar, plantar, abrir oficina ou usar balde"],
+  [["Clique direito"], "Colocar, usar porta, plantar, abrir oficina ou usar balde"],
   [["C"], "Abrir as receitas fora da água"],
   [["1 a 9", "Girar a roda"], "Escolher material"],
   [["PgUp", "PgDn"], "Trocar de página"],
@@ -29,7 +29,7 @@ export const DESK_KEYS: [string[], string][] = [
   [["1 a 3", "4"], "Dons e habilidade suprema"],
   [["Girar a roda"], "Ajustar a distância da câmera"],
   [["Z"], "Usar alimento ou poção"],
-  [["V"], "Conversar ou usar portal"],
+  [["V"], "Conversar, usar porta ou portal"],
   [["C"], "Fabricar ou mergulhar na água"],
   [["N"], "Abrir mapa"],
   [["M", "Esc"], "Abrir ou fechar menu"],

@@ -2,6 +2,14 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.13.0 • The Crown of Valdória
+
+**Português** · [Como chegar ao castelo e fabricar uma porta](README.pt-BR.md#nascente-2130--a-coroa-de-valdória).
+
+**English** · Take the camp arch to **Feira de Valdória**, walk around the fountain and follow the avenue past the red gables. Explore the castle wall walks via the courtyard stairs and the upper gallery via the stairs on the right of the throne hall. The capital has 52 houses, 20 civilians and 20 guards. Six residents follow routes through the city. Guards patrol and talk to visitors without joining combat.
+
+At a workbench, arrange six **Madeira** in two columns of three to craft a **Porta de madeira**. Place it on solid ground with two free cells overhead outside the protected city. Press **V** or tap the prompt to use a nearby door. In build mode, right-click or tap the door. Both leaves of a double door move together.
+
 ## Nascente 2.12.0 • Orvath abissal
 
 Quando surgir o anel, toque nele ou pressione **J** uma vez. **Fincar arpão** trava a mordida e faz Orvath recuar. **Romper vórtice** interrompe a corrente e impulsiona o nadador para a superfície. O acerto abre uma janela de dano ×4 por 4 segundos. Acerte a faixa dourada para ganhar 7 segundos. Você também pode sair da marca da mordida ou nadar até a superfície.

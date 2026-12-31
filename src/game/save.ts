@@ -9,7 +9,7 @@ import { SPAWN_X, SPAWN_Y, SPAWN_Z, WORLD_VERSION, rekey } from "@/game/world";
 import { readHomestead, type Crop, type Burn } from "@/game/homestead";
 import { GroundItems, readDrops, type GroundDrop } from "@/game/ground-drops";
 import { readUnder, type Under } from "@/game/under";
-import { RELIQUARIES } from "@/game/structures";
+import { RELIQUARIES, SITES } from "@/game/structures";
 import { BLOCKS, blockIndex, mendSoul, type BlockId, type Soul } from "@/game/content";
 
 export const SAVE_KEY = "nascente-save-v1";
@@ -28,6 +28,19 @@ export function eclipseTrial(seed: number, x: number, z: number): Save {
   save.level = 30;
   save.clock = { day: 3, hour: 17.8 };
   rehearsals.add(save);
+  return save;
+}
+
+// Visita avulsa do dono. A campanha e o treino de Orvath seguem independentes.
+const visits = new WeakSet<Save>();
+export const isCityVisit = (save: Save) => visits.has(save);
+export function visitCity(seed: number) {
+  if (!OWNER_EDITION) throw Error("Visita indisponível nesta edição.");
+  const town = SITES[0];
+  const save = freshSave(seed, developerSoul(), town.x + .5, town.y + 1, town.z + 51.5);
+  save.clock = { day: 1, hour: 14.2 };
+  give(save, "b:porta", 2);
+  visits.add(save);
   return save;
 }
 
@@ -98,6 +111,7 @@ export type Save = {
   /** Índices da página personalizada, validados pelo motor ao entrar no mundo. */
   hotbar?: number[];
   placed: { k: number; t: number }[];
+  doors?: [number, number][];
   carved: number[];
   crops?: Crop[];
   burns?: Burn[];
@@ -210,6 +224,7 @@ export function unpackSave(raw: string | null, edits: string | null): Save | nul
       data.crops = [];
       data.burns = [];
       data.placed = [];
+      data.doors = [];
       data.carved = [];
       data.flooded = [];
       data.springs = [];
@@ -229,11 +244,11 @@ export function unpackSave(raw: string | null, edits: string | null): Save | nul
   }
 }
 
-type Edits = { seed: number; placed: number[]; carved: number[]; flooded: number[] };
+type Edits = { seed: number; placed: number[]; doors?: [number, number][]; carved: number[]; flooded: number[] };
 
 /** `built`: houve obra desde a última vez. As obras moram numa chave à parte, que pesa mais. */
 export function writeSave(save: Save, built = true) {
-  if (isEclipseTrial(save)) return true;
+  if (isEclipseTrial(save) || isCityVisit(save)) return true;
   try {
     const privateWorld = privateWorlds.has(save);
     if (privateWorld !== isDeveloper(save.soul)) return false;
@@ -247,11 +262,11 @@ export function writeSave(save: Save, built = true) {
     // Serializa tudo antes de iniciar a gravação. Até um erro de serialização
     // deve deixar as duas partes antigas intactas.
     const threatByKind = Object.fromEntries(MONSTER_KINDS.map((kind, i) => [kind, save.threat[i] ?? 0]));
-    const raw = JSON.stringify({ ...save, threatByKind, unborn: undefined, placed: [], carved: [], flooded: [], apart: true });
+    const raw = JSON.stringify({ ...save, threatByKind, unborn: undefined, placed: [], doors: undefined, carved: [], flooded: [], apart: true });
     let edits: string;
     if (built || !previous || previous.rewrite || !oldEdits) {
       const { placed, carved, flooded = [] } = save;
-      const part: Edits = { seed: save.seed, placed: placed.flatMap((p) => [p.k, p.t]), carved, flooded };
+      const part: Edits = { seed: save.seed, doors: save.doors, placed: placed.flatMap((p) => [p.k, p.t]), carved, flooded };
       edits = JSON.stringify(part);
     } else edits = oldEdits;
     // Primeiro a parte que mais libera espaço. Se a segunda não couber,
@@ -288,6 +303,8 @@ function joinEdits(data: Save & { apart?: boolean }, edits: string | null): bool
   const raw = JSON.parse(edits) as Edits | null;
   if (!raw || raw.seed !== data.seed ||
       !Array.isArray(raw.placed) || raw.placed.length % 2 !== 0 ||
+      (raw.doors !== undefined && (!Array.isArray(raw.doors) ||
+        !raw.doors.every(d => Array.isArray(d) && d.length === 2 && d.every(Number.isSafeInteger)))) ||
       !Array.isArray(raw.carved) || !raw.carved.every(Number.isSafeInteger) ||
       (raw.flooded !== undefined && (!Array.isArray(raw.flooded) || !raw.flooded.every(Number.isSafeInteger)))) return false;
   delete data.apart;
@@ -298,6 +315,7 @@ function joinEdits(data: Save & { apart?: boolean }, edits: string | null): bool
     if (!Number.isSafeInteger(k) || !Number.isInteger(t) || t < 0 || t >= BLOCKS.length) return false;
     data.placed.push({ k, t });
   }
+  data.doors = raw.doors;
   data.carved = raw.carved;
   data.flooded = raw.flooded ?? [];
   return true;
@@ -313,7 +331,7 @@ let seenSeed = -1;
 
 /** Por onde se andou fora do continente, para o mapa lembrar. */
 export function loadSeen(seed: number, save?: Save): number[] {
-  if (save && isEclipseTrial(save)) return [];
+  if (save && (isEclipseTrial(save) || isCityVisit(save))) return [];
   try {
     const raw = JSON.parse(localStorage.getItem(save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY) ?? "null") as { seed: number; ids: number[] } | null;
     return raw && raw.seed === seed && Array.isArray(raw.ids) ? raw.ids.filter(Number.isFinite) : [];
@@ -323,7 +341,7 @@ export function loadSeen(seed: number, save?: Save): number[] {
 }
 
 export function saveSeen(seed: number, seen: Set<number>, save?: Save) {
-  if (save && isEclipseTrial(save)) return true;
+  if (save && (isEclipseTrial(save) || isCityVisit(save))) return true;
   const key = save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY;
   if (seen === seenRef && seen.size === seenSize && key === seenKey && seenSeed === seed) return true;
   try {

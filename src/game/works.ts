@@ -66,6 +66,7 @@ import { digPlan, toolRate, type DigPlan } from "@/game/mining";
 import { isDeveloper } from "./developer";
 import { ORE_IDS, ORES, type OreId, type Vein } from "@/game/ores";
 import { dropGroup, makeFalling, makeFence, makeMarker, makeStation, makeTool, veinOreGeo, veinRockGeo } from "@/game/props";
+import { isDoor } from "@/game/door";
 import { inPlot, judge, judgeClaim, MAX_CARVED, MAX_PLACED, PLOT_R, plotAt, plotOf, type Act, type Land, type Plot, type Verdict } from "@/game/rules";
 import type { Save } from "@/game/save";
 import { collect, fellSeconds, FUEL_IDS, ignite, kilnRecipe, nearbyKilns, trunkWeight, withFuel, type KilnFuel } from "@/game/homestead";
@@ -885,6 +886,7 @@ export class Works {
       if (this.stations().some((s) => s.x === x && s.z === z && s.y === y + 1)) return { ok: false, why: "Recolha a peça de cima antes." };
       const material = world.cell(x, y, z);
       if (y < MIN_Y) return { ok:false, why:"Só há vazio aqui." };
+      if (!isDoor(material) && isDoor(world.cell(x, y + 1, z))) return { ok: false, why: "Desmonte a porta antes de tirar o piso." };
       if (material===M.FURNACE && this.host.save.burns?.some(b=>b.key===cellKey(x,y,z))) return {ok:false,why:"Recolha o lote em Fabricar antes de desmontar."};
       const plan = digPlan(this.gear, material, world.placed.get(cellKey(x, y, z)), this.bareHand);
       if (plan.why) return { ok: false, why: plan.why };
@@ -1076,7 +1078,7 @@ export class Works {
     if (world.moltenAt?.(x,y,z) || this.host.lavaAt?.(x,y,z) || this.host.lavaAt?.(x,y+1,z))
       return { ok: false, why: "Há lava aqui. Escolha um chão seco." };
     if (Math.abs(y - p.y) > 1.1 || world.blockers.has(cellKey(x, y - 1, z)) ||
-      world.solid(x, y, z) || world.solid(x, y + 1, z)) {
+      world.solid(x, y, z) || world.solid(x, y + 1, z) || isDoor(world.cell(x, y, z)) || isDoor(world.cell(x, y + 1, z))) {
       return { ok: false, why: "Não cabe aí na frente. Vire para um chão livre." };
     }
     return { ok: true, x, y, z };
