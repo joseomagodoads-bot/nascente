@@ -1,6 +1,7 @@
-import { Ban, Scan, Pickaxe, Apple, ChevronLeft, ChevronRight, Droplet, Heart, Mouse, Shield, Swords, Wind, type LucideIcon } from "lucide-react";
+import { Keyboard, Ban, Scan, Pickaxe, Apple, ChevronLeft, ChevronRight, Droplet, Heart, Mouse, Shield, Swords, Wind, type LucideIcon } from "lucide-react";
 import type { NascenteEngine } from "@/game/engine";
 import "./play-hud.css";
+import { CompactVitals, Experience } from "./compact-hud";
 import { DESK_KEYS, BUILD_KEYS, FLIGHT_KEYS } from "@/game/desk-keys";
 import { useEffect, useRef, useState } from "react";
 import { countOf } from "@/game/gear";
@@ -170,6 +171,7 @@ export function DeskHud({ hud, held, engine, icons }: {
   hud: HudSnap; held: boolean; engine: NascenteEngine; icons: LucideIcon[];
 }) {
   const [hints, setHints] = useState(false);
+  const compact = engine.prefs.compactHud;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === "KeyH" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) setHints(v => !v);
@@ -179,48 +181,70 @@ export function DeskHud({ hud, held, engine, icons }: {
   }, []);
 
   return <>
-    <aside className="nv-hintbox">
+    <aside className="nv-hintbox" data-held={held}>
       {hints && <KeyList rows={hud.build ? BUILD_KEYS : hud.flying ? FLIGHT_KEYS : DESK_KEYS} />}
-      <button type="button" aria-expanded={hints} onClick={() => setHints(!hints)}><Key>H</Key>{hints ? "Ocultar" : "Controles"}</button>
+      <button type="button" aria-expanded={hints} aria-label={hints ? "Ocultar controles" : "Controles"}
+        title="Controles (H)" onClick={() => setHints(!hints)}>
+        {compact && !hints && <Keyboard size={18} aria-hidden/>}<Key>H</Key>{hints ? "Ocultar" : !compact && "Controles"}
+      </button>
     </aside>
-    <div className="nv-dock">
+    <div className="nv-dock" data-flight={hud.flying}>
       {hud.build ? <>
         <BlockBar hud={hud} engine={engine}/>
-        <MouseGuide hud={hud}/>
+        {(!compact || hints) && <MouseGuide hud={hud}/>}
       </> : <>
-        {!held && <div className="nv-mouse"><Mouse size={14}/> Clique no cenário para controlar a câmera</div>}
-        <Vitals hud={hud} />
-        {hud.flying ?
+        {!compact && !held && <div className="nv-mouse"><Mouse size={14}/> Clique no cenário para controlar a câmera</div>}
+        {compact ? <CompactVitals hud={hud}/> : <Vitals hud={hud} />}
+        {hud.flying ? (!compact || hints) &&
           <div className="nv-build-help" role="group" aria-label="Combate aéreo">
             <MouseHint button="left">Repetidora de Impacto · segure para disparar</MouseHint>
             <MouseHint button="right">{hud.locked ? "Soltar alvo" : "Fixar alvo"}</MouseHint>
           </div> : <SkillBar hud={hud} engine={engine} icons={icons}/>}
+        {compact && <Experience hud={hud}/>}
       </>}
     </div>
   </>;
 }
 
 function SkillBar({ hud, engine, icons }: { hud: HudSnap; engine: NascenteEngine; icons: LucideIcon[] }) {
-  return <div className="nv-actionbar" role="group" aria-label="Combate">
-    <div className="nv-weapon-slot">
+  const compact = engine.prefs.compactHud;
+  const food = hud.food;
+  const foodLabel = food && `${food.name} · ${food.n} restantes${food.left ? " · " + food.left + "s" : ""}`;
+  return <div className={compact ? "nv-skills" : "nv-actionbar"} role="group" aria-label="Combate">
+    {!compact && <div className="nv-weapon-slot">
       <span><Swords size={15}/> Ataque</span>
       <strong title={hud.weaponName}>{hud.weaponName}</strong>
       {hud.weaponLife !== null && <span className="nv-durability" aria-label="Durabilidade da arma">{Math.ceil(hud.weaponLife * 100)}%</span>}
-    </div>
+    </div>}
     {hud.skills.map((s,i) => {
       const Icon = icons[i];
       const ready = s.cd <= .05;
-      return <button key={i} type="button" title={s.name + " · " + s.rank} className={s.ult ? "nv-ult" : ""}
-        disabled={!ready || !s.paid} onClick={() => engine.requestSkill(i)}>
+      const state = !ready ? Math.ceil(s.cd) + "s" : s.again ? "Ativar de novo" : s.cost + " " + hud.res.name.toLowerCase();
+      const label = `${s.name} · ${s.rank} · ${state}${ready && !s.paid ? " insuficiente" : ""}`;
+      return <button key={i} type="button" title={compact ? undefined : label} aria-label={label}
+        aria-keyshortcuts={String(i + 1)} className={s.ult ? "nv-ult" : ""}
+        disabled={!ready || !s.paid} data-again={s.again} onClick={() => engine.requestSkill(i)}>
         <i className="nv-cd" style={{height: percentage(s.cd,s.maxCd) + "%"}}/>
-        <span><kbd>{i + 1}</kbd><Icon size={16}/><em style={{color: ready && !s.paid ? "#ff917d" : hud.res.color}}>{!ready ? Math.ceil(s.cd)+"s" : s.again ? "↻" : s.cost}</em></span>
-        <strong>{s.name}</strong>
+        {compact ? <>
+          <kbd>{i + 1}</kbd><Icon size={25} aria-hidden/>
+          {!ready ? <b>{Math.ceil(s.cd)}s</b> : s.again ? <b>↻</b> : !s.paid && <Droplet size={13} fill="currentColor" aria-hidden/>}
+          <span className="nv-skill-tip">{label}</span>
+        </> : <>
+          <span><kbd>{i + 1}</kbd><Icon size={16}/><em style={{color: ready && !s.paid ? "#ff917d" : hud.res.color}}>{!ready ? Math.ceil(s.cd)+"s" : s.again ? "↻" : s.cost}</em></span>
+          <strong>{s.name}</strong>
+        </>}
       </button>;
     })}
-    {hud.food && <button type="button" title={hud.food.name} disabled={hud.food.left > 0} onClick={() => engine.snack()}>
-      <i className="nv-cd" style={{height: hud.food.wait * 100 + "%"}}/>
-      <span><kbd>Z</kbd><Apple size={15}/>{hud.food.left ? hud.food.left+"s" : hud.food.n}</span>
-      <strong>{hud.food.name}</strong>
+    {food && <button type="button" title={compact ? undefined : food.name} aria-label={foodLabel ?? undefined}
+      aria-keyshortcuts="Z" className="nv-food" disabled={food.left > 0} onClick={() => engine.snack()}>
+      <i className="nv-cd" style={{height: food.wait * 100 + "%"}}/>
+      {compact ? <>
+        <kbd>Z</kbd><Apple size={23} aria-hidden/><b>{food.left ? food.left+"s" : food.n}</b>
+        <span className="nv-skill-tip">{foodLabel}</span>
+      </> : <>
+        <span><kbd>Z</kbd><Apple size={15}/>{food.left ? food.left+"s" : food.n}</span>
+        <strong>{food.name}</strong>
+      </>}
     </button>}
   </div>;
 }

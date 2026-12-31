@@ -26,6 +26,9 @@ export const SURFACE_UV = /* glsl */ `
   float fieldId = sod ? ${FIELD.turf}.0 : soil ? ${FIELD.earth}.0 : timber ? ${FIELD.grain}.0 :
     paving ? ${FIELD.road}.0 : masonry ? ${FIELD.wall}.0 : dune ? ${FIELD.sand}.0 : ${FIELD.rock}.0;
   float fineWeight = special ? 0.0 : 1.0 - smoothstep(18.0, 53.0, eyeFar);
+  #ifdef NASCENTE_FRACTURE
+  if (damaged) fineWeight = 0.;
+  #endif
   vec2 surfaceUV = vec2(dot(vWp,tu), dot(vWp,tv));
   vec2 phase = an.y > 0.6 ? vec2(0.0) : vec2(0.31,0.16);
   vec2 density = paving ? vec2(0.355) : masonry ? vec2(0.385) :

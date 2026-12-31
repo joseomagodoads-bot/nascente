@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { looseTriangles, peelMaterial } from "./fracture-peel";
+import { fractureData, FractureClock } from "./fracture";
+import { FRACTURE_HEAD, FRACTURE_FINISH } from "./fracture-shader";
 import { LAVA_FRAGMENT, LAVA_VERTEX } from "@/game/lava-shader";
 import { SURFACE_HEAD, SURFACE_UV, SURFACE_COLOR } from "@/game/surface-shader";
 import { upgradeBlockTextures } from "@/game/texture-upgrade";
@@ -103,8 +106,19 @@ export class Terrain {
   private readonly aniso: number;
   private atlasFilter: number;
   private readonly ultra = { value: 0 };
+  // Somente os vértices desenhados se deslocam. O terreno e o save ficam intactos.
+  readonly rupture = { value: new THREE.Vector2() };
   private readonly sprites = makeSprites();
   private readonly group = new THREE.Group();
+  readonly fracture = { value: new THREE.Vector4() };
+  private readonly clock = new FractureClock();
+  private readonly peel?: THREE.ShaderMaterial;
+
+  interference(t: number, steady: boolean) {
+    if (this.peel) this.peel.visible = !steady;
+    return this.clock.sample(t, this.world.seed, steady, this.fracture.value);
+  }
+
   private readonly solid: THREE.Material;
   private readonly tree: THREE.Material;
   private readonly leaves: THREE.Material;
@@ -181,11 +195,12 @@ export class Terrain {
     this.depth.needsUpdate = true;
 
     const shared = {
-      ...sky, uSurface: this.surface.sampler, uUltra: this.ultra,
+      ...sky, uSurface: this.surface.sampler, uUltra: this.ultra, uRupture: this.rupture,
       uAlbedo: this.albedo, uRelief: this.relief, uSprites: { value: this.sprites }, uHero: hero, uLoaded: { value: this.loaded },
       uRich: this.rich, uDepthTex: this.carved, uGrass: this.grassFar, uLeaf: this.leafFar, uDepth: { value: this.depth }, uWaterCells: { value: this.waterField.texture },
     };
-    this.solid = blockMaterial(shared, false, false);
+    if (world.ruined) this.peel = peelMaterial(this.fracture);
+    this.solid = blockMaterial(shared, false, false, world.ruined ? this.fracture : undefined);
     this.tree = blockMaterial(shared, true, false);
     this.far = blockMaterial(shared, false, true);
     this.leaves = spriteMaterial(shared, true);
@@ -237,6 +252,11 @@ export class Terrain {
     g.setIndex(new THREE.BufferAttribute(m.idx, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(m.ball[0], m.ball[1], m.ball[2]), m.ball[3] + 0.5);
     const mesh = new THREE.Mesh(g, mat);
+    if (mat === this.solid && this.peel) {
+      const data = fractureData(m, this.world.seed);
+      g.setAttribute("aFault", new THREE.BufferAttribute(data, 4, true));
+      looseTriangles(mesh, m, data, this.peel);
+    }
     mesh.position.set(m.at[0], 0, m.at[1]);
     mesh.updateMatrix();
     // Malhas estáticas: a caixa do trabalhador já está pronta. Conserva a
@@ -373,6 +393,10 @@ export class Terrain {
       for (const m of parts) {
         if (m.material === this.grass) m.visible = r2 < grass;
         else if (m.material === this.leaves) m.visible = r2 < leaf;
+        else if (this.peel && m.material === this.solid && m.children.length) {
+          // O último triângulo solto desaparece a 29 blocos. Inclui meia diagonal do lote.
+          m.children[0].visible = r2 < (29 + CHUNK * Math.SQRT1_2 + 1) ** 2;
+        }
       }
     }
     // Corta quadros inteiros depois da neblina. A esfera inclui as estruturas
@@ -773,6 +797,7 @@ export class Terrain {
 
   dispose() {
     this.forge.dispose();
+    this.peel?.dispose();
     this.horizons.clear();
     for (const o of [...this.group.children, ...this.sites.children]) (o as THREE.Mesh).geometry?.dispose();
     this.scene.remove(this.group, this.water, this.channels, this.beam);
@@ -826,20 +851,34 @@ const SOFT = [TEX.grass, TEX.moss, TEX.grassSide, TEX.holySide, TEX.snowSide, TE
 /** 2: gira e tem relevo fundo. 1: só relevo fundo. Fração: só a quina marcada. */
 const BLOCKY = `float blocky = ${isLayer(LOOSE)} ? 2.0 : ${isLayer(STEADY)} ? 1.0 : ${isLayer(SOFT)} ? 0.45 : 0.0;`;
 
-function blockMaterial(u: Shared, tree: boolean, far: boolean) {
+function blockMaterial(u: Shared, tree: boolean, far: boolean, fracture?: { value: THREE.Vector4 }) {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const waves = !tree && !far;
-  mat.customProgramCacheKey = () => `bloco-${tree}-${far}`;
+  mat.customProgramCacheKey = () => `bloco-${tree}-${far}-${!!fracture}`;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
+    if (fracture) sh.uniforms.uFracture = fracture;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", `#include <common>\n${VERT_HEAD}
+        uniform vec2 uRupture;
+        ${fracture ? "attribute vec4 aFault; flat varying vec4 vFault;" : ""}
         ${waves ? "uniform float uTime; " + LAVA_VERTEX : ""}
         ${far ? "varying vec2 vCrownUV; flat varying float vCrown;" : "attribute vec4 aEdge; flat varying float vEdges;"}`)
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
+         ${fracture ? "vFault = aFault;" : ""}
          vLp = position; vWp = (modelMatrix * vec4(position, 1.0)).xyz; vWn = normal; vTint = aCol; vLayer = floor(aExt.w * 255.0 + 0.5);
+         if (uRupture.x > 0.) {
+           float row = floor(vWp.y * .51);
+           float tile = floor(vWp.x * .22) + 41. * floor(vWp.z * .22);
+           float seed = fract(sin(dot(vec2(row + tile, floor(uRupture.y * 4.)),vec2(17.57,4.63))) * 1341.);
+           float w = smoothstep(9.,24.,distance(cameraPosition,vWp)) * uRupture.x;
+           float strain = step(.77,seed) * w;
+           transformed.xz += vec2(2.6 * (seed-.86), .31) * strain;
+           transformed.y += .71 * strain;
+           vTint.rgb *= 1. + strain * vec3(.94,-.23,.39);
+         }
          ${waves ? `if (vLayer == ${TEX.lava}.0 && fract(position.y) > 0.5) {
            transformed.y += lavaWave(vWp.xz, uTime);
            vWp.y = transformed.y;
@@ -853,6 +892,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
       );
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>\n${FRAG_HEAD}\n${SURFACE_HEAD}
+        ${fracture ? FRACTURE_HEAD : ""}
         ${tree ? "" : "uniform float uFineSky; " + LAVA_FRAGMENT}
         ${far ? "uniform highp sampler2DArray uSprites; varying vec2 vCrownUV; flat varying float vCrown;" : "flat varying float vEdges;"}`)
       .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${tree ? DITHER : ""}`)
@@ -878,6 +918,11 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          vec2 gx = dFdx(buv); vec2 gy = dFdy(buv);
          ${far ? "" : `
          // Cada bloco de rocha gira a textura para um lado: o chão não vira papel de parede.
+         ${fracture ? `
+         bool damaged = vFault.x > 0. && !gem && eyeFar < 67. && vLayer != ${TEX.water}.0;
+         vec2 blockDx = gx, blockDy = gy;
+         #define NASCENTE_FRACTURE
+         ` : ""}
          ${SURFACE_UV}
          vec3 home = floor(vWp - normalize(vWn) * 0.5);
          float luck = fract(sin(dot(home, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
@@ -893,7 +938,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
            gx *= 0.73; gy *= 0.73;
          }
          buv = spin * buv; gx = spin * gx; gy = spin * gy;
-         if (uDepthTex > 0.5 && eyeFar < 13.0 && (blocky > 0.5 || ore) && !macroRelief) {
+         if (${fracture ? "!damaged && " : ""}uDepthTex > 0.5 && eyeFar < 13.0 && (blocky > 0.5 || ore) && !macroRelief) {
            // Relevo de verdade: o olhar desce na textura até bater na pedra.
            vec3 v = toEye / eyeFar;
            vec2 slope = spin * vec2(dot(v, tu), dot(v, tv)) / max(0.3, dot(v, normalize(vWn)));
@@ -913,6 +958,11 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
              buv += slope;
            }
          }`}
+         ${fracture ? `if (damaged) {
+           float grid = vFault.x < .29 ? 4. : vFault.x < .54 ? 2. : 1.;
+           buv = (floor(raw * grid) + .5) / grid;
+           gx = vec2(.26/grid,0.); gy = vec2(0.,.26/grid);
+         }` : ""}
          vec4 tex = textureGrad(uAlbedo, vec3(buv, vLayer), gx, gy);
          ${tree ? `if (vLayer == ${TEX.glass}.0 && tex.a < 0.5) discard;` : ""}
          // Na qualidade baixa o relevo só é lido em bloco que brilha sozinho.
@@ -967,6 +1017,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
         "#include <normal_fragment_maps>",
         `vec2 bump = (rel.xy - 0.5) * 2.0 * ${far ? "0.6" : "1.15"};
          ${far ? "" : "bump = (bump * spin * blockMix + lean * 0.57) * (1.0 - smoothstep(24.0, 48.0, eyeFar)) + localBump;"}
+         ${fracture ? "if (damaged) bump = vec2(0.);" : ""}
          vec3 wn = normalize(normalize(vWn) + tu * bump.x + tv * bump.y);
          normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);`,
       )
@@ -1007,7 +1058,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean) {
          reflectedLight.indirectDiffuse += skyShine * uLow * 0.35 * occ;
          }`,
       )
-      .replace("#include <fog_fragment>", FOG);
+      .replace("#include <fog_fragment>", fracture ? FRACTURE_FINISH + FOG : FOG);
   };
   return mat;
 }

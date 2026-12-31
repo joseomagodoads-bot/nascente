@@ -8,6 +8,26 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Nascente 2.14.0 • O Coro
+
+Quando aparece um apelido no Mundo Invertido, use **Enter** ou toque em **Responder** para conversar. Os visitantes são personagens simulados no próprio jogo. O texto do chat não sai do aparelho. Use fones para acompanhar a direção dos gritos. A legenda indica de onde veio cada chamado.
+
+Os primeiros sinais surgem aos cinco minutos de jogo no avesso. O relógio do encontro para ao pausar. O Coro reage aos disparos e persegue até quem está voando. Sobreviver ao fim da perseguição encerra a sessão. Você pode entrar de novo com o mesmo personagem e a vida restante.
+
+Na edição privada, **Testar O Coro** abre uma partida temporária. Use **M** ou o menu de pausa para escolher uma cena. Se ignorar todos os avisos, a aparição começa em 95 segundos. No ensaio, os feitiços deixam ao menos 1 ponto de vida. Seguir o visitante ou encostar no chefe continua sendo fatal.
+
+## Nascente 2.13.2 • Mundo Invertido
+
+No Mundo Invertido, metade das posições em cada região de 8 × 4 × 8 blocos recebe uma superfície incompleta. Algumas faces deixam os triângulos à mostra, se descolam e voltam ao lugar com uma breve interferência. A pedra continua sólida. Minérios, água e lava mantêm a aparência original.
+
+Em **Configurações → Imagem**, ative **Reduzir movimento e tremores** para manter a malha estática e silenciar as interferências. Na edição privada, escolha **Voar no Mundo Invertido** para visitar o cânion sem salvar.
+
+## Nascente 2.13.1 • Interface compacta
+
+A barra de combate reúne vida, recurso da classe, dons, alimento e experiência. O fôlego aparece durante o esforço. No computador, pressione **H** para ver os controles ou segure a roda do mouse para soltar o cursor e passe sobre um dom para consultar o custo. No celular, toque no minimapa para ver o mundo e abra a mochila para fabricar.
+
+Em **Menu → Personagem**, veja os atributos e abra **Dons e custos**. A tela cheia fica ao lado do botão de fechar a pausa quando o aparelho permite. Para restaurar os painéis anteriores, desative **Configurações → Imagem → Interface compacta**. A escolha fica salva no aparelho.
+
 ## Nascente 2.13.0 • A coroa de Valdória
 
 Entre pelo portão sul ou escolha **Feira de Valdória** no arco da fogueira. Contorne a fonte e siga pela avenida entre os sobrados de telhas vermelhas. Duas escadas no pátio levam às muralhas e a escada à direita do trono leva à galeria. A capital tem 52 casas, 20 civis e 20 guardas. Seis moradores circulam entre postos e comércios. Os guardas conversam e patrulham, sem atuar como aliados de combate.

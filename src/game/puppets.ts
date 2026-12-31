@@ -113,6 +113,11 @@ export class Puppets {
     return this.stage === "revela" ? "olhe" : this.stage === "bote" ? "role" : "";
   }
 
+  withdraw() {
+    if (this.stage === "passeia" || this.stage === "espreita" || this.stage === "entrou")
+      this.rests(40, 30);
+  }
+
   /** Atalho de teste: chama o próximo já. */
   summon() {
     if (this.stage === "espera") this.wait = 0;

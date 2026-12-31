@@ -16,7 +16,7 @@ export function VisitPrompt({ id, desk, station, onOpen }: {
   const Icon = portal ? Orbit : vault ? KeyRound : MessagesSquare;
   return (
     <button type="button" onClick={onOpen}
-      className={"absolute left-1/2 z-20 flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-lg border border-[#ac9269] bg-bg/95 px-3 py-2 text-sm font-semibold whitespace-nowrap text-fg shadow-lg " +
+      data-station={station} className={"nv-use absolute left-1/2 z-20 flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-lg border border-[#ac9269] bg-bg/95 px-3 py-2 text-sm font-semibold whitespace-nowrap text-fg shadow-lg " +
         (station ? "bottom-[19rem] sm:bottom-56" : "bottom-60 sm:bottom-40")}>
       <Icon className="size-5" style={{ color: portal || vault ? ink(who.color) : "#ffd28f" }} />
       {portal ? "Abrir portal" : vault ? "Examinar relicário" : "Falar com " + who.name}

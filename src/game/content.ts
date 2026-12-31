@@ -383,11 +383,13 @@ export type HudTarget = {
 };
 
 /** Linha do falso bate-papo do Mundo Invertido. */
-export type FeedLine = { id: number; text: string; kind: "entrou" | "saiu" | "dica" };
+export type FeedLine = { id: number; text: string; kind: "entrou" | "saiu" | "dica" | "fala" | "eu" };
 
 export type HudSnap = {
   /** Só existe no Mundo Invertido. `omen` é o aviso da cena; `fire`, quanto a fogueira já pegou. */
-  under: { omen: "" | "olhe" | "role"; feed: FeedLine[]; fire: number; near: boolean } | null;
+  under: {
+    story?: { typing:string; name:string; chat:boolean; chaos:number; final:number; hp?:number; hint:string; voice:string; steady:boolean };
+    omen: "" | "olhe" | "role"; feed: FeedLine[]; fire: number; near: boolean } | null;
   /** Travessia entre os mundos, 0 a 1, e para que lado. */
   turning: number;
   inward: boolean;

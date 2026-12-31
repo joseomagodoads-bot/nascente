@@ -89,7 +89,7 @@ export function Options({ prefs, refresh, noGpu }: { prefs: Prefs; refresh?: () 
     const d = initialPrefs();
     if (tab === "audio") set({ effects: d.effects, ambience: d.ambience, music: d.music, muted: d.muted });
     if (tab === "input") set({ device: d.device, padPosition: d.padPosition, look: d.look, follow: d.follow, invertY: d.invertY });
-    if (tab === "screen") set({ quality: d.quality, steady: d.steady, meter: d.meter, fov: d.fov });
+    if (tab === "screen") set({ quality: d.quality, steady: d.steady, meter: d.meter, compactHud: d.compactHud, fov: d.fov });
   };
   return <div className="nv-options">
     <div className="nv-tabs" role="group" aria-label="Configurações">
@@ -120,6 +120,7 @@ export function Options({ prefs, refresh, noGpu }: { prefs: Prefs; refresh?: () 
         {noGpu && <p className="nv-sub">Aceleração gráfica indisponível. A qualidade mínima pode ajudar.</p>}
         <Slider name="Campo de visão" value={v.fov} min={-6} max={15}
           display={v.fov === 0 ? "Padrão" : (v.fov > 0 ? "+" : "") + v.fov + "°"} change={fov => set({ fov })} />
+        <Switch label="Interface compacta" on={v.compactHud} change={compactHud => set({ compactHud })} />
         <Switch label="Reduzir movimento e tremores" on={v.steady} change={steady => set({ steady })} />
         <Switch label="Mostrar FPS e trechos ativos" on={v.meter} change={meter => set({ meter })} />
       </>}

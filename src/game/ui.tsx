@@ -13,6 +13,8 @@ import {
   Minimize2,
   RotateCw,
   BookOpen,
+  Menu as MenuIcon,
+  Mouse,
   Hammer,
   Mountain,
   Pickaxe,
@@ -88,6 +90,7 @@ import { NascenteEngine } from "@/game/engine";
 import { BorealPrompt } from "./boreal-prompt";
 import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
 import { BlockBar, Breath, BuildSight, BuildTarget, DeskHud, Sight, Key, Vitals } from "@/game/desk-hud";
+import { CompactVitals } from "@/game/compact-hud";
 import { useDevice } from "@/game/device";
 import { DirectionPad } from "./direction-pad";
 import { loadPrefs, type Prefs } from "@/game/prefs";
@@ -99,7 +102,8 @@ import { parseSeed, randomSeed, switchWorld, worldShelf, type Archive } from "@/
 import { PLUMAGE, safePlumage } from "./flight";
 import { DEV_NAME, OWNER_EDITION, isDeveloper } from "./developer";
 import { BOREAL_LANDING } from "./boreal-lake";
-import { chooseSoul, visitCity, isCityVisit, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
+import { ChorusHud, Ejected } from "./chorus-ui";
+import { isChorusTrial, chorusTrial, chooseSoul, visitCity, isCityVisit, visitUnderFlight, isUnderFlight, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
 import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
@@ -108,10 +112,10 @@ import { WorldMap } from "@/game/worldmap";
 import { hunts, regions, MONSTERS as huntList } from "./hunts/rules";
 import type { Mode } from "./hunts/encounters";
 
-type Phase = "gate" | "birth" | "choose" | "world";
+type Phase = "ejected" | "gate" | "birth" | "choose" | "world";
 
 /** Painéis que pausam o jogo e soltam o mouse. */
-type Panel = "none" | "visit" | "menu" | "map" | "mochila" | "fabricar";
+type Panel = "chat" | "none" | "visit" | "menu" | "map" | "mochila" | "fabricar";
 const PANEL_KEYS: Record<string, Panel> = { KeyV: "visit", KeyM: "menu", KeyN: "map", KeyE: "mochila", KeyI: "mochila", Tab: "mochila", KeyC: "fabricar" };
 
 export function NascenteApp() {
@@ -165,6 +169,7 @@ export function NascenteApp() {
     };
   }, [phase]);
 
+  const [stored, setStored] = useState(false);
   const [trip, setTrip] = useState({ n: 0, inward: false });
 
   function enter(save: Save) {
@@ -200,12 +205,27 @@ export function NascenteApp() {
 
   return (
     <div className="nv-game fixed inset-0 overflow-y-auto bg-bg text-fg">
-      {phase === "gate" ? (
+      {phase === "ejected" ? <Ejected trial={isChorusTrial(saveRef.current!)} saved={stored}
+        again={() => {
+          const last=saveRef.current!;
+          enter(isChorusTrial(last) ? chorusTrial(last.seed) : last);
+        }}
+        leave={() => {
+          setShelf(worldShelf());setPhase("gate");setError("");
+        }} /> : phase === "gate" ? (
         <>
           {error && <p role="alert" className="absolute inset-x-0 bottom-0 z-50 mx-auto max-w-xl bg-bg p-3 text-sm text-fg">{error}</p>}
           {shelf ? (
             <Gate
               existing={shelf.save}
+              onChorus={OWNER_EDITION ? () => {
+                setError("");
+                enter(chorusTrial(existing?.seed ?? 860304646));
+              } : undefined}
+              onUnderFlight={OWNER_EDITION ? () => {
+                setError("");
+                enter(visitUnderFlight());
+              } : undefined}
               onVisit={OWNER_EDITION ? () => {
                 setError("");
                 enter(visitCity(existing?.seed ?? 860304646));
@@ -245,7 +265,13 @@ export function NascenteApp() {
         />
       ) : (
         <World key={trip.n} save={saveRef.current!} arrival={trip.n ? trip.inward ? "down" : "up" : null}
-          onCross={(inward) => setTrip((t) => ({ n: t.n + 1, inward }))} onWorlds={() => {
+          onDisconnect={(saved) => {
+            setTrip({n:0,inward:false});setStored(saved);setPhase("ejected");
+          }}
+          onCross={(inward) => {
+            if(isChorusTrial(saveRef.current!) || isUnderFlight(saveRef.current!)) {setShelf(worldShelf());setPhase("gate");return;}
+            setTrip((t) => ({ n: t.n + 1, inward }));
+          }} onWorlds={() => {
           setTrip({ n: 0, inward: false });
           setShelf(worldShelf());
           setSeed(randomSeed());
@@ -263,9 +289,7 @@ type Arrival = "down" | "up" | null;
 function UnderHud({ under, dead, desk, flying, onRelight }: { flying: boolean; under: NonNullable<HudSnap["under"]>; dead: boolean; desk: boolean; onRelight: () => void }) {
   return (
     <>
-      <ul className="nv-feed" aria-live="polite">
-        {under.feed.map(({ id, text, kind }) => <li key={id} data-kind={kind}>{text}</li>)}
-      </ul>
+
       {!dead && under.omen && (
         <div key={under.omen} role="alert" className="nv-omen" data-omen={under.omen}>
           {under.omen === "olhe" ? "Isso não é um jogador." : <>{flying ? "Saia da mira!" : "Role!"}{desk && !flying && <Key>Shift</Key>}</>}
@@ -299,13 +323,22 @@ function Crossing({ leaving, down, ready }: { leaving: boolean; down: boolean; r
   );
 }
 
-function World({ save, arrival, onCross, onWorlds }: {
+function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
+  onDisconnect: (saved:boolean)=>void;
   save: Save;
   /** Chegou agora do outro mundo: a tela abre do escuro em que a travessia terminou. */
   arrival: Arrival;
   onCross: (inward: boolean) => void;
   onWorlds: () => void;
 }) {
+  const outRef=useRef(onDisconnect);
+  outRef.current=onDisconnect;
+  const [intrusion,setIntrusion]=useState<"map"|"mochila"|null>(null);
+  useEffect(()=>{
+    if(!intrusion)return;
+    const timer=window.setTimeout(()=>setIntrusion(null),1100);
+    return ()=>window.clearTimeout(timer);
+  },[intrusion]);
   const crossRef = useRef(onCross);
   crossRef.current = onCross;
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -321,6 +354,7 @@ function World({ save, arrival, onCross, onWorlds }: {
   const [birth, setBirth] = useState(false);
   const [full, setFull] = useState(false);
   const [held, setHeld] = useState(false);
+  const [learnedMouse, setLearnedMouse] = useState(false);
   const [look] = useState(() => lookFrom((dx, dy) => engineRef.current?.dragLook(dx, dy)));
   const device = useDevice();
   const desk = device === "desk";
@@ -332,6 +366,7 @@ function World({ save, arrival, onCross, onWorlds }: {
   dead.current = hud?.dead ?? false;
 
   const openPanel = useCallback((next: Panel, showHunts = false) => {
+    setIntrusion(null);
     setHuntFirst(showHunts);
     if (next === "visit" && engineRef.current?.nearby()?.kind !== "gate") gameAudio.talk();
     else gameAudio.ui("open");
@@ -369,6 +404,8 @@ function World({ save, arrival, onCross, onWorlds }: {
         engineRef.current = engine;
         engine.onCraft = () => openPanel("fabricar");
         engine.onCross = (inward) => crossRef.current(inward);
+        engine.onDisconnect = (saved) => outRef.current(saved);
+        engine.onIntrusion = which => { gameAudio.ui("open"); setIntrusion(which); };
         engine.mouseControls = deskRef.current;
         engine.onMouse = (on, asked) => {
           setHeld(on);
@@ -411,6 +448,10 @@ function World({ save, arrival, onCross, onWorlds }: {
     const onKey = (e: KeyboardEvent) => {
       if (!engineRef.current || fail || birth || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       if(e.code!=="Escape" && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement))return;
+      if (panel === "chat" && e.code !== "Escape") return;
+      if ((e.code === "Enter" || e.code === "NumpadEnter") && panel==="none" && !sheet && !dead.current && hud?.under?.story?.chat) {
+        e.preventDefault();openPanel("chat");return;
+      }
       if (e.code === "Tab" && (panel !== "none" || sheet)) return;
       const bag = panel === "mochila" || panel === "fabricar";
       // Na água o C afunda, não abre a bancada.
@@ -436,7 +477,7 @@ function World({ save, arrival, onCross, onWorlds }: {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [panel, sheet, birth, fail, openPanel, closePanel]);
+  }, [panel, sheet, birth, fail, openPanel, closePanel, hud?.under?.story?.chat]);
 
   useEffect(() => {
     if (engineRef.current) engineRef.current.veiled = birth;
@@ -466,6 +507,11 @@ function World({ save, arrival, onCross, onWorlds }: {
   }
 
   const doms = domsOf(save.soul.cls, save.soul.dom);
+  const compact = engineRef.current?.prefs.compactHud ?? true;
+  const canFullscreen = !!shell() || !!document.fullscreenEnabled;
+  const warn = !!hud && (!!hud.warning || (!hud.flying && (hud.counter || hud.charge > 0)));
+  const showWork = hud?.work && !hud.build && !hud.flying && !(compact && (warn || hud.reaction || hud.banner));
+  const showPlace = !compact || hud?.build || !!hud?.flightStats || hud?.boss?.name === "Orvath" || hud?.biome.includes(" · Y ");
   const biome = BIOMES.find((b) => b.id === hud?.biomeId);
   const vignette = hud?.under ? "vignette-under" :
     hud?.biomeId === "trevas"
@@ -486,7 +532,7 @@ function World({ save, arrival, onCross, onWorlds }: {
 
   return (
     <div className="game-lock nv-run absolute inset-0" data-mode={hud?.build ? "build" : "fight"} data-device={desk ? "desk" : "touch"}
-      data-pad={desk ? undefined : engineRef.current?.prefs.padPosition}>
+      data-compact={compact} data-pad={desk ? undefined : engineRef.current?.prefs.padPosition}>
       <canvas ref={canvasRef} className={`absolute inset-0 h-full w-full touch-none ${hud?.turning ? "nv-turning" : ""}`} />
       <div ref={floatRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
       <div className={`pointer-events-none absolute inset-0 ${vignette} ${hud && hud.hurt > 0 ? "hurt-flash" : ""}`} />
@@ -495,13 +541,13 @@ function World({ save, arrival, onCross, onWorlds }: {
 
       <header className="safe-t pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 px-3 pt-3">
         <div className="nv-location min-w-0 flex-1">
-          <p className="nv-region">
+          {showPlace && <p className="nv-region">
             {hud?.flightStats && !hud.build ? <FlightReadout stats={hud.flightStats} /> : <>{hud?.biome ?? "…"}<span>{hud?.build ? "Construção" : hud?.cls}</span></>}
-          </p>
-          <p className="nv-zone">{hud?.boss?.name==="Orvath" ? (desk ? "C mergulha · Espaço sobe" : "↓ Mergulhar · ↑ Subir") : hud?.flying && !hud.build ? hud.biome : hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>
-          {hud && (!desk || hud.build) && <Vitals hud={hud}/>}
+          </p>}
+          {(!compact || hud?.boss?.name === "Orvath") && <p className="nv-zone">{hud?.boss?.name==="Orvath" ? (desk ? "C mergulha · Espaço sobe" : "↓ Mergulhar · ↑ Subir") : hud?.flying && !hud.build ? hud.biome : hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>}
+          {hud && (!desk || hud.build) && (compact ? <CompactVitals hud={hud} touch={!desk}/> : <Vitals hud={hud}/>)}
           {hud && !hud.build && !hud.flying && hud.mech.max > 0 && (
-            <p className="mt-1.5 flex items-center gap-1.5 text-xs text-fg/90">
+            <p className="nv-class-meter mt-1.5 flex items-center gap-1.5 text-xs text-fg/90">
               {hud.mech.name}
               <span className="flex gap-1" aria-label={`${hud.mech.now} de ${hud.mech.max}`}>
                 {Array.from({ length: hud.mech.max }, (_, i) => (
@@ -510,13 +556,27 @@ function World({ save, arrival, onCross, onWorlds }: {
               </span>
             </p>
           )}
-          {hud?.buff && <p className="mt-1 text-xs text-accent">{hud.buff}</p>}
+          {hud?.buff && <p className="nv-buff mt-1 text-xs text-accent">{hud.buff}</p>}
+          {compact && hud?.ail && !hud.dead && <p className="nv-buff mt-1 text-xs text-accent">{hud.ail}</p>}
+          {hud && !showPlace && <p key={hud.biome} className="nv-arrival" data-busy={!!hud.target || !!hud.boss}>{hud.biome}</p>}
         </div>
         <div className="nv-nav flex flex-col items-end gap-2 [&_button]:pointer-events-auto [@media(max-height:440px)]:flex-row-reverse [@media(max-height:440px)]:items-start">
-          <button type="button" hidden={!desk && hud?.build} aria-label="Abrir o mapa" onClick={() => openPanel("map")}>
+          <button type="button" hidden={!desk && hud?.build} aria-label="Abrir o mapa" aria-keyshortcuts="N"
+            title={desk ? "Mapa (N)" : "Mapa"} onClick={() => openPanel("map")}>
             <canvas ref={mapRef} width={168} height={168} className="h-16 w-16 rounded-lg border border-line sm:h-28 sm:w-28" />
           </button>
-          {desk ? (
+          {compact ? (
+            <div className="nv-shortcuts">
+              {hud?.boss?.name !== "Orvath" && <>
+                <Shortcut icon={Backpack} label="Mochila" hotkey="E" desk={desk} onClick={() => openPanel("mochila")} />
+                {desk && !engineRef.current?.diveControl &&
+                  <Shortcut icon={Anvil} label="Fabricar" hotkey="C" desk onClick={() => openPanel("fabricar")} />}
+                <Shortcut icon={hud?.build ? Swords : Hammer} label={hud?.build ? "Sair da construção" : "Construir"}
+                  hotkey="B" desk={desk} active={hud?.build} onClick={() => engineRef.current?.requestBuild()}/>
+              </>}
+              <Shortcut icon={MenuIcon} label="Menu" hotkey="M" desk={desk} onClick={() => openPanel("menu")}/>
+            </div>
+          ) : desk ? (
             <div className="flex gap-1.5">
               {hud?.boss?.name !== "Orvath" && <><DeskChip k={hud?.build ? "B" : "Clique na roda"} on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
                 {hud?.build ? "Combate" : "Construir"}
@@ -581,14 +641,14 @@ function World({ save, arrival, onCross, onWorlds }: {
             </button>
           </div>
           )}
-          {desk && held && !hud?.build && !hud?.boss && <span className="rounded-md bg-bg/75 px-2 py-1 text-xs text-fg">Segure a roda do mouse para soltar o cursor</span>}
+          {!compact && desk && held && !hud?.build && !hud?.boss && <span className="rounded-md bg-bg/75 px-2 py-1 text-xs text-fg">Segure a roda do mouse para soltar o cursor</span>}
         </div>
       </header>
 
       {panel === "visit" && engineRef.current && <VisitPanel engine={engineRef.current} onClose={closePanel} />}
       {panel === "none" && !sheet && !birth && hud?.door && !hud.build && (
         <button type="button" onClick={() => engineRef.current?.useNearbyDoor()}
-          className={"absolute left-1/2 z-20 flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-lg border border-[#ac9269] bg-bg/95 px-3 py-2 text-sm font-semibold whitespace-nowrap text-fg shadow-lg " +
+          data-station={atStation} className={"nv-use absolute left-1/2 z-20 flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-lg border border-[#ac9269] bg-bg/95 px-3 py-2 text-sm font-semibold whitespace-nowrap text-fg shadow-lg " +
             (atStation ? "bottom-[19rem] sm:bottom-56" : "bottom-60 sm:bottom-40")}>
           <DoorOpen className="size-5 text-[#ffd28f]" />{hud.door} porta
           {desk && <kbd className="rounded border border-line bg-[#332a20] px-2 py-0.5 font-sans text-xs">V</kbd>}
@@ -603,17 +663,17 @@ function World({ save, arrival, onCross, onWorlds }: {
       {hud && panel==="none" && !hud.dead && !sheet && !birth && (
         <>
           {hud.reaction && <BorealPrompt reaction={hud.reaction} touch={!desk} onPress={() => engineRef.current?.reactEclipse()} />}
-          {hud.refuge && !hud.build && <button type="button" onClick={()=>openPanel("menu", true)} className="hunt-button absolute bottom-48 left-3 z-20 rounded-lg border border-[#bc945f] bg-bg/90 px-3 py-2 text-sm text-[#ffd28f] sm:bottom-32">Caçadas</button>}
+          {hud.refuge && !hud.build && !compact && <button type="button" onClick={()=>openPanel("menu", true)} className="hunt-button absolute bottom-48 left-3 z-20 rounded-lg border border-[#bc945f] bg-bg/90 px-3 py-2 text-sm text-[#ffd28f] sm:bottom-32">Caçadas</button>}
           {!!hud.hunt && <button type="button" className="hunt-button absolute bottom-48 left-3 z-20 rounded-lg border border-line bg-bg/90 px-3 py-2 text-sm text-fg sm:bottom-32" onClick={()=>engineRef.current?.leaveHunt()}>Sair · {hud.hunt}</button>}
-          {(hud.warning || (!hud.flying && (hud.counter || hud.charge>0))) && <div className={`pointer-events-none absolute top-[13.5rem] left-1/2 z-10 w-max max-w-[94%] -translate-x-1/2 rounded-lg border px-3 py-1.5 text-center text-xs font-semibold sm:top-24 ${hud.flash?"border-white bg-amber-200 text-black":"border-line bg-bg/90 text-[#ffd28f]"}`}>
-            {hud.warning}{hud.flying ? "" : hud.counter?" · Estocar!":hud.charge>0?` · Pesado ${Math.round(hud.charge*100)}%`:""}
+          {warn && !(compact && (hud.reaction || hud.banner)) && <div className={`nv-warning pointer-events-none absolute top-[13.5rem] left-1/2 z-10 w-max max-w-[94%] -translate-x-1/2 rounded-lg border px-3 py-1.5 text-center text-xs font-semibold sm:top-24 ${hud.flash?"border-white bg-amber-200 text-black":"border-line bg-bg/90 text-[#ffd28f]"}`}>
+            {[hud.warning, hud.flying ? "" : hud.counter ? "Estocar!" : hud.charge > 0 ? `Pesado ${Math.round(hud.charge*100)}%` : ""].filter(Boolean).join(" · ")}
           </div>}
         </>
       )}
       {hud?.banner && <BannerView banner={hud.banner} />}
-      {hud?.ail && !hud.dead && <p className="pointer-events-none absolute top-52 left-3 text-xs font-semibold text-accent sm:top-28">{hud.ail}</p>}
+      {!compact && hud?.ail && !hud.dead && <p className="pointer-events-none absolute top-52 left-3 text-xs font-semibold text-accent sm:top-28">{hud.ail}</p>}
 
-      {hud?.toast && !hud.build && (
+      {hud?.toast && !hud.build && !(compact && (warn || hud.reaction || hud.banner || showWork || hud.toast === hud.biome)) && (
         <p className="nv-feedback pointer-events-none absolute top-64 left-1/2 max-w-xs -translate-x-1/2 rounded-lg bg-bg/90 px-3 py-2 text-center text-sm text-fg">
           {hud.toast}
         </p>
@@ -623,7 +683,7 @@ function World({ save, arrival, onCross, onWorlds }: {
         <button
           type="button"
           onClick={() => openPanel("fabricar")}
-          className="absolute bottom-60 left-1/2 z-20 flex h-12 -translate-x-1/2 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-bg sm:bottom-40"
+          className="nv-station absolute bottom-60 left-1/2 z-20 flex h-12 -translate-x-1/2 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-bg sm:bottom-40"
         >
           <Anvil className="size-5" />
           Fabricar
@@ -631,8 +691,8 @@ function World({ save, arrival, onCross, onWorlds }: {
         </button>
       )}
 
-      {hud?.work && !hud.build && !hud.flying && (
-        <div className="pointer-events-none absolute top-40 left-3 w-44 rounded-lg bg-bg/85 px-3 py-2 sm:top-20 sm:left-1/2 sm:-translate-x-1/2">
+      {showWork && hud?.work && (
+        <div className="nv-work pointer-events-none absolute top-40 left-3 w-44 rounded-lg bg-bg/85 px-3 py-2 sm:top-20 sm:left-1/2 sm:-translate-x-1/2">
           <p className="text-sm font-semibold text-fg">{hud.work.name}</p>
           {!hud.work.why && <p className="text-xs text-[#f1cc85]">{hud.work.detail}</p>}
           {hud.work.why ? (
@@ -666,6 +726,11 @@ function World({ save, arrival, onCross, onWorlds }: {
       )}
       {hud?.perf && panel === "none" && <p className={`pointer-events-none absolute bottom-1 z-10 rounded bg-bg/75 px-2 py-0.5 text-[0.6875rem] text-fg tabular-nums ${desk ? "right-2" : "left-1/2 -translate-x-1/2"}`}>{hud.perf}</p>}
 
+      {compact && desk && !learnedMouse && panel === "none" && !sheet && !birth && hud && !hud.dead && !hud.build && !hud.boss && (
+        <div className="nv-pointer-hint" onAnimationEnd={() => setLearnedMouse(true)}>
+          <Mouse size={15} aria-hidden/>{held ? "Segure a roda para soltar o cursor" : "Clique no cenário para controlar a câmera"}
+        </div>
+      )}
       {desk && panel === "none" && !sheet && !birth && hud && !hud.dead && engineRef.current &&
         <DeskHud hud={hud} held={held} engine={engineRef.current} icons={doms.map(iconOf)} />}
 
@@ -809,6 +874,15 @@ function World({ save, arrival, onCross, onWorlds }: {
         </div>
       )}
 
+      {intrusion && panel==="none" && engineRef.current && !hud?.turning && !hud?.dead && (
+        <div inert className="co-shift" aria-hidden>
+          {intrusion==="mochila" ? <BagPanel engine={engineRef.current} onClose={()=>setIntrusion(null)}/> :
+            <WorldMap engine={engineRef.current} onClose={()=>setIntrusion(null)}/>}
+        </div>
+      )}
+      {hud?.under && !hud.turning && (panel==="none" || panel==="chat") && !sheet && !birth && !hud.dead &&
+        <ChorusHud under={hud.under} desk={desk} writing={panel==="chat"} open={()=>openPanel("chat")}
+          send={(s)=>{engineRef.current?.replyUnder(s);closePanel();}} close={closePanel}/>}
       {hud?.under && !hud.turning && panel === "none" && !sheet && !birth && (
         <UnderHud under={hud.under} flying={!!hud.flying} dead={hud.dead} desk={desk} onRelight={() => engineRef.current?.relight()} />
       )}
@@ -816,6 +890,7 @@ function World({ save, arrival, onCross, onWorlds }: {
 
       {panel === "menu" && (
         <Menu
+          fullscreen={compact && canFullscreen ? { full, toggle: toggleFull } : undefined}
           huntFirst={huntFirst}
           engine={engineRef.current}
           save={save}
@@ -863,7 +938,7 @@ function World({ save, arrival, onCross, onWorlds }: {
 const SLOTS = [
   { x: 104, y: 103, size: 52 },
   { x: 43, y: 130, size: 52 },
-  { x: 157, y: 118, size: 52 },
+  { x: 162, y: 118, size: 52 },
   { x: 106, y: 166, size: 58 },
 ];
 
@@ -888,6 +963,15 @@ function iconOf(dom: Dom): LucideIcon {
   const order: ActKind[] = ["form", "dice", "guard", "tether", "corpse", "cage", "meteor", "familiar", "wall", "vortex", "bubble", "lure", "whirl", "flurry", "grab", "mark", "orbit", "trap", "breath", "ray", "leech", "spiral", "clash", "wave", "zip", "charm", "shove", "bloom", "toss", "haste", "freeze", "rewind", "summon", "command", "rain", "chain", "execute", "pillar", "shield", "pull", "leap", "dash", "blink", "vanish", "beam", "bolt", "spikes", "zone", "heal", "nova", "cut", "buff"];
   const k = order.find((o) => dom.acts.some((a) => a.k === o)) ?? "cut";
   return ICONS[k] ?? Sparkles;
+}
+
+function Shortcut({ icon: Icon, label, hotkey, desk, active, onClick }: {
+  icon: LucideIcon; label: string; hotkey: string; desk: boolean; active?: boolean; onClick: () => void;
+}) {
+  return <button type="button" aria-label={label} aria-keyshortcuts={hotkey} data-active={active}
+    title={desk ? label + " (" + hotkey + ")" : label} onClick={onClick}>
+    <Icon size={19} aria-hidden/>{desk && <kbd>{hotkey}</kbd>}
+  </button>;
 }
 
 /** Atalho do PC no topo: ensina a tecla e ainda aceita clique com o mouse solto. */
@@ -1054,7 +1138,7 @@ function SkillButton({
         <Wait part={pct} left={Math.ceil(skill?.cd ?? 0)} />
       )}
       {skill && ready && (
-        <span className={`pointer-events-none absolute -bottom-1 whitespace-nowrap rounded-full bg-bg px-1.5 text-[0.6875rem] leading-tight tabular-nums ${paid ? "text-fg" : "text-danger"}`}>{again ? "de novo" : skill.cost}</span>
+        <span data-paid={paid && !again} className={`nv-cost pointer-events-none absolute -bottom-1 whitespace-nowrap rounded-full bg-bg px-1.5 text-[0.6875rem] leading-tight tabular-nums ${paid ? "text-fg" : "text-danger"}`}>{again ? "de novo" : skill.cost}</span>
       )}
       {ult && <Sparkles className="pointer-events-none absolute top-0.5 right-0.5 size-3 text-accent" />}
     </button>
@@ -1122,8 +1206,15 @@ function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose
   );
 }
 
+function Instructions({ compact, label, children }: { compact?: boolean; label: string; children: ReactNode }) {
+  return compact ? <details className="nv-notes">
+    <summary>{label}</summary>
+    <div>{children}</div>
+  </details> : <>{children}</>;
+}
+
 function Menu({
-  huntFirst, save, engine,
+  fullscreen, huntFirst, save, engine,
   hud, onHunt, onExitHunt,
   prefs,
   noGpu,
@@ -1136,6 +1227,7 @@ function Menu({
   onReborn,
 }: {
   save: Save;
+  fullscreen?: { full: boolean; toggle: () => void };
   huntFirst: boolean;
   engine: NascenteEngine | null;
   hud: HudSnap | null;
@@ -1176,7 +1268,13 @@ function Menu({
             <h2>{isDeveloper(save.soul) ? DEV_NAME + " · Desenvolvedor" : cls.name} <small> Nv. {save.level}</small></h2>
             {hud?.clockLabel && <p className="mt-1 text-sm text-muted">{hud.clockLabel}</p>}
           </div>
-          <button type="button" className="nv-icon" aria-label="Fechar" onClick={onClose}><X /></button>
+          <span className="flex items-center gap-2">
+            {fullscreen && <button type="button" className="nv-icon" onClick={fullscreen.toggle}
+              aria-label={fullscreen.full ? "Sair da tela cheia" : "Tela cheia"} title={fullscreen.full ? "Sair da tela cheia" : "Tela cheia"}>
+              {fullscreen.full ? <Minimize2 /> : <Maximize2 />}
+            </button>}
+            <button type="button" className="nv-icon" aria-label="Fechar" onClick={onClose}><X /></button>
+          </span>
         </header>
         <div className="nv-tabs" role="group" aria-label="Menu de pausa">
           {pages.map(([id, name, Icon]) => <button type="button" key={id} title={name} aria-label={name}
@@ -1184,7 +1282,22 @@ function Menu({
         </div>
         <div key={page} className="nv-inner">
         {page === "soul" && <>
+        {isChorusTrial(save) && engine && <section className="nv-building-options">
+          <h3>O Coro · Ensaio</h3>
+          <p>Escolha uma cena. As esperas são curtas e o ensaio não altera a sua campanha.</p>
+          {hud?.under?.story?.hp===undefined && <div className="co-jump">
+            {([["guest","Visitante"],["friend","Convite"],["voice","Socorro"],["haunt","Interferência"],["chorus","Aparição"]] as const).map(([id,label])=>
+              <button type="button" className="nv-line" key={id} onClick={()=>{onClose();engine.skipChorus(id);}}>{label}</button>)}
+          </div>}
+          <p>{desk?"Use Enter para responder e aperte Espaço duas vezes para voar.":"Toque em Responder para escrever. Toque duas vezes em subir para voar."} Em voo, segure o ataque para atirar.</p>
+          <p>Os feitiços deixam pelo menos 1 de vida no ensaio. Se seguir um visitante ou encostar no Coro, você morre.</p>
+        </section>}
         <p className="text-sm text-muted">{race.name} · {save.kills} abates · {save.deaths} quedas</p>
+        {hud && prefs?.compactHud && <section className="nv-summary" aria-label="Estado do personagem">
+          <Vitals hud={hud}/>
+          <p>{hud.weaponName}{hud.weaponLife !== null && " · " + Math.ceil(hud.weaponLife * 100) + "% de durabilidade"}</p>
+          {hud.zone && <p>{hud.zone}</p>}
+        </section>}
         {isDeveloper(save.soul) && <>
           {engine && !hud?.under && <section className="nv-building-options">
             <h3>Lua de Sangue</h3>
@@ -1203,9 +1316,9 @@ function Menu({
           </section>
           <p className="text-sm text-muted">O Arco do Vento fica 35 blocos ao norte da fogueira, na altura Y 105. Siga as arraias celestes até as outras ilhas.</p>
         </>}
-        {hud?.canFly && <div className="nv-wing-help">
-          <FlightGuide desk={desk}/>
-        </div>}
+        {hud?.canFly && <Instructions label="Voo e combate aéreo" compact={prefs?.compactHud}>
+          <div className="nv-wing-help"><FlightGuide desk={desk}/></div>
+        </Instructions>}
         {hud?.stormLift && <div className="nv-wing-help">
           <p>Suba a céu aberto até Y 134. Mire na cabeça e segure o ataque. A mira trava ao se aproximar. Use o comando de alvo para soltá-la.</p>
           <p>Saia das marcas antes da descarga. Mergulhe abaixo de Y 112 para fugir.</p>
@@ -1216,14 +1329,16 @@ function Menu({
             onClick={() => {engine.restartEclipse(); onClose();}}>Reiniciar batalha</button>
           <p className="text-sm text-muted">Sessão temporária, sem recompensas. Desvie da mordida, mergulhe sob a onda e suba no redemoinho.</p>
         </section>}
-        {save.boreal && <div className="nv-wing-help">
+        {save.boreal && <Instructions label="Lago do Eclipse" compact={prefs?.compactHud && hud?.boss?.name !== "Orvath"}>
+        <div className="nv-wing-help">
           <p>Na lua nova, siga as placas de gelo até o centro do Lago do Eclipse. Cada arma lança um arpão de luz durante a luta.</p>
           <p>Quando surgir o círculo, toque nele ou pressione J. Fincar o arpão detém a mordida. Romper o vórtice leva você à tona. Acerte a faixa dourada para prolongar o dano ×4.</p>
           <p>{desk ? "Segure C para mergulhar e Espaço para subir. Pressione R para alternar a mira." : "Segure ↓ para mergulhar e ↑ para subir. Toque na mira para soltá-la."} Cruze a onda por baixo para causar quatro vezes mais dano.</p>
           {!!save.eclipse?.wins && <p>Vitórias sobre Orvath · {save.eclipse.wins}</p>}
-        </div>}
+        </div>
+        </Instructions>}
         {!!save.dragonKills && <p className="text-sm text-muted">Vitórias sobre Canglong · {save.dragonKills}</p>}
-        {isDeveloper(save.soul) && engine && !hud?.hunt && <section className="flex flex-col gap-2">
+        {isDeveloper(save.soul) && !isChorusTrial(save) && engine && !hud?.hunt && <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold text-fg">Teste do Mundo Invertido</h3>
           <button type="button" className="nv-line" onClick={() => { onClose(); engine.testUnder("atravessar"); }}>
             {hud?.under ? "Voltar ao mundo vivo" : "Ir ao Mundo Invertido"}
@@ -1241,13 +1356,14 @@ function Menu({
         </section>}
         <button type="button" onClick={() => setFailed(!onWorlds())}
           className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg">
-          <LogOut className="size-4" /> {isCityVisit(save) ? "Sair da visita sem salvar" : isEclipseTrial(save) ? "Sair do treino" : "Salvar e voltar aos mundos"}
+          <LogOut className="size-4" /> {isChorusTrial(save) ? "Sair do ensaio" : (isCityVisit(save) || isUnderFlight(save)) ? "Sair da visita sem salvar" : isEclipseTrial(save) ? "Sair do treino" : "Salvar e voltar aos mundos"}
         </button>
         {failed && <p role="alert" className="text-sm text-[#ff957a]">Falha ao salvar. A partida continua aberta. Verifique o espaço e o acesso ao armazenamento deste aparelho.</p>}
 
 
+        <Instructions label="Classe e raça" compact={prefs?.compactHud}>
         <section>
-          <h3 className="text-sm font-semibold text-fg">Mecânica</h3>
+          {!prefs?.compactHud && <h3 className="text-sm font-semibold text-fg">Mecânica</h3>}
           <p className="mt-1 text-sm leading-snug text-muted">
             <b className="text-fg">{cls.mech.name}.</b> {cls.mech.text}
           </p>
@@ -1255,9 +1371,10 @@ function Menu({
             <b className="text-fg">{race.trait.name}.</b> {race.trait.text}
           </p>
         </section>
-
+        </Instructions>
+        <Instructions label="Dons e custos" compact={prefs?.compactHud}>
         <section>
-          <h3 className="text-sm font-semibold text-fg">Dons</h3>
+          {!prefs?.compactHud && <h3 className="text-sm font-semibold text-fg">Dons</h3>}
           <p className="mt-1 text-xs leading-relaxed text-muted">
             O grau de cada dom vai de F a S e afeta potência e recarga. As letras dos inimigos indicam outra escala, descrita no bestiário.
           </p>
@@ -1268,6 +1385,7 @@ function Menu({
                   <p className="text-sm font-semibold text-fg">
                     {def.name} <span className="text-[#ffbd8d]"> · grau {save.soul.ranks[i]}</span>
                     {i === 3 ? " · ult" : i === 2 ? " · da alma" : ""}
+                    {hud?.skills[i] && ` · ${hud.skills[i].cost} ${hud.res.name.toLowerCase()}`}
                   </p>
                   <p className="my-1 text-xs text-fg/80">
                     Potência ×{SKILL_MUL[save.soul.ranks[i]].toLocaleString("pt-BR")} · recarga do grau {((1 - skillRankIndex(save.soul.ranks[i]) * 0.025) * 100).toLocaleString("pt-BR")}% da base
@@ -1278,6 +1396,7 @@ function Menu({
             })}
           </ul>
         </section>
+        </Instructions>
 
         {!isDeveloper(save.soul) && (confirm ? (
           <div className="rounded-lg border border-line px-3 py-3">

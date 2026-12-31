@@ -115,6 +115,20 @@
   .nv-links button:not(.nv-primary) {min-height:37px;}
   .nv-links:has(.nv-current) .nv-current {display:none;}
 }
+/* As visitas da edição privada precisam caber mesmo com um mundo já salvo. */
+@media (orientation:landscape) and (max-height:660px) {
+  .nv-gate:has(.nv-owner) .nv-start {width:min(49vw,410px);}
+  .nv-gate:has(.nv-owner) .nv-links {
+    width:100%; margin-top:10px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px 4px;
+  }
+  .nv-gate:has(.nv-owner) .nv-links :is(.nv-primary,button:nth-child(2),.nv-current),
+  .nv-gate:has(.nv-owner) .nv-links:not(:has(.nv-current)) button:last-child:nth-child(odd) {grid-column:1 / -1;}
+  .nv-gate:has(.nv-owner) .nv-links .nv-primary {width:90%;justify-self:center;}
+  .nv-gate:has(.nv-owner) .nv-links button:not(.nv-primary) {font-size:clamp(.87rem,1.9vw,1.07rem);gap:5px;}
+}
+@media (orientation:landscape) and (max-height:420px) {
+  .nv-gate:has(.nv-owner) .nv-links button:not(.nv-primary) {min-height:38px;}
+}
 
 /* Janelas e pausa */
 .nv-pause, .nv-panel::backdrop {background:#020b15bc;backdrop-filter:blur(5px);}

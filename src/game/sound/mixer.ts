@@ -1,5 +1,6 @@
 import { createFlightAudio } from "../flight-audio.ts";
 import { createTempestAudio, type TempestSound } from "../tempest-audio.ts";
+import { createInterference } from "./interference.ts";
 import type { FlightFrame } from "../flight";
 import effectsFile from "./effects.mp3?url&inline";
 import ambienceFile from "./ambience.mp3?url&inline";
@@ -44,6 +45,7 @@ export function createMixer() {
   let graph: Graph | undefined;
   const wingAudio = createFlightAudio();
   const tempestAudio = createTempestAudio();
+  const staticAudio = createInterference();
   let sheltered = false;
   let mix: Mix = { effects: 0.85, ambience: 0.62, music: 0.5, muted: false };
   let levels = menuLevels;
@@ -115,6 +117,7 @@ export function createMixer() {
     if (document.hidden) {
       wingAudio.stop();
       tempestAudio.stop();
+      staticAudio.stop();
       void ctx.suspend().catch(() => {});
     }
     else if (ctx.state !== "running") void ctx.resume().catch(() => {});
@@ -150,6 +153,7 @@ export function createMixer() {
     if (typeof window === "undefined" || document.hidden) return;
     if (graph?.ctx.state === "closed") {
       tempestAudio.stop();
+      staticAudio.stop();
       graph = undefined;
       playing.clear();
       last.clear();
@@ -208,7 +212,12 @@ export function createMixer() {
 
   return {
     unlock,
+    effectBus: () => graph?.effects,
     play,
+    interference(pan: number) {
+      if (graph?.ctx.state === "running" && !sheltered && !mix.muted && mix.effects > 0 && !document.hidden && voices < 18)
+        staticAudio.play(graph.effects, pan);
+    },
     flight(frame: FlightFrame, dt: number, worldTime?: number) {
       const bus = graph?.ctx.state === "running" && !mix.muted && mix.effects > 0 && !document.hidden
         ? graph.effects : undefined;
@@ -229,7 +238,10 @@ export function createMixer() {
         ambience: values.ambience,
         muted: values.muted,
       };
-      if (mix.muted || mix.effects <= 0) wingAudio.stop();
+      if (mix.muted || mix.effects <= 0) {
+        wingAudio.stop();
+        staticAudio.stop();
+      }
       if (mix.muted) tempestAudio.stop();
       else if (graph) {
         if (mix.effects <= 0) tempestAudio.stop(graph.effects);
@@ -240,6 +252,7 @@ export function createMixer() {
     menu() {
       wingAudio.stop();
       tempestAudio.stop();
+      staticAudio.stop();
       sheltered = false;
       falls = 0;
       nextUpdate = 0;
@@ -260,6 +273,7 @@ export function createMixer() {
       if (sheltered) {
         wingAudio.stop();
         tempestAudio.stop();
+        staticAudio.stop();
       }
       const now = performance.now();
       if (now < nextUpdate) return;

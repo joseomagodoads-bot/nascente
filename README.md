@@ -2,6 +2,26 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.14.0 • O Coro
+
+Visitors start appearing after five active minutes in the Inverted World. Press **Enter** or tap **Responder** to reply. These encounters run locally and chat stays on the device. Headphones help locate the calls for help. Captions indicate the direction of each call.
+
+The creature responds to gunfire and pursues airborne players. Surviving the chase ends the local session. Rejoin with the same character and remaining health.
+
+In the private edition, **Testar O Coro** starts a separate rehearsal. Use the pause menu or **M** to jump to a scene. Ignore every lure to see the creature after 95 seconds. Ranged spells leave at least 1 HP during rehearsal. Following a visitor or touching the creature can still kill the character.
+
+## Nascente 2.13.2 • The Inverted World
+
+Half of each 8 × 4 × 8 region in the Inverted World has an unfinished surface. Some triangles lift away from the rock and snap back into place with a brief burst of static. The ground stays solid. Water, lava and ores retain their original materials.
+
+Enable **Reduzir movimento e tremores** in the display settings for a stationary mesh with no static sound. The private build includes a temporary flight over the canyon under **Voar no Mundo Invertido**.
+
+## Nascente 2.13.1 • Compact HUD
+
+The compact HUD shows health, class resource, abilities, food and experience. Stamina appears during exertion. Press **H** for keyboard controls. Hold the mouse wheel to release the pointer and hover over an ability for its cost. On touchscreens, tap the minimap to open the world map and use the backpack to craft.
+
+Find detailed stats and ability costs in **Menu → Personagem**. Fullscreen is available in the pause menu on supported devices. Turn off **Configurações → Imagem → Interface compacta** to restore the detailed layout. The game saves this preference on your device.
+
 ## Nascente 2.13.0 • The Crown of Valdória
 
 **Português** · [Como chegar ao castelo e fabricar uma porta](README.pt-BR.md#nascente-2130--a-coroa-de-valdória).

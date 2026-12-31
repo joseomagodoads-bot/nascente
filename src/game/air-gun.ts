@@ -18,6 +18,8 @@ type Arena = {
   hitMob: (m: Mob, damage: number, kx: number, kz: number) => void;
   hitDragon: (joint: number, damage: number) => void;
   impact: (at: Point) => void;
+  chorus?: (from:Point, direction:Point) => number;
+  hitChorus?: (point:Point, damage:number) => void;
 };
 
 export function dragonRadius(i: number) {
@@ -179,12 +181,16 @@ export class AirGun {
         nearest = hit;
       }
     }
+    const chorus = this.arena.chorus?.(b.at,b.dir) ?? Infinity;
+    const direct = chorus < nearest;
+    if (direct) { nearest = chorus; mob = undefined; joint = -1; }
     const delta = Math.min(step, nearest);
     b.at.addScaledVector(b.dir, delta);
     b.distance += delta;
     if (nearest <= step) {
       b.age = 0;
       b.blast = true;
+      if (direct) this.arena.hitChorus?.(b.at,b.power);
       this.explode(b, mob, path, joint);
     } else if (b.distance >= AIR_RANGE) b.age = 0;
   }

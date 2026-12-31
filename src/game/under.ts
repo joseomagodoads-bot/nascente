@@ -13,6 +13,8 @@ export type Under = {
   wins: number;
   /** O jogador morreu numa cena: o próximo fantoche usa o corpo dele. */
   husk?: boolean;
+  /** Tempo jogado e elenco do encontro. Nunca inclui mensagens do jogador. */
+  chorus?: { seconds?: number; cast?: number };
 };
 
 export function under(save: Save): Under {
@@ -24,7 +26,11 @@ const whole = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n
 export function readUnder(raw: unknown): Under | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const u = raw as Partial<Under>;
-  return { on: u.on === true, falls: whole(u.falls), scenes: whole(u.scenes), wins: whole(u.wins), ...(u.husk === true ? { husk: true } : {}) };
+  const state = u.chorus;
+  const chorus = state && typeof state.seconds === "number" && Number.isFinite(state.seconds)
+    && Number.isInteger(state.cast) && state.cast! >= 0 && state.cast! < 16
+    ? { seconds: Math.max(0, Math.min(4500, state.seconds)), cast: state.cast } : undefined;
+  return { ...(chorus ? { chorus } : {}), on: u.on === true, falls: whole(u.falls), scenes: whole(u.scenes), wins: whole(u.wins), ...(u.husk === true ? { husk: true } : {}) };
 }
 
 /** Quantos fios cabem: cada um é uma morte a menos. */

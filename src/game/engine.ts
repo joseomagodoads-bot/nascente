@@ -33,7 +33,9 @@ import { Tempest, DRAGON, DRAGON_HP, aimJoint } from "./tempest";
 import { EclipseFight, ECLIPSE_NAME, LEVIATHAN, SUMMON_RADIUS, eclipseNight } from "./boreal";
 import { BOREAL_LAKE, BOREAL_LANDING, inBorealLake } from "./boreal-lake";
 import { EclipseView } from "./boreal-view";
-import { isCityVisit, isEclipseTrial } from "./save";
+import { Chorus } from "./chorus";
+import { ChorusView } from "./chorus-view";
+import { isCityVisit, isEclipseTrial, isChorusTrial, isUnderFlight } from "./save";
 import { TempestFX } from "./tempest-fx";
 import { TempestDragon } from "./tempest-dragon";
 import { TempestWeather } from "./tempest-weather";
@@ -223,6 +225,14 @@ export class NascenteEngine {
   private feed: (FeedLine & { until: number })[] = [];
   private watch?: RuinWatch<Mob>;
   private ruinsFX?: UnderEffects;
+  private chorus?: Chorus;
+  private chorusView?: ChorusView;
+  private summonPuppet = false;
+  private kicked = false;
+  private caption = "";
+  private captionUntil = 0;
+  onIntrusion?: (panel: "map" | "mochila") => void;
+  onDisconnect?: (saved: boolean) => void;
   private puppets: Puppets | null = null;
   private puppetView: PuppetView | null = null;
   private puppeteer: Mob | null = null;
@@ -788,8 +798,10 @@ export class NascenteEngine {
     this.player.yaw = this.player.face = save.yaw || 0;
     this.camYaw = save.cam || 0;
     if (isCityVisit(save)) { this.camPitch = -.12; this.cityIntro = 1; }
-    // `save.x/y/z` guarda para onde voltar. Lá embaixo sempre se chega pela fogueira.
-    if (this.below) [this.player.x, this.player.y, this.player.z] = [SPAWN_X, SPAWN_Y, SPAWN_Z];
+    // Nas partidas, a posição salva guarda o caminho de volta. A visita avulsa
+    // usa sua própria posição apenas no primeiro voo, antes de atravessar.
+    const visitingRavine = this.below && isUnderFlight(save) && save.inFlight;
+    if (this.below && !visitingRavine) [this.player.x, this.player.y, this.player.z] = [SPAWN_X, SPAWN_Y, SPAWN_Z];
     this.player.level = save.level || 1;
     this.player.xp = save.xp || 0;
     this.recomputeMax(false);
@@ -949,6 +961,8 @@ export class NascenteEngine {
 
     this.combat = new Combat({
       portalShot: (shot, dt) => {
+        if (this.chorus?.fight && !this.world.solid(Math.floor(shot.x), Math.floor(shot.y), Math.floor(shot.z)) &&
+          this.hitChorus(shot,shot.dmg,true)) { shot.life = 0; return; }
         if (this.portals.list.length > 1 && !this.horde.rival()) this.portals.shoot(shot, dt, this.t, this.player);
       },
       p: this.player,
@@ -1056,6 +1070,12 @@ export class NascenteEngine {
     if (!this.below) {
       this.resumeRift(save);
       this.resumeFlight(save);
+    } else if (visitingRavine) {
+      this.resumeFlight(save);
+      this.camYaw = this.player.yaw = this.player.face = save.cam;
+      this.camPitch = .16;
+      this.orbitManual = true;
+      this.greeted = true;
     }
     this.horde.bakeAll();
     this.rehearsal = new Rehearsal(this.scene, [defOf("lobo").look, defOf(this.below ? "titereiro" : "fantasma").look]);
@@ -1832,6 +1852,8 @@ export class NascenteEngine {
     this.canvas.removeEventListener("wheel", this.onWheel);
     this.canvas.removeEventListener("contextmenu", this.onContext);
     this.ro.disconnect();
+    this.chorusView?.dispose();
+    this.onDisconnect = this.onIntrusion = undefined;
     this.puppetView?.dispose();
     this.overhead?.dispose();
     this.ruinsFX?.dispose();
@@ -2068,7 +2090,7 @@ export class NascenteEngine {
   }
 
   private step(dt: number) {
-    if (this.turning > 0 && this.turnOver(dt)) return;
+    if (this.kicked || (this.turning > 0 && this.turnOver(dt))) return;
     this.t += dt;
     if (!this.below) this.residents.advance(dt, this.player);
     this.player.ox = this.player.x;
@@ -2172,7 +2194,10 @@ export class NascenteEngine {
 
     this.combat.step(dt);
     this.horde.step(dt);
-    if (this.below) this.stepUnder(dt);
+    if (this.below) {
+      this.stepUnder(dt);
+      if (this.kicked) return;
+    }
     else {
       this.scorchMobs(dt);
       if (this.world.useBoreal) this.stepEclipse(dt);
@@ -3206,6 +3231,8 @@ export class NascenteEngine {
       dragon: () => s.hunting && p.y >= 112 ? s.path : [],
       hitMob: (m, damage, kx, kz) => this.hurtMob(m,damage,kx,kz),
       hitDragon: (joint, damage) => this.hitDragon(joint, damage),
+      chorus: (at,dir) => this.chorus?.fight?.hitDistance(at,dir) ?? Infinity,
+      hitChorus: (at,power) => { this.hitChorus(at,power); },
       impact: at => this.audio.shellImpact(Math.hypot(at.x-p.x,at.y-p.y,at.z-p.z)),
     });
     // O cano é desenhado em tempo interpolado. Transportá-lo à posição física
@@ -3471,6 +3498,10 @@ export class NascenteEngine {
   private killPlayer(text: string) {
     const p = this.player;
     if (p.dead) return;
+    if (this.chorus) {
+      this.chorusView?.voice.stop();
+      delete under(this.save).chorus;
+    }
     p.dead = true;
     this.foldWings();
     this.resetIntent();
@@ -3526,6 +3557,7 @@ export class NascenteEngine {
       const iy = Math.floor(b.y);
       const iz = Math.floor(b.z);
       let dead = b.life <= 0 || this.world.solid(ix, iy, iz);
+      if (!dead && this.chorus?.fight && this.hitChorus(b,b.dmg,true)) dead = true;
       for (const m of this.mobs) {
         if (dead) break;
         if (!m.alive || m.team !== "wild" || this.horde.gone(m)) continue;
@@ -4472,9 +4504,16 @@ export class NascenteEngine {
     if (!this.below) this.travelers.update(this.residents.contacts, x, z, this.t, objective, this.tier === 3);
     if (!this.below) this.cityTrim.update(x, z);
     if (!this.below) this.biomeDetails.update(x, y, z, TIERS[this.tier].rich);
-    this.overhead?.update(x, z, this.air.sky.uAirHigh.value);
+    const giant = this.chorus?.fight;
+    if (this.overhead) {
+      const pan = this.terrain.interference(this.t, steady);
+      if (pan !== undefined && !this.paused && !underwater && !this.chorus?.speaking) this.audio.interference(pan);
+      this.overhead.update(x, z, this.air.sky.uAirHigh.value, giant ? giant.scale * (54 + Math.max(0, y - 65)) : 0);
+    }
+    if (this.chorus) this.terrain.rupture.value.set(steady ? 0 : this.chorus.disturbance, this.t);
     this.ruinsFX?.update(x, z, this.t, low, steady, this.air.fog.far, underwater || depth > 0);
     if (this.puppets) this.puppetView!.update(dt, a, this.t, this.puppets);
+    if (this.chorus) this.chorusView!.update(this.chorus,dt,a,this.t,this.tier>=2,this.paused);
     this.camSnap = false;
     this.bursts.update(dt);
     this.spectacle.calm = this.prefs.steady;
@@ -4703,7 +4742,7 @@ export class NascenteEngine {
     const orbit = flight && !foe && !this.tempest?.hunting ? THREE.MathUtils.smoothstep(flight.altitude, .47, .98) : 0;
     // A visão livre repousa a 35,26°. Ao travar, mantenha o piloto
     // abaixo da linha de tiro e preserve a altura real do adversário.
-    const orbitAim = this.tempest?.locked ? .16 : flight && !foe && !this.eclipse?.active &&
+    const orbitAim = this.chorus?.fight ? 0 : this.tempest?.locked ? .16 : flight && !foe && !this.eclipse?.active &&
       !this.orbitManual && !this.recenter ? ISO_PITCH - this.camPitch : 0;
     if (flight) this.orbitPitch += (orbitAim - this.orbitPitch) * ease(3.6);
     else this.orbitPitch = 0;
@@ -4711,8 +4750,8 @@ export class NascenteEngine {
     const tracking = flight ? 46 + flight.speed * .96 : 14;
     this.focus.x += (x - this.focus.x) * ease(tracking);
     this.focus.z += (z - this.focus.z) * ease(tracking);
-    const skyDuel = flight && (this.tempest?.hunting || foe);
-    this.focus.y += (y + (skyDuel ? 2.05 : flight ? 2.8 : 1.5) * p.visual - this.focus.y) * ease(flight ? tracking + 6 : 8);
+    const skyDuel = flight && (this.tempest?.hunting || foe || this.chorus?.fight);
+    this.focus.y += (y + (this.chorus?.fight ? (this.camera.aspect < .9 ? 2.59 : 2.12) : skyDuel ? 2.05 : flight ? 2.8 : 1.5) * p.visual - this.focus.y) * ease(flight ? tracking + 6 : 8);
 
     if (this.eyeView) {
       this.lockMark.visible = this.hero.group.visible = false;
@@ -4732,7 +4771,8 @@ export class NascenteEngine {
     const rx = Math.cos(this.camYaw);
     const rz = -Math.sin(this.camYaw);
     // No duelo a câmera sai de trás da nuca e deixa o centro livre para o disparo.
-    const want = this.eclipse?.active ? (this.camera.aspect < .9 ? .87 : 1.55) : skyDuel ? (this.camera.aspect < .9 ? 1.12 : 2.45) : flight ? .12 : this.camera.aspect < 0.9 ? 0.36 : 0.55;
+    const want = this.chorus?.fight ? (this.camera.aspect < .9 ? .33 : 2.4) :
+      this.eclipse?.active ? (this.camera.aspect < .9 ? .87 : 1.55) : skyDuel ? (this.camera.aspect < .9 ? 1.12 : 2.45) : flight ? .12 : this.camera.aspect < 0.9 ? 0.36 : 0.55;
     const f = this.focus;
     let side = 0;
     while (side < want && !this.nearWall(f.x + rx * (side + 0.1), f.y, f.z + rz * (side + 0.1))) side += 0.1;
@@ -4746,7 +4786,7 @@ export class NascenteEngine {
     // O campo de visão vertical sozinho corta as penas mais longas em celulares estreitos.
     const portrait = this.camera.aspect < .9;
     const margin = flight ? THREE.MathUtils.clamp((9/16 - this.camera.aspect) * 30, 0, 4.5) : 0;
-    const wingRoom = this.eclipse?.active ? 4.2
+    const wingRoom = this.chorus?.fight ? (flight ? 5.2 : 2.5) : this.eclipse?.active ? 4.2
       : skyDuel ? (portrait ? 4.9 : 3.8) + margin
       : flight ? (portrait ? 4.45 : 3.25) + .45 * fast + margin : 0;
     const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9)
@@ -4819,7 +4859,7 @@ export class NascenteEngine {
     // Um único enquadramento para o impulso e a técnica, sem somar os dois zooms.
     this.punch = Math.max(this.punch * Math.exp(-dt * 7), this.spectacle.takeKick());
     const wind = this.prefs.steady ? 0 : Math.max(fast * 6 + (flight?.rush ?? 0) * 4, orbit * 4);
-    const fov = this.baseFov + this.prefs.fov + (this.eclipse?.active ? 19 : 0) - (flight && !skyDuel && !this.awe ? 6 : 0) - (this.puppets?.hang ?? 0) * 7 + Math.max(wind, this.awe * 14)
+    const fov = this.baseFov + this.prefs.fov + (this.chorus?.fight ? (portrait ? 24 : 12) : this.eclipse?.active ? 19 : 0) - (flight && !skyDuel && !this.awe ? 6 : 0) - (this.puppets?.hang ?? 0) * 7 + Math.max(wind, this.awe * 14)
       + (this.sprinting && !this.prefs.steady ? 5 : 0) - this.punch * 9;
     if (Math.abs(fov - this.camera.fov) > 0.02) {
       this.camera.fov += (fov - this.camera.fov) * ease(5);
@@ -4873,6 +4913,15 @@ export class NascenteEngine {
   /** Gira a câmera: arrasto do dedo, volta para trás do herói ou alvo travado. */
   private turnCamera(ease: (rate: number) => number, foe: Mob | null) {
     const p = this.player;
+    const giant = this.chorus?.fight;
+    if (giant && giant.age < 3.85 && !this.dragging && this.camFree<=0 && !this.build) {
+      this.owedYaw=this.owedPitch=this.orbitPitch=0;
+      this.recenter=false;
+      const b=giant.center;
+      this.camYaw+=wrapAngle(Math.atan2(p.x-b.x,p.z-b.z)-this.camYaw)*ease(4);
+      this.camPitch+=((this.camera.aspect < .9 ? -.16 : -.21)-this.camPitch)*ease(3.5);
+      return;
+    }
     const lake = this.eclipse?.locked && !this.build && this.lakeView?.target;
     if (lake) {
       this.owedYaw=this.owedPitch=this.orbitPitch=0;
@@ -5325,6 +5374,15 @@ export class NascenteEngine {
     const k = w / MAP_SPAN;
     const left = p.x - MAP_SPAN / 2;
     const top = p.z - MAP_SPAN / 2;
+    // O recorte circular precisa de margem para o símbolo inteiro, até nas diagonais.
+    // Mantém a escala do terreno e só aproxima da borda os marcadores que sairiam dela.
+    const round = this.prefs.compactHud;
+    const marker = (dx: number, dz: number, inset: number): [number, number] => {
+      const distance = round ? Math.hypot(dx, dz) : Math.max(Math.abs(dx), Math.abs(dz));
+      const radius = w / 2 - inset - (round ? 4 : 0);
+      const f = Math.min(1, radius / Math.max(1, distance));
+      return [w / 2 + dx * f, w / 2 + dz * f];
+    };
     ctx.fillStyle = "#2c6076";
     ctx.fillRect(0, 0, w, w);
     this.terrain.drawMap(ctx, left, top, MAP_SPAN, w);
@@ -5352,21 +5410,23 @@ export class NascenteEngine {
       ctx.arc((eye.x-left)*k,(eye.z-top)*k,4,0,Math.PI*2);
       ctx.fill();
     }
-    const dragon=this.tempest?.head;
-    if(dragon && this.flying) {
+    const drawDragon = () => {
+      const dragon = this.tempest?.head;
+      if (!dragon || !this.flying) return;
       ctx.save();
-      const dx=(dragon.x-p.x)*k,dz=(dragon.z-p.z)*k;
-      const f=Math.min(1,(w*.5-7)/Math.max(1,Math.abs(dx),Math.abs(dz)));
-      ctx.translate(w*.5+dx*f,w*.5+dz*f);
+      ctx.translate(...marker((dragon.x - p.x) * k, (dragon.z - p.z) * k, 7));
+      if (round) ctx.lineJoin = "round";
       ctx.fillStyle="#74faff";ctx.strokeStyle="#10233d";ctx.lineWidth=1.6;
       ctx.beginPath();ctx.moveTo(3,-8);ctx.lineTo(-6,1);ctx.lineTo(-1,1);
       ctx.lineTo(-3,8);ctx.lineTo(6,-1);ctx.lineTo(1,-1);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
-    }
+    };
+    if (!round) drawDragon();
     // Covis perto daqui: losango cheio se o boss está lá, escuro se foi vencido há pouco.
     for (const l of this.horde.lairs()) {
-      const x = (l.x - left) * k;
-      const y = (l.z - top) * k;
+      let x = (l.x - left) * k;
+      let y = (l.z - top) * k;
       if (x < 4 || y < 4 || x > w - 4 || y > w - 4) continue;
+      if (round) [x, y] = marker(x - w / 2, y - w / 2, 4);
       ctx.beginPath();
       ctx.moveTo(x, y - 5);
       ctx.lineTo(x + 4, y);
@@ -5389,9 +5449,8 @@ export class NascenteEngine {
     for (const s of SITES) {
       const dx = (s.x - p.x) * k;
       const dz = (s.z - p.z) * k;
-      const f = Math.min(1, (w / 2 - 6) / Math.max(Math.abs(dx), Math.abs(dz), 1));
       ctx.save();
-      ctx.translate(w / 2 + dx * f, w / 2 + dz * f);
+      ctx.translate(...marker(dx, dz, 6));
       ctx.rotate(Math.PI / 4);
       ctx.fillStyle = "#14100c";
       ctx.fillRect(-5, -5, 10, 10);
@@ -5401,9 +5460,10 @@ export class NascenteEngine {
     }
     ctx.save();
     if (!this.below) for (const c of this.residents.contacts) {
-      const x = (c.x - left) * k, y = (c.z - top) * k;
+      let x = (c.x - left) * k, y = (c.z - top) * k;
       if (x < 3 || y < 3 || x > w - 3 || y > w - 3) continue;
       const portal = c.kind === "gate";
+      if (round && portal) [x, y] = marker(x - w / 2, y - w / 2, 3);
       ctx.beginPath();
       ctx.arc(x, y, portal ? 4 : 2.6, 0, Math.PI * 2);
       ctx.fillStyle = portal ? "#191212" : c.id === "dario" && this.save.dispatch === "levando" ? "#ffb84d" : c.kind === "guard" ? "#96c7ff" : "#fff4c9";
@@ -5414,6 +5474,8 @@ export class NascenteEngine {
     }
     if (!this.below && this.world.useSky) for (const s of SKY_ISLANDS)
       drawSkyMarker(ctx,(s.x+.5-left)*k,(s.z+.5-top)*k,7);
+    // O raio tem prioridade quando uma construção aponta na mesma direção.
+    if (round) drawDragon();
     ctx.translate(w / 2, w / 2);
     ctx.rotate(-p.yaw);
     ctx.fillStyle = "#fff";
@@ -5645,7 +5707,8 @@ export class NascenteEngine {
 
   /** Reacender a fogueira apagada é a saída sem morrer. */
   relight() {
-    if (!this.below || this.player.dead || !this.byFire()) return;
+    if (!this.below || isChorusTrial(this.save) || this.player.dead || !this.byFire()) return;
+    if (this.chorus?.fight) return this.say("Até as cinzas se apagaram.");
     if (this.puppets?.bare || this.puppeteer?.alive) return this.say("Agora não. Tem alguém atrás de você.");
     this.relighting = true;
     this.audio.chip(false);
@@ -5653,11 +5716,108 @@ export class NascenteEngine {
 
   private tell(text: string, kind: FeedLine["kind"], hold = 7) {
     this.feed.push({ id: ++this.feedN, text, kind, until: this.t + hold });
-    if (this.feed.length > 4) this.feed.shift();
+    if (this.feed.length > 5) this.feed.shift();
   }
+
+  replyUnder(value: string) {
+    if (this.player.dead || !this.below || this.turning || this.kicked) return;
+    if (this.chorus?.reply(value)) this.pushHud(true);
+  }
+
+  skipChorus(to: Parameters<Chorus["skip"]>[0]) {
+    if (!isChorusTrial(this.save)) return;
+    this.feed.length=0;
+    this.chorus?.skip(to);
+  }
+
+  private hitChorus(q: {x:number;y:number;z:number}, power:number, test=false) {
+    const fight=this.chorus?.fight;
+    if (!fight || (test && fight.hitDistance(q,{x:0,y:0,z:0})!==0)) return false;
+    const damage=fight.strike(power);
+    if (!damage) return false;
+    this.bursts.emit(q.x,q.y,q.z,{n:9,color:0xff4c3f,size:.48,speed:4,up:2.5,life:.45,spread:.7});
+    this.volleyDamage(-2,q.x,q.y+1,q.z,damage,false);
+    return true;
+  }
+
+  private openChorus() {
+    const trial=isChorusTrial(this.save), p=this.player;
+    const v=this.chorusView=new ChorusView(this.scene);
+    this.chorus=new Chorus({
+      hero:p, yaw:()=>this.camYaw, airborne:()=>this.flying,
+      ground:(x,z)=>{
+        if(!this.world.has(x,z))return null;
+        const y=this.world.standY(x,z);
+        return y===null||y<WATER||this.lava.look(Math.floor(x),y,Math.floor(z))?null:y;
+      },
+      clear:(a,b)=>!traceBlock(a,{x:b.x-a.x,y:b.y-a.y,z:b.z-a.z},0,1,
+        (x,y,z)=>y<MAX_Y && this.world.solid(x,y,z)),
+      move:(q,dx,dz,air)=>{
+        if(air){
+          const y=q.y+(p.y-q.y)*.06;
+          if(this.flightRoom(q.x+dx,y,q.z+dz)){q.x+=dx;q.z+=dz;q.y=y;}
+        }else{
+          const x=q.x,z=q.z;
+          this.slide(q,dx,dz,HERO_R);
+          const y=this.world.floorY(q.x,q.z,q.y+1.05,true);
+          if(Math.abs(y-q.y)>2||y<WATER){q.x=x;q.z=z;}
+          else q.y=y;
+        }
+      },
+      dress:i=>v.dress(this.save.soul,i,this.chorus!.name),
+      ready:()=>v.ready,
+      line:(s,k,n)=>{this.tell(s,k,n);if(k!=="eu")this.audio.talk();},
+      panel:which=>{if(!this.paused && !this.veiled) this.onIntrusion?.(which);},
+      cry:(at,part)=>{
+        void v.voice.play(this.audio.effectBus(),at,part);
+        const x=at.x-p.x,z=at.z-p.z;
+        const side=Math.cos(this.camYaw)*x-Math.sin(this.camYaw)*z;
+        const depth=Math.sin(this.camYaw)*x+Math.cos(this.camYaw)*z;
+        const where=Math.abs(side)>Math.abs(depth)?side>0?"à direita":"à esquerda":depth>0?"atrás de você":"à frente";
+        this.caption=(part===2?"“Tem alguém aí?”":"“Socorro!”")+" · "+where;
+        this.captionUntil=this.t+3.3;
+      },
+      cue:event=>{
+        const a=this.audio;
+        if(event==="mute"){v.voice.stop();this.captionUntil=0;return;}
+        if(event==="rise"){
+          this.lock=-1;this.camFree=0;
+          if(this.build)this.setBuild(false);
+          a.roar(.24);a.boom(.48);this.shake=.52;
+        }else if(event==="snap"){a.snap();a.drum(false);this.shake=.34;}
+        else if(event==="spell"){a.warn();a.cast(true);}
+        else if(event==="fire"){a.boom(.73);a.breath(1.55);this.shake=.35;}
+        else if(event==="hit"){a.roar(.47);this.shake=.61;}
+        else {a.signal("crack");a.drum(false);this.shake=.2;}
+      },
+      shove:(dx,dz)=>{
+        if(p.dead||p.rollT>0||p.dashT>0)return;
+        if(!this.flying && Math.abs(this.world.floorY(p.x+dx,p.z+dz,p.y+1.05,true)-p.y)>1.08)return;
+        this.slide(p,dx,dz,HERO_R);
+      },
+      wound:(fraction,cause)=>{
+        if(this.rollSafe() || p.dead)return;
+        // No ensaio dá para ver a expulsão mesmo sem esquivar dos feitiços.
+        const damage=Math.min(Math.ceil(p.maxHp*fraction),trial?Math.floor(p.hp-1):Infinity);
+        if(damage>0)this.hurtPlayer(damage,null,false,cause);
+      },
+      caught:reason=>this.killPlayer(reason),
+      disconnect:()=>{
+        if(p.dead || this.kicked)return;
+        this.kicked=this.paused=true;
+        this.resetIntent();this.releaseMouse();
+        this.combat.clear();
+        delete under(this.save).chorus;
+        this.audio.snap();this.audio.menu();
+        this.onDisconnect?.(this.persist());
+      },
+    },under(this.save).chorus??={},trial);
+  }
+
 
   private openUnder() {
     const mem = under(this.save);
+    this.openChorus();
     this.watch = new RuinWatch<Mob>();
     this.ruinsFX = new UnderEffects(this.scene, this.world, this.air.sky);
     const cathedral = this.world.ruinsNear(SPAWN_X, SPAWN_Z, 64).find(s => s.kind === "catedral");
@@ -5665,7 +5825,7 @@ export class NascenteEngine {
       this.camYaw = this.player.yaw = this.player.face = Math.atan2(SPAWN_X - cathedral.x - 0.5, SPAWN_Z - cathedral.z - 0.5);
       this.camPitch = 0.09;
     }
-    this.overhead = new HangingWorld(this.scene, this.world, this.tier >= 2 ? 260 : 900);
+    this.overhead = new HangingWorld(this.scene, this.world, this.tier >= 2 ? 260 : 900, this.terrain.fracture);
     this.puppetView = new PuppetView(this.scene);
     const view = this.puppetView;
     this.puppets = new Puppets({
@@ -5768,9 +5928,12 @@ export class NascenteEngine {
 
   private stepUnder(dt: number) {
     const p = this.player;
-    while (this.feed.length && this.feed[0].until < this.t) this.feed.shift();
+    for (let i=this.feed.length-1;i>=0;i--) if(this.feed[i].until<this.t)this.feed.splice(i,1);
+    const chorus=this.chorus!;
+    if (!this.turning && !p.dead && !document.hidden && !this.veiled) chorus.step(dt);
+    if (this.kicked || p.dead) return;
     const puppets = this.puppets!;
-    const occupied = this.watch!.step(this.t, this.world, p, puppets, ({ kind, at, name, warning }) => {
+    const occupied = !chorus.trial && !chorus.fight && this.watch!.step(this.t, this.world, p, puppets, ({ kind, at, name, warning }) => {
       this.audio.signal(warning);
       this.say(name);
       this.bursts.emit(at.x, at.y + 0.6, at.z, {
@@ -5780,7 +5943,16 @@ export class NascenteEngine {
       m.daze = 1.1;
       return m;
     }, m => this.horde.dismissUnder(m));
-    if (!occupied) puppets.step(dt);
+    // O Titereiro mantém sua luta e seus fios nos intervalos do primeiro ato.
+    // Um disfarce antigo não pode perseguir o jogador no meio de um convite.
+    const early = !chorus.trial && chorus.seconds>400 && chorus.seconds<1480 && !chorus.active && !this.byFire();
+    if (!occupied && (this.summonPuppet || puppets.stage==="luta" || puppets.bare ||
+          (early && (puppets.stage!=="espera" || this.t % 240 > 165)))) {
+      puppets.step(dt);
+      if (puppets.stage==="espera") this.summonPuppet=false;
+    } else if (!early && !this.summonPuppet && !puppets.bare && puppets.stage!=="luta" && puppets.stage!=="espera") {
+      puppets.withdraw();
+    }
     if (this.puppets!.bare && !p.dead) {
       // A câmera vira sozinha: ninguém pode morrer sem ter visto o que era.
       const b = this.puppets!.body;
@@ -5790,7 +5962,7 @@ export class NascenteEngine {
       this.camPitch += (0.06 - this.camPitch) * k;
     }
     if (this.relighting) {
-      if (p.dead || !this.byFire() || this.planar > 0.6 || p.hurt > 0 || this.puppets!.bare) this.relighting = false;
+      if (chorus.fight || p.dead || !this.byFire() || this.planar > 0.6 || p.hurt > 0 || this.puppets!.bare) this.relighting = false;
       else if ((this.relit += dt) >= RELIGHT) {
         this.relit = RELIGHT;
         this.relighting = false;
@@ -5798,7 +5970,11 @@ export class NascenteEngine {
       }
     } else if (this.turning <= 0) this.relit = Math.max(0, this.relit - dt * 1.5);
     // Na chegada, o jogo diz como se sai. Depois disso, silêncio.
-    if (!this.greeted && this.t > 1.2) {
+    if (!this.greeted && chorus.trial && this.t > .35) {
+      this.greeted=true;
+      this.tell(this.mouseControls?"Ensaio · M para escolher a cena":"Ensaio · Escolha uma cena no menu","dica",4.9);
+    }
+    if (!this.greeted && this.t > 1.2 && !chorus.trial) {
       this.greeted = true;
       this.tell("É Valdória, muito tempo depois", "dica", 9);
       this.tell("Reacenda a fogueira para voltar", "dica", 9);
@@ -5810,7 +5986,7 @@ export class NascenteEngine {
   testUnder(what: "atravessar" | "fantoche") {
     if (!isDeveloper(this.save.soul)) return;
     if (what === "atravessar") this.cross(!this.below);
-    else this.puppets?.summon();
+    else { this.summonPuppet=true; this.puppets?.summon(); }
   }
 
   /** Avisa ao entrar numa das grandes construções. */
@@ -5885,8 +6061,13 @@ export class NascenteEngine {
       xp: p.xp,
       xpNeed: xpNeed(p.level),
       under: this.below ? {
+        story: this.chorus && {
+          typing:this.chorus.typing,name:this.chorus.name,chat:this.chorus.canReply,chaos:this.chorus.disturbance,
+          final:this.chorus.fight?.final??0,hp:this.chorus.fight?.hp,hint:this.chorus.fight?.warning??"",
+          voice:this.captionUntil>this.t?this.caption:"",steady:this.prefs.steady,
+        },
         omen: this.puppets?.omen ?? "", feed: this.feed.map(({ id, text, kind }) => ({ id, text, kind })),
-        fire: this.relighting ? Math.min(1, this.relit / RELIGHT) : 0, near: !p.dead && !this.relighting && !this.puppeteer?.alive && this.byFire(),
+        fire: this.relighting ? Math.min(1, this.relit / RELIGHT) : 0, near: !p.dead && !this.relighting && !this.puppeteer?.alive && !this.chorus?.fight && !isChorusTrial(this.save) && this.byFire(),
       } : null,
       turning: this.crossed ? 1 : this.turning, inward: this.inward,
       biome: this.below ? "Mundo Invertido" : this.atLake() && !this.flying ? ECLIPSE_NAME + (this.build ? " · Y " + Math.floor(p.y) : "") : this.flying ? (this.build ? airName + " · Y " + Math.floor(p.y) : airName)

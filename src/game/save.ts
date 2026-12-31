@@ -20,6 +20,16 @@ const DEV_KEYS = { game: "nascente-dev-save-v1", edits: "nascente-dev-obras-v1",
 const privateWorlds = new WeakSet<Save>();
 // Um ensaio é uma sessão descartável. Nem a campanha nem o mundo particular
 // recebem alterações, mesmo ao fechar a janela no meio de um ataque.
+const choruses = new WeakSet<Save>();
+export const isChorusTrial = (save: Save) => choruses.has(save);
+export function chorusTrial(seed: number): Save {
+  if (!OWNER_EDITION) throw Error("Ensaio indisponível nesta edição.");
+  const save = freshSave(seed, developerSoul(), SPAWN_X, SPAWN_Y, SPAWN_Z);
+  save.level = 30;
+  save.under = { on: true, falls: 1, wins: 0, scenes: 0 };
+  choruses.add(save);
+  return save;
+}
 const rehearsals = new WeakSet<Save>();
 export const isEclipseTrial = (save: Save) => rehearsals.has(save);
 export function eclipseTrial(seed: number, x: number, z: number): Save {
@@ -31,16 +41,31 @@ export function eclipseTrial(seed: number, x: number, z: number): Save {
   return save;
 }
 
-// Visita avulsa do dono. A campanha e o treino de Orvath seguem independentes.
-const visits = new WeakSet<Save>();
-export const isCityVisit = (save: Save) => visits.has(save);
+// Só objetos criados aqui são visitas. Ler o mesmo JSON do disco não concede acesso.
+const visits = new WeakMap<Save, "cidade" | "avesso">();
+export const isCityVisit = (save: Save) => visits.get(save) === "cidade";
+export const isUnderFlight = (save: Save) => visits.get(save) === "avesso";
+const temporary = (save: Save) => visits.has(save) || isEclipseTrial(save) || isChorusTrial(save);
 export function visitCity(seed: number) {
   if (!OWNER_EDITION) throw Error("Visita indisponível nesta edição.");
   const town = SITES[0];
   const save = freshSave(seed, developerSoul(), town.x + .5, town.y + 1, town.z + 51.5);
   save.clock = { day: 1, hour: 14.2 };
   give(save, "b:porta", 2);
-  visits.add(save);
+  visits.set(save, "cidade");
+  return save;
+}
+
+/** O rio corta duas encostas de gelo neste trecho. A visita começa sobre a água,
+ * com uma rota aberta à frente e espaço para a câmera atrás das asas. */
+export function visitUnderFlight() {
+  if (!OWNER_EDITION) throw Error("Visita indisponível nesta edição.");
+  const save = freshSave(234567, developerSoul(), 841.5, 86, 66.5);
+  save.level = 18;
+  save.yaw = save.cam = -Math.PI / 18;
+  save.inFlight = true;
+  save.under = { on: true, falls: 1, scenes: 0, wins: 0 };
+  visits.set(save, "avesso");
   return save;
 }
 
@@ -248,7 +273,7 @@ type Edits = { seed: number; placed: number[]; doors?: [number, number][]; carve
 
 /** `built`: houve obra desde a última vez. As obras moram numa chave à parte, que pesa mais. */
 export function writeSave(save: Save, built = true) {
-  if (isEclipseTrial(save) || isCityVisit(save)) return true;
+  if (temporary(save)) return true;
   try {
     const privateWorld = privateWorlds.has(save);
     if (privateWorld !== isDeveloper(save.soul)) return false;
@@ -331,7 +356,7 @@ let seenSeed = -1;
 
 /** Por onde se andou fora do continente, para o mapa lembrar. */
 export function loadSeen(seed: number, save?: Save): number[] {
-  if (save && (isEclipseTrial(save) || isCityVisit(save))) return [];
+  if (save && temporary(save)) return [];
   try {
     const raw = JSON.parse(localStorage.getItem(save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY) ?? "null") as { seed: number; ids: number[] } | null;
     return raw && raw.seed === seed && Array.isArray(raw.ids) ? raw.ids.filter(Number.isFinite) : [];
@@ -341,7 +366,7 @@ export function loadSeen(seed: number, save?: Save): number[] {
 }
 
 export function saveSeen(seed: number, seen: Set<number>, save?: Save) {
-  if (save && (isEclipseTrial(save) || isCityVisit(save))) return true;
+  if (save && temporary(save)) return true;
   const key = save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY;
   if (seen === seenRef && seen.size === seenSize && key === seenKey && seenSeed === seed) return true;
   try {

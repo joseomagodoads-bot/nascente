@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./game/menus.css";
+@import "../desktop/web/fonts.css";
 
 @theme {
   --color-bg: #14120e;

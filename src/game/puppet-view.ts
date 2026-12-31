@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { FRACTURE_HEAD, FRACTURE_TIME } from "./fracture-shader";
+import { brokenCell } from "./fracture";
 import { defOf } from "@/game/bestiary";
 import { BIOMES, type Soul } from "@/game/content";
 import { prepareHD } from "@/game/hd-model";
@@ -186,17 +188,51 @@ export class HangingWorld {
   private oz = Infinity;
   private readonly world: Pick<World, "seed" | "heightAt" | "biomeId">;
 
-  constructor(scene: THREE.Scene, world: Pick<World, "seed" | "heightAt" | "biomeId">, trees = 900) {
+  private readonly faults: THREE.InstancedBufferAttribute;
+
+  constructor(scene: THREE.Scene, world: Pick<World, "seed" | "heightAt" | "biomeId">, trees = 900,
+              fracture = { value: new THREE.Vector4() }) {
     this.world = world;
     const side = HALF * 2 + 1;
     this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ fog: false }), side * side + trees);
+    this.faults = new THREE.InstancedBufferAttribute(new Uint8Array(this.mesh.instanceMatrix.count * 4), 4, true);
+    this.mesh.geometry.setAttribute("aFault", this.faults);
+    const mat = this.mesh.material;
+    mat.customProgramCacheKey = () => "valdo-invertida";
+    mat.onBeforeCompile = sh => {
+      sh.uniforms.uFracture = fracture;
+      sh.vertexShader = `attribute vec4 aFault; varying vec2 vFaceUV; varying float vRange;
+        ${FRACTURE_TIME}
+` + sh.vertexShader
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+          vFaceUV = uv;
+          vFault = aFault;
+          vRange = length(instanceMatrix[3].xyz - cameraPosition);
+          if (aFault.x > 0.) {
+            vec2 phase = breakPhase(aFault);
+            // As oito pontas se afastam em 3D e voltam ao volume original.
+            // A face superior continua presa ao teto.
+            float freeEnd = (.5-position.y) * (1.-smoothstep(52.,115.,vRange));
+            transformed.x += freeEnd * (phase.y*.095 + phase.x*.038) * (aFault.y-.5)*2.;
+            transformed.y -= freeEnd * phase.x * (.028+.047*aFault.z);
+          }`);
+      sh.fragmentShader = `varying vec2 vFaceUV; varying float vRange; ${FRACTURE_HEAD}
+` +
+        sh.fragmentShader.replace("#include <fog_fragment>", `
+          vec2 pixel = max(fwidth(vFaceUV),vec2(.0001));
+          if (vFault.x > 0. && vRange < 120.) {
+            gl_FragColor.rgb = brokenSurface(gl_FragColor.rgb,vFaceUV,pixel,vFault,1.,
+              .76 * (1.-smoothstep(42.,120.,vRange)));
+          }`);
+    };
     this.mesh.name = "Valdória viva";
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = this.mesh.receiveShadow = false;
     scene.add(this.mesh);
   }
 
-  update(x: number, z: number, sky: THREE.Color) {
+  update(x: number, z: number, sky: THREE.Color, lift = 0) {
+    this.mesh.position.y = lift;
     if (Math.abs(x - this.ox) < CELL * 2 && Math.abs(z - this.oz) < CELL * 2) return;
     this.ox = Math.round(x / CELL) * CELL;
     this.oz = Math.round(z / CELL) * CELL;
@@ -208,6 +244,10 @@ export class HangingWorld {
     const box = (bx: number, y0: number, y1: number, bz: number, w: number) => {
       m.makeScale(w, y1 - y0, w).setPosition(bx, (y0 + y1) / 2, bz);
       mesh.setMatrixAt(n, m);
+      const u = Math.round(bx / CELL), v = Math.round(bz / CELL), layer = w === CELL ? 0 : 1;
+      const a = hash01(u, v, world.seed + 83 + layer);
+      this.faults.setXYZW(n, brokenCell(u,layer,v,world.seed) ? .22 + .75*a : 0,
+        hash01(u,v,world.seed+84), hash01(u>>1,v>>1,world.seed+85), 0);
       mesh.setColorAt(n++, c);
     };
     for (let i = -HALF; i <= HALF; i++) for (let j = -HALF; j <= HALF; j++) {
@@ -231,6 +271,7 @@ export class HangingWorld {
       box(wx + roll * 8 - 2, low - 4 - roll * 12, low, wz + roll * 5, 3.4);
     }
     mesh.count = n;
+    this.faults.needsUpdate = true;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
