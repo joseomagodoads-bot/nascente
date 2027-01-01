@@ -7,6 +7,7 @@ import type { NascenteEngine } from "@/game/engine";
 import { countOf, itemDef, weaponName, type ItemId, type Weapon } from "@/game/gear";
 import { baseTier, rarity } from "@/game/hunting-forge";
 import { HUNT_TABLE, RELICS, MATERIALS, COMPONENT_NAMES, relicEffect } from "@/game/hunt-loot";
+import { DROPS } from "@/game/drops";
 import { OreIcon } from "@/game/ore-icon";
 import { HuntIcon } from "@/game/hunt-icon";
 import { MaterialBook, normalizeTerm } from "@/game/material-book";
@@ -15,7 +16,7 @@ import "./hunt.css";
 
 const percentage = (n: number) => Math.round(100 * n) + "%";
 const names = ["Materiais", "Criaturas", "Chefes"] as const;
-const journal = Object.entries(HUNT_TABLE).map(([kind, { primary, extra }]) => {
+const journal = Object.entries(HUNT_TABLE).map(([kind, { extra }]) => {
   const relic = RELICS[kind];
   const mob = defOf(kind);
   const name = relic?.boss ?? mob.name;
@@ -26,9 +27,10 @@ const journal = Object.entries(HUNT_TABLE).map(([kind, { primary, extra }]) => {
     BOSS_BY_KIND[kind] ? (BOSS_BY_KIND[kind].secret ? "Covil secreto" : "Covil") + " · " + region :
     hunts[coreBiome(mob.biome)].kind === kind ? "Caçada · " + region :
     hunts[coreBiome(mob.biome)].lesson === kind ? "Lição · " + region : region;
-  const drops: {id: ItemId; chance: number}[] = [{ id: primary, chance: 1 }];
-  if (extra) drops.push(extra);
-  else if (mob.ore) drops.push({ id: mob.ore, chance: surfaceOreChance("F") });
+  const table = DROPS[kind] ?? [];
+  const drops: {id: ItemId; chance: number}[] = table.map(({ id, chance }) => ({ id, chance }));
+  if (extra?.id.startsWith("reliquia:")) drops.push(extra);
+  else if (mob.ore && drops.length < 2) drops.push({ id: mob.ore, chance: surfaceOreChance("F") });
   const keywords = normalizeTerm([name, site, ...drops.map(({ id }) => {
     const raw = MATERIALS.find(m => m.id === id);
     return itemDef(id).name + (raw ? " " + COMPONENT_NAMES[raw.aspect] : "");

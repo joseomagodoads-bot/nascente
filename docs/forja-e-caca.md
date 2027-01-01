@@ -4,8 +4,8 @@ Ao começar uma campanha, escolha **Classe** para ver sua arma de origem e os do
 
 ## Forje sua primeira arma de caça
 
-1. Abra **Mochila → Atlas → Criaturas** e pesquise por “presa” ou “pele”. O Lobo Cinzento deixa uma presa e tem 30% de chance de deixar pele. O Urso Musgoso sempre deixa pele.
-2. Passe sobre os itens até ter duas presas e duas peles. Na ferraria perto da fogueira, abra **Fabricar → Caça**. Prepare um fio serrilhado e uma tira curtida. Você também pode colocar duas peças iguais na grade da bancada.
+1. Abra **Mochila → Atlas → Criaturas** e pesquise por “pele” ou “osso”. O Lobo Cinzento tem 82% de chance de deixar pele e 22% de deixar osso. Cada item cai por conta própria: às vezes vem um, às vezes os dois, às vezes nada. O Urso Musgoso tem 88% de chance de deixar pele.
+2. Passe sobre os itens até juntar o material. Na ferraria perto da fogueira, abra **Fabricar → Caça**. Prepare um fio serrilhado e uma tira curtida. Você também pode colocar duas peças iguais na grade da bancada. Pele, gosma, seda, osso, veneno, cristal, brasa e malha também viram reparo, poção, lanterna ou cristal de luz sem passar pela destilação.
 3. Funda cobre em **Fabricar → Fundir** até juntar quatro barras. A forja é imediata. A fornalha que você constrói permite deixar o lote em andamento.
 4. Perto da bigorna, abra **Fabricar → Armas**. Se for guerreiro, escolha **Espada da Alcateia**. Para as demais classes, a receita acompanha o tipo de arma. Acerte o centro nas três marteladas para melhorar a qualidade. Desistir antes de terminar não consome material.
 5. Para montar suas próprias oficinas, finque um marco em terreno livre e abra **Fabricar → Oficinas**. A bancada permite construir a forja e a bigorna.
@@ -53,6 +53,6 @@ As seis criaturas das novas regiões garantem um material. A Onça de Líquen de
 | Sineiro Oco | Malha | Névoa espectral (30%) |
 | Mariposa do Luto | Membrana | Seda (40%) |
 
-Os materiais vão direto para a mochila. Se a mochila e o alforje estiverem cheios, procure o excedente na fogueira das ruínas. Ao voltar para Valdória, você encontrará os itens deixados no chão de Valdória.
+Os materiais vão direto para a mochila. Se a mochila e o alforje estiverem cheios, procure o excedente na fogueira das ruínas. Ao voltar para Valdória, você encontrará os itens deixados no chão de Valdória. Cada material tem a própria chance; a morte pode não deixar nada.
 
 O Titereiro deixa Névoa espectral na mochila. A vitória também rende um Fio do Titereiro, até três. O fio é consumido automaticamente quando um golpe seria fatal. A cena do fantoche exige uma esquiva mesmo com fios na mochila.

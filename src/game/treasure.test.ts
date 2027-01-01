@@ -74,22 +74,22 @@ function field(t: TestContext, kind = "lobo", below = false) {
 test("abate deixa o material no piso e a aproximação recolhe uma única vez", t => {
   const { player, enemy, attack, engine, save, world, settle } = field(t);
   t.mock.method(world, "solid", (_x: number, y: number) => y < 64);
-  t.mock.method(Math, "random", () => 0.99);
+  t.mock.method(Math, "random", () => 0.5);
   assert.ok(attack() > 0);
   assert.equal(attack(), 0);
   engine.killMob(enemy, true);
   assert.equal(save.kills, 1);
   assert.equal(settle(), 0);
-  assert.equal(countOf(save, "caca:presa"), 0);
+  assert.equal(countOf(save, "caca:pele"), 0);
   const [drop] = save.groundDrops!;
   assert.equal(save.groundDrops!.length, 1);
-  assert.equal(drop.id, "caca:presa");
+  assert.equal(drop.id, "caca:pele");
   assert.equal(drop.y, 64);
   assert.equal(drop.vy, undefined);
   player.x = drop.x;
   assert.equal(settle(), 1);
   assert.equal(settle(), 0);
-  assert.equal(countOf(save, "caca:presa"), 1);
+  assert.equal(countOf(save, "caca:pele"), 1);
   assert.deepEqual(save.groundDrops, []);
 });
 
@@ -99,8 +99,8 @@ test("goblin dobra as duas matérias-primas, preserva o excesso e nunca duplica 
   t.mock.method(Math, "random", () => 0.01);
   save.soul.race = "goblin";
   works.treasure("lobo", 0, 0, 0, true);
-  assert.equal(countOf(save, "caca:presa"), 2);
   assert.equal(countOf(save, "caca:pele"), 2);
+  assert.equal(countOf(save, "caca:osso"), 2);
   give(save, "caca:casca", STACK);
   stow(save.gear, "caca:casca", STACK * RESERVE_CAP - 1);
   attack();
@@ -204,7 +204,7 @@ test("as seis espécies de fronteira preservam o minério regional como único b
     assert.ok(ore);
     let rolls = 0;
     works.treasure(kind, 0, 64, 0, false, () => { rolls++; return .25; }, "F");
-    assert.equal(rolls, 1);
+    assert.equal(rolls, 2);
     assert.deepEqual(save.groundDrops?.map(d => d.id), ["caca:" + material]);
     const before = countOf(save, ore);
     works.treasure(kind, 0, 64, 0, true, () => .25, "S");
@@ -217,7 +217,7 @@ test("abates nas ruínas entram na mochila e preservam o espólio do mundo vivo"
   t.mock.method(Math, "random", () => 0.01);
   for (const [kind, expected] of Object.entries({
     caoOssario: ["osso", "presa"], sineiroOco: ["malha", "espectro"],
-    mariposaLuto: ["membrana", "seda"], titereiro: ["espectro"],
+    mariposaLuto: ["membrana", "seda"], titereiro: ["espectro", "seda"],
   })) {
     const { save, attack, works, engine } = field(t, kind, true);
     works.drop("b:pedra", 2, SPAWN_X, 64, SPAWN_Z);

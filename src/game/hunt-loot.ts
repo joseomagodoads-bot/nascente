@@ -1,4 +1,5 @@
 import type { ItemDef } from "./gear";
+import { DROPS, rollDrops } from "./drops.ts";
 
 export type HuntId = `caca:${string}` | `reliquia:${string}`;
 export const COMPONENT_NAMES = {
@@ -11,7 +12,7 @@ export type Aspect = keyof typeof COMPONENT_NAMES;
 
 type Material = { id: `caca:${string}`; aspect: Aspect; name: string; color: number; source: string };
 const raw = {
-  presa:    ["presa", "Presa de fera", 0xffdfb4, "Lobo Cinzento"],
+  presa:    ["presa", "Presa de fera", 0xffdfb4, "Lobo Demoníaco"],
   garra:    ["presa", "Garra curva", 0xb7a6a1, "Toupeira de Pá"],
   chifre:   ["presa", "Ponta de chifre", 0xc89264, "Cabra de Geada"],
   osso:     ["presa", "Osso talhado", 0xe2d4ac, "Esqueleto da Duna"],
@@ -40,112 +41,19 @@ export const MATERIALS = Object.entries(raw).map(([key, [aspect, name, color, so
 );
 
 type DropRule = { primary: Material["id"]; extra?: { id: HuntId; chance: number } };
-function prey(main: Raw, extra?: Raw, chance = 0.3): DropRule {
-  const rule: DropRule = { primary: `caca:${main}` };
-  if (extra) rule.extra = { id: `caca:${extra}`, chance };
+
+function ruleOf(kind: string): DropRule {
+  const table = DROPS[kind];
+  const [first, second] = table;
+  const rule: DropRule = { primary: first.id as Material["id"] };
+  if (second) rule.extra = { id: second.id, chance: second.chance };
   return rule;
 }
 
-// O primeiro material é certo. Há um único sorteio, inclusive nos chefes.
-export const HUNT_TABLE: Record<string, DropRule> = {
-  // Floresta
-  lobo: prey("presa", "pele"),
-  slime: prey("gel"),
-  bandido: prey("tecido", "malha", 0.2),
-  arvore: prey("casca", "seiva", 0.45),
-  javali: prey("pele", "presa", 0.4),
-  aranha: prey("seda", "veneno"),
-  urso: prey("pele", "garra", 0.45),
-  duende: prey("tecido", "pena"),
-  // Pântano
-  zumbi: prey("osso", "tecido"),
-  slimeLodo: prey("gel", "osso", 0.2),
-  sapo: prey("veneno", "pele", 0.25),
-  serpente: prey("veneno", "presa", 0.4),
-  bruxa: prey("tecido", "veneno", 0.45),
-  fantasma: prey("espectro"),
-  mosquito: prey("ferrao", "membrana", 0.25),
-  planta: prey("seiva", "presa"),
-  // Deserto
-  esqueleto: prey("osso"),
-  escorpiao: prey("ferrao", "quitina", 0.4),
-  mumia: prey("tecido", "espectro", 0.25),
-  verme: prey("quitina", "presa"),
-  abutre: prey("pena", "garra", 0.2),
-  saqueador: prey("malha", "tecido"),
-  escaravelho: prey("quitina", "luz", 0.2),
-  djinn: prey("raio", "espectro", 0.4),
-  // Gelo
-  loboGelo: prey("pele", "presa", 0.35),
-  yeti: prey("garra", "pele", 0.5),
-  armadura: prey("malha", "cristal", 0.4),
-  viuva: prey("seda", "cristal"),
-  golemGelo: prey("cristal"),
-  draugr: prey("osso", "malha"),
-  harpia: prey("pena", "garra", 0.4),
-  geada: prey("espectro", "cristal"),
-  // Trevas
-  loboDemon: prey("presa", "brasa", 0.4),
-  demonio: prey("chifre", "brasa", 0.5),
-  ceifador: prey("espectro", "osso", 0.35),
-  morcego: prey("membrana", "presa"),
-  aranhaSombra: prey("seda", "espectro", 0.45),
-  cavaleiro: prey("malha", "espectro", 0.4),
-  olho: prey("espectro", "gel", 0.25),
-  cultista: prey("tecido", "osso"),
-  // Sagrado
-  celestial: prey("pena", "luz", 0.5),
-  armaduraSacra: prey("malha", "luz", 0.5),
-  querubim: prey("luz", "pena", 0.25),
-  leao: prey("presa", "luz", 0.4),
-  grifo: prey("garra", "pena", 0.5),
-  guardiao: prey("cristal", "luz", 0.45),
-  luzErrante: prey("luz"),
-  inquisidor: prey("tecido", "malha", 0.45),
-  // Vulcão
-  dragao: prey("escama", "chifre", 0.55),
-  slimeMagma: prey("brasa", "gel"),
-  salamandra: prey("pele", "brasa", 0.4),
-  golemMagma: prey("cristal", "brasa", 0.5),
-  diabrete: prey("chifre", "membrana"),
-  caoBrasa: prey("presa", "brasa", 0.45),
-  fenix: prey("pena", "brasa", 0.5),
-  forjado: prey("malha", "brasa", 0.45),
-  // Grutas e galerias
-  morcegoGruta: prey("membrana"),
-  kobold: prey("tecido", "malha", 0.25),
-  toupeira: prey("garra", "pele"),
-  slimeCristal: prey("gel", "cristal", 0.35),
-  fungo: prey("seiva", "veneno"),
-  veio: prey("presa", "cristal", 0.4),
-  lacraia: prey("quitina", "ferrao", 0.45),
-  golemMinerio: prey("malha", "cristal", 0.5),
-  mineiro: prey("espectro", "brasa"),
-  rastejante: prey("garra", "osso", 0.4),
-  geodo: prey("cristal", "raio", 0.5),
-  vermeMitril: prey("quitina", "raio", 0.5),
-  dracoCego: prey("escama", "membrana", 0.5),
-  // Fronteiras. O único sorteio usa o minério regional e a classe da criatura.
-  oncaLiquen: prey("garra"),
-  bocaCipo: prey("seiva"),
-  tatuLaje: prey("quitina"),
-  quebraFalha: prey("cristal"),
-  vespaVidro: prey("ferrao"),
-  espelhoVivo: prey("luz"),
-  // Mundo Invertido. O fio é entregue pela cena, separado da matéria-prima.
-  titereiro: prey("espectro"),
-  caoOssario: prey("osso", "presa", 0.35),
-  sineiroOco: prey("malha", "espectro", 0.3),
-  mariposaLuto: prey("membrana", "seda", 0.4),
-  // Lições de caça
-  besouro: prey("quitina", "casca"),
-  ra: prey("gel", "veneno"),
-  arraia: prey("ferrao", "pele"),
-  cabra: prey("chifre", "pele", 0.4),
-  vigia: prey("espectro", "tecido"),
-  novico: prey("tecido", "luz"),
-  caramujo: prey("quitina", "brasa", 0.4),
-};
+// Cada material tem chance própria. A tabela antiga continua como índice do atlas.
+export const HUNT_TABLE: Record<string, DropRule> = Object.fromEntries(
+  Object.keys(DROPS).map((kind) => [kind, ruleOf(kind)]),
+);
 
 type Bonus = { dmg: number; speed: number; thirst: number; ignite: number };
 export type Relic = Bonus & {
@@ -155,7 +63,8 @@ export const RELICS: Record<string, Relic> = Object.create(null);
 
 function boss(kind: string, boss: string, main: Raw, name: string, color: number, chance: number, bonus: Partial<Bonus>) {
   const id = `reliquia:${kind}` as const;
-  HUNT_TABLE[kind] = { primary: `caca:${main}`, extra: { id, chance } };
+  HUNT_TABLE[kind] = { primary: DROPS[kind][0].id, extra: { id, chance } };
+  if (DROPS[kind][0].id !== `caca:${main}`) throw new Error(kind);
   RELICS[kind] = { id, boss, name, color, chance, dmg: 0, speed: 0, thirst: 0, ignite: 0, ...bonus };
 }
 
@@ -196,7 +105,7 @@ export function relicEffect({ dmg, speed, thirst, ignite }: Relic): string {
 export const HUNT_ITEMS: ItemDef[] = [
   ...MATERIALS.map(({ id, name, color, aspect, source }): ItemDef => ({
     id, name, color, group: "caca",
-    text: `Coleta garantida · ${source}. Na bancada, 2 unidades rendem 1 ${COMPONENT_NAMES[aspect].toLowerCase()}.`,
+    text: `Pode cair de ${source}. Na bancada, 2 unidades rendem 1 ${COMPONENT_NAMES[aspect].toLowerCase()}.`,
   })),
   ...Object.values(RELICS).map((r): ItemDef => ({
     id: r.id, name: r.name, color: r.color, group: "caca",
@@ -206,8 +115,8 @@ export const HUNT_ITEMS: ItemDef[] = [
 
 export function huntDrops(kind: string, rng: () => number = Math.random): { id: HuntId; n: number }[] {
   if (!Object.hasOwn(HUNT_TABLE, kind)) return [];
-  const { primary, extra } = HUNT_TABLE[kind];
-  const drops: { id: HuntId; n: number }[] = [{ id: primary, n: 1 }];
-  if (extra && rng() < extra.chance) drops.push({ id: extra.id, n: 1 });
+  const drops: { id: HuntId; n: number }[] = rollDrops(kind, rng);
+  const relic = RELICS[kind];
+  if (relic && rng() < relic.chance) drops.push({ id: relic.id, n: 1 });
   return drops;
 }

@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
-import { COMPONENT_NAMES, HUNT_ITEMS, HUNT_TABLE, MATERIALS, RELICS, huntDrops, relicEffect } from "./hunt-loot.ts";
-import { hunts } from "./hunts/rules.ts";
 
 registerHooks({
   resolve(spec, context, next) {
     if (spec.startsWith("@/")) spec = new URL(`../${spec.slice(2)}.ts`, import.meta.url).href;
-    if (spec === "./bestiary" || spec === "./flight") spec += ".ts";
+    if (context.parentURL?.includes("/src/game/") && /^\.\.?\/[^.]+$/.test(spec)) spec += ".ts";
     return next(spec, context);
   },
 });
+
+const { COMPONENT_NAMES, HUNT_ITEMS, HUNT_TABLE, MATERIALS, RELICS, huntDrops, relicEffect } = await import("./hunt-loot.ts");
+const { DROPS } = await import("./drops.ts");
+const { hunts } = await import("./hunts/rules.ts");
 const { MONSTERS, BOSS_BY_KIND } = await import("./bestiary.ts");
 const { DRAGON } = await import("./tempest.ts");
 
@@ -19,41 +21,48 @@ const bosses = [...Object.keys(BOSS_BY_KIND), ...Object.values(hunts).map(h => h
 
 test("cada espécie e chefe tem uma tabela própria, sem espólio para ecos invocados", () => {
   assert.deepEqual(Object.keys(HUNT_TABLE).sort(), Object.keys(opponents).sort());
+  assert.deepEqual(Object.keys(DROPS).sort(), Object.keys(opponents).sort());
   for (const kind of ["eco", "inexistente", "constructor", "__proto__"]) {
     assert.deepEqual(huntDrops(kind, () => 0), []);
   }
 });
 
-test("cada abate garante um material e faz no máximo um sorteio, com limite exclusivo", () => {
+test("cada abate sorteia no máximo dois materiais, com chance independente e lista vazia possível", () => {
   const materials = new Set(MATERIALS.map(m => m.id));
   const items = new Set(HUNT_ITEMS.map(m => m.id));
   assert.equal(items.size, HUNT_ITEMS.length);
   assert.equal(items.size, materials.size + bosses.length);
   assert.equal(new Set(HUNT_ITEMS.map(m => m.name)).size, items.size);
-  for (const [kind, { primary, extra }] of Object.entries(HUNT_TABLE)) {
-    const guaranteed = [{ id: primary, n: 1 }];
-    assert.ok(materials.has(primary) && items.has(primary), kind);
-    let calls = 0;
-    const drops = huntDrops(kind, () => { calls++; return 0; });
-    assert.equal(calls, extra ? 1 : 0, kind);
-    if (!extra) {
-      assert.deepEqual(drops, guaranteed, kind);
-      continue;
+  for (const [kind, table] of Object.entries(DROPS)) {
+    assert.ok(table.length === 1 || table.length === 2, kind);
+    const ids = table.map(entry => entry.id);
+    assert.equal(new Set(ids).size, ids.length, kind);
+    for (const entry of table) {
+      assert.ok(materials.has(entry.id) && items.has(entry.id), kind);
+      assert.ok(entry.chance > 0 && entry.chance < 1, kind);
+      assert.ok(entry.n === 1 || entry.n === 2, kind);
     }
-    assert.notEqual(extra.id, primary, kind);
-    assert.ok(items.has(extra.id) && extra.chance > 0 && extra.chance < 1, kind);
-    assert.deepEqual(drops, [...guaranteed, { id: extra.id, n: 1 }], kind);
-    assert.deepEqual(huntDrops(kind, () => extra.chance), guaranteed, kind);
-    assert.deepEqual(huntDrops(kind, () => extra.chance - Number.EPSILON), drops, kind);
-    assert.equal(extra.id.startsWith("reliquia:"), bosses.includes(kind), kind);
+    assert.deepEqual(huntDrops(kind, () => 0.999).filter(drop => !drop.id.startsWith("reliquia:")), [], kind);
+    const all = huntDrops(kind, () => 0);
+    const relic = RELICS[kind];
+    assert.deepEqual(all.map(drop => drop.id), relic ? [...ids, relic.id] : ids, kind);
+    assert.equal(HUNT_TABLE[kind].primary, table[0].id, kind);
+    if (relic) {
+      assert.equal(HUNT_TABLE[kind].extra?.id, relic.id, kind);
+      assert.equal(HUNT_TABLE[kind].extra?.chance, relic.chance, kind);
+    } else if (table[1]) {
+      assert.deepEqual(HUNT_TABLE[kind].extra, { id: table[1].id, chance: table[1].chance }, kind);
+    } else {
+      assert.equal(HUNT_TABLE[kind].extra, undefined, kind);
+    }
   }
 });
 
-test("a mochila indica uma fonte real garantida e o componente de cada matéria-prima", () => {
+test("a mochila indica uma fonte real e o componente de cada matéria-prima", () => {
   assert.deepEqual(new Set(MATERIALS.map(m => m.aspect)), new Set(Object.keys(COMPONENT_NAMES)));
   for (const { id, source, aspect } of MATERIALS) {
     const monster = Object.values(MONSTERS).find(m => m.name === source);
-    assert.ok(monster && HUNT_TABLE[monster.kind].primary === id, source);
+    assert.ok(monster && DROPS[monster.kind].some(drop => drop.id === id), source);
     const item = HUNT_ITEMS.find(i => i.id === id);
     assert.ok(item?.text.includes(source) && item.text.includes(COMPONENT_NAMES[aspect].toLowerCase()), id);
   }
