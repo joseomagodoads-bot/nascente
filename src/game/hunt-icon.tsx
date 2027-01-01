@@ -238,17 +238,26 @@ export function huntGlyph(id: string) {
 }
 
 export function HuntIcon({ item }: { item: ItemDef }) {
-  const [shape, light, engraving] = glyphs[item.id] ?? glyphs["caca:cristal"];
-  const relic = item.id.startsWith("reliquia:");
   const rarity = huntRarity(item.id);
+  const relic = item.id.startsWith("reliquia:");
+  if (rarity) {
+    return (
+      <span className="relative inline-flex size-9 shrink-0 items-center justify-center" aria-hidden="true">
+        <img src={"/caca/icones/" + item.id.replace(":", "_") + ".png"} alt="" className="size-9 object-contain" draggable={false} />
+        <svg viewBox="0 0 32 32" className="pointer-events-none absolute inset-0 size-9">
+          <rect x="1.2" y="1.2" width="29.6" height="29.6" rx="6" fill="none" stroke={RARITY_COLOR[rarity]} strokeWidth={rarity === "reliquia" ? 2.2 : 1.5} />
+          {relic && <path d="M26 1L27.5 5L31 6L27.5 7L26 11L24.5 7L21 6L24.5 5Z" fill="#fff9db" stroke="#a46b2f" strokeWidth=".6" />}
+        </svg>
+      </span>
+    );
+  }
+  const [shape, light, engraving] = glyphs[item.id] ?? glyphs["caca:cristal"];
   const color = "#" + item.color.toString(16).padStart(6, "0");
   return (
     <svg viewBox="0 0 32 32" className="size-9 shrink-0" aria-hidden="true" strokeLinejoin="round">
-      {rarity && <rect x="1.2" y="1.2" width="29.6" height="29.6" rx="6" fill="none" stroke={RARITY_COLOR[rarity]} strokeWidth={rarity === "reliquia" ? 2.2 : 1.5} />}
-      <path d={shape} fillRule="evenodd" fill={color} stroke={relic ? "#ffdc85" : "#211610b0"} strokeWidth="1.35" />
+      <path d={shape} fillRule="evenodd" fill={color} stroke="#211610b0" strokeWidth="1.35" />
       <path d={light} fill="#fff" opacity=".52" />
       <path d={engraving} fill="none" stroke="#201222" opacity=".62" strokeWidth="1.7" strokeLinecap="round" />
-      {relic && <path d="M26 1L27.5 5L31 6L27.5 7L26 11L24.5 7L21 6L24.5 5Z" fill="#fff9db" stroke="#a46b2f" strokeWidth=".6" />}
     </svg>
   );
 }
