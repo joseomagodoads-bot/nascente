@@ -400,3 +400,58 @@ test("Orvath • o fim da luta interrompe o arpão, sem salto na pose", () => {
   view.dispose();
   assert.equal(scene.children.length, 0);
 });
+
+for (const hz of [15, 60, 120]) {
+  test("Orvath • seis fendas giram sobre o centro travado a " + hz + " Hz", () => {
+    for (const dodge of [true, false]) {
+      const { f, p, log, hits } = setup(hz);
+      const scene = new THREE.Scene(), view = new EclipseView(scene);
+      let first: { x: number; z: number; yaw: number } | null = null;
+      let echo = false;
+      for (let i = 0; i < hz * 36; i++) {
+        f.step(1 / hz, p);
+        const w = f.warning;
+        if (w?.kind !== "fracture") continue;
+        const yaw = w.yaw!;
+        assert.equal(f.reaction(p), undefined, "Fendas são evitadas nadando sem o botão de contra-ataque");
+        if (!first) {
+          first = { x: w.x, z: w.z, yaw };
+          assert.match(f.hud(p).cue!, /Maré de Estilhaços/);
+        }
+        if (w.echo && !echo) {
+          echo = true;
+          assert.equal(first.x, w.x);
+          assert.equal(first.z, w.z);
+          assert.ok(Math.abs(yaw - first.yaw - Math.PI / 6) < 1e-7);
+          assert.doesNotMatch(f.hud(p).cue!, /A salvo/);
+        }
+        if (dodge) {
+          p.x = w.x + 5 * Math.cos(yaw + Math.PI / 6);
+          p.z = w.z + 5 * Math.sin(yaw + Math.PI / 6);
+          assert.match(f.hud(p).cue!, /A salvo/);
+        }
+        if (i % Math.max(1, Math.floor(hz / 4)) === 0) {
+          view.fx.update(1 / hz, f.time, p, [], w, w.echo ?? false, hz === 15, hz === 60);
+          const layer = scene.children.find(o => o instanceof THREE.Mesh && o.renderOrder === 11) as THREE.Mesh;
+          assert.ok(layer.geometry.drawRange.count > 0 && layer.geometry.drawRange.count < 2560 * 6);
+          assert.ok(layer.geometry.getAttribute("position").array.every(Number.isFinite));
+        }
+      }
+      assert.ok(first && echo);
+      assert.equal(log.filter(v => v === "fracture").length, 2);
+      assert.equal(hits.filter(v => v === "Maré de Estilhaços").length, dodge ? 0 : 2);
+      view.dispose();
+      assert.equal(scene.children.length, 0);
+    }
+  });
+}
+
+test("Orvath • o arpão preserva a diferença entre ataque, habilidade e ultimate", () => {
+  const damage = (kind: "basic" | "skill" | "ult") => {
+    const { f, p, aim, until } = setup();
+    until(9.25);
+    return f.strike(p, aim, 25, kind)!.damage;
+  };
+  assert.ok(damage("skill") > 1.8 * damage("basic"));
+  assert.ok(damage("ult") > 7 * damage("basic"));
+});

@@ -4,7 +4,7 @@ import type { Anim } from "@/game/monster-pose";
 /** De que é feito o golpe. Dá a cor do aviso no chão e a marca que fica em quem leva. */
 export type Element = "corte" | "fogo" | "gelo" | "veneno" | "sombra" | "luz" | "terra" | "sangue" | "raio" | "vento";
 
-export type Ail = "queima" | "veneno" | "frio" | "preso";
+export type Ail = "sangra" | "queima" | "veneno" | "frio" | "preso";
 
 export const ELEMENTS: Record<Element, { color: number; ail?: Ail }> = {
   corte: { color: 0xf0b080 },
@@ -14,7 +14,7 @@ export const ELEMENTS: Record<Element, { color: number; ail?: Ail }> = {
   sombra: { color: 0xa45cff },
   luz: { color: 0xffdf80 },
   terra: { color: 0xd09a58 },
-  sangue: { color: 0xe03a4a },
+  sangue: { color: 0xe03a4a, ail: "sangra" },
   raio: { color: 0x8ab8ff },
   vento: { color: 0xc8efdc },
 };
@@ -72,6 +72,8 @@ export type Fx =
   | { k: "maw"; w: number; m: number };
 
 export type Move = {
+  /** A coreografia desta técnica é calculada ao começar. */
+  ultimate?: boolean;
   name: string;
   anim: Anim;
   /** Tempo armando. É a janela que o jogador tem para ler o golpe. */

@@ -60,7 +60,7 @@ export class UnderRuins {
     const y = this.lot(x, z, r, dx, dz);
     if (y === null) return null;
     let plan: Blueprint | undefined;
-    return { kind, name, x, y, z, r, plan: () => plan ??= build(kind, h32(x, z, this.seed + 934), front) };
+    return { kind, name, x, y, z, r, plan: () => plan ??= ruinPlan(kind, h32(x, z, this.seed + 934), front) };
   }
 
   private square(i: number, j: number) {
@@ -94,7 +94,7 @@ export class UnderRuins {
 
 type Roll = () => number;
 
-function build(kind: RuinKind, seed: number, front: number) {
+export function ruinPlan(kind: RuinKind, seed: number, front: number) {
   const { r, high, draw } = places[kind];
   const p = new Blueprint(r, 0, high, M.CHARBRICK);
   const roll = rng(seed);

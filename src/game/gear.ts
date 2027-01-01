@@ -1,3 +1,4 @@
+import { WOODS, MINERALS, mineralText, sealItems, type Seal } from "@/game/masonry";
 import { HUNT_ITEMS, RELICS, type HuntId } from "@/game/hunt-loot";
 import { COMPONENTS, DESIGNS, HUNT_RECIPES, boundTo, readDesign, type ComponentId, type Model } from "@/game/hunting-forge";
 import { DEFS, MATTER, PLACED } from "@/game/blocks";
@@ -10,7 +11,7 @@ import type { Plot } from "@/game/rules";
 /* ------------------------------- itens ------------------------------- */
 
 export type { BarId } from "@/game/ores";
-export type ItemId = HuntId | ComponentId | ArmorId | Infusion | "frasco" | "asas" | "balde" | "amuleto" | "fio" | OreId | BarId | "coque" | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
+export type ItemId = Seal | HuntId | ComponentId | ArmorId | Infusion | "frasco" | "asas" | "balde" | "amuleto" | "fio" | OreId | BarId | "coque" | "trigo" | "fruta" | "pocao" | "pao" | "torta" | "tonico" | "reparo" | `b:${BlockId}`;
 
 /** A arma de classe usa -1. As demais usam seu número de série, inclusive o zero em partidas antigas. */
 export type EquipmentId = number | ArmorId | "amuleto";
@@ -63,6 +64,9 @@ const REGION: Partial<Record<OreId, string>> = {
 };
 
 function blockText(id: BlockId, slot: number) {
+  if (id.startsWith("porta_")) return "Ocupa dois blocos de altura. Duas iguais lado a lado formam um portão. Use V ou toque para abrir.";
+  const mineral = mineralText.get(id);
+  if (mineral) return mineral;
   if (id.startsWith("bruto_")) return "Quatro unidades de minério bruto. Desmonte na bancada para recuperar as quatro ou use o bloco na construção.";
   const text = BLOCK_TEXT[id] ?? (id.startsWith("tabua_") ? "Use na obra ou apare na bancada para obter madeira comum." :
     id.startsWith("bloco_") ? "Metal fundido. Recicle para recuperar uma barra." : "Bloco de construção.");
@@ -86,6 +90,7 @@ export const ITEMS: ItemDef[] = [
   { id: "asas", name: "Asas do Vendaval", color: 0x79eadf, group: "uso", text: "Servem para qualquer classe. Na mochila, liberam o voo e a Repetidora de Impacto. Toque duas vezes para frente e segure para subir. Repita para trás para pousar." },
   { id: "fio", name: "Fio do Titereiro", color: 0xd8d2e6, group: "uso", text: "Só existe no Mundo Invertido. Com ele na mochila, o golpe que mataria você acerta um boneco no seu lugar e o fio se rompe. Leve até três." },
   { id: "balde", name: "Balde de ferro", color: 0xa3acb7, group: "uso", text: "Em Construir, selecione Água ou Lava e mire na fonte. Cada balde leva uma unidade e volta vazio ao despejar." },
+  ...sealItems,
   ...KIT_ITEMS,
   ...HUNT_ITEMS,
   ...COMPONENTS,
@@ -358,7 +363,7 @@ export function forgedWeapon(m: WeaponMake, held: ClassWeapon, id = -1, score = 
 
 /** heat indica quanto do carvão do custo pode ser substituído por outro combustível.
  * Omitido na forja, todo o carvão fornece calor. Fora dela é sempre ingrediente. */
-export type Recipe = { id: string; heat?: number; at: StationKind; tab: "caca" | "defesa" | "ferramentas" | "armas" | "fundir" | "blocos" | "casa"; make: Make; cost: Cost };
+export type Recipe = { id: string; heat?: number; at: StationKind; tab: "caca" | "defesa" | "ferramentas" | "armas" | "fundir" | "blocos" | "casa" | "portas" | "pisos" | "balizas"; make: Make; cost: Cost };
 
 const metalCost = (m: Metal, n: number): Cost => (m === "pedra" ? [["b:pedra", n * 2]] : [[`barra_${m}`, n]]);
 
@@ -456,7 +461,21 @@ function buildRecipes(): Recipe[] {
   block("marmore_lavrado", 4, "bancada", [["b:marmore", 4]]);
   block("tijolo_sombrio", 4, "forja", [["b:rocha_sombria", 4], ["carvao", 1]]);
   block("lampiao_solar", 3, "bancada", [["b:lanterna", 3], ["barra_solarita", 1]]);
-  block("porta", 1, "bancada", [["b:madeira", 6]]);
+  const piece = (id: BlockId, n: number, tab: Recipe["tab"], cost: Cost) =>
+    out.push({ id: "b_" + id, at: "bancada", tab, cost, make: {kind:"item", id: `b:${id}`, n} });
+  piece("porta", 1, "portas", [["b:madeira", 6]]);
+  for (const [wood] of WOODS) piece(`porta_${wood}`, 1, "portas", [[`b:tabua_${wood}`, 6]]);
+  for (const {ore} of MINERALS) {
+    const refined = refinedId(ore);
+    piece(`porta_${ore}`, 1, "portas", [[refined, 2], ["b:madeira", 4]]);
+    piece(`piso_${ore}`, 4, "pisos", [[refined, 1], ["b:pedra", 4]]);
+    piece(`baliza_${ore}`, 2, "balizas", [[refined, 1], ["b:vidro", 2], ["carvao", 1]]);
+  }
+  for (const ore of ["verdita", "gelaria", "solarita"] as const) {
+    const id = `selo_${ore}` as const;
+    out.push({ id, at: "bancada", tab: "casa", make: {kind:"item", id, n:2},
+      cost: [[`barra_${ore}`,1], ["b:cristal",1], ["b:madeira",1]] });
+  }
   block("janela", 2, "bancada", [["b:madeira", 2], ["b:vidro", 2]]);
   block("janela_abissal", 2, "bancada", [["b:tabua_abissal", 2], ["b:vidro", 2]]);
   block("vitral_celeste", 4, "forja", [["b:vidro", 4], ["gelaria", 1], ["carvao", 1]]);

@@ -17,7 +17,9 @@ registerHooks({
 const { Spectacle, palette } = await import("./spectacle.ts");
 const { STYLE, originOf, perform, ultCues, windup } = await import("./signatures.ts");
 const { BossShow, bossLooks } = await import("./boss-show.ts");
-const { CLASSES } = await import("./classes.ts");
+const { CLASSES, legendOf } = await import("./classes.ts");
+const { Stage } = await import("./legend-stage.ts");
+const { LegendInk } = await import("./legend-ink.ts");
 const { BOSS_BY_KIND } = await import("./bestiary.ts");
 const { MONSTERS, hunts, regions } = await import("./hunts/rules.ts");
 
@@ -48,6 +50,26 @@ test("toda classe tem estilo e toda ult tem cena própria presa a um golpe que e
   for (const c of CLASSES) {
     assert.ok(STYLE[c.id], c.id);
     const ult = c.skills[2];
+    // A coreografia atual desenha o contato em dois lotes 3D. A tabela
+    // ultCues só se aplica a poderes antigos, compostos de vários atos.
+    if (ult.acts[0]?.k.startsWith("legend:")) {
+      const effect = legendOf(c.id);
+      const scene = new Scene(), ink = new LegendInk(scene);
+      assert.equal(originOf(ult.acts[0])?.cls, c.id);
+      assert.equal(originOf(ult.acts[0])?.ult, true);
+      for (const low of [true, false]) {
+        const stage = Stage.preview(effect, c.hue, .2);
+        stage.advance(effect.discharge[0]);
+        ink.render(stage, low);
+        assert.ok(scene.children.some(m => m.visible && (m as Mesh).geometry.drawRange.count > 0), ult.id);
+        stage.advance(effect.duration);
+        ink.render(stage, low);
+        assert.ok(scene.children.every(m => !m.visible), ult.id);
+      }
+      ink.dispose();
+      assert.equal(scene.children.length, 0);
+      continue;
+    }
     const cues = ultCues[ult.id];
     assert.ok(cues, ult.id);
     const paths = new Set<string>();

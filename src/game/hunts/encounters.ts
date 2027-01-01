@@ -247,7 +247,7 @@ export class Encounters {
     }
     for (const key of ["slow", "hurt", "cd", "stun", "daze", "pathT"] as const)
       m[key] = Math.max(0, m[key] - dt);
-    if (m.daze > 0 || m.stun > 0) return;
+    if (m.daze > 0 || m.stun > 0 || m.act?.mv.ultimate) return;
     if (m.action) this.advanceAction(m, m.action, dt);
     else {
       if (m.phase === 1 && m.hp / m.max < hunts[encounter.region].phase) {
@@ -312,6 +312,13 @@ export class Encounters {
                 ? strikeTime(a.t, split, repeat, end)
                 : strikeTime(a.t, 0, a.wind, a.echo ? split : end);
           }
+          if (m.act?.mv.ultimate) {
+            const act = m.act;
+            let i = act.segs.length - 1;
+            while (i > 0 && act.segs[i].from > act.t) i--;
+            const seg = act.segs[i];
+            progress = strikeTime(act.t, seg.from, seg.hit, act.segs[i + 1]?.from ?? act.total);
+          }
           actor.group.scale.y = 1;
           actor.group.position.y = 0;
           actor.animate(dt, progress, m.model.moving && !m.stun && !m.daze ? m.def.speed : 0);
@@ -322,7 +329,12 @@ export class Encounters {
             flash.setHex(MONSTERS[m.kind].accent).multiplyScalar((0.14 * a.t) / a.wind);
           else flash.setRGB(0, 0, 0);
           actor.light(flash, m.phase2 ? 1.5 : 1);
-        } else poseCreature(m.model, t, dt, true, m.hurt > 0);
+        } else {
+          if (m.act?.mv.ultimate) {
+            for (const seg of m.act.segs) if (Math.abs(m.act.t - seg.hit) < 0.065) m.model.strike = 1;
+          }
+          poseCreature(m.model, t, dt, true, m.hurt > 0);
+        }
         this.drawSignals(m);
       }
   }
@@ -651,7 +663,12 @@ export class Encounters {
       if ("id" in victim) {
         victim.hp -= dmg;
         if (victim.hp <= 0) this.on.killMob(victim, false);
-      } else this.on.hurtHero(dmg, source);
+      } else {
+        const direct = ["cut","bite","strike","sweep","thrust","ridge","blink"].includes(a.move);
+        this.on.hurtHero(dmg, source, false, undefined, {
+          kind: direct ? "crush" : "area", dx: from.x-p.x, dz: from.z-p.z,
+        });
+      }
       if (p.dead) return;
     }
   }

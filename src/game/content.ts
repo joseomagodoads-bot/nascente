@@ -372,6 +372,7 @@ export type HudSkill = {
 };
 
 export type HudTarget = {
+  posture?: number;
   name: string;
   rank: Rank;
   hp: number;
@@ -409,6 +410,8 @@ export type HudSnap = {
   /** 0 a 1, e quanto cabe. */
   stamina: number;
   stamMax: number;
+  duel?: { weight: number; band: string; state: string; guard: boolean; vulnerable: boolean;
+    posture: number; safe: boolean; tired: boolean; delay: boolean; ready: boolean };
   /** Cor da classe. */
   hue: string;
   /** Câmera travada em `target`. */

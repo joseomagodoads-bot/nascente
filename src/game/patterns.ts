@@ -39,6 +39,12 @@ const shapes: Record<string, string[]> = {
   c_mesa: ["B.B", ".C.", "A.A"],
 };
 
+for (const recipe of RECIPES) {
+  if (recipe.tab === "portas") shapes[recipe.id] = recipe.cost.length === 1 ? ["AA","AA","AA"] : ["AB","BB","AB"];
+  if (recipe.tab === "pisos") shapes[recipe.id] = [".B.", "BAB", ".B."];
+  if (recipe.tab === "balizas") shapes[recipe.id] = [".A.", "BCB"];
+}
+
 // Uma mistura pode ocupar nove pilhas, mesmo que use mais de nove unidades.
 // Receitas maiores continuam disponíveis na lista de fabricação.
 export const benchRecipes = RECIPES.filter(r =>

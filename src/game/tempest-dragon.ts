@@ -1,3 +1,4 @@
+import { dressGiant } from "./giant-model.ts";
 import * as THREE from "three";
 import { Sculpt, type Paint, type Surf, type Vec3, type Weights } from "./sculpt.ts";
 
@@ -593,7 +594,8 @@ type Point = { x: number; y: number; z: number };
 
 export class TempestDragon {
   private readonly mesh: THREE.SkinnedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  private readonly baseCount: number;
+  readonly ready: Promise<void>;
+  private baseCount: number;
   private readonly forward = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
@@ -615,6 +617,9 @@ export class TempestDragon {
     LEGS.forEach((j, i) => inverse[FOOT + i].makeTranslation(0, 0, j * STEP));
     mesh.bind(new THREE.Skeleton(bones, inverse), new THREE.Matrix4());
     scene.add(mesh);
+    this.ready = dressGiant(mesh, "18_Canglong", () => {
+      this.baseCount = mesh.geometry.index!.count;
+    });
   }
 
   update(path: readonly Point[], t: number, flash: number, charge: number, low: boolean) {

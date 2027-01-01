@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nascente • Oficina de Valdória</title>
+<style>
+@font-face{font-family:Outfit;src:url(data:font/woff2;base64,__OUTFIT__);font-weight:100 900}
+@font-face{font-family:Fraunces;src:url(data:font/woff2;base64,__FRAUNCES__)}
+:root{color-scheme:dark;--ink:#08141d;--dim:#aebfc8;--line:#29404b;--panel:#102430;--gold:#f3c681;--white:#fff6e5;font:15px Outfit,Arial,sans-serif;color:var(--white);background:var(--ink)}
+*{box-sizing:border-box}body{margin:0}button,select{font:inherit;color:inherit;background:none;cursor:pointer;border:1px solid var(--line);border-radius:5px}select{background:#10212d;padding:10px 12px;font-size:16px}button:hover{background:#203441}button[aria-pressed=true]{border-color:#dca960;background:#392f24;color:#ffdb97}button:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+header,main,footer{width:min(1230px,94%);margin:auto}header{display:flex;align-items:center;gap:15px;padding:20px 0;border-bottom:1px solid #564932}header svg{width:52px;color:var(--gold)}header strong{font:25px Fraunces;letter-spacing:.07em}header span{margin-left:auto;color:var(--dim);font-size:13px}
+h1,h2,h3{font:normal 24px Fraunces;margin:0}h1{font-size:clamp(26px,3.5vw,41px)}p{color:var(--dim);line-height:1.42;margin:6px 0}b{font-weight:550;color:var(--gold)}.intro{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:25px 0 19px}.intro label{font-size:13px;display:flex;gap:12px;align-items:center;color:var(--dim)}.intro select{color:var(--white);width:175px}
+.body{display:grid;grid-template-columns:minmax(300px,1fr) minmax(320px,1.15fr) minmax(250px,.86fr);gap:16px;align-items:start}.left,.right,.center{min-width:0}.box{border:1px solid var(--line);border-radius:9px;overflow:hidden;padding:17px;background:#0e202b}small{display:block;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);font:600 11px Outfit;margin:0 0 11px}
+.filter{display:flex;align-items:center;justify-content:space-between;gap:12px}.filter select{font-size:14px;padding:7px 10px;width:130px}.filter h2{font-size:21px}.doors{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:13px}.doors button{min-width:0;padding:6px 0 5px;display:grid;justify-items:center;gap:4px;color:#c6d1d6;font-size:11px}.doors img{width:97%;max-width:52px;image-rendering:pixelated}.doors span{max-width:100%;overflow:hidden;text-overflow:ellipsis}.note{font-size:13px;margin:12px 0 0}.ore{display:flex;align-items:center;gap:12px;margin-top:16px}.ore h2{font-size:28px}.ore img,.part img,.wood img{image-rendering:pixelated;width:54px;height:auto}.ore p{font-size:14px;margin:0 0 5px}
+.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.plans button{min-height:44px;line-height:1.2;padding:6px;font-size:14px}.model{position:relative;margin:12px 0 13px;height:clamp(228px,30vh,320px);border:1px solid var(--line);display:grid;justify-items:center;align-items:center;background-color:#132d3a;background-image:linear-gradient(#b9d1d009 1px,transparent 1px),linear-gradient(90deg,#b9d1d009 1px,transparent 1px);background-size:24px 24px;border-radius:5px}.model svg{position:absolute;height:97%;max-width:98%;filter:drop-shadow(5px 7px 3px #06152296)}.model span{position:absolute;bottom:8px;right:10px;font-size:12px;color:#b8cbd8}
+.caption{display:flex;align-items:baseline;gap:10px;justify-content:space-between}.caption b{white-space:nowrap;font-size:13px}.effect{margin:11px 0 0;background:#142e3a;border-left:3px solid var(--gold);padding:10px 12px;color:#ebf0ee;font-size:14px}.recipe{margin-top:14px}.part,.cost{display:flex;gap:11px;align-items:center;border-top:1px solid var(--line);padding:9px 0}.part:last-child,.cost:last-child{padding-bottom:0}.part img{width:46px}.part p{font-size:13px;margin:3px 0 0}.part strong{font-weight:500;font-size:15px}.part .gem{width:46px;text-align:center;flex-shrink:0;font:36px Fraunces;color:var(--gold)}
+.step{display:flex;align-items:center;gap:11px;margin:13px 0 15px}.step button{font-size:22px;line-height:1;width:42px;height:39px}.step span{flex:1;color:var(--dim);font-size:14px}.step output{font-size:19px;min-width:24px;text-align:center}.step :disabled{opacity:.35}.cost{gap:10px;padding:7px 0;font-size:14px}.cost img{width:34px;image-rendering:pixelated}.cost b{margin-left:auto;font-size:16px;font-variant-numeric:tabular-nums}#total{margin:17px 0 0;font-size:14px;line-height:1.48}#total b{display:block;font-size:17px}.right>p{margin:12px 4px;font-size:14px}
+.base{margin-top:16px;display:flex;align-items:center;gap:26px}.base h2{font-size:22px}.base p{font-size:14px}.base>div:first-child{width:31%}.wood{display:flex;justify-content:space-between;gap:6px;flex:1}.wood button{flex:1;min-height:70px;padding:6px 2px}.wood img{width:100%;max-width:54px;vertical-align:middle}.desc{width:22%}.desc h3{font-size:20px}footer{font-size:13px;color:var(--dim);padding:19px 0 25px}#oreTitle{color:var(--white)}
+@media(max-width:1150px){.body{grid-template-columns:1fr 1fr}.right{grid-column:1/-1}.bill{display:grid;grid-template-columns:1fr 1fr;column-gap:22px}.doors button{font-size:12px}.base{flex-wrap:wrap}.base>div:first-child{width:100%}.desc{width:30%}}
+@media(max-width:740px){body{font-size:14px}.body{display:flex;flex-direction:column;gap:12px}.body>*{width:100%}.intro{display:block;padding:17px 0 12px}.intro label{margin-top:12px;justify-content:space-between;font-size:15px}.intro select{width:60%}.center{order:0}.right{order:1}.left{order:2}.box{padding:13px}.model{height:224px}.model span{font-size:11px}.ore{margin-top:10px}.ore h2{font-size:24px}.bill{column-gap:14px}.cost img{width:26px}.cost{font-size:13px;gap:6px}.cost b{font-size:14px}.doors button{font-size:10px}.desc,.wood{width:100%}.base{display:grid;grid-template-columns:1fr;gap:10px}.wood button{min-height:52px}.base h2{font-size:21px}.desc h3{font-size:18px}header{padding:15px 0;gap:9px}header svg{width:38px}header strong{font-size:19px}header span{font-size:12px}.caption h2{font-size:22px}.recipe{margin-top:10px}.plans button{font-size:13px}}
+@media(max-width:360px){.bill{grid-template-columns:1fr}.doors{grid-template-columns:repeat(4,1fr)}}
+</style>
+<header><svg viewBox="0 0 64 46" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="1.5"><path d="M0 37H64M9 41H55M20 45H44M4 32L15 22 23 30 33 12 47 30 54 24 62 32M12 24A21 21 0 0 1 52 23M31 6V0M16 10L12 4M49 10L53 4M8 18L2 15M56 18L62 15"/><path d="M31 30l2-6 2 6-2 3z" fill="currentColor"/></svg><strong>NASCENTE</strong><span>Valdória Solo · 2.17.0</span></header>
+<main>
+<section class="intro"><div><h1>Projetos de construção</h1><p>Escolha um minério e um projeto para calcular as peças da obra.</p></div><label>Minério<select id="ores" aria-label="Minério do projeto"></select></label></section>
+<div class="body">
+<section class="left"><div class="box"><div class="filter"><h2>Portas minerais</h2><select id="filter" aria-label="Filtrar pelo poder do piso"><option value="">Todos os pisos</option></select></div><div class="doors" id="doors"></div><p class="note">Escolha uma porta para ver as peças do mesmo minério. Duas portas iguais, fechadas e alinhadas, formam um portão.</p></div>
+<div class="ore" id="ore"></div></section>
+<section class="center"><div class="box"><div class="plans" id="plans"></div><div id="preview"></div></div><div class="box recipe"><small>Na bancada</small><div id="recipes"></div></div></section>
+<section class="right"><div class="box"><small>Lista de materiais</small><h2 id="heading"></h2><div class="step"><span>Quantidade</span><button id="less" aria-label="Diminuir quantidade">−</button><output id="qty">1</output><button id="more" aria-label="Aumentar quantidade">+</button></div><div class="bill" id="bill"></div><p id="total" aria-live="polite"></p></div><p>Dentro do jogo, use <b>Fabricar → Projetos</b>. O local precisa estar livre, seco e nivelado. A entrada fica a dois blocos de você.</p></section>
+</div>
+<section class="box base"><div><h2>Portas de madeira</h2><p>Estas sete portas também servem para criar portões duplos. Selecione uma para ver a receita.</p></div><div id="wood" class="wood"></div><div id="woodinfo" class="desc"></div></section>
+</main>
+<footer>Guia de consulta do Nascente. A quantidade é calculada aqui e não altera a mochila. Durante a partida, use Fabricar → Projetos para construir com as peças da mochila.</footer>
+<script>
+const {blocks,rows,wood}=__CATALOG__;
+const $=q=>document.getElementById(q);
+const names=['Pórtico duplo','Guarita','Abrigo de mina'];
+let current=2,project=0,n=1,woodIdx=1;
+const pic=id=>'<img src="'+blocks[id].img+'" alt="">';
+const ingredients=r=>r.cost.map(([name,count])=>count+' × '+name.toLowerCase()).join(' + ');
+function drawModel(p){
+ const size=(p.width+p.length)*14+12,tall=p.height*14+size/2+8,base=p.height*14+p.length*7-8;
+ const depth=([x,y,z])=>x-z+y;
+ const tile=(x,y,z,id)=>{
+  const px=(x+z)*14+6,py=base+(x-z)*7-y*14;
+  return '<image href="'+blocks[id].img+'" '+(id.startsWith('porta_')?'transform="translate('+(px+1)+' '+(py-9)+') matrix(1 .5 0 1 0 0)" width="24" height="30" preserveAspectRatio="none"':'x="'+(px-2)+'" y="'+(py-1)+'" width="32" height="32"')+'/>';
+ };
+ return '<div class="model"><svg role="img" aria-label="Prévia de '+p.name+'" viewBox="0 0 '+size+' '+tall+'">'+[...p.cells].sort((a,b)=>depth(a)-depth(b)).map(c=>tile(...c)).join('')+'</svg><span>'+p.width+' × '+p.length+' · altura '+p.height+'</span></div>';
+}
+function updateCost(){
+ const r=rows[current],p=r.plans[project];
+ $('heading').textContent=p.name;
+ $('less').disabled=n<=1;$('more').disabled=n>=99;$('qty').textContent=n;
+ $('bill').innerHTML=p.cost.map(([id,q])=>'<div class="cost">'+pic(id)+'<span>'+blocks[id].name+'</span><b>'+q*n+'</b></div>').join('');
+ const pieces=p.cost.reduce((t,[,q])=>t+q*n,0);
+ let refined=0,extra=[];
+ for(const part of r.parts){
+   const want=p.cost.find(([id])=>id===part.icon)[1]*n;
+   const times=Math.ceil(want/part.n);
+   refined+=part.cost.find(([label])=>label===r.refined)[1]*times;
+   const spare=times*part.n-want;
+   if(spare)extra.push(spare+' × '+part.label.toLowerCase());
+ }
+ $('total').innerHTML='<b>'+pieces.toLocaleString("pt-BR")+' peças ao todo</b>Para fabricar as portas, os pisos e as balizas, separe '+refined+' × '+r.refined.toLowerCase()+'.'+(extra.length?'<br>Sobra de fabricação · '+extra.join(' e ')+'.':'');
+}
+function paint(){
+ const r=rows[current],p=r.plans[project];$('ores').value=r.ore;
+ for(const b of $('doors').children){b.setAttribute('aria-pressed',String(+b.dataset.i===current));b.style.display=!$('filter').value||$('filter').value===rows[+b.dataset.i].inlay.name?'':'none'}
+ for(const b of $('plans').children)b.setAttribute('aria-pressed',String(+b.dataset.i===project));
+ $('ore').innerHTML=pic(r.parts[0].icon)+'<div><small>Extração e fundição</small><h2>'+r.oreName+'</h2><p>Picareta de '+r.tool.toLowerCase()+' ou melhor · nível '+r.need+'</p><p>1 '+(r.ore==='carvao'?'carvão':'minério')+' bruto '+(r.heat?'+ '+r.heat+' × carvão ':'')+'→ '+r.refined.toLowerCase()+' em '+r.time+' s.</p></div>';
+ $('preview').innerHTML=drawModel(p)+'<div class="caption"><h2>'+r.oreName+'</h2><b>Efeito · '+r.inlay.name+'</b></div><p>'+p.note+'</p><p class="effect"><b>Sobre o piso</b> · '+r.inlay.text+'</p>';
+ $('recipes').innerHTML=[...r.parts,...(r.seal?[r.seal]:[])].map(a=>'<div class="part">'+(a.icon?pic(a.icon):'<div class="gem">◆</div>')+'<div><strong>'+a.label+' <b>× '+a.n+'</b></strong><p>'+ingredients(a)+'</p>'+(a.text?'<p>'+a.text+'</p>':'')+'</div></div>').join('');
+ updateCost();
+}
+$('ores').innerHTML=rows.map(r=>'<option value="'+r.ore+'">'+r.oreName+'</option>').join('');
+$('filter').innerHTML+=[...new Set(rows.map(r=>r.inlay.name))].map(v=>'<option>'+v+'</option>').join('');
+$('doors').innerHTML=rows.map((r,i)=>'<button data-i="'+i+'" title="'+r.parts[0].label+'" aria-label="'+r.parts[0].label+'">'+pic(r.parts[0].icon)+'<span>'+r.oreName+'</span></button>').join('');
+$('plans').innerHTML=names.map((name,i)=>'<button data-i="'+i+'">'+name+'</button>').join('');
+$('ores').onchange=e=>{current=rows.findIndex(r=>r.ore===e.target.value);$('filter').value='';paint()};
+$('filter').onchange=e=>{if(e.target.value&&rows[current].inlay.name!==e.target.value)current=rows.findIndex(r=>r.inlay.name===e.target.value);paint()};
+$('doors').onclick=e=>{const t=e.target.closest('button');if(t){current=+t.dataset.i;paint();if(innerWidth<741)$('plans').scrollIntoView({block:'start'})}};
+$('plans').onclick=e=>{const t=e.target.closest('button');if(t){project=+t.dataset.i;paint()}};
+$('less').onclick=()=>{if(n>1)n--;updateCost()};
+$('more').onclick=()=>{if(n<99)n++;updateCost()};
+$('wood').innerHTML=wood.map((w,i)=>'<button data-i="'+i+'" title="'+w.label+'" aria-label="'+w.label+'">'+pic(w.icon)+'</button>').join('');
+function woodInfo(){
+ const w=wood[woodIdx];$('woodinfo').innerHTML='<h3>'+w.label+'</h3><p>'+ingredients(w)+'</p>';
+ for(const b of $('wood').children)b.setAttribute('aria-pressed',String(+b.dataset.i===woodIdx));
+}
+$('wood').onclick=e=>{const t=e.target.closest('button');if(t){woodIdx=+t.dataset.i;woodInfo()}};
+woodInfo();paint();
+</script></html>

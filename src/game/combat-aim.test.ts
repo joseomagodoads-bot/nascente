@@ -153,7 +153,7 @@ function setup(
     placeCamera(dt: number, x: number, y: number, z: number): void;
     facePrey(range: number): AttackAim;
     workInView(): boolean;
-    basicAttack(): boolean;
+    basicAttack(charged?: boolean): boolean;
     landStrike(): void;
   };
   return { game, camera, mobs, p, combat, h, hits, bolts, effects, muzzle };
@@ -373,4 +373,36 @@ test("voo e técnica suprema usam o maior enquadramento sem somar o afastamento"
   assert.ok(engine.camFar>12);
   const torso=new Vector3(512,108.2,565).project(camera);
   assert.ok(torso.y<-.1 && torso.y>-.6);
+});
+
+test("a câmera não redireciona o corte e quem entra no arco depois só é atingido uma vez", () => {
+  const {game,p,mobs,camera,hits}=setup("guerreiro");
+  camera.rotation.set(0,0,0);
+  mobs.push(mob(11,-1.6),mob(12,1.5));
+  assert.ok(game.basicAttack());
+  assert.deepEqual(hits,[]);
+  camera.rotation.set(0,Math.PI,0);
+  mobs[0].x=8;
+  game.landStrike();
+  assert.deepEqual(hits,[]);
+  mobs[0].x=0;
+  const swing=(game as unknown as {swing:{repeat:()=>void}}).swing;
+  swing.repeat();
+  swing.repeat();
+  assert.deepEqual(hits,[11]);
+  p.poseT=.75;
+  assert.equal(game.basicAttack(),false);
+});
+
+test("um ponto de fôlego não aciona ataque, mana, combo nem disparo", () => {
+  for (const cls of ["piromante","guerreiro","arqueiro"] as const) {
+    const {game,p,combat,bolts}=setup(cls);
+    Object.assign(combat,{swing:()=>assert.fail("gastou o ataque sem saldo")});
+    p.stamina=1;
+    assert.equal(game.basicAttack(),false);
+    assert.equal(game.basicAttack(true),false);
+    assert.equal(p.poseT,0);
+    assert.equal(p.stamina,1);
+    assert.equal(bolts.length,0);
+  }
 });

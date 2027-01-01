@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { MONSTERS } from "./bestiary";
 import { MONSTERS as encounters } from "./hunts/rules";
 import { makeMonster } from "./monster-kit";
+import { poseCorrupted } from "./corrupted-bodies";
 import { poseMonster } from "./monster-pose";
 import { ELEMENTS } from "./moves";
 
@@ -60,6 +61,10 @@ export function createMobPreview(kind: string) {
       dead: 0,
       asleep: 0,
     });
+    if (def.look.a === "saltador" || def.look.a === "mimico") {
+      const action = def.look.a === "mimico" ? "strike" : u < .55 ? "jump" : "fuse";
+      poseCorrupted(rig, progress === null ? "idle" : action, action === "jump" ? u/.55 : action === "fuse" ? (u-.55)/.45 : u, elapsed);
+    }
     rig.solid.emissive.set(ELEMENTS[def.el].color).multiplyScalar(wind * 0.1);
     rig.glow.color.copy(rig.glowColor).multiplyScalar(1 + wind * 0.9 + Math.sin(elapsed * 3) * 0.1);
   }

@@ -280,6 +280,12 @@ export class Terrain {
     return mesh;
   }
 
+  /** Blocos temporários usam o atlas, relevo e iluminação das construções do lugar.
+   * A geometria pertence a quem os cria. O material pertence ao terreno. */
+  temporaryMasonry(data: Mesh) {
+    return this.mesh(data, this.solid, true);
+  }
+
   /** O jogador cavou ou ergueu em (x, z). `later`: pode esperar a vez. */
   touch(x: number, z: number, later = false) {
     const cx = x >> 4;
@@ -913,7 +919,7 @@ function blockMaterial(u: Shared, tree: boolean, far: boolean, fracture?: { valu
          vec3 toEye = cameraPosition - vWp;
          float eyeFar = length(toEye);
          bool ore = ${isLayer(ORE_LAYERS)};
-         bool gem = ore || vLayer == ${TEX.cap}.0;
+         bool gem = ore || vLayer == ${TEX.cap}.0 || (vLayer >= ${TEX.passo}.0 && vLayer <= ${TEX.filete}.0);
          ${far ? "" : BLOCKY}
          vec2 gx = dFdx(buv); vec2 gy = dFdy(buv);
          ${far ? "" : `

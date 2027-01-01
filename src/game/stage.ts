@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { classById, domsOf, type Act, type Dom } from "@/game/classes";
+import { Stage as LegendStage } from "./legend-stage";
+import { classById, domsOf, legendOf, type Act, type Dom } from "@/game/classes";
 import type { Soul } from "@/game/content";
 import { prepareHD } from "./hd-model";
 import { loadPrefs } from "./prefs";
@@ -61,6 +62,7 @@ export class Stage {
   private yaw = 0.19;
   private grab: { id: number; x: number } | null = null;
   private t = 0;
+  private legend?: LegendStage;
   private show: { dom: Dom; t: number; next: number } | null = null;
   private queue: Dom[] = [];
   private zoom = 0;
@@ -174,6 +176,7 @@ export class Stage {
       this.grab = null;
     }
     this.cancel?.();
+    this.legend = undefined;
     this.vfx.clearPreview();
     this.hero?.dispose();
     this.hero = null;
@@ -215,6 +218,7 @@ export class Stage {
     this.hero?.hold(on ? this.empty : null);
     for (const part of this.rigidParts) part.visible = !on;
     if (on) {
+      this.legend = undefined;
       this.show = null;
       this.queue = [];
       this.hop = this.dash = null;
@@ -243,11 +247,17 @@ export class Stage {
   }
 
   private start(dom: Dom) {
+    this.legend = undefined;
+    this.vfx.endLegend();
     this.queue = (dom.next ?? []).map((n) => ({ ...dom, ...n, next: undefined }));
     this.show = { dom, t: 0, next: 0 };
     if (dom.name && this.soul) this.vfx.windup(this.soul.cls, dom.id.endsWith("U"), dom.dur, 0, this.y, 0);
     this.face(false);
     this.yaw = Math.max(-0.7, Math.min(1, Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw))));
+    if (this.soul && dom.acts[0]?.k.startsWith("legend:")) {
+      const id = this.soul.cls;
+      this.legend = LegendStage.preview(legendOf(id), classById(id).hue, this.yaw);
+    }
   }
 
   private step(dt: number) {
@@ -262,6 +272,7 @@ export class Stage {
       const u = s.t / s.dom.dur;
       while (s.next < s.dom.acts.length && s.dom.acts[s.next].at <= u) {
         const a = s.dom.acts[s.next++];
+        if (a.k.startsWith("legend:")) continue;
         // O alcance encolhe para caber no palco.
         const fit: Act = { ...a, of: a, r: a.r ? Math.min(2.6, a.r) : undefined, d: a.d ? Math.sign(a.d) * Math.min(1.9, Math.abs(a.d)) : undefined };
         this.vfx.act(fit, { x: g.position.x, y: this.y, z: g.position.z, yaw: this.yaw + Math.PI, hue: classById(this.soul!.cls).hue, hero, solo: true });
@@ -290,6 +301,13 @@ export class Stage {
     g.rotation.y = this.yaw;
     hero.charge(classById(this.soul!.cls).hue, clip && s && s.dom.name ? Math.min(1, clip.u * 2.4) * 0.5 : 0);
     hero.pose({ t: this.t, dt, phase: 0, speed: 0, grounded: true, vy: 0, roll: "none", rollU: 0, clip });
+    if (this.legend) {
+      this.legend.advance(dt);
+      if (this.legend.finished) {
+        this.vfx.endLegend();
+        this.legend = undefined;
+      } else this.vfx.paintLegend(this.legend);
+    }
     this.vfx.update(dt);
 
     this.zoom += (this.near - this.zoom) * (1 - Math.exp(-dt * 7));
@@ -330,9 +348,13 @@ export class Stage {
     const full = Math.max(top + bottom, right + left) * 0.5;
     const x = THREE.MathUtils.clamp(hero.group.position.x, (right - full) / fx, (full - left) / fx);
     const y = (top - bottom) * 0.5 / fy;
-    const targetX = THREE.MathUtils.lerp(x, faceX, this.zoom);
-    const targetY = THREE.MathUtils.lerp(y, faceY, this.zoom);
-    const dist = THREE.MathUtils.lerp(full + (this.show ? 0.6 : 0), portrait, this.zoom);
+    // Abra o enquadramento até conter a técnica inteira, inclusive no retrato.
+    const panorama = this.legend ? Math.min(1, this.legend.time * 3.6,
+      (this.legend.move.duration - this.legend.time) * 2.8) : 0;
+    const targetX = THREE.MathUtils.lerp(x, faceX, this.zoom) + panorama * (this.legend?.center[0] ?? 0);
+    const targetY = THREE.MathUtils.lerp(y, faceY, this.zoom) + panorama * 2.35;
+    const close = THREE.MathUtils.lerp(full + (this.show ? 0.6 : 0), portrait, this.zoom);
+    const dist = THREE.MathUtils.lerp(close, Math.min(49, Math.max(7 * fx, 5.5 * fy) + 5), panorama);
     const cam = this.camera.position;
     const k = cam.z && !this.grab ? 1 - Math.exp(-dt * (this.show ? 6 : 12)) : 1;
     cam.lerp(p.set(targetX, c * targetY + s * dist, c * dist - s * targetY), k);

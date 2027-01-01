@@ -114,5 +114,5 @@ export function inArc(p: Point, a: Direction, reach: number, dot: number, m: Bod
   const normal = y * cs - forward * sn;
   if (Math.abs(normal) > 0.32 + 0.2 * m.scale) return false;
   const d = Math.hypot(along, side);
-  return dot <= -1 || d < 0.62 || along >= d * dot;
+  return dot <= -1 || (d < .08 ? along >= 0 : along >= d * dot);
 }

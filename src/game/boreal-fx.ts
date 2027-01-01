@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { SURFACE } from "./water";
 import { BorealSurge, type Crest } from "./boreal-surge";
-import { borealHit, type BorealWarning as Warning } from "./boreal-hit";
+import { borealHit, FRACTURE_CORE, FRACTURE_HALF, FRACTURE_STEP, type BorealWarning as Warning } from "./boreal-hit";
 
 type Point = { x: number; y: number; z: number };
 
@@ -210,8 +210,8 @@ export class BorealFX {
     c.kind = kind;
     c.age = 0;
     c.duration = kind === "death" ? 3.1 : 1.75;
-    c.radius = kind === "wave" ? 38 : kind === "death" ? 55 : kind === "vortex" ? 10 : 13;
-    c.power = kind === "death" ? 1.8 : kind === "bite" ? 1.25 : 1;
+    c.radius = kind === "fracture" ? 32 : kind === "wave" ? 38 : kind === "death" ? 55 : kind === "vortex" ? 10 : 13;
+    c.power = kind === "death" ? 1.8 : kind === "fracture" ? 1.65 : kind === "bite" ? 1.25 : 1;
   }
 
   private wake(x: number, z: number, speed: number) {
@@ -312,6 +312,70 @@ export class BorealFX {
     this.lastCount = joints.length;
   }
 
+  /** Os planos da coroa se abrem sobre o gelo ou na profundidade do jogador.
+   * A geometria de cada aresta vem dos mesmos ângulos usados por borealHit. */
+  private fracture(w: Warning, p: Point, y: number, underwater: boolean) {
+    const { x, z, progress: u, radius: r } = w;
+    const b = this.strips, core = FRACTURE_CORE;
+    const base = underwater ? p.y + 0.12 : y;
+    const t = 1 - (1 - u) ** 3;
+    const ridge = w.echo ? violet : gold;
+    const lift = 1.3 + 7.7 * Math.sin(u * Math.PI * 0.72);
+    const steps = this.low ? 8 : 14;
+    const vertex = (angle: number, radius: number, height: number, color: THREE.Color, opacity: number) =>
+      b.vertex(x + radius * cos(angle), base + height, z + radius * sin(angle), color, opacity);
+    this.ring(x, base, z, core, core, hot, 0.76);
+    this.ring(x, base + 0.2, z, core, 0.15, white, 1);
+    this.ring(x, base, z, r, 0.21, ice, 0.76);
+    this.ring(x, base + 0.19, z, r * (1 - u), 0.26, white, 0.82);
+    for (let k = 0; k < 6; k++) {
+      const axis = (w.yaw ?? 0) + k * FRACTURE_STEP;
+      const left = axis - FRACTURE_HALF, right = axis + FRACTURE_HALF;
+      const gap = axis + FRACTURE_STEP / 2;
+      for (let i = 0; i < steps; i++) {
+        const a = left + 2 * FRACTURE_HALF * i / steps;
+        const b = left + 2 * FRACTURE_HALF * (i + 1) / steps;
+        vertex(a, core, 0, hot, 0.69);
+        vertex(b, core, 0, hot, 0.69);
+        vertex(b, r, 0, ridge, 0.42);
+        vertex(a, r, 0, ridge, 0.42);
+        const delta = FRACTURE_STEP / 2;
+        vertex(a + delta, core, 0, safe, 0.43);
+        vertex(b + delta, core, 0, safe, 0.43);
+        vertex(b + delta, r, 0, safe, 0.13);
+        vertex(a + delta, r, 0, safe, 0.13);
+        // Lâminas translúcidas em leque. A altura cai no último instante.
+        const v = i / steps, v1 = (i + 1) / steps;
+        const h = lift * Math.sin(v * Math.PI) * (1 - u ** 7);
+        const tip = core + (r - core) * t * v;
+        const next = core + (r - core) * t * v1;
+        const h1 = lift * Math.sin(v1 * Math.PI) * (1 - u ** 7);
+        const dx = 0.17 * Math.sin(v * Math.PI);
+        const dx1 = 0.17 * Math.sin(v1 * Math.PI);
+        for (const sign of [-1, 1]) {
+          vertex(axis, tip, h, white, 0.98);
+          vertex(axis, next, h1, ice, 0.98);
+          vertex(axis + dx1 * sign, next, h1 * 0.32, violet, 0.23);
+          vertex(axis + dx * sign, tip, h * 0.32, ice, 0.27);
+        }
+      }
+      for (const edge of [left, right]) {
+        vertex(edge - 0.012, core, 0.03, white, 0.97);
+        vertex(edge + 0.012, core, 0.03, white, 0.97);
+        vertex(edge + 0.006, r, 0.03, ridge, 0.93);
+        vertex(edge - 0.006, r, 0.03, ridge, 0.93);
+      }
+      for (let i = 0; i < 3; i++) {
+        const length = core + i * 1.4 + (this.steady ? 0 : u);
+        vertex(gap - 0.11, length, 0.16, safe, 1);
+        vertex(gap, length + 0.72, 0.16, white, 1);
+        vertex(gap + 0.11, length, 0.16, safe, 1);
+        vertex(gap, length + 0.39, 0.16, safe, 0.68);
+      }
+    }
+    this.ring(p.x, Math.max(p.y + 0.12, base), p.z, 1.4, 0.11, borealHit(w, p, SURFACE) ? hot : safe, 1);
+  }
+
   private tell(w: Warning, p: Point, underwater: boolean) {
     const { kind, x, z, radius: r, progress } = w;
     const b = this.strips;
@@ -323,6 +387,7 @@ export class BorealFX {
     // aviso precisa ficar sobre a placa. No mergulho, lê-se a seção do golpe.
     const iceTop = Math.ceil(SURFACE) + 1;
     const y = !underwater && p.y >= iceTop - 0.5 ? iceTop + 0.05 : waterline + 0.08;
+    if (kind === "fracture") return this.fracture(w, p, y, underwater);
     const alpha = 0.58 + 0.38 * progress;
     const width = wave ? 0.6 : 0.2;
     this.ring(x, y, z, r, width, color, alpha);
@@ -454,13 +519,15 @@ export class BorealFX {
 
     this.strips.count = 0;
     this.surge.begin(time, low, underwater, steady);
+    // O aviso de esquiva tem prioridade sobre o rastro na água.
+    if (warning?.kind === "fracture") this.tell(warning, player, underwater);
     this.surface(joints, dt, underwater);
     for (const c of this.crests) {
       if (c.age >= c.duration) continue;
       c.age += dt;
       if (c.age < c.duration) this.surge.burst(c);
     }
-    if (warning) this.tell(warning, player, underwater);
+    if (warning && warning.kind !== "fracture") this.tell(warning, player, underwater);
     this.surge.flush();
     this.strips.flush();
   }

@@ -918,9 +918,9 @@ test("a prévia da bancada e do apoio sob os pés nunca promete pôr um cubo na 
   assert.match(engine.denied,/cabeça/);
 });
 
-for (const mouse of [true, false]) test(`porta de madeira por ${mouse ? "mouse" : "toque"} ocupa dois blocos e responde sem gastar outra unidade`, () => {
+for (const name of ["porta","porta_ferro","porta_abissal"] as const) for (const mouse of [true, false]) test(`${name} por ${mouse ? "mouse" : "toque"} ocupa dois blocos e responde sem gastar outra unidade`, () => {
   const { world, engine, tick, save, player, look } = mouseShaft();
-  const id = blockIndex("porta");
+  const id = blockIndex(name);
   save.bag[id] = 2;
   engine.block = id;
   engine.mouseControls = mouse;
@@ -960,4 +960,52 @@ for (const mouse of [true, false]) test(`porta de madeira por ${mouse ? "mouse" 
   player.z = z - 3.5;
   assert.ok(engine.useNearbyDoor());
   assert.ok(world.solid(x, y, z-2));
+});
+
+test("selos respeitam o tempo de uso, barras cheias e recuperação parcial", () => {
+  const {engine,save,player:actor}=shaft();
+  const player=Object.assign(actor,{hp:100,maxHp:100,stamina:100});
+  Object.assign(engine,{drinkCd:0,persist:()=>true,pushHud:noop});
+  engine.audio.consume=noop;
+  engine.combat.stamMax=100;
+  engine.combat.mend=(n:number)=>{player.hp=Math.min(player.maxHp,player.hp+n)};
+  Object.assign(save.gear.items,{selo_verdita:2,selo_gelaria:2,selo_solarita:2});
+  assert.ok(!engine.use("selo_verdita").ok);assert.ok(!engine.use("selo_gelaria").ok);
+  assert.ok(!engine.use("selo_solarita").ok);assert.equal(save.gear.items.selo_solarita,2);
+  player.hp=20;player.stamina=0;
+  assert.ok(engine.use("selo_verdita").ok);assert.equal(player.hp,85);
+  assert.ok(!engine.use("selo_gelaria").ok);assert.equal(save.gear.items.selo_gelaria,2);
+  engine.drinkCd=0;
+  assert.ok(engine.use("selo_gelaria").ok);assert.equal(player.stamina,100);
+  engine.drinkCd=0;
+  assert.ok(engine.use("selo_solarita").ok);assert.equal(player.hp,100);
+  assert.equal(save.gear.items.selo_solarita,1);
+});
+test("o piso só concede poder ao pisar, sem empilhar bônus de blocos vizinhos",()=>{
+  const {engine,world,player}=shaft();
+  for(const [name,kind] of [["cobre","passo"],["ferro","guarda"],["verdita","folego"],["gelaria","brasa"],["cobalto","mina"]] as const){
+    world.breakCell(x,y-1,z);
+    assert.ok(world.placeCell(x,y-1,z,blockIndex(`piso_${name}`)));
+    player.grounded=true; assert.equal(engine.underfoot(),kind);
+    player.grounded=false;assert.equal(engine.underfoot(),undefined);
+  }
+});
+
+test("dá para abrir o portão do projeto do lado de fora, antes de subir um bloco",()=>{
+  const {world,engine}=mouseShaft();
+  engine.build=false;
+  engine.horde.rival=()=>undefined;
+  for(let a=x-1;a<=x;a++) {
+    for(let h=y;h<=y+2;h++) for(let j=1;j<=2;j++)world.breakCell(a,h,z-j);
+    assert.ok(world.placeCell(a,y,z-2,blockIndex("piso_ferro")));
+    assert.ok(world.placeCell(a,y+1,z-2,blockIndex("porta_ferro")));
+  }
+  assert.equal(engine.doorAtHand()?.action,"Abrir");
+  assert.ok(engine.useNearbyDoor());
+  assert.ok(!world.solid(x,y+1,z-2) && !world.solid(x-1,y+1,z-2));
+  assert.equal(engine.doorAtHand()?.action,"Fechar");
+  assert.ok(engine.useNearbyDoor());
+  assert.ok(world.placeCell(x,y,z-1,blockIndex("pedra")));
+  assert.ok(world.placeCell(x,y+1,z-1,blockIndex("pedra")));
+  assert.equal(engine.doorAtHand(),undefined);
 });

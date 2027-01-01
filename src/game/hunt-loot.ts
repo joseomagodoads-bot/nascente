@@ -133,6 +133,11 @@ export const HUNT_TABLE: Record<string, DropRule> = {
   vespaVidro: prey("ferrao"),
   espelhoVivo: prey("luz"),
   // Mundo Invertido. O fio é entregue pela cena, separado da matéria-prima.
+  mimico: prey("espectro", "garra", 0.45),
+  saltadorBrasa: prey("brasa", "gel", 0.25),
+  saltadorGelo: prey("cristal", "gel", 0.25),
+  saltadorMinerio: prey("malha", "cristal", 0.25),
+  saltadorCristal: prey("cristal", "raio", 0.35),
   titereiro: prey("espectro"),
   caoOssario: prey("osso", "presa", 0.35),
   sineiroOco: prey("malha", "espectro", 0.3),

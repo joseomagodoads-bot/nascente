@@ -44,7 +44,7 @@ export type Host = {
   arm: () => Arm | null;
   /** Velocidade de agora no chão, em blocos por segundo. */
   pace: () => number;
-  hurtMob: (m: Mob, dmg: number, kx: number, kz: number, basic?: boolean, heavy?: boolean) => number;
+  hurtMob: (m: Mob, dmg: number, kx: number, kz: number, basic?: boolean, heavy?: boolean, melee?: boolean) => number;
   canReach: (m: Mob) => boolean;
   aim: (range: number) => AttackAim;
   pushMob: (m: Mob, dx: number, dz: number) => void;
@@ -247,7 +247,9 @@ export class Combat {
     return (13 + (this.h.p.level - 1) * 1.7) * this.school;
   }
   private domPower(i: number) {
-    return 16 * SKILL_MUL[this.h.soul().ranks[i]] * (1 + (this.h.p.level - 1) * 0.07) * this.school;
+    // O ataque e os dons acompanham juntos o nível e o equipamento.
+    // Cada coreografia já reparte a potência da ult entre seus impactos.
+    return this.basePower() * SKILL_MUL[this.h.soul().ranks[i]] * (i === 3 ? 1.25 : 2.05);
   }
   cdOf(i: number) {
     return this.doms[i].cd * this.race.cdr * (1 - skillRankIndex(this.h.soul().ranks[i]) * 0.025);
@@ -300,7 +302,7 @@ export class Combat {
   }
 
   /** O golpe básico passa: corta em volta ou solta o tiro. */
-  land(i: number, aim: AttackAim | null = null, strength = 1) {
+  land(i: number, aim: AttackAim | null = null, strength = 1, heavy = false) {
     const { p, vfx } = this.h;
     const b = this.basic;
     const fx = aim?.fx ?? -Math.sin(p.yaw);
@@ -309,7 +311,7 @@ export class Combat {
     const src: Src = {
       power: this.basePower(), dom: false, ult: false, hue: this.cls.hue, fx, fz,
       pitch: aim?.pitch, ax: aim?.x ?? 0, ay: aim?.y, az: aim?.z ?? 0,
-      target: aim?.target, aimed: aim?.target !== undefined, charged: strength > 2,
+      target: aim?.target, aimed: aim?.target !== undefined, charged: strength > 2 || heavy,
     };
     if (this.enchanted > 0) {
       this.enchanted--;
@@ -326,17 +328,25 @@ export class Combat {
       this.pips = 0;
       vfx.ring(p.x + fx, p.y, p.z + fz, 2.4, this.cls.hue, 0.35);
     }
-    let n = 0;
-    for (const m of this.blade(p, src, b.range, b.arc)) {
-      this.strike(m, src, mul * (n > 2 ? 0.7 : 1), { basic: true, first: n === 0, st: blow ? "stun" : b.st, t: blow ? 1 : undefined });
-      n++;
-    }
-    if (this.cls.id === "samurai" && n) this.gainPip(1);
-    if (n) {
-      this.h.audio.hit();
-      this.h.freezeFrame(last ? 0.07 : 0.042);
-      this.h.shake(last ? 0.13 : 0.07);
-    }
+    // O arco acompanha a posição do corpo, mas não volta a mirar. Um alvo
+    // que entrar no fim da passagem ainda pode ser atingido uma única vez.
+    const touched = new Set<number>();
+    const contact = () => {
+      for (const m of this.blade(p, src, b.range, b.arc)) {
+        if (touched.has(m.id)) continue;
+        const n = touched.size;
+        touched.add(m.id);
+        this.strike(m, src, mul * (n > 2 ? 0.7 : 1), { basic: true, first: n === 0, st: blow ? "stun" : b.st, t: blow ? 1 : undefined });
+        if (n === 0) {
+          if (this.cls.id === "samurai") this.gainPip(1);
+          this.h.audio.hit();
+          this.h.freezeFrame(last ? 0.07 : 0.042);
+          this.h.shake(last ? 0.13 : 0.07);
+        }
+      }
+    };
+    contact();
+    return contact;
   }
 
   private shootBasic(src: Src, mul: number, i: number) {
@@ -434,6 +444,8 @@ export class Combat {
     vfx.windup(id, ult, dom.dur, p.x, p.y, p.z);
     if (this.cls.school === "magic" || ult) vfx.sigil(p.x, p.y, p.z, ult ? 2.3 : 1.25, this.cls.hue, dom.dur * (ult ? 0.95 : 0.8), SEALS[id]);
     if (ult) {
+      // Sen duplica o dano da sequência, preservando uma única animação.
+      this.ults.unleash(id, twice ? { ...src, power: power * 2 } : src);
       vfx.flash(p.x, p.y, p.z, this.cls.hue, 1.3);
       p.invuln = Math.max(p.invuln, 0.25);
     }
@@ -472,7 +484,7 @@ export class Combat {
 
   private doAct(a: Act, src: Src, from?: { x: number; z: number }) {
     const { p, vfx } = this.h;
-    if (p.dead) return;
+    if (p.dead || a.k.startsWith("legend:")) return;
     const ox = from?.x ?? p.x;
     const oz = from?.z ?? p.z;
     const oy = from ? this.h.floor(ox, oz, p.y + 0.6) : p.y;
@@ -777,7 +789,7 @@ export class Combat {
     if (o.basic && o.first && (id === "paladino" || id === "runico")) this.gainPip(1);
     if (id === "monge") this.gainPip(o.basic ? 1 : 0, 2.2);
     const knock = (o.knock ?? 0) * (1 - poise * 0.85);
-    const dealt = this.h.hurtMob(m, src.power * k, kx, kz, o.basic, src.charged);
+    const dealt = this.h.hurtMob(m, src.power * k, kx, kz, o.basic, src.charged, !!o.basic && !o.ranged && !this.basic.shot && !src.dom);
     if (dealt <= 0) return 0;
     this.arts.felt(m, dealt);
     // Golpe que bate várias vezes por segundo não precisa de uma estrela por batida.

@@ -1,3 +1,5 @@
+import { Stage } from "./legend-stage";
+import { legendOf, type ClassId } from "./classes";
 import type * as THREE from "three";
 import type { Act } from "@/game/classes";
 import type { Core, Hit, Src } from "@/game/arts";
@@ -62,6 +64,21 @@ export function slam(s: Spectacle, blow: Blow, el: El, pal: Pal, body: Point & {
 }
 
 export class Ultimates {
+  private legend?: Stage;
+  unleash(id: ClassId, src: Src) {
+    this.endLegend();
+    const move = legendOf(id);
+    this.legend = new Stage(this.c, src, move);
+    this.show.wide(.83, move.duration * .82);
+    this.c.h.vfx.paintLegend(this.legend);
+  }
+  private endLegend() {
+    if (!this.legend) return;
+    this.legend.stop();
+    this.legend = undefined;
+    this.c.h.vfx.endLegend();
+  }
+
   private armies: Army[] = [];
   private giants: Giant[] = [];
   private realms: Realm[] = [];
@@ -89,6 +106,7 @@ export class Ultimates {
   }
 
   clear() {
+    this.endLegend();
     for (const o of [...this.armies, ...this.arsenals]) o.crowd.end();
     for (const g of this.giants) g.body.end();
     for (const s of this.stars) s.orb.end();
@@ -249,6 +267,12 @@ export class Ultimates {
   }
 
   step(dt: number) {
+    const legend = this.legend;
+    if (legend) {
+      legend.advance(dt);
+      if (legend.finished) this.endLegend();
+      else this.c.h.vfx.paintLegend(legend);
+    }
     if (this.armies.length) this.armies = this.armies.filter((o) => this.march(o, dt));
     if (this.giants.length) this.giants = this.giants.filter((o) => this.tower(o, dt));
     if (this.realms.length) this.realms = this.realms.filter((o) => this.rule(o, dt));

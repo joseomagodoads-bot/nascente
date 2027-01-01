@@ -3,6 +3,7 @@ import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js"
 import { design } from "./mob-design";
 import { bindSkin } from "./mob-skin";
 import type { PoseState } from "./monster-pose";
+import { mimico, saltador } from "./corrupted-bodies";
 import { caoOssario, mariposaLuto, sineiroOco } from "./ruin-monsters";
 import { creatureSurface, patagium, roundedPath, sweep, type Ring } from "./mob-surface";
 import { acquireBoss, hasBossModel, type BossActor } from "./boss-model";
@@ -23,7 +24,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 export type Body =
   | "fera" | "cervo" | "gente" | "bruto" | "gosma" | "arvore" | "aranha" | "sapo" | "cobra" | "alma" | "inseto"
   | "planta" | "ave" | "genio" | "nucleo" | "olho" | "dragao" | "hidra" | "abismo" | "tita" | "fungo" | "veio" | "lacraia" | "titereiro"
-  | "caoOssario" | "sineiroOco" | "mariposaLuto";
+  | "caoOssario" | "sineiroOco" | "mariposaLuto" | "mimico" | "saltador";
 
 export type Arms = "nada" | "garras" | "espada" | "duas" | "montante" | "machado" | "malho" | "lanca" | "tridente" | "cajado" | "arco";
 
@@ -2047,7 +2048,7 @@ function titereiro(k: Kit, l: Look) {
 
 const BODIES: Record<Body, (k: Kit, l: Look) => void> = {
   fera, cervo, gente, bruto, gosma, arvore, aranha, sapo, cobra, alma, inseto, planta, ave, genio, nucleo, olho, dragao, hidra, abismo, tita, fungo, veio, lacraia, titereiro,
-  caoOssario, sineiroOco, mariposaLuto,
+  caoOssario, sineiroOco, mariposaLuto, mimico, saltador,
 };
 
 /** As peças acompanham os ossos nas duas resoluções, sem criar malhas por detalhe. */

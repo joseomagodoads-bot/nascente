@@ -1,3 +1,5 @@
+import { BLOCKS } from "@/game/content";
+import { doorArt } from "@/game/door-art";
 import { isDoor, doorTop, doorOpen, doorRight, doorAlongZ } from "@/game/door";
 import { SKY_ISLANDS, skyPlan } from "@/game/sky-islands";
 import { DEFS, M, SPRITE, TEX, type Rgb } from "@/game/blocks";
@@ -216,7 +218,7 @@ export function caveBand(y: number): number {
 }
 
 /** Ferragens, pranchas e puxador na malha do próprio pedaço, sem draw calls por casa. */
-function meshDoor(x: number, y: number, z: number, material: number, k: number, day: number) {
+function meshDoor(x: number, y: number, z: number, material: number, k: number, day: number, id?: string) {
   const right = doorRight(material), open = doorOpen(material), upper = doorTop(material);
   const alongZ = doorAlongZ(material) !== open;
   const depth = open ? (right ? .895 : .105) : .5;
@@ -240,6 +242,11 @@ function meshDoor(x: number, y: number, z: number, material: number, k: number, 
       solidQ.close();
     }
   };
+  const parts = doorArt(id);
+  if (parts) {
+    for (const p of parts[Number(upper)]) box(p.x, p.y, p.w, p.h, p.depth, p.tex, p.tint);
+    return;
+  }
   // Almas escuras recuadas entre as tábuas impedem frestas de luz.
   box(.006, 0, .988, 1, .084, TEX.boards, [.21, .105, .05]);
   for (let i = 0; i < 5; i++) {
@@ -257,15 +264,17 @@ function meshDoor(x: number, y: number, z: number, material: number, k: number, 
 }
 
 /** Malha da superfície ou de uma faixa vertical de no máximo 80 blocos. */
-export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band = 1): ChunkMeshes {
+export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band = 1, isolated?: { x: number; z: number }): ChunkMeshes {
   lushness = lush;
-  const x0 = c.cx * CHUNK;
-  const z0 = c.cz * CHUNK;
+  // Uma obra móvel tem origem própria e margem de ar. Nunca misturar suas
+  // faces com as dos pedaços reais nem gerar vizinhos para desenhá-la.
+  const x0 = isolated?.x ?? c.cx * CHUNK;
+  const z0 = isolated?.z ?? c.cz * CHUNK;
   let high = c.high;
   let low = c.low;
   const around: (Chunk | null)[] = [];
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-    const n = world.chunk(c.cx + dx, c.cz + dz);
+    const n = isolated ? (dx || dz ? null : c) : world.chunk(c.cx + dx, c.cz + dz);
     around.push(n);
     if (n && (dx === 0 || dz === 0)) low = Math.min(low, Math.max(n.low, 1));
   }
@@ -443,7 +452,8 @@ export function meshChunk(world: World, c: Chunk, cave = false, lush = 1, band =
           continue;
         }
         if (isDoor(m)) {
-          meshDoor(x0 + x, y + offset, z0 + z, m, k, daylight(k));
+          const slot = world.placed.get(cellKey(x0 + x, y + offset, z0 + z));
+          meshDoor(x0 + x, y + offset, z0 + z, m, k, daylight(k), slot === undefined ? undefined : BLOCKS[slot]?.id);
           continue;
         }
         const def = DEFS[m];

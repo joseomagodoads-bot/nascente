@@ -1,3 +1,4 @@
+import { dressGiant } from "./giant-model.ts";
 import { borealSkin } from "./boreal-skin.ts";
 import * as THREE from "three";
 import { Sculpt, type Paint, type Surf, type Vec3, type Weights } from "./sculpt.ts";
@@ -776,6 +777,12 @@ export function createBorealRig(low = false) {
   });
   mesh.bind(new THREE.Skeleton(bones, inverse), new THREE.Matrix4());
   group.add(mesh);
+  let sculpted = false;
+  const ready = dressGiant(mesh, "19_Orvath", () => {
+    sculpted = true;
+    // As membranas dessa forma nascem nas laterais do crânio.
+    for (let i=0; i<2; i++) inverse[FIN+i].makeTranslation(-SIDES[i]*5.24,-.54,-1.43);
+  });
   const euler = new THREE.Euler(0, 0, 0, "YXZ");
   const rot = new THREE.Matrix4(),
     mouth = new THREE.Vector3(),
@@ -800,8 +807,10 @@ export function createBorealRig(low = false) {
       .multiply(rot.makeTranslation(...HINGE))
       .multiply(rot.makeRotationX(pose.jaw * 0.94 + 0.14 * exposure * (1 - pose.lunge)));
     for (let i = 0; i < 2; i++) {
-      bones[FIN + i].matrixWorld
-        .copy(bones[SHOULDER].matrixWorld)
+      const fin=bones[FIN + i].matrixWorld;
+      if (sculpted) fin.copy(head).multiply(rot.makeTranslation(SIDES[i]*5.24,.54,1.43));
+      else fin.copy(bones[SHOULDER].matrixWorld);
+      fin
         .multiply(rot.makeRotationZ(SIDES[i] * (pose.fin - 0.12)));
     }
     // Os filamentos pendem da boca. Durante o mergulho, a corrente os leva para trás.
@@ -833,5 +842,5 @@ export function createBorealRig(low = false) {
     mesh.geometry.dispose();
   }
   update(0, 0);
-  return { group, update, mouth, eye, joints, dispose };
+  return { group, update, mouth, eye, joints, dispose, ready };
 }

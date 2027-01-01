@@ -58,7 +58,9 @@ export type TempestSave = {
   locked?: boolean;
   phase?: number;
 };
-export type AttackName = "Presa celeste" | "Coroa de raios" | "Sopro do trovão";
+export const STORM_ULTIMATE = "Firmamento Partido";
+export const STORM_HALF_HEIGHT = 4.8;
+export type AttackName = "Presa celeste" | "Coroa de raios" | "Sopro do trovão" | typeof STORM_ULTIMATE;
 export type Spell = {
   name: AttackName;
   marks: Point[];
@@ -90,9 +92,14 @@ export function separation(p: Point, a: Point, b: Point) {
   return distance(p, towards(a, b, u));
 }
 
-/** O sopro atravessa o segmento inteiro. As outras magias explodem nas esferas
+/** O sopro atravessa o segmento inteiro, a ultimate corta um andar inteiro
+ * das nuvens. As outras magias explodem nas esferas
  * marcadas. O ponto de impacto fica congelado desde o primeiro aviso. */
 export function insideSpell(move: Spell, mouth: Point, p: Point) {
+  if (move.name === STORM_ULTIMATE) {
+    const q = move.marks[0];
+    return Math.abs(p.y - q.y) <= STORM_HALF_HEIGHT && Math.hypot(p.x - q.x, p.z - q.z) <= move.radius;
+  }
   return move.marks.some(
     (m) =>
       (move.name === "Sopro do trovão" ? separation(p, mouth, m) : distance(p, m)) <= move.radius,
@@ -297,7 +304,14 @@ export class Tempest {
     }
   }
   private mark(p: Pilot) {
-    const n = this.sequence++ % 3;
+    const n = this.sequence++ % 4;
+    if (n === 3) {
+      const duration = this.furious ? 2.24 : 2.72;
+      this.spell = { name: STORM_ULTIMATE, marks: [center(p)], duration, left: duration, radius: 24 };
+      this.on.message("Ultimate · Firmamento Partido · suba ou mergulhe");
+      this.sound = "roar";
+      return;
+    }
     const name: AttackName = ["Presa celeste", "Coroa de raios", "Sopro do trovão"][
       n
     ] as AttackName;
@@ -317,14 +331,19 @@ export class Tempest {
     const origin = this.mouth;
     const breath = spell.name === "Sopro do trovão";
     for (const m of spell.marks) {
-      if (breath) this.arc(origin, m, "strike", 0.42);
+      if (spell.name === STORM_ULTIMATE) {
+        for (let i = 0; i < 8; i++) {
+          const a = i * Math.PI / 4;
+          this.arc(m, { x: m.x + spell.radius * Math.cos(a), y: m.y, z: m.z + spell.radius * Math.sin(a) }, "strike", 0.62);
+        }
+      } else if (breath) this.arc(origin, m, "strike", 0.42);
       else this.arc({ ...m, y: m.y + 47 }, m, "strike", 0.34);
     }
     this.sound = "strike";
     this.spell = undefined;
     this.interval = (this.furious ? 1.2 : 2.05) * (this.blood > 0.1 ? 0.8 : 1);
     if (insideSpell(spell, origin, center(p)))
-      this.on.damage(spell.name, breath ? 0.78 : spell.marks.length > 1 ? 0.47 : 0.58);
+      this.on.damage(spell.name, spell.name === STORM_ULTIMATE ? 0.98 : breath ? 0.78 : spell.marks.length > 1 ? 0.47 : 0.58);
   }
   step(dt: number, day: number, hour: number, p: Pilot) {
     if (dt <= 0) return;

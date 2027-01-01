@@ -208,6 +208,11 @@ export function createMixer() {
     };
     voices++;
     source.start(now, start, duration);
+    return () => {
+      const t = ctx.currentTime;
+      gain.gain.setTargetAtTime(0, t, 0.013);
+      source.stop(t + 0.07);
+    };
   }
 
   return {
@@ -227,6 +232,14 @@ export function createMixer() {
       const active = graph?.ctx.state === "running" && !mix.muted && !document.hidden && !sheltered;
       tempestAudio.step(active && mix.ambience > 0 ? graph?.ambience : undefined,
         active && mix.effects > 0 ? graph?.effects : undefined, frame, dt);
+    },
+    // Keep the game mixer and the player's volume controls for cutscenes.
+    cinematic() {
+      wingAudio.stop();
+      tempestAudio.stop();
+      nextUpdate = 0;
+      blend({});
+      return play;
     },
     effectsReady() {
       return graph?.ctx.state === "running" && !!buffers.effects;

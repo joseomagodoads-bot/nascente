@@ -5,6 +5,7 @@ import type { Mob, Zone } from "./horde";
 import type { Hunter } from "./hunts/encounters";
 import { hunts, stage, type Position } from "./hunts/rules.ts";
 import { BossRibbons } from "./boss-ribbons.ts";
+import { drawBossUltimate } from "./boss-ultimate-fx.ts";
 import { Zs } from "./zone-shape.ts";
 
 const TAU = Math.PI * 2;
@@ -58,6 +59,10 @@ export class BossFx {
 
   begin() {
     this.ribbon.begin();
+  }
+
+  ultimate(z: Zone) {
+    drawBossUltimate(this.ribbon, z, this.rich);
   }
 
   world(m: Mob, t: number) {

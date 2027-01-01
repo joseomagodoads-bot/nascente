@@ -1,3 +1,4 @@
+import { SOLO_VERSION } from "./solo";
 import { version } from "../../desktop/package.json";
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, Gamepad2, Monitor, RotateCcw, Volume2, VolumeX } from "lucide-react";
@@ -134,6 +135,6 @@ export function Options({ prefs, refresh, noGpu }: { prefs: Prefs; refresh?: () 
       </>}
     </div>
     <button className="nv-reset" type="button" onClick={reset}><RotateCcw size={16}/> Restaurar padrão desta aba</button>
-    <p className="text-center text-xs text-muted">Nascente · {version}</p>
+    <p className="text-center text-xs text-muted">Nascente · {SOLO_VERSION || version}</p>
   </div>;
 }

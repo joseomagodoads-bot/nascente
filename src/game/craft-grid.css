@@ -27,7 +27,7 @@
   }
   .work-list > li:not(.work-recipe) { grid-column: 1 / -1; }
 }
-@media (max-width: 1270px) {
+@media (max-width: 1680px) {
   .work-toolbar .work-category { display: block; max-width: 41%; }
   .work-toolbar .work-tabs { display: none; }
   .work-toolbar .nv-find, .work-toolbar .work-tag { flex: 1; }
@@ -98,3 +98,6 @@
   .craft-product .craft-make { margin-top: 0; }
   .craft-supplies { grid-area: 1/2/4/3; align-self: start; padding: 0; border: none; }
 }
+
+.work-tabs { overflow-x: auto; min-width: 0; }
+.work-tabs button { flex-shrink: 0; white-space: nowrap; }

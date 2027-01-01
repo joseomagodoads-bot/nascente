@@ -1,7 +1,7 @@
 import { M } from "@/game/blocks";
 import type { Blueprint } from "@/game/structures";
 
-// Dezesseis formas no byte do terreno. A mochila só contém uma porta.
+// Dezesseis formas no byte do terreno. O índice da mochila guarda a variante.
 const TOP = 1, OPEN = 2, RIGHT = 4, ALONG_Z = 8;
 export const isDoor = (m: number) => m >= M.DOOR && m <= M.DOOR_Z_RIGHT_OPEN_TOP;
 export const doorTop = (m: number) => isDoor(m) && !!((m - M.DOOR) & TOP);

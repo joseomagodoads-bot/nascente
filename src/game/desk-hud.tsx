@@ -1,7 +1,7 @@
 import { Keyboard, Ban, Scan, Pickaxe, Apple, ChevronLeft, ChevronRight, Droplet, Heart, Mouse, Shield, Swords, Wind, type LucideIcon } from "lucide-react";
 import type { NascenteEngine } from "@/game/engine";
 import "./play-hud.css";
-import { CompactVitals, Experience } from "./compact-hud";
+import { CombatReadout, CompactVitals, Experience } from "./compact-hud";
 import { DESK_KEYS, BUILD_KEYS, FLIGHT_KEYS } from "@/game/desk-keys";
 import { useEffect, useRef, useState } from "react";
 import { countOf } from "@/game/gear";
@@ -154,8 +154,9 @@ export function Vitals({ hud }: { hud: HudSnap }) {
     <div className="nv-pools">
       <Gauge name="Vida" amount={hud.hp} max={hud.maxHp} color={hud.hp < .25 * hud.maxHp ? "#ff4545" : "#ff776c"} icon={Heart}/>
       {!hud.build && <Gauge name={hud.res.name} amount={hud.res.amount} max={hud.res.max} color={hud.res.color} icon={Droplet}/>}
-      <Gauge name="Fôlego" amount={Math.floor(hud.stamina * hud.stamMax)} max={hud.stamMax} color="#a3d688" icon={Wind}/>
+      <Gauge name="Fôlego" amount={Math.floor(hud.stamina * hud.stamMax)} max={hud.stamMax} color={hud.duel?.tired ? "#ff9d70" : "#a3d688"} icon={Wind}/>
     </div>
+    <CombatReadout hud={hud}/>
     {!hud.build && <div className="nv-vitals-foot">
       <span><Shield size={13}/> Defesa {hud.defense}%</span>
       {hud.shield > 0 && <span className="nv-shield">+{Math.ceil(hud.shield * hud.maxHp)} barreira</span>}

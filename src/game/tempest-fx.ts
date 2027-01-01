@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Point, Tempest } from "./tempest";
+import { STORM_ULTIMATE, STORM_HALF_HEIGHT, type Point, type Tempest } from "./tempest";
 
 const limit = 2200;
 const cyan = new THREE.Color(0x36eaff),
@@ -138,6 +138,23 @@ export class TempestFX {
       this.ring(mouth, 0.5 + 1.4 * c, 1, cyan, 0.91, 0.12);
       this.ring(mouth, 0.5 + 1.4 * c, 0, white, 0.74, 0.07);
       for (const m of attack.marks) {
+        if (attack.name === STORM_ULTIMATE) {
+          // As duas bordas âmbar são os limites exatos de altura do golpe.
+          // A espiral azul afunila até o plano central no instante do corte.
+          const beams = low ? 3 : 5;
+          for (const side of [-1, 1]) {
+            const y = m.y + side * STORM_HALF_HEIGHT;
+            this.ring({ ...m, y }, attack.radius, 0, red, 0.92, 0.23);
+            this.ring({ ...m, y }, attack.radius * (1 - c), 0, white, 0.7, 0.094);
+            for (let i = 0; i < beams; i++) {
+              const a = side * (tau * i / beams + c * 2.9);
+              const p = { x: m.x + Math.cos(a) * attack.radius, y, z: m.z + Math.sin(a) * attack.radius };
+              this.lightning(p, { x: m.x, y: m.y + (y - m.y) * (1 - c), z: m.z },
+                0.09 + c * 0.12, side > 0 ? cyan : purple, steady ? 0.45 : 0.87, i + 3, steady);
+            }
+          }
+          continue;
+        }
         for (let plane = 0; plane < 3; plane++)
           this.ring(m, attack.radius, plane, red, 0.71 + c * 0.24, 0.057);
         this.ring(m, attack.radius * (1 - c), 0, white, 0.85, 0.043);

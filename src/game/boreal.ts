@@ -1,5 +1,5 @@
 import { attackDuration, borealBite, contactTime, crossesContact } from "./boreal-chain";
-import { borealHit, type BorealWarning } from "./boreal-hit";
+import { borealHit, FRACTURE_STEP, type BorealWarning } from "./boreal-hit";
 import { moonIndex } from "./sky-clock";
 import type { HudBoss } from "./horde";
 
@@ -43,12 +43,14 @@ const moves = {
   },
   wave: { name: "Maré de gelo", radius: 38, delay: 3.8, hint: "Mergulhe 3 m", damage: 0.46 },
   vortex: { name: "Redemoinho", radius: 10, delay: 3.3, hint: "Volte à tona", damage: 0.34 },
+  fracture: { name: "Maré de Estilhaços", radius: 32, delay: 3.85, hint: "Saia pelo turquesa", damage: 0.81 },
 };
 const sequences: Move[][] = [
-  ["bite", "wave", "vortex"],
-  ["wave", "vortex", "bite", "bite"],
-  ["wave", "vortex", "bite", "wave", "vortex", "bite", "bite"],
+  ["bite", "wave", "vortex", "fracture"],
+  ["wave", "vortex", "fracture", "bite", "bite"],
+  ["wave", "vortex", "bite", "fracture", "wave", "vortex", "bite", "bite"],
 ];
+const delayOf = (w: BorealWarning) => w.echo ? 2.45 : moves[w.kind].delay;
 const smooth = (t: number) => (t = Math.max(0, Math.min(1, t))) ** 2 * (3 - 2 * t);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -172,7 +174,7 @@ export class EclipseFight {
     if (this.missed && this.time < this.missed.end)
       return { kind: this.missed.kind, progress: 1, stage: "miss" };
     const w = this.warning;
-    if (!w || w.kind === "wave" || !borealHit(w, p, this.surface)) return;
+    if (!w || w.kind === "wave" || w.kind === "fracture" || !borealHit(w, p, this.surface)) return;
     const left = moves[w.kind].delay - this.age;
     if (left <= 0 || left > responseTime[w.kind]) return;
     return {
@@ -245,6 +247,14 @@ export class EclipseFight {
     this.exposure = mix(rise, resting, u) * (1 - dive);
     this.origin.y = this.surface - borealBite.y - 6 * (1 - rise) - 2 * dive;
 
+    if (this.move === "fracture" && this.warning) {
+      // O dorso eleva a coroa de gelo, depois a cabeça rompe a superfície.
+      const u = this.warning.progress;
+      const surge = Math.sin(Math.PI * u);
+      this.origin.y += surge * (this.warning.echo ? 7 : 11) - 3 * u ** 5;
+      this.turn += 0.6 * surge * (this.warning.echo ? -1 : 1);
+      this.exposure = Math.min(1, this.exposure + surge * 0.25);
+    }
     if (this.move === "bite" && this.warning) {
       const k = smooth(this.age / 1.75);
       const q = this.warning,
@@ -298,6 +308,7 @@ export class EclipseFight {
     this.anchorYaw = this.yaw;
     Object.assign(this.anchored, this.origin);
     this.warning = { kind, x: p.x, z: p.z, radius: moves[kind].radius, progress: 0 };
+    if (kind === "fracture") this.warning.yaw = Math.PI / 2 - this.anchorYaw;
     this.host.signal("charge", this.origin);
   }
 
@@ -333,8 +344,9 @@ export class EclipseFight {
     if (!kind) return;
     const m = moves[kind],
       w = this.warning;
+    const delay = w ? delayOf(w) : m.delay;
     if (w) {
-      w.progress = Math.min(1, this.age / m.delay);
+      w.progress = Math.min(1, this.age / delay);
       if (kind === "vortex" && !this.counter) {
         const x = w.x - p.x,
           z = w.z - p.z,
@@ -345,7 +357,7 @@ export class EclipseFight {
         }
       }
       if (
-        kind === "bite" ? crossesContact(before, this.age) : before < m.delay && this.age >= m.delay
+        kind === "bite" ? crossesContact(before, this.age) : before < delay && this.age >= delay
       ) {
         this.fired = true;
         this.warning = null;
@@ -363,12 +375,12 @@ export class EclipseFight {
           borealHit(w, p, this.surface) &&
           (kind !== "bite" || !this.host.blocked(source, chest))
         ) {
-          if (kind !== "wave")
+          if (kind === "bite" || kind === "vortex")
             this.missed = {
               kind: kind === "bite" ? "harpoon" : "escape",
               end: this.time + 0.65,
             };
-          this.host.damage(m.damage * (1 + 0.1 * this.phase), m.name);
+          this.host.damage((w.echo ? 0.68 : m.damage) * (1 + 0.1 * this.phase), m.name);
         } else if (
           kind === "wave" &&
           chest.y < this.surface - 2.5 &&
@@ -377,9 +389,17 @@ export class EclipseFight {
           this.exposed = 7;
           this.host.signal("expose", at);
         }
+        if (kind === "fracture" && !w.echo) {
+          // A mira original permanece fixa mesmo se o jogador sair da marca.
+          this.warning = { ...w, yaw: (w.yaw ?? 0) + FRACTURE_STEP / 2, progress: 0, echo: true };
+          this.age = 0;
+          this.fired = false;
+          this.host.signal("charge", this.origin);
+          return;
+        }
       }
     }
-    if (this.age >= (kind === "bite" ? attackDuration : m.delay)) {
+    if (this.age >= (kind === "bite" ? attackDuration : delay)) {
       this.move = undefined;
       this.biteAge = -1;
       this.recovery = kind === "wave" ? 0 : 2.3 - this.phase * 0.55;
@@ -404,7 +424,7 @@ export class EclipseFight {
     )
       return;
     this.lastHit = this.time;
-    const base = type === "ult" ? 11000 : type === "skill" ? 5600 : 3100;
+    const base = type === "ult" ? 39000 : type === "skill" ? 8000 : 3100;
     const amount = Math.round(
       (base + power * 80) * (critical ? 1.65 : 1) * (this.exposed > 0 ? 4 : 1),
     );
@@ -434,14 +454,14 @@ export class EclipseFight {
     const depth = Math.max(0, this.surface - p.y - 1.1);
     const safe = w && !borealHit(w, p, this.surface);
     const m = w && moves[w.kind];
-    const time = m && w ? (m.delay * (1 - w.progress)).toFixed(1).replace(".", ",") : "";
+    const time = m && w ? (delayOf(w) * (1 - w.progress)).toFixed(1).replace(".", ",") : "";
     const cue =
       this.counter && w
         ? this.counter.kind === "harpoon"
           ? "Arpão preso · segure o ataque"
           : "Corrente rompida · subindo"
         : m && w
-          ? m.name + " · " + (safe ? "A salvo" : m.hint) + " · " + time + " s"
+          ? m.name + " · " + (safe ? "A salvo" : w.echo ? "Troque de faixa" : m.hint) + " · " + time + " s"
           : "";
     const form = this.intro
       ? this.time < 4.5

@@ -3,6 +3,8 @@ import { ORES } from "@/game/ores";
 import { BIOMES, CORE_BIOMES, isFrontier, type HudTarget } from "@/game/content";
 import type { Banner, HudBoss } from "@/game/horde";
 import type { Save } from "@/game/save";
+import { BOSS_ULTIMATES, ultimateOf } from "./boss-ultimates";
+import { hunts } from "./hunts/rules";
 
 export function TargetBar({ target, desk }: { target: HudTarget; desk: boolean }) {
   const color = RANK_COLOR[target.rank];
@@ -17,6 +19,9 @@ export function TargetBar({ target, desk }: { target: HudTarget; desk: boolean }
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line">
         <div className="h-full" style={{ width: `${Math.max(0, (target.hp / target.max) * 100)}%`, background: color }} />
       </div>
+      {target.posture !== undefined && <div className="nv-balance" aria-label="Postura do inimigo" role="meter"
+        aria-valuenow={Math.round(100 * target.posture)} aria-valuemin={0} aria-valuemax={100}>
+        <i style={{width:target.posture * 100 + "%"}}/></div>}
       <div className="mt-1 flex items-center justify-between text-[0.7rem] leading-none text-fg/80">
         <span>
           {target.stage} · nv {target.level}
@@ -61,7 +66,15 @@ export function BossBar({ boss, desk }: { boss: HudBoss; desk: boolean }) {
       <div className="mt-1 h-1 overflow-hidden rounded-sm bg-bg/70" role="meter" aria-label="Postura" aria-valuenow={Math.round(boss.strain * 100)}>
         <div className="h-full" style={{ width: `${(boss.dazed ? 1 : boss.strain) * 100}%`, background: boss.dazed ? "#ffe7a3" : "#d9a441" }} />
       </div>
-      {(boss.dazed || boss.form) && <p className="mt-1 text-xs leading-none text-fg/85">{boss.dazed ? "Postura quebrada: ataque agora" : boss.form}</p>}
+      {boss.impactIn !== undefined ? (
+        <div className="mt-1 flex items-center gap-2 rounded-sm bg-bg/90 px-2 py-1 text-xs text-fg" aria-label={boss.cue}>
+          <span className="shrink-0">Impacto</span>
+          <div className="h-1.5 flex-1 bg-line">
+            <div className="h-full" style={{ width: Math.min(100, 100 * boss.impactIn / 1.3) + "%", background: boss.impactIn < 0.42 ? "#ff6944" : "#ffe7a3" }} />
+          </div>
+          <strong className="tabular-nums">{(Math.ceil(boss.impactIn * 10) / 10).toFixed(1).replace(".", ",")} s</strong>
+        </div>
+      ) : (boss.dazed || boss.form) && <p className="mt-1 text-xs leading-none text-fg/85">{boss.dazed ? "Postura quebrada · ataque agora" : boss.form}</p>}
     </div>
   );
 }
@@ -107,6 +120,17 @@ function Species({ row, save }: { row: SpawnRow; save: Save }) {
   );
 }
 
+function Finisher({ kind }: { kind: string }) {
+  const id = ultimateOf(kind);
+  if (!id) return null;
+  const move = BOSS_ULTIMATES[id];
+  return (
+    <p className="mt-1 text-xs leading-snug text-muted">
+      <strong className="text-fg">{move.name}</strong> · {move.guide}.
+    </p>
+  );
+}
+
 export function Bestiary({ save }: { save: Save }) {
   return (
     <section>
@@ -116,6 +140,13 @@ export function Bestiary({ save }: { save: Save }) {
         Os losangos cheios na barra do alvo indicam quantas habilidades estão disponíveis. Chefes têm fases próprias.
       </p>
 
+      <details className="mt-2 rounded-lg border border-line px-3 py-2">
+        <summary className="cursor-pointer py-1 text-sm text-fg">Mundo Invertido</summary>
+        <div className="grid gap-2 border-t border-line py-2 text-xs leading-relaxed text-muted">
+          <p><strong className="text-fg">Mímico Corrompido.</strong> A construção se desfaz e sai correndo. Se encontrar o mesmo bicho de novo, role para o lado quando ele abrir os braços.</p>
+          <p><strong className="text-fg">Saltadores.</strong> A casca pode ser de brasa, gelo, minério ou cristal. Quando o núcleo acender, saia do círculo ou destrua a criatura para recuperar o material.</p>
+        </div>
+      </details>
       <details className="mt-2 rounded-lg border border-line px-3 py-2">
         <summary className="cursor-pointer py-1 text-sm text-fg">Classes dos monstros · F a SSS+</summary>
         <ul className="mt-1 flex flex-col">
@@ -147,9 +178,19 @@ export function Bestiary({ save }: { save: Save }) {
           <p>Um clarão revela escamas azuis entre as nuvens. Canglong não guarda um covil. Na Lua de Sangue, ele aparece com mais frequência e ataca mais rápido.</p>
           <p>Toque duas vezes para frente e segure para subir. Sem asas, use a corrente a céu aberto quando ele passar. A partir de Y 134, aproxime-se e segure o ataque para disparar a Repetidora de Impacto. Acerte a cabeça durante a carga para causar mais dano.</p>
           <p>Saia da marca da Presa Celeste. Suba ou mergulhe para escapar da Coroa de Raios. Contra o Sopro do Trovão, desvie para o lado. Abaixo de meia vida, ele entra em fúria.</p>
+          <p><strong className="text-fg">Firmamento Partido</strong> · No quarto ataque, suba ou mergulhe pelo menos cinco blocos para sair da camada de raios.</p>
           <p className="text-accent">Mergulhe abaixo de Y 112 para encerrar a perseguição. Vitórias · {save.dragonKills ?? 0}</p>
         </div>
       </details>
+      {save.boreal && <details className="mt-2 rounded-lg border border-line px-3 py-2">
+        <summary className="cursor-pointer py-1 text-sm text-fg">
+          Lago do Eclipse · Orvath, Leviatã do Eclipse
+        </summary>
+        <p className="border-t border-line py-2 text-xs leading-relaxed text-muted">
+          <strong className="text-fg">Maré de Estilhaços</strong> · Saia do centro e siga a faixa turquesa.
+          No segundo pulso, as fendas giram. Nade para a faixa vizinha. As lâminas atravessam a água até o fundo.
+        </p>
+      </details>}
       {(save.frontiers ? BIOMES : CORE_BIOMES).map((b) => {
         const boss = isFrontier(b.id) ? undefined : BOSSES[b.id];
         const won = boss && save.bosses?.[boss.kind]?.n;
@@ -168,7 +209,10 @@ export function Bestiary({ save }: { save: Save }) {
                 </span>
               </p>
               <p className="text-xs leading-snug text-muted">{boss.line}</p>
+              <Finisher kind={boss.kind} />
               <p className="mt-0.5 text-xs text-accent">{won ? `Vencido ${won}×` : `Recomendado: nível ${boss.heroLevel}`}</p>
+              <p className="mt-2 text-xs font-semibold text-fg">Caçada · {MONSTERS[hunts[boss.biome].kind].name}</p>
+              <Finisher kind={hunts[boss.biome].kind} />
             </div>}
             <ul className="flex flex-col">
               {SPAWNS[b.id].map((row) => (
@@ -208,6 +252,7 @@ export function Bestiary({ save }: { save: Save }) {
                   </span>
                 </p>
                 <p className="text-xs leading-snug text-muted">{met ? boss.line : boss.secret!.hint}</p>
+                {met && <Finisher kind={boss.kind} />}
                 {met && <p className="mt-0.5 text-xs text-accent">{met.n ? `Vencido ${met.n}×` : `Recomendado: nível ${boss.heroLevel}`}</p>}
               </li>
             );

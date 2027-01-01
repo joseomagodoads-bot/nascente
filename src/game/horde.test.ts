@@ -614,3 +614,36 @@ test("criaturas terrestres evitam a célula líquida de lava sobre pedra e a cor
   assert.equal(h["dangerous"](m, { x: 2.5, y: 1, z: 0.5 }), false);
   h.dispose();
 });
+
+test("o golpe comum só acerta na fase ativa e nunca mais de uma vez", () => {
+  const {h,add,hits}=arena(), m=add(.5,-5.3);
+  h["start"](m,h["basicOf"](m.def)[0],true);
+  const a=m.act!;
+  while(m.act) {
+    h["runAct"](m,1/60);
+    h["stepZones"](1/60);
+    assert.equal(hits(),a.t<a.wind ? 0 : 1);
+  }
+});
+test("quebrar a postura durante a preparação remove também a colisão pendente", () => {
+  const {h,add,hits}=arena(), m=add(.5,-5.3);
+  h["start"](m,h["basicOf"](m.def)[0],true);
+  h["runAct"](m,.1);
+  h["stepZones"](.1);
+  h.struck(m,5,110);
+  assert.equal(m.act,null);
+  assert.ok(m.stun>0);
+  for(let i=0;i<90;i++) h["stepZones"](1/60);
+  assert.equal(hits(),0);
+});
+test("voltar ao alcance na recuperação do inimigo não ressuscita o golpe", () => {
+  const {h,hero,add,hits}=arena(), m=add(.5,-5.3);
+  h["start"](m,h["basicOf"](m.def)[0],true);
+  const a=m.act!;
+  while (m.act) {
+    hero.z=a.t+1/60<a.wind+a.mv.act ? -10 : -6.5;
+    h["runAct"](m,1/60);
+    h["stepZones"](1/60);
+  }
+  assert.equal(hits(),0);
+});

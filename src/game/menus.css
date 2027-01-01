@@ -121,13 +121,21 @@
   .nv-gate:has(.nv-owner) .nv-links {
     width:100%; margin-top:10px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px 4px;
   }
-  .nv-gate:has(.nv-owner) .nv-links :is(.nv-primary,button:nth-child(2),.nv-current),
+  .nv-gate:has(.nv-owner) .nv-links :is(.nv-primary,.nv-under-link,.nv-current),
   .nv-gate:has(.nv-owner) .nv-links:not(:has(.nv-current)) button:last-child:nth-child(odd) {grid-column:1 / -1;}
   .nv-gate:has(.nv-owner) .nv-links .nv-primary {width:90%;justify-self:center;}
   .nv-gate:has(.nv-owner) .nv-links button:not(.nv-primary) {font-size:clamp(.87rem,1.9vw,1.07rem);gap:5px;}
 }
 @media (orientation:landscape) and (max-height:420px) {
   .nv-gate:has(.nv-owner) .nv-links button:not(.nv-primary) {min-height:38px;}
+}
+
+
+@media (orientation:landscape) and (max-height:760px) {
+  .nv-start:has(.nv-under-link) {max-height:98dvh;overflow-y:auto;scrollbar-width:thin;}
+  .nv-start:has(.nv-under-link) .nv-brand {width:min(82%,58dvh);}
+  .nv-links:has(.nv-under-link) {margin-top:2dvh;}
+  .nv-links:has(.nv-under-link) button:not(.nv-primary) {min-height:clamp(36px,7.2dvh,50px);font-size:clamp(.93rem,3dvh,1.24rem);}
 }
 
 /* Janelas e pausa */
@@ -394,3 +402,34 @@
 @media(prefers-reduced-motion:reduce) {
   .nv-turning {animation:none}
 }
+
+/* Com as visitas disponíveis, o botão de entrada sempre ocupa uma linha. */
+@media (orientation:landscape) and (max-height:820px) {
+  .nv-gate:has(.nv-under-link) .nv-start {width:clamp(355px,45vw,485px);margin-left:3vw;}
+  .nv-gate:has(.nv-under-link) .nv-links {display:grid;grid-template-columns:1fr 1fr;width:100%;gap:3px 8px;margin-top:3vh;}
+  .nv-gate:has(.nv-under-link) .nv-links :is(.nv-primary,.nv-under-link,p) {grid-column:1/-1;justify-self:center;}
+  .nv-gate:has(.nv-under-link) .nv-links button:not(.nv-primary) {font-size:clamp(.92rem,1.45vw,1.14rem);gap:.44em;min-height:clamp(36px,7vh,56px);}
+  .nv-gate:has(.nv-under-link) .nv-links .nv-under-link {font-size:clamp(1rem,1.6vw,1.3rem);}
+  .nv-gate:has(.nv-under-link) .nv-links .nv-primary {width:86%;}
+  .nv-gate:has(.nv-under-link) .nv-links:not(:has(.nv-current)) button:last-child {grid-column:1/-1;}
+}
+@media (orientation:portrait) {
+  .nv-gate:has(.nv-under-link) .nv-start {overflow-y:auto;}
+  .nv-gate:has(.nv-under-link) .nv-brand {top:max(10%,70px);}
+  .nv-gate:has(.nv-under-link) .nv-links {width:92%;max-height:66dvh;overflow-y:auto;scrollbar-width:thin;}
+  .nv-gate:has(.nv-under-link) .nv-links button:not(.nv-primary) {min-height:clamp(39px,5.48dvh,58px);}
+}
+
+.nv-trials { display:grid; gap:.55rem; }
+.nv-trials p { color:#b2c4c7; margin:0 0 .6rem; }
+.nv-trials .nv-line {font:500 1.15rem var(--font-display);gap:1rem;padding:12px 16px}
+.nv-trials .nv-line small {font:400 .93rem/1.4 var(--font-sans);margin-top:3px}
+.nv-trials .nv-line svg {width:23px;flex-shrink:0}
+@media (orientation:portrait) {
+  .nv-gate:has(.nv-reel-entry) .nv-revision {right:auto;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 24px);white-space:nowrap;font-size:.69rem}
+}
+
+.ore-uses { display:grid; gap:4px; margin:10px 0; }
+.ore-uses button { display:flex; align-items:center; gap:8px; width:100%; padding:5px 9px; border-radius:5px; background:#d6e6f00d; border:1px solid #97c7de35; text-align:left; color:#ffd790; font-size:13px; }
+.ore-uses button:hover { background:#d8b15e24; }
+.ore-uses button .nv-glyph { width:34px; height:34px; }
