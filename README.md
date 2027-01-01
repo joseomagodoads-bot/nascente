@@ -10,7 +10,11 @@ Watch your stamina and look for an opening as the enemy recovers. Equipment load
 
 Click or press **F** to attack. Hold and release for a heavy strike. Tap **Shift** to roll or hold to sprint. Tap **T** as a hit lands to parry or hold to guard. Use **R** or right-click to lock on.
 
-Hunts, rematches and automatic boss introductions remain in the campaign. The developer character, summons, practice fights, test visits, free building materials and the introduction gallery are restricted to the developer build. The public Solo deployment serves only `dist-solo`.
+Hunts, rematches and automatic boss introductions remain in the campaign. The developer character, summons, practice fights, test visits and the introduction gallery are restricted to the developer build. The public Solo deployment serves only `dist-solo`.
+
+Open **Mochila → Fabricar → Projetos** in your world to build with the supplies in your pack. Press **C** on a keyboard to open crafting.
+
+On High and Ultra, **Priorizar fluidez** adjusts 3D resolution as frame times change. Text and draw distance stay the same. The game uploads textures in stages and refreshes shadows when you edit a block.
 
 ## Nascente 2.18.0 • Crafting and combat
 

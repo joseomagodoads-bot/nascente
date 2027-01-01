@@ -11,6 +11,7 @@ export type Prefs = {
   padPosition: "bottom" | "side";
   quality: QualityPref;
   meter: boolean;
+  fluid: boolean;
   compactHud: boolean;
   /** Degrau de desempenho lembrado pelo modo automático. */
   rung: number;
@@ -29,7 +30,7 @@ export const LOOK_MIN = 0.4;
 export const LOOK_MAX = 2;
 export function initialPrefs(): Prefs {
   return {
-    look: 1, invertY: false, follow: true, device: "auto", padPosition: "bottom", quality: "auto", meter: false, compactHud: true, rung: -1,
+    look: 1, invertY: false, follow: true, device: "auto", padPosition: "bottom", quality: "auto", meter: false, fluid: true, compactHud: true, rung: -1,
     effects: 0.85, ambience: 0.62, music: 0.5, muted: false,
     steady: typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
     fov: 0,
@@ -47,7 +48,7 @@ export function loadPrefs(): Prefs {
     number("look", LOOK_MIN, LOOK_MAX);
     number("fov", -6, 15);
     for (const key of ["effects", "music", "ambience"] as const) number(key, 0, 1);
-    for (const key of ["invertY", "follow", "meter", "compactHud", "muted", "steady"] as const) {
+    for (const key of ["invertY", "follow", "meter", "fluid", "compactHud", "muted", "steady"] as const) {
       if (typeof raw[key] === "boolean") base[key] = raw[key];
     }
     if (raw.quality && ["ultra", "alta", "media", "leve", "minima"].includes(raw.quality)) base.quality = raw.quality;

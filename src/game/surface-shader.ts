@@ -52,10 +52,13 @@ export const SURFACE_UV = /* glsl */ `
       float scale = cutStone ? 0.085 : sod ? 0.022 : dune ? 0.031 : 0.046;
       vec2 shift = vec2(dot(eyeLine,tu),dot(eyeLine,tv)) * density *
         (scale * (1.0 - smoothstep(8.0,14.0,eyeFar)) / max(0.29,dot(eyeLine,normalize(vWn))));
-      float steps = mix(7.0,14.0,uUltra);
+      float pixelSpan = max(0.00001, max(length(focusX), length(focusY)));
+      float reliefPixels = length(shift) / pixelSpan;
+      float steps = ceil(mix(3.0, mix(7.0,14.0,uUltra),smoothstep(0.25,6.0,reliefPixels)));
       float delta = 1.0 / steps;
       float previous = -1.0;
       for (int j = 0; j < 15; ++j) {
+        if (float(j) > steps) break;
         float depth = float(j) * delta;
         localUV = siteUV - shift * depth;
         float gap = textureGrad(uSurface,vec3(localUV,fieldId),focusX,focusY).a + depth - 1.0;

@@ -100,10 +100,21 @@ export class Rehearsal {
         if (!up.visible) show(up);
       });
     });
-    renderer.render(this.scene, camera);
-    for (const back of undo.reverse()) back();
-    // Fora da cena: guardadas, sem custar nada por quadro.
-    this.group.removeFromParent();
+    // A compilação dos materiais só precisa de uma área pequena.
+    const vp = renderer.getViewport(new THREE.Vector4());
+    const shadow = renderer.shadowMap;
+    const { autoUpdate, needsUpdate } = shadow;
+    try {
+      shadow.autoUpdate = shadow.needsUpdate = false;
+      renderer.setViewport(0, 0, 24, 24);
+      renderer.render(this.scene, camera);
+    } finally {
+      renderer.setViewport(vp);
+      shadow.autoUpdate = autoUpdate;
+      shadow.needsUpdate = needsUpdate;
+      for (const back of undo.reverse()) back();
+      this.group.removeFromParent();
+    }
   }
 
   dispose() {

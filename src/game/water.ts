@@ -419,8 +419,8 @@ export class Pool {
     this.glow.copy(light.color).multiplyScalar(Math.min(1.5, light.intensity * 0.09));
   }
 
-  reflect(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, tier: number, ultra = false) {
-    this.reflection.draw(renderer, camera, tier, ultra);
+  reflect(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, tier: number, ultra = false, interval = 0, shadow = false) {
+    this.reflection.draw(renderer, camera, tier, ultra, interval, shadow);
   }
 
   dispose() {

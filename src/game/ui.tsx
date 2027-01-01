@@ -104,7 +104,7 @@ import { DEV_NAME, OWNER_EDITION, isDeveloper } from "./developer";
 import { BOREAL_LANDING } from "./boreal-lake";
 import { ChorusHud, Ejected } from "./chorus-ui";
 import { isChorusTrial, chorusTrial, visitUnderFlight, isUnderFlight } from "@/game/save";
-import { builderTrial, isYard, sparring, isSparring, corruptionTrial, isCorruptionTrial, chooseSoul, visitCity, isCityVisit, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
+import { sparring, isSparring, corruptionTrial, isCorruptionTrial, chooseSoul, visitCity, isCityVisit, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
 import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
@@ -232,10 +232,6 @@ export function NascenteApp() {
                 setError("");
                 enter(corruptionTrial());
               } : undefined}
-              onYard={OWNER_EDITION ? () => {
-                setError("");
-                enter(builderTrial());
-              } : undefined}
               onVisit={OWNER_EDITION ? () => {
                 setError("");
                 enter(visitCity(existing?.seed ?? 860304646));
@@ -279,7 +275,7 @@ export function NascenteApp() {
             setTrip({n:0,inward:false});setStored(saved);setPhase("ejected");
           }}
           onCross={(inward) => {
-            if(OWNER_EDITION && (isYard(saveRef.current!) || isSparring(saveRef.current!) || isChorusTrial(saveRef.current!) || isUnderFlight(saveRef.current!) || isCorruptionTrial(saveRef.current!))) {setShelf(worldShelf());setPhase("gate");return;}
+            if(OWNER_EDITION && (isSparring(saveRef.current!) || isChorusTrial(saveRef.current!) || isUnderFlight(saveRef.current!) || isCorruptionTrial(saveRef.current!))) {setShelf(worldShelf());setPhase("gate");return;}
             setTrip((t) => ({ n: t.n + 1, inward }));
           }} onWorlds={() => {
           setTrip({ n: 0, inward: false });
@@ -567,9 +563,6 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
             </p>
           )}
           {compact && !hud?.dead && hud?.zone?.startsWith("Piso ativo") && <p className="nv-buff mt-1 text-xs">{hud.zone}</p>}
-          {OWNER_EDITION && compact && isYard(save) && !hud?.build && !warn && !hud?.zone?.startsWith("Piso ativo") && (
-            <p className="nv-buff mt-1 text-xs">{desk ? "C → Projetos" : "Fabricar → Projetos"} · sem salvar</p>
-          )}
           {hud?.buff && <p className="nv-buff mt-1 text-xs text-accent">{hud.buff}</p>}
           {compact && hud?.ail && !hud.dead && <p className="nv-buff mt-1 text-xs text-accent">{hud.ail}</p>}
           {hud && !showPlace && <p key={hud.biome} className="nv-arrival" data-busy={!!hud.target || !!hud.boss}>{hud.biome}</p>}
@@ -1389,7 +1382,7 @@ function Menu({
         </section>}
         <button type="button" onClick={() => setFailed(!onWorlds())}
           className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg">
-          <LogOut className="size-4" /> {!OWNER_EDITION ? "Salvar e voltar aos mundos" : isSparring(save) || isCorruptionTrial(save) ? "Sair do treino sem salvar" : isChorusTrial(save) ? "Sair do ensaio" : isYard(save) || isCityVisit(save) || isUnderFlight(save) ? "Sair da visita sem salvar" : isEclipseTrial(save) ? "Sair do treino" : "Salvar e voltar aos mundos"}
+          <LogOut className="size-4" /> {!OWNER_EDITION ? "Salvar e voltar aos mundos" : isSparring(save) || isCorruptionTrial(save) ? "Sair do treino sem salvar" : isChorusTrial(save) ? "Sair do ensaio" : isCityVisit(save) || isUnderFlight(save) ? "Sair da visita sem salvar" : isEclipseTrial(save) ? "Sair do treino" : "Salvar e voltar aos mundos"}
         </button>
         {failed && <p role="alert" className="text-sm text-[#ff957a]">Falha ao salvar. A partida continua aberta. Verifique o espaço e o acesso ao armazenamento deste aparelho.</p>}
 
