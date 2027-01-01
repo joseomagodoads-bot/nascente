@@ -495,47 +495,72 @@ def make_garra():
 
 
 def make_chifre():
-    # Chifre de cabra: queratina âmbar, anéis de crescimento, boca oca e ponta lascada.
-    queratina = mat("chi_q", (0.2, 0.1, 0.04), 0.0, 0.38, coat=0.12, bump=0.34, bump_scale=22)
-    anel = mat("chi_a", (0.32, 0.18, 0.07), 0.0, 0.42, bump=0.22, bump_scale=16)
-    base = mat("chi_b", (0.14, 0.07, 0.03), 0.0, 0.5, bump=0.28, bump_scale=14)
-    nucleo = mat("chi_n", (0.04, 0.02, 0.012), 0.0, 0.7, bump=0.1, bump_scale=18)
-    lasca = mat("chi_l", (0.38, 0.24, 0.1), 0.0, 0.32, bump=0.16, bump_scale=14)
-    sulco = mat("chi_s", (0.1, 0.05, 0.02), 0.0, 0.48, bump=0.18, bump_scale=20)
-    _body, path = horn("chifre", (-0.052, 0.0, 0.014), 0.124, 0.018, 0.062, 0.12, queratina, rings=True)
+    # Chifre de cabra: queratina âmbar, cristas de crescimento na malha, base oca e ponta lascada.
+    queratina = mat("chi_q", (0.34, 0.18, 0.07), 0.0, 0.3, coat=0.28, bump=0.22, bump_scale=16)
+    base = mat("chi_b", (0.16, 0.08, 0.03), 0.0, 0.46, bump=0.2, bump_scale=12)
+    nucleo = mat("chi_n", (0.025, 0.012, 0.006), 0.0, 0.82, bump=0.08, bump_scale=14)
+    lasca = mat("chi_l", (0.48, 0.32, 0.14), 0.0, 0.26, bump=0.1, bump_scale=12)
+    sulco = mat("chi_s", (0.16, 0.08, 0.03), 0.0, 0.42, bump=0.12, bump_scale=18)
+
+    def path(t):
+        # Arco de cabra: base larga, curva para cima e ponta que volta.
+        ang = -0.18 + t * 1.72
+        x = -0.058 + math.sin(ang) * 0.078
+        y = 0.01 * math.sin(t * math.pi) + 0.022 * (t ** 1.4)
+        z = 0.01 + (1.0 - math.cos(ang)) * 0.03 + 0.006 * t
+        rad = 0.0175 * ((1.0 - 0.8 * t) ** 0.68)
+        # Cristas rasas de crescimento, sem aros soltos.
+        rad *= 1.0 + 0.045 * (math.sin(t * 26.0) ** 6)
+        if t < 0.08:
+            rad *= 1.08 - 0.08 * (t / 0.08)
+        if t > 0.9:
+            rad *= max(0.05, (1.0 - t) / 0.1)
+        return (x, y, z), max(rad, 0.00055)
+
+    def section(ang, t):
+        groove = 0.055 * math.sin(ang * 7.0 + t * 0.6)
+        ridge = 0.018 * (math.sin(t * 26.0) ** 4)
+        px = math.cos(ang) * (1.02 + groove + ridge)
+        py = math.sin(ang) * (0.7 + ridge * 0.35)
+        if t > 0.9:
+            k = max(0.08, (1.0 - t) / 0.1)
+            px *= k
+            py *= k
+        return px, py
+
+    pts, rads = curve(40, path)
+    body = tube("chifre", pts, rads, queratina, 24, section, 3, True)
+    roughen(body, 0.00028, 16.0, 0.8)
+
     root, r0 = path(0.0)
-    neck, _r1 = path(0.08)
+    neck, _r1 = path(0.07)
     axis = (Vector(neck) - Vector(root)).normalized()
     rot = axis.to_track_quat("Z", "Y").to_euler()
-    torus("labio", (root[0], root[1], root[2]), r0 * 0.9, r0 * 0.16, base, rot, 20, 8)
-    mouth = Vector(root) - axis * (r0 * 0.22)
-    ball("oco", (mouth.x, mouth.y, mouth.z), (r0 * 0.62, r0 * 0.5, r0 * 0.56), nucleo, 14)
-    ball("miolo", (mouth.x - axis.x * r0 * 0.28, mouth.y - axis.y * r0 * 0.28, mouth.z - axis.z * r0 * 0.28),
-         (r0 * 0.32, r0 * 0.26, r0 * 0.28), nucleo, 10)
-    # Anéis de crescimento bem marcados ao longo do chifre.
-    for i, t in enumerate((0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8)):
-        p, r = path(t)
-        p0, _ = path(max(0.0, t - 0.03))
-        p1, _ = path(min(1.0, t + 0.03))
-        ring_axis = (Vector(p1) - Vector(p0)).normalized()
-        torus(
-            f"anel{i}", (p[0], p[1], p[2]), r * 0.98, r * 0.055, anel,
-            ring_axis.to_track_quat("Z", "Y").to_euler(), 16, 6,
-        )
-    for i, side in enumerate((-0.72, -0.24, 0.22, 0.68)):
+    lip = Vector(root) - axis * (r0 * 0.04)
+    torus("labio", (lip.x, lip.y, lip.z), r0 * 0.86, r0 * 0.11, base, rot, 24, 8)
+    # Cavidade recuada: o tubo escuro entra na base, sem tampão esférico.
+    inner_a = Vector(root) - axis * (r0 * 0.02)
+    inner_b = Vector(root) + axis * (r0 * 0.72)
+    tube(
+        "oco",
+        [(inner_a.x, inner_a.y, inner_a.z), (inner_b.x, inner_b.y, inner_b.z)],
+        [r0 * 0.58, r0 * 0.34],
+        nucleo, 18, None, 2, True,
+    )
+    # Sulcos longitudinais finos, colados na superfície.
+    for i, side in enumerate((-0.55, 0.0, 0.55)):
         groove = []
-        for k in range(16):
-            t = 0.1 + 0.78 * k / 15
+        rads_g = []
+        for k in range(18):
+            t = 0.12 + 0.72 * k / 17
             p, r = path(t)
-            groove.append((p[0], p[1] + side * r * 0.82, p[2] + r * 0.16))
-        tube(f"sulco{i}", groove, [0.00055] * 15 + [0.00014], sulco, 5, None, 1, True)
-    chip, rc = path(0.94)
-    ball("quebra", (chip[0], chip[1] + rc * 0.12, chip[2] + rc * 0.18), (0.0028, 0.0016, 0.002), lasca, 8)
-    geada = mat("chi_g", (0.7, 0.84, 0.92), 0.0, 0.1, coat=0.45, trans=0.22, alpha=0.78)
-    for i, t in enumerate((0.34, 0.52, 0.68)):
-        p, r = path(t)
-        ball(f"geada{i}", (p[0], p[1] - r * 0.1, p[2] + r * 0.78), (0.0022, 0.0014, 0.0026), geada, 7)
-    turn(1.05, 0.18, 0.06)
+            groove.append((p[0], p[1] + side * r * 0.55, p[2] + r * 0.62))
+            rads_g.append(0.00042 * (1.0 - 0.45 * t))
+        tube(f"sulco{i}", groove, rads_g, sulco, 5, None, 1, True)
+    chip, rc = path(0.955)
+    ball("quebra", (chip[0] + rc * 0.2, chip[1], chip[2] + rc * 0.15), (rc * 1.6, rc * 0.9, rc * 0.7), lasca, 8)
+    # Base virada para a câmera, ponta subindo à direita.
+    turn(0.92, 0.28, 0.1)
 
 
 def make_osso():
@@ -640,128 +665,132 @@ def make_ferrao():
 
 
 def make_pele():
-    # Pele de urso aberta e esticada: cabeça, quatro patas, pelo escuro e avesso rosado.
-    couro = mat("pel_c", (0.22, 0.12, 0.055), 0.0, 0.62, bump=0.22, bump_scale=12, sss=0.06)
-    carne = mat("pel_n", (0.62, 0.28, 0.24), 0.0, 0.34, sss=0.46, bump=0.06, bump_scale=14)
-    pelo = mat("pel_p", (0.045, 0.022, 0.01), 0.0, 0.96, bump=0.62, bump_scale=34)
-    ponta = mat("pel_t", (0.11, 0.055, 0.022), 0.0, 0.9, bump=0.28, bump_scale=24)
-    focinho = mat("pel_f", (0.14, 0.07, 0.032), 0.0, 0.5, sss=0.1, bump=0.1, bump_scale=16)
-    nariz = mat("pel_z", (0.04, 0.02, 0.016), 0.0, 0.28, sss=0.06)
-    olho = mat("pel_o", (0.025, 0.014, 0.01), 0.0, 0.22)
-    musgo = mat("pel_m", (0.1, 0.22, 0.07), 0.0, 0.86, bump=0.4, bump_scale=16)
-    garra = mat("pel_g", (0.16, 0.1, 0.05), 0.0, 0.42, bump=0.1, bump_scale=14)
+    # Pele de urso aberta: cabeça com focinho e orelhas, quatro patas, pelo e avesso rosado.
+    couro = mat("pel_c", (0.28, 0.15, 0.07), 0.0, 0.58, bump=0.18, bump_scale=12, sss=0.08)
+    carne = mat("pel_n", (0.7, 0.34, 0.3), 0.0, 0.32, sss=0.5, bump=0.05, bump_scale=14)
+    pelo = mat("pel_p", (0.09, 0.045, 0.02), 0.0, 0.92, bump=0.48, bump_scale=28)
+    ponta = mat("pel_t", (0.16, 0.08, 0.035), 0.0, 0.86, bump=0.22, bump_scale=22)
+    focinho = mat("pel_f", (0.2, 0.1, 0.045), 0.0, 0.46, sss=0.12, bump=0.08, bump_scale=14)
+    nariz = mat("pel_z", (0.03, 0.016, 0.012), 0.0, 0.24, sss=0.04)
+    olho = mat("pel_o", (0.02, 0.012, 0.008), 0.0, 0.18)
+    musgo = mat("pel_m", (0.12, 0.2, 0.07), 0.0, 0.84, bump=0.36, bump_scale=14)
+    garra = mat("pel_g", (0.22, 0.14, 0.07), 0.0, 0.38, bump=0.08, bump_scale=12)
+    almofada = mat("pel_a", (0.32, 0.16, 0.12), 0.0, 0.4, sss=0.18)
 
     def body_half(u):
-        # Silhueta larga de pele aberta, com pescoço, costela e anca.
-        if u < 0.05:
-            return 0.016
-        if u < 0.14:
-            return 0.02 + 0.012 * ((u - 0.05) / 0.09)
-        if u < 0.26:
-            return 0.03
-        if u < 0.4:
+        # Pescoço estreito, ombro largo, cintura e anca.
+        if u < 0.08:
+            return 0.018
+        if u < 0.18:
+            return 0.02 + 0.016 * ((u - 0.08) / 0.1)
+        if u < 0.34:
+            return 0.036
+        if u < 0.5:
+            return 0.032
+        if u < 0.68:
+            return 0.034
+        if u < 0.84:
             return 0.028
-        if u < 0.58:
-            return 0.026
-        if u < 0.74:
-            return 0.03
-        if u < 0.88:
-            return 0.024 - 0.006 * ((u - 0.74) / 0.14)
-        return 0.012
+        return 0.016
 
     def leg_reach(u, s):
         reach = 0.0
-        for center, length, width in ((0.28, 0.036, 0.07), (0.7, 0.038, 0.074)):
+        for center, length, width in ((0.3, 0.042, 0.08), (0.7, 0.044, 0.082)):
             along = 1.0 - abs(u - center) / width
-            if along > 0.0 and abs(s) > 0.16:
-                paw = 1.0 - 0.12 * max(0.0, (abs(s) - 0.9) / 0.1)
-                reach = max(reach, length * (along ** 0.32) * ((abs(s) - 0.16) / 0.84) * paw)
+            if along > 0.0 and abs(s) > 0.18:
+                paw = 1.0 - 0.08 * max(0.0, (abs(s) - 0.92) / 0.08)
+                reach = max(reach, length * (along ** 0.28) * ((abs(s) - 0.18) / 0.82) * paw)
         return reach
 
     def pelt(u, v, side):
         s = v * 2.0 - 1.0
         ear = 0.0
-        if 0.07 < u < 0.16 and abs(s) > 0.38:
-            ear = 0.014 * math.sin((u - 0.07) / 0.09 * math.pi) * ((abs(s) - 0.38) / 0.62)
+        if 0.08 < u < 0.18 and abs(s) > 0.42:
+            ear = 0.016 * math.sin((u - 0.08) / 0.1 * math.pi) * ((abs(s) - 0.42) / 0.58)
         tail = 0.0
-        if u > 0.9 and abs(s) < 0.28:
-            tail = 0.01 * ((u - 0.9) / 0.1) * (1.0 - abs(s) / 0.28)
+        if u > 0.9 and abs(s) < 0.26:
+            tail = 0.012 * ((u - 0.9) / 0.1) * (1.0 - abs(s) / 0.26)
         half = body_half(u) + leg_reach(u, s) + ear
-        tear = 0.0014 * math.sin(u * 19.0 + s * 6.0) + 0.001 * noise(u * 7.0, v * 5.0, 0.2, 1.4)
-        x = (u - 0.48) * 0.15 - tail * 0.2
+        tear = 0.0016 * math.sin(u * 17.0 + s * 5.0) + 0.0011 * noise(u * 6.0, v * 5.0, 0.2, 1.4)
+        x = (u - 0.46) * 0.168 - tail * 0.15
         y = s * (half + tear)
-        fold = 0.0024 * math.sin(u * math.pi) * (1.0 - abs(s) * 0.35)
+        fold = 0.0032 * math.sin(u * math.pi) * (1.0 - abs(s) * 0.3)
         curl = 0.0
-        if s < -0.62 and 0.22 < u < 0.78:
-            t = ((-s - 0.62) / 0.38) ** 1.15
-            curl = t * 0.012
-            y += t * 0.008
-        z = 0.006 + fold + curl + 0.0008 * noise(u * 8.0, v * 6.0, 0.3, 2.0) + side * 0.0007
+        if s < -0.58 and 0.24 < u < 0.76:
+            t = ((-s - 0.58) / 0.42) ** 1.05
+            curl = t * 0.016
+            y += t * 0.01
+        z = 0.007 + fold + curl + 0.0009 * noise(u * 7.0, v * 6.0, 0.3, 2.0) + side * 0.0011
         return (x, y, z)
 
-    sheet("couro", 32, 24, pelt, couro, 0.0012, True)
+    sheet("couro", 36, 28, pelt, couro, 0.0016, True)
 
     def fur_coat(u, v, side):
-        uu = 0.04 + u * 0.9
-        vv = 0.08 + v * 0.84
+        uu = 0.05 + u * 0.88
+        vv = 0.1 + v * 0.8
         x, y, z = pelt(uu, vv, 1)
-        tuft = 0.0016 * abs(noise(u * 22.0, v * 18.0, 0.4, 3.4))
-        ridge = 0.0007 * math.sin(u * 28.0 + v * 9.0)
-        return (x, y, z + 0.0012 + tuft + ridge + side * 0.00035)
+        tuft = 0.0018 * abs(noise(u * 18.0, v * 16.0, 0.4, 3.4))
+        ridge = 0.0008 * math.sin(u * 24.0 + v * 8.0)
+        return (x, y, z + 0.0014 + tuft + ridge + side * 0.0004)
 
-    sheet("pelagem", 26, 20, fur_coat, pelo, 0.001, True)
-    for i in range(64):
-        u = 0.1 + 0.78 * rnd(i, 1.7)
-        v = 0.16 + 0.68 * rnd(i, 3.9)
+    sheet("pelagem", 30, 22, fur_coat, pelo, 0.0012, True)
+    # Pelos deitados no sentido do dorso, para não virarem espinhos.
+    for i in range(96):
+        u = 0.08 + 0.8 * rnd(i, 1.7)
+        v = 0.14 + 0.72 * rnd(i, 3.9)
         x, y, z = fur_coat(u, v, 1)
         strand(
             f"fio{i}", (x, y, z),
-            (0.9, -0.06 + 0.22 * (rnd(i, 2.4) - 0.5), 0.16),
-            0.0048 + 0.002 * rnd(i, 5.1), 0.00062, ponta, 0.34, 3,
+            (0.94, -0.04 + 0.18 * (rnd(i, 2.4) - 0.5), 0.08),
+            0.0054 + 0.0024 * rnd(i, 5.1), 0.00048, ponta, 0.42, 3,
         )
-    for i in range(16):
-        u = 0.06 + 0.86 * (i / 15)
-        for edge, sign in ((0.03, -1.0), (0.97, 1.0)):
+    for i in range(18):
+        u = 0.08 + 0.82 * (i / 17)
+        for edge, sign in ((0.02, -1.0), (0.98, 1.0)):
             x, y, z = pelt(u, edge, 1)
             strand(
                 f"borda{i}{'b' if sign > 0 else 'a'}",
-                (x, y, z + 0.0005),
-                (0.22, sign * 0.78, 0.1),
-                0.0038 + 0.0014 * rnd(i, sign + 2.0),
-                0.00055, ponta, 0.32, 3,
+                (x, y, z + 0.0006),
+                (0.18, sign * 0.82, 0.06),
+                0.0042 + 0.0016 * rnd(i, sign + 2.0),
+                0.00042, ponta, 0.36, 3,
             )
 
-    hx, hy, hz = pelt(0.05, 0.5, 1)
-    ball("focinho", (hx - 0.005, hy, hz + 0.0018), (0.012, 0.0084, 0.0036), focinho, 12)
-    ball("nariz", (hx - 0.013, hy, hz + 0.0024), (0.0036, 0.0028, 0.0018), nariz, 10)
+    hx, hy, hz = pelt(0.06, 0.5, 1)
+    ball("cabeca", (hx - 0.002, hy, hz + 0.0032), (0.016, 0.014, 0.0054), pelo, 14)
+    ball("focinho", (hx - 0.016, hy, hz + 0.0028), (0.011, 0.0074, 0.0038), focinho, 12)
+    ball("nariz", (hx - 0.025, hy, hz + 0.0032), (0.0034, 0.0028, 0.002), nariz, 10)
     for side, tag in ((-1.0, "e"), (1.0, "d")):
-        ex, ey, ez = pelt(0.11, 0.5 + side * 0.16, 1)
-        ball("olho" + tag, (ex, ey, ez + 0.0016), (0.0021, 0.0018, 0.0012), olho, 8)
-        ox, oy, oz = pelt(0.115, 0.5 + side * 0.5, 1)
-        ball("orelha" + tag, (ox, oy, oz + 0.0016), (0.0056, 0.0048, 0.002), pelo, 10)
-        ball("orelha_in" + tag, (ox, oy, oz + 0.0022), (0.003, 0.0026, 0.0011), carne, 8)
-    for i, (u, v) in enumerate(((0.34, 0.38), (0.48, 0.62), (0.62, 0.34), (0.7, 0.58))):
+        ex, ey, ez = pelt(0.12, 0.5 + side * 0.14, 1)
+        ball("olho" + tag, (ex - 0.002, ey, ez + 0.0042), (0.0022, 0.0018, 0.0014), olho, 8)
+        ox, oy, oz = pelt(0.13, 0.5 + side * 0.46, 1)
+        ball("orelha" + tag, (ox, oy, oz + 0.0034), (0.0064, 0.0054, 0.0032), pelo, 10)
+        ball("orelha_in" + tag, (ox, oy, oz + 0.0044), (0.0034, 0.0028, 0.0014), carne, 8)
+    for i, (u, v) in enumerate(((0.36, 0.4), (0.52, 0.6), (0.66, 0.36))):
         mx, my, mz = fur_coat(u, v, 1)
-        ball(f"musgo{i}", (mx, my, mz + 0.0006), (0.0044, 0.0034, 0.0011), musgo, 8)
-        ball(f"musgo_b{i}", (mx + 0.0018, my - 0.0012, mz + 0.0004), (0.0028, 0.0022, 0.0009), musgo, 7)
-    for i, (u, edge) in enumerate(((0.28, 0.02), (0.28, 0.98), (0.7, 0.02), (0.7, 0.98))):
+        ball(f"musgo{i}", (mx, my, mz + 0.0005), (0.0036, 0.0026, 0.0008), musgo, 8)
+        ball(f"musgo_b{i}", (mx + 0.0022, my - 0.0014, mz + 0.0003), (0.0022, 0.0016, 0.0006), musgo, 7)
+    for i, (u, edge) in enumerate(((0.3, 0.015), (0.3, 0.985), (0.7, 0.015), (0.7, 0.985))):
         px, py, pz = pelt(u, edge, 1)
-        ball(f"pata{i}", (px, py, pz + 0.0008), (0.0054, 0.0042, 0.0016), couro, 8)
-        for k in range(3):
+        out = 1.0 if edge > 0.5 else -1.0
+        ball(f"pata{i}", (px, py, pz + 0.0014), (0.0072, 0.0056, 0.0022), couro, 10)
+        ball(f"alma{i}", (px, py + out * 0.001, pz + 0.0022), (0.0034, 0.0026, 0.001), almofada, 8)
+        for k in range(4):
             strand(
-                f"unha{i}{k}", (px, py + (k - 1) * 0.0014, pz + 0.001),
-                (0.12, (0.04 if edge > 0.5 else -0.04), 0.04),
-                0.0028, 0.00038, garra, 0.16, 4,
+                f"unha{i}{k}",
+                (px - 0.001, py + (k - 1.5) * 0.0015, pz + 0.0016),
+                (0.08, out * 0.55, 0.02),
+                0.0034, 0.00042, garra, 0.22, 4,
             )
 
     def flesh(u, v, side):
-        s = -0.66 - v * 0.28
-        x, y, z = pelt(0.26 + u * 0.48, (s + 1.0) * 0.5, -1)
-        return (x, y + 0.0008, z - 0.0002 + side * 0.00025)
+        s = -0.62 - v * 0.32
+        x, y, z = pelt(0.28 + u * 0.44, (s + 1.0) * 0.5, -1)
+        return (x, y + 0.001, z + 0.0004 + side * 0.0003)
 
-    sheet("carne", 22, 6, flesh, carne, 0.0008, True)
-    # Mesma inclinação das outras peças chatas: o dorso fica de frente para a câmera.
-    turn(0.2, 0.5, 0.0)
+    sheet("carne", 24, 8, flesh, carne, 0.0009, True)
+    # Dorso de frente para a câmera, com a dobra rosada visível embaixo.
+    turn(0.18, 0.62, 0.0)
 
 
 def make_seda():
@@ -1502,35 +1531,51 @@ def make_spur():
 
 
 def make_bell():
-    # Sino de mármore: coroa, cintura, boca aberta, badalo e trinca.
-    marmore = mat("sin_m", (0.78, 0.76, 0.7), 0.02, 0.24, coat=0.24, bump=0.07, bump_scale=22)
-    veio = mat("sin_v", (0.62, 0.6, 0.54), 0.02, 0.3, bump=0.05, bump_scale=18)
-    dentro = mat("sin_d", (0.16, 0.14, 0.12), 0.04, 0.5, bump=0.05, bump_scale=16)
+    # Sino de mármore: coroa, cintura, boca oca, badalo pendurado e trinca.
+    marmore = mat("sin_m", (0.82, 0.8, 0.74), 0.02, 0.22, coat=0.28, bump=0.06, bump_scale=20)
+    veio = mat("sin_v", (0.58, 0.56, 0.5), 0.02, 0.32, bump=0.04, bump_scale=16)
+    dentro = mat("sin_d", (0.1, 0.09, 0.08), 0.04, 0.55, bump=0.04, bump_scale=14)
     ouro = gold()
-    rachadura = mat("sin_r", (0.32, 0.3, 0.26), 0.0, 0.5)
-    badalo = mat("sin_b", (0.2, 0.2, 0.22), 0.82, 0.24)
+    rachadura = mat("sin_r", (0.28, 0.26, 0.22), 0.0, 0.48)
+    badalo = mat("sin_b", (0.22, 0.22, 0.24), 0.86, 0.22)
     lathe("sino", [
-        (0.0, 0.054), (0.005, 0.054), (0.007, 0.05), (0.006, 0.044),
-        (0.009, 0.038), (0.013, 0.032), (0.016, 0.026), (0.02, 0.02),
-        (0.026, 0.014), (0.032, 0.008), (0.036, 0.003), (0.035, 0.0),
-        (0.03, 0.002), (0.022, 0.006), (0.014, 0.01), (0.0, 0.012),
-    ], marmore, 40, 0.006, 0.4)
-    lathe("vao", [
-        (0.0, 0.048), (0.005, 0.044), (0.008, 0.036), (0.012, 0.028),
-        (0.018, 0.02), (0.024, 0.012), (0.029, 0.005), (0.03, 0.001), (0.0, 0.003),
-    ], dentro, 32, 0.0, 0.2)
-    torus("labio", (0.0, 0.0, 0.0015), 0.0345, 0.002, ouro, (0.0, 0.0, 0.0), 40, 8)
-    torus("faixa", (0.0, 0.0, 0.02), 0.019, 0.0012, ouro, (0.0, 0.0, 0.0), 32, 7)
-    torus("ombro", (0.0, 0.0, 0.034), 0.012, 0.0009, ouro, (0.0, 0.0, 0.0), 24, 6)
-    torus("coroa", (0.0, 0.0, 0.052), 0.0054, 0.0013, ouro, (math.pi / 2, 0.0, 0.0), 16, 8)
-    ball("badalo", (0.0, 0.0, 0.004), (0.0036, 0.0036, 0.004), badalo, 12)
-    tube("haste", [(0.0, 0.0, 0.04), (0.0003, 0.0, 0.008)], [0.00075, 0.00065], badalo, 6, None, 2, True)
-    tube("trinca", [(0.006, -0.008, 0.036), (0.011, -0.016, 0.024), (0.016, -0.024, 0.012), (0.02, -0.028, 0.004)],
-         [0.00026, 0.00034, 0.00028, 0.00016], rachadura, 5, None, 2, True)
-    tube("veio", [(0.004, 0.01, 0.04), (0.01, 0.016, 0.028), (0.016, 0.02, 0.016)],
-         [0.00022, 0.00028, 0.00016], veio, 5, None, 2, True)
-    # A boca abre para a câmera: vê-se o vão, o badalo e a coroa atrás.
-    turn(0.18, -1.02, 0.0)
+        (0.0, 0.056), (0.0052, 0.056), (0.0072, 0.051), (0.0062, 0.045),
+        (0.0094, 0.038), (0.0134, 0.032), (0.0166, 0.026), (0.021, 0.02),
+        (0.027, 0.013), (0.033, 0.007), (0.037, 0.002), (0.036, -0.001),
+        (0.031, 0.001), (0.023, 0.006), (0.015, 0.011), (0.0, 0.014),
+    ], marmore, 42, 0.005, 0.4)
+    vao = lathe("vao", [
+        (0.0, 0.048), (0.005, 0.044), (0.009, 0.036), (0.013, 0.028),
+        (0.019, 0.02), (0.025, 0.012), (0.03, 0.005), (0.0315, 0.001),
+    ], dentro, 36, 0.0, 0.2)
+    # O torno fecha a última volta; sem abrir a boca o vão vira um disco.
+    bm = bmesh.new()
+    bm.from_mesh(vao.data)
+    mouth = min(v.co.z for v in bm.verts)
+    caps = [
+        f for f in bm.faces
+        if all(abs(v.co.z - mouth) < 0.0012 for v in f.verts) and len(f.verts) > 8
+    ]
+    if caps:
+        bmesh.ops.delete(bm, geom=caps, context="FACES")
+    bm.to_mesh(vao.data)
+    bm.free()
+    vao.data.update()
+    torus("labio", (0.0, 0.0, 0.0004), 0.0352, 0.0022, ouro, (0.0, 0.0, 0.0), 42, 8)
+    torus("faixa", (0.0, 0.0, 0.02), 0.0196, 0.0013, ouro, (0.0, 0.0, 0.0), 34, 7)
+    torus("ombro", (0.0, 0.0, 0.034), 0.0124, 0.001, ouro, (0.0, 0.0, 0.0), 26, 6)
+    torus("coroa", (0.0, 0.0, 0.054), 0.0058, 0.0014, ouro, (math.pi / 2, 0.0, 0.0), 18, 8)
+    ball("badalo", (0.0, 0.0, 0.002), (0.0054, 0.0054, 0.0058), badalo, 14)
+    tube("haste", [(0.0, 0.0, 0.04), (0.0002, 0.0, 0.008)], [0.00105, 0.0009], badalo, 8, None, 2, True)
+    tube("trinca", [
+        (0.005, -0.007, 0.038), (0.01, -0.015, 0.028), (0.016, -0.023, 0.016), (0.022, -0.028, 0.006),
+    ], [0.00042, 0.0005, 0.0004, 0.00022], rachadura, 5, None, 2, True)
+    tube("veio", [(0.003, 0.009, 0.042), (0.01, 0.016, 0.03), (0.017, 0.021, 0.016), (0.022, 0.024, 0.006)],
+         [0.00034, 0.00042, 0.0003, 0.00016], veio, 5, None, 2, True)
+    tube("veio_b", [(-0.004, 0.008, 0.04), (-0.012, 0.014, 0.026), (-0.018, 0.018, 0.012)],
+         [0.00028, 0.00034, 0.00016], veio, 5, None, 2, True)
+    # Três quartos: a boca mostra o vão e o badalo, e o perfil do sino continua legível.
+    turn(0.42, -0.78, 0.06)
 
 
 def make_lungs():
