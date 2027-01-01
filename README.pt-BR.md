@@ -8,6 +8,16 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Nascente 2.18.1 • Combate
+
+[Jogar Nascente Solo](https://nascente-solo.vercel.app/)
+
+A barra de stamina mostra quando você pode atacar, rolar e defender. O peso do equipamento muda o alcance e o tempo de invulnerabilidade da esquiva. Observe a preparação do inimigo e aproveite a recuperação para contra-atacar.
+
+No PC, clique ou use **F** para atacar. Segure e solte para um ataque pesado. Toque em **Shift** para rolar ou segure para correr. Use **T** no instante do golpe para aparar ou segure para defender. **R** ou o botão direito trava a mira.
+
+A campanha mantém as caçadas, as revanches e as aberturas automáticas dos chefes. O personagem de desenvolvedor, as invocações, os treinos, as visitas de teste, a oficina de materiais gratuitos e a galeria de aberturas ficam na edição de desenvolvimento. A publicação do Solo usa somente `dist-solo`.
+
 ## Nascente 2.18.0 • Construção e combate
 
 Dentro do mundo, pressione **C** ou toque em **Mochila → Fabricar**. Em **Projetos**, escolha um pórtico duplo, uma guarita ou um abrigo de mina. Selecione um dos 25 minérios, confira as peças da mochila e use **Girar** para mudar a direção. Toque no nome de uma peça para abrir a receita. Ao voltar a Projetos, a seleção continua a mesma.

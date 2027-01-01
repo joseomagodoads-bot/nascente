@@ -1,0 +1,76 @@
+// Verifica as saídas que o jogador recebe. Nenhum acesso de teste é injetado no motor.
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { resolve, sep, extname } from "node:path";
+
+const dist = fileURLToPath(new URL("../dist-solo/", import.meta.url));
+const version = JSON.parse(await readFile(dist+"versao.json", "utf8"));
+assert.equal(version.edition, "solo");
+assert.equal(version.multiplayer, false);
+const origin = "http://127.0.0.1:8087";
+const mime = {".html":"text/html; charset=utf-8",".js":"text/javascript",".css":"text/css",
+  ".woff2":"font/woff2",".webp":"image/webp",".png":"image/png",".svg":"image/svg+xml",".json":"application/json"};
+const offline = new URL("../Nascente.html", import.meta.url);
+const browser = await chromium.launch({
+  executablePath:process.env.CHROMIUM_PATH || undefined,
+  headless:true, args:["--enable-unsafe-swiftshader","--allow-file-access-from-files"]
+});
+const shortcuts = "?treinos=1&aberturas=1&materiais=1&developer=1&owner=1&dev=1";
+const privateMenu = ".nv-owner,.nv-trials,.nv-private-hero,.nv-reel-entry,.nv-yard-entry,.nv-material-link";
+const privateText = /treino|treinar|desenvolvedor|oficina de construção|aberturas dos chefes|teste d[oea]|invocar canglong/i;
+try {
+  for(const mode of ["PC","celular","offline"]) {
+    const mobile = mode === "celular";
+    const page = await browser.newPage({viewport:mobile?{width:844,height:390}:{width:1240,height:720},
+      isMobile:mobile, hasTouch:mobile});
+    page.setDefaultTimeout(90000);
+    const errors = [];
+    page.on("pageerror", e=>errors.push(e.message));
+    if (mode !== "offline") await page.route("**/*", async route=>{
+      const url = new URL(route.request().url());
+      if(url.origin !== origin) return route.abort();
+      const path = resolve(dist, "."+(url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname)));
+      if(!path.startsWith(resolve(dist)+sep)) return route.abort();
+      const body = await readFile(path).catch(()=>null);
+      if(!body) return route.fulfill({status:404,body:""});
+      await route.fulfill({body,contentType:mime[extname(path)] || "application/octet-stream"});
+    });
+    await page.addInitScript(()=>{
+      window.__NASCENTE_OWNER__ = true;
+      localStorage.setItem("nascente-dev-save-v1", '{"developer":true,"training":true}');
+      localStorage.setItem("nascente-prefs-v1",JSON.stringify({quality:"minima",muted:true,steady:true,compactHud:true}));
+    });
+    const verify = async()=>{
+      assert.equal(await page.locator(privateMenu).count(),0);
+      assert.doesNotMatch(await page.locator("body").innerText(),privateText);
+      assert.equal(await page.evaluate(()=>typeof window.__controlsTest),"undefined");
+      assert.equal(await page.evaluate(()=>localStorage.getItem("nascente-dev-save-v1")),'{"developer":true,"training":true}');
+      assert.deepEqual(errors,[]);
+    };
+    const press = async locator=>mobile ? locator.tap() : locator.click();
+    const play = page.getByText("Entrar no mundo",{exact:true});
+    try {
+      await page.goto((mode==="offline"?offline.href:origin+"/")+shortcuts,{waitUntil:"domcontentloaded"});
+      await play.waitFor();
+      await verify();
+      if(mode==="offline") assert.equal(await page.locator('script[src^="offline/"]').count(),7);
+      await press(page.getByText("Como jogar",{exact:true}));
+      const close = page.getByRole("button",{name:"Fechar",exact:true});
+      await close.waitFor();
+      await verify();
+      await press(close);
+      if(mode !== "offline"){
+        await press(play);
+        await press(page.getByRole("button",{name:"Nascer",exact:true}));
+        await page.locator(".nv-duel").first().waitFor({state:"visible"});
+        await verify();
+      }
+      console.log("OK",mode,version.version);
+    } catch (error) {
+      console.error(mode,errors,(await page.locator("body").innerText()).slice(0,480));
+      throw error;
+    } finally { await page.close(); }
+  }
+} finally { await browser.close(); }

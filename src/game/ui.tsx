@@ -1,4 +1,3 @@
-import { SOLO } from "@/game/solo";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import {
   Apple,
@@ -105,7 +104,7 @@ import { DEV_NAME, OWNER_EDITION, isDeveloper } from "./developer";
 import { BOREAL_LANDING } from "./boreal-lake";
 import { ChorusHud, Ejected } from "./chorus-ui";
 import { isChorusTrial, chorusTrial, visitUnderFlight, isUnderFlight } from "@/game/save";
-import { sparring, isSparring, corruptionTrial, isCorruptionTrial, chooseSoul, visitCity, isCityVisit, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
+import { builderTrial, isYard, sparring, isSparring, corruptionTrial, isCorruptionTrial, chooseSoul, visitCity, isCityVisit, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
 import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
@@ -207,10 +206,10 @@ export function NascenteApp() {
 
   return (
     <div className="nv-game fixed inset-0 overflow-y-auto bg-bg text-fg">
-      {phase === "ejected" ? <Ejected trial={isChorusTrial(saveRef.current!)} saved={stored}
+      {phase === "ejected" ? <Ejected trial={OWNER_EDITION && isChorusTrial(saveRef.current!)} saved={stored}
         again={() => {
           const last=saveRef.current!;
-          enter(isChorusTrial(last) ? chorusTrial(last.seed) : last);
+          enter(OWNER_EDITION && isChorusTrial(last) ? chorusTrial(last.seed) : last);
         }}
         leave={() => {
           setShelf(worldShelf());setPhase("gate");setError("");
@@ -220,24 +219,28 @@ export function NascenteApp() {
           {shelf ? (
             <Gate
               existing={shelf.save}
-              onChorus={(SOLO || OWNER_EDITION) ? () => {
+              onChorus={OWNER_EDITION ? () => {
                 setError("");
                 enter(chorusTrial(existing?.seed ?? 860304646));
               } : undefined}
-              onUnderFlight={(SOLO || OWNER_EDITION) ? () => {
+              onUnderFlight={OWNER_EDITION ? () => {
                 setError("");
                 enter(visitUnderFlight());
               } : undefined}
-              onSpar={SOLO ? band => { setError(""); enter(sparring(band)); } : undefined}
-              onCorruption={(SOLO || OWNER_EDITION) ? () => {
+              onSpar={OWNER_EDITION ? band => { setError(""); enter(sparring(band)); } : undefined}
+              onCorruption={OWNER_EDITION ? () => {
                 setError("");
                 enter(corruptionTrial());
               } : undefined}
-              onVisit={(SOLO || OWNER_EDITION) ? () => {
+              onYard={OWNER_EDITION ? () => {
+                setError("");
+                enter(builderTrial());
+              } : undefined}
+              onVisit={OWNER_EDITION ? () => {
                 setError("");
                 enter(visitCity(existing?.seed ?? 860304646));
               } : undefined}
-              onEclipseTrial={(SOLO || OWNER_EDITION) ? () => {
+              onEclipseTrial={OWNER_EDITION ? () => {
                 setError("");
                 enter(eclipseTrial(existing?.seed ?? 860304646, BOREAL_LANDING.x + .5, BOREAL_LANDING.z + .5));
               } : undefined}
@@ -276,7 +279,7 @@ export function NascenteApp() {
             setTrip({n:0,inward:false});setStored(saved);setPhase("ejected");
           }}
           onCross={(inward) => {
-            if(isSparring(saveRef.current!) || isChorusTrial(saveRef.current!) || isUnderFlight(saveRef.current!) || isCorruptionTrial(saveRef.current!)) {setShelf(worldShelf());setPhase("gate");return;}
+            if(OWNER_EDITION && (isYard(saveRef.current!) || isSparring(saveRef.current!) || isChorusTrial(saveRef.current!) || isUnderFlight(saveRef.current!) || isCorruptionTrial(saveRef.current!))) {setShelf(worldShelf());setPhase("gate");return;}
             setTrip((t) => ({ n: t.n + 1, inward }));
           }} onWorlds={() => {
           setTrip({ n: 0, inward: false });
@@ -564,6 +567,9 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
             </p>
           )}
           {compact && !hud?.dead && hud?.zone?.startsWith("Piso ativo") && <p className="nv-buff mt-1 text-xs">{hud.zone}</p>}
+          {OWNER_EDITION && compact && isYard(save) && !hud?.build && !warn && !hud?.zone?.startsWith("Piso ativo") && (
+            <p className="nv-buff mt-1 text-xs">{desk ? "C → Projetos" : "Fabricar → Projetos"} · sem salvar</p>
+          )}
           {hud?.buff && <p className="nv-buff mt-1 text-xs text-accent">{hud.buff}</p>}
           {compact && hud?.ail && !hud.dead && <p className="nv-buff mt-1 text-xs text-accent">{hud.ail}</p>}
           {hud && !showPlace && <p key={hud.biome} className="nv-arrival" data-busy={!!hud.target || !!hud.boss}>{hud.biome}</p>}
@@ -1282,7 +1288,7 @@ function Menu({
         <header>
           <div>
             <p className="nv-caption">Jogo pausado · {hud?.biome}</p>
-            <h2>{isDeveloper(save.soul) ? DEV_NAME + " · Desenvolvedor" : cls.name} <small> Nv. {save.level}</small></h2>
+            <h2>{OWNER_EDITION && isDeveloper(save.soul) ? DEV_NAME + " · Desenvolvedor" : cls.name} <small> Nv. {save.level}</small></h2>
             {hud?.clockLabel && <p className="mt-1 text-sm text-muted">{hud.clockLabel}</p>}
           </div>
           <span className="flex items-center gap-2">
@@ -1305,7 +1311,7 @@ function Menu({
           <p>{hud.weaponName}{hud.weaponLife !== null && " · " + Math.ceil(hud.weaponLife * 100) + "% de durabilidade"}</p>
           {hud.zone && <p>{hud.zone}</p>}
         </section>}
-        {isDeveloper(save.soul) && <>
+        {OWNER_EDITION && isDeveloper(save.soul) && <>
           {engine && !hud?.under && <section className="nv-building-options">
             <h3>Lua de Sangue</h3>
             <button type="button" className="nv-line" disabled={!!hud?.hunt || hud?.dead}
@@ -1330,7 +1336,7 @@ function Menu({
           <p>Suba a céu aberto até Y 134. Mire na cabeça e segure o ataque. A mira trava ao se aproximar. Use o comando de alvo para soltá-la.</p>
           <p>Saia das marcas antes da descarga. Mergulhe abaixo de Y 112 para fugir.</p>
         </div>}
-        {isEclipseTrial(save) && engine && !hud?.under && <section className="nv-building-options">
+        {OWNER_EDITION && isEclipseTrial(save) && engine && !hud?.under && <section className="nv-building-options">
           <h3>Lago do Eclipse · Treino</h3>
           <button type="button" className="nv-line" disabled={!!hud?.hunt || hud?.dead}
             onClick={() => {engine.restartEclipse(); onClose();}}>Reiniciar batalha</button>
@@ -1345,7 +1351,7 @@ function Menu({
         </div>
         </Instructions>}
         {!!save.dragonKills && <p className="text-sm text-muted">Vitórias sobre Canglong · {save.dragonKills}</p>}
-        {isChorusTrial(save) && engine && <section className="nv-building-options">
+        {OWNER_EDITION && isChorusTrial(save) && engine && <section className="nv-building-options">
           <h3>Ensaio de O Coro</h3>
           <p>Escolha uma cena. As esperas são curtas e o ensaio não altera a sua campanha.</p>
           {hud?.under?.story?.hp===undefined && <div className="co-jump">
@@ -1355,17 +1361,17 @@ function Menu({
           <p>{desk?"Use Enter para responder e aperte Espaço duas vezes para voar.":"Toque em Responder para escrever. Toque duas vezes em subir para voar."} Em voo, segure o ataque para atirar.</p>
           <p>Os feitiços deixam pelo menos 1 de vida no ensaio. Se seguir um visitante ou encostar no Coro, você morre.</p>
         </section>}
-        {isSparring(save) && engine && <section className="nv-building-options">
+        {OWNER_EDITION && isSparring(save) && engine && <section className="nv-building-options">
           <h3>Duelo de treino</h3>
           <p>Use a mochila para trocar o peso do equipamento. Acerte durante a recuperação do adversário.</p>
           <button type="button" onClick={()=>{engine.resetSparring();onClose();}}>Reiniciar duelo</button>
         </section>}
-        {isCorruptionTrial(save) && engine && <section className="nv-building-options">
+        {OWNER_EDITION && isCorruptionTrial(save) && engine && <section className="nv-building-options">
           <h3>Treino do Mundo Invertido</h3>
           <button type="button" className="nv-line" onClick={() => {engine.restartCorruption(); onClose();}}>Reiniciar encontro</button>
           <p className="text-sm text-muted">Aproxime-se a pé e siga a criatura até a segunda construção. Role quando ele abrir os braços. A campanha fica intacta.</p>
         </section>}
-        {!isCorruptionTrial(save) && !isChorusTrial(save) && isDeveloper(save.soul) && engine && !hud?.hunt && <section className="flex flex-col gap-2">
+        {OWNER_EDITION && !isCorruptionTrial(save) && !isChorusTrial(save) && isDeveloper(save.soul) && engine && !hud?.hunt && <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold text-fg">Teste do Mundo Invertido</h3>
           <button type="button" className="nv-line" onClick={() => { onClose(); engine.testUnder("atravessar"); }}>
             {hud?.under ? "Voltar ao mundo vivo" : "Ir ao Mundo Invertido"}
@@ -1383,7 +1389,7 @@ function Menu({
         </section>}
         <button type="button" onClick={() => setFailed(!onWorlds())}
           className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg">
-          <LogOut className="size-4" /> {isSparring(save) || isCorruptionTrial(save) ? "Sair do treino sem salvar" : isChorusTrial(save) ? "Sair do ensaio" : isCityVisit(save) || isUnderFlight(save) ? "Sair da visita sem salvar" : isEclipseTrial(save) ? "Sair do treino" : "Salvar e voltar aos mundos"}
+          <LogOut className="size-4" /> {!OWNER_EDITION ? "Salvar e voltar aos mundos" : isSparring(save) || isCorruptionTrial(save) ? "Sair do treino sem salvar" : isChorusTrial(save) ? "Sair do ensaio" : isYard(save) || isCityVisit(save) || isUnderFlight(save) ? "Sair da visita sem salvar" : isEclipseTrial(save) ? "Sair do treino" : "Salvar e voltar aos mundos"}
         </button>
         {failed && <p role="alert" className="text-sm text-[#ff957a]">Falha ao salvar. A partida continua aberta. Verifique o espaço e o acesso ao armazenamento deste aparelho.</p>}
 
@@ -1459,7 +1465,7 @@ function Menu({
           <summary className="cursor-pointer py-3 font-semibold text-[#ffd28f]">Caçadas · {save.victories?.length??0}/7 · {save.trophies??0} troféus</summary>
           <p className="pb-3 text-sm text-muted">Na fogueira, escolha um duelo, chefe ou revanche. Segure a espada, o clique ou F por 0,38 s e solte. Esquive no instante do golpe para contra-atacar.</p>
           {hud?.hunt && <button className="mb-3 rounded-lg bg-accent p-3 font-semibold text-bg" onClick={onExitHunt}>Voltar à fogueira</button>}
-          {hud?.refuge && save.victories?.includes("sagrado") && <button className="mb-3 rounded-lg bg-accent p-3 font-semibold text-bg" onClick={()=>onHunt("sagrado","training")}>{save.bell?"Treinar com o Sacristão":"Instalar Badalo e treinar"}</button>}
+          {OWNER_EDITION && hud?.refuge && save.victories?.includes("sagrado") && <button className="mb-3 rounded-lg bg-accent p-3 font-semibold text-bg" onClick={()=>onHunt("sagrado","training")}>{save.bell?"Treinar com o Sacristão":"Instalar Badalo e treinar"}</button>}
           {regions.map(region=>{
             const h=hunts[region],r=save.rivals?.[region];
             return <div key={region} className="border-t border-line py-3">

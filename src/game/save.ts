@@ -1,4 +1,4 @@
-import { SOLO } from "@/game/solo";
+import { prepareYard, YARD } from "@/game/builder-yard";
 import { ROSTER } from "@/game/roster";
 import { OWNER_EDITION, developerSoul, isDeveloper } from "@/game/developer";
 import { MONSTER_KINDS, OLD_KINDS, type Rank } from "@/game/bestiary";
@@ -23,19 +23,14 @@ const privateWorlds = new WeakSet<Save>();
 // Um ensaio é uma sessão descartável. Nem a campanha nem o mundo particular
 // recebem alterações, mesmo ao fechar a janela no meio de um ataque.
 function startTrial(seed: number, x: number, y: number, z: number): Save {
-  if (OWNER_EDITION) return freshSave(seed, developerSoul(), x, y, z);
-  if (!SOLO) throw Error("Treino indisponível nesta edição.");
-  const warrior = ROSTER.find((c) => c.cls === "guerreiro")!;
-  const soul: Soul = { ...warrior, look: { ...warrior.look }, dom: "lamina", ranks: ["C", "C", "C", "C"] };
-  const save = freshSave(seed, soul, x, y, z);
-  give(save, "asas", 1);
-  return save;
+  if (!OWNER_EDITION) throw Error("Treino indisponível nesta edição.");
+  return freshSave(seed, developerSoul(), x, y, z);
 }
 export const PIT = { x:495.5, y:64, z:619.5 };
 const spars = new WeakSet<Save>();
-export const isSparring = (save: Save) => spars.has(save);
+export const isSparring = (save: Save) => OWNER_EDITION && spars.has(save);
 export function sparring(band: "leve"|"média"|"pesada" = "leve") {
-  if (!SOLO && !OWNER_EDITION) throw Error("Treino indisponível nesta edição.");
+  if (!OWNER_EDITION) throw Error("Treino indisponível nesta edição.");
   // Mesmo no arquivo do dono, um guerreiro normal para que o teste tenha risco.
   const w = ROSTER.find(c => c.cls === "guerreiro")!;
   const save = freshSave(860304646, {...w,look:{...w.look},dom:"lamina",ranks:["C","C","C","C"]},PIT.x,PIT.y,PIT.z);
@@ -50,9 +45,9 @@ export function sparring(band: "leve"|"média"|"pesada" = "leve") {
 }
 
 const choruses = new WeakSet<Save>();
-export const isChorusTrial = (save: Save) => choruses.has(save);
+export const isChorusTrial = (save: Save) => OWNER_EDITION && choruses.has(save);
 export function chorusTrial(seed: number): Save {
-  if (!OWNER_EDITION && !SOLO) throw Error("Ensaio indisponível nesta edição.");
+  if (!OWNER_EDITION) throw Error("Ensaio indisponível nesta edição.");
   const save = startTrial(seed, SPAWN_X, SPAWN_Y, SPAWN_Z);
   save.level = 30;
   save.under = { on: true, falls: 1, wins: 0, scenes: 0 };
@@ -60,9 +55,9 @@ export function chorusTrial(seed: number): Save {
   return save;
 }
 const drills = new WeakSet<Save>();
-export const isCorruptionTrial = (save: Save) => drills.has(save);
+export const isCorruptionTrial = (save: Save) => OWNER_EDITION && drills.has(save);
 export function corruptionTrial() {
-  if (!OWNER_EDITION && !SOLO) throw Error("Treino indisponível nesta edição.");
+  if (!OWNER_EDITION) throw Error("Treino indisponível nesta edição.");
   const save = startTrial(860304646, 626.5, 64, 436.5);
   save.under = { on: true, falls: 1, scenes: 0, wins: 0 };
   save.level = 18;
@@ -71,9 +66,9 @@ export function corruptionTrial() {
 }
 
 const rehearsals = new WeakSet<Save>();
-export const isEclipseTrial = (save: Save) => rehearsals.has(save);
+export const isEclipseTrial = (save: Save) => OWNER_EDITION && rehearsals.has(save);
 export function eclipseTrial(seed: number, x: number, z: number): Save {
-  if (!OWNER_EDITION && !SOLO) throw Error("Treino indisponível nesta edição.");
+  if (!OWNER_EDITION) throw Error("Treino indisponível nesta edição.");
   const save = startTrial(seed, x, 61, z);
   save.level = 30;
   save.clock = { day: 3, hour: 17.8 };
@@ -82,12 +77,18 @@ export function eclipseTrial(seed: number, x: number, z: number): Save {
 }
 
 // Só objetos criados aqui são visitas. Ler o mesmo JSON do disco não concede acesso.
-const visits = new WeakMap<Save, "cidade" | "avesso">();
-export const isCityVisit = (save: Save) => visits.get(save) === "cidade";
-export const isUnderFlight = (save: Save) => visits.get(save) === "avesso";
-const temporary = (save: Save) => isSparring(save) || visits.has(save) || isCorruptionTrial(save) || isChorusTrial(save) || isEclipseTrial(save);
+const visits = new WeakMap<Save, "cidade" | "avesso" | "oficina">();
+export const isYard = (save:Save) => OWNER_EDITION && visits.get(save) === "oficina";
+export function builderTrial() {
+  const save=prepareYard(startTrial(860304646,YARD.x+.5,YARD.y,YARD.z+.5));
+  visits.set(save,"oficina");
+  return save;
+}
+export const isCityVisit = (save: Save) => OWNER_EDITION && visits.get(save) === "cidade";
+export const isUnderFlight = (save: Save) => OWNER_EDITION && visits.get(save) === "avesso";
+const temporary = (save: Save) => OWNER_EDITION && (isSparring(save) || visits.has(save) || isCorruptionTrial(save) || isChorusTrial(save) || isEclipseTrial(save));
 export function visitCity(seed: number) {
-  if (!OWNER_EDITION && !SOLO) throw Error("Visita indisponível nesta edição.");
+  if (!OWNER_EDITION) throw Error("Visita indisponível nesta edição.");
   const town = SITES[0];
   const save = startTrial(seed, town.x + .5, town.y + 1, town.z + 51.5);
   save.clock = { day: 1, hour: 14.2 };
@@ -99,7 +100,7 @@ export function visitCity(seed: number) {
 /** O rio corta duas encostas de gelo neste trecho. A visita começa sobre a água,
  * com uma rota aberta à frente e espaço para a câmera atrás das asas. */
 export function visitUnderFlight() {
-  if (!OWNER_EDITION && !SOLO) throw Error("Visita indisponível nesta edição.");
+  if (!OWNER_EDITION) throw Error("Visita indisponível nesta edição.");
   const save = startTrial(234567, 841.5, 86, 66.5);
   save.level = 18;
   save.yaw = save.cam = -Math.PI / 18;
@@ -315,7 +316,7 @@ type Edits = { seed: number; placed: number[]; doors?: [number, number][]; carve
 export function writeSave(save: Save, built = true) {
   if (temporary(save)) return true;
   try {
-    const privateWorld = privateWorlds.has(save);
+    const privateWorld = OWNER_EDITION && privateWorlds.has(save);
     if (privateWorld !== isDeveloper(save.soul)) return false;
     const gameKey = privateWorld ? DEV_KEYS.game : SAVE_KEY;
     const editsKey = privateWorld ? DEV_KEYS.edits : EDITS_KEY;
@@ -398,7 +399,7 @@ let seenSeed = -1;
 export function loadSeen(seed: number, save?: Save): number[] {
   if (save && temporary(save)) return [];
   try {
-    const raw = JSON.parse(localStorage.getItem(save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY) ?? "null") as { seed: number; ids: number[] } | null;
+    const raw = JSON.parse(localStorage.getItem(OWNER_EDITION && save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY) ?? "null") as { seed: number; ids: number[] } | null;
     return raw && raw.seed === seed && Array.isArray(raw.ids) ? raw.ids.filter(Number.isFinite) : [];
   } catch {
     return [];
@@ -407,7 +408,7 @@ export function loadSeen(seed: number, save?: Save): number[] {
 
 export function saveSeen(seed: number, seen: Set<number>, save?: Save) {
   if (save && temporary(save)) return true;
-  const key = save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY;
+  const key = OWNER_EDITION && save && privateWorlds.has(save) ? DEV_KEYS.seen : SEEN_KEY;
   if (seen === seenRef && seen.size === seenSize && key === seenKey && seenSeed === seed) return true;
   try {
     localStorage.setItem(key, JSON.stringify({ seed, ids: [...seen].slice(-SEEN_MAX) }));

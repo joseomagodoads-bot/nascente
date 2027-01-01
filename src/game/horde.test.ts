@@ -647,3 +647,11 @@ test("voltar ao alcance na recuperação do inimigo não ressuscita o golpe", ()
   }
   assert.equal(hits(),0);
 });
+
+test("o modo de treino sem dano não pode ser iniciado na campanha", () => {
+  const {h,add}=arena();
+  const m=add();
+  h.beginHunt("sagrado", "training", {x:2,y:1,z:4});
+  assert.equal(h.mobs[0],m);
+  assert.ok(!h.hunts.active);
+});

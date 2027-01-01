@@ -20,6 +20,8 @@ registerHooks({
   },
 });
 
+// A invocação de treino e a mensagem de encerramento só existem na edição do desenvolvedor.
+Object.assign(globalThis, { __NASCENTE_OWNER__: true });
 const { NascenteEngine } = await import("./engine.ts");
 const { Horde } = await import("./horde.ts");
 const { BOSS_BY_KIND, defOf } = await import("./bestiary.ts");

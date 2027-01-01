@@ -1,12 +1,14 @@
 // Exercita a compilação Solo no navegador sem publicar nem abrir uma porta.
 // Apenas a cópia em memória expõe o motor e permite avançar um passo de cada vez.
+import { execFileSync } from 'node:child_process';
 import { chromium } from "playwright";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { resolve, sep, extname } from "node:path";
 import assert from "node:assert/strict";
 
-const dist = fileURLToPath(new URL("../dist-solo/", import.meta.url));
+execFileSync(process.execPath, [fileURLToPath(new URL("./solo.mjs",import.meta.url)), "--owner"], {stdio:"inherit"});
+const dist = fileURLToPath(new URL("../privado/qa/", import.meta.url));
 const mime = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",
@@ -57,8 +59,8 @@ try {
     );
   });
   await page.goto("http://127.0.0.1:8087/", { waitUntil: "domcontentloaded" });
+  await page.locator(".nv-owner").click();
   await page.getByText("Treinos e visitas", { exact: true }).first().click();
-  assert.equal(await page.locator(".nv-owner").count(), 0);
   await page.getByText("Leve", { exact: true }).first().click();
   await page.waitForFunction(() => !!window.G);
   const results = await page.evaluate(() => {

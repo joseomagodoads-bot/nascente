@@ -23,6 +23,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "build:solo": "node scripts/solo.mjs",
+    "test:public": "node scripts/validar-publico.mjs",
+    "test:duel": "node scripts/validar-duelo.mjs",
     "catalogo": "node scripts/gerar-catalogo.mjs"
   },
   "dependencies": {
