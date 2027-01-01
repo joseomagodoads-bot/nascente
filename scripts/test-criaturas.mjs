@@ -24,7 +24,7 @@ try {
             return (
               code +
               `
-            export { MONSTERS, RUIN_KINDS, SPAWNS, CAVE_SPAWNS } from "./bestiary";
+            export { MONSTERS, CORRUPTED, RUIN_KINDS, SPAWNS, CAVE_SPAWNS } from "./bestiary";
             export { defOf } from "./bestiary";
             export { makeMonster, bake, clearKit } from "./monster-kit";
             export { poseMonster } from "./monster-pose";
@@ -47,7 +47,7 @@ try {
     createMobPreview,
     mobList,
     MONSTERS,
-    RUIN_KINDS,
+    RUIN_KINDS, CORRUPTED,
     SPAWNS,
     CAVE_SPAWNS,
     makeMonster,
@@ -56,7 +56,7 @@ try {
     clearKit,
     poseMonster,
   } = await import(pathToFileURL(path));
-  assert.equal(mobList.length, 78);
+  assert.equal(mobList.length, 78 + CORRUPTED.length);
   assert.equal(new Set(mobList.map((m) => m.kind)).size, mobList.length);
   assert.throws(() => createMobPreview("celestial"));
   assert.throws(() => createMobPreview("not-a-mob"));
@@ -65,7 +65,7 @@ try {
     .flat()
     .map((row) => row.kind);
   assert.deepEqual(RUIN_KINDS, ["caoOssario", "sineiroOco", "mariposaLuto"]);
-  for (const kind of [...RUIN_KINDS, "titereiro"]) assert(!living.includes(kind), kind);
+  for (const kind of [...RUIN_KINDS, ...CORRUPTED, "titereiro"]) assert(!living.includes(kind), kind);
   for (const [index, kind] of RUIN_KINDS.entries()) {
     const def = MONSTERS[kind];
     assert.equal(!!def.fly, kind === "mariposaLuto");

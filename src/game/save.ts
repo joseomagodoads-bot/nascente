@@ -1,3 +1,5 @@
+import { SOLO } from "@/game/solo";
+import { ROSTER } from "@/game/roster";
 import { OWNER_EDITION, developerSoul, isDeveloper } from "@/game/developer";
 import { MONSTER_KINDS, OLD_KINDS, type Rank } from "@/game/bestiary";
 import type { CoreBiomeId } from "@/game/content";
@@ -20,21 +22,59 @@ const DEV_KEYS = { game: "nascente-dev-save-v1", edits: "nascente-dev-obras-v1",
 const privateWorlds = new WeakSet<Save>();
 // Um ensaio é uma sessão descartável. Nem a campanha nem o mundo particular
 // recebem alterações, mesmo ao fechar a janela no meio de um ataque.
+function startTrial(seed: number, x: number, y: number, z: number): Save {
+  if (OWNER_EDITION) return freshSave(seed, developerSoul(), x, y, z);
+  if (!SOLO) throw Error("Treino indisponível nesta edição.");
+  const warrior = ROSTER.find((c) => c.cls === "guerreiro")!;
+  const soul: Soul = { ...warrior, look: { ...warrior.look }, dom: "lamina", ranks: ["C", "C", "C", "C"] };
+  const save = freshSave(seed, soul, x, y, z);
+  give(save, "asas", 1);
+  return save;
+}
+export const PIT = { x:495.5, y:64, z:619.5 };
+const spars = new WeakSet<Save>();
+export const isSparring = (save: Save) => spars.has(save);
+export function sparring(band: "leve"|"média"|"pesada" = "leve") {
+  if (!SOLO && !OWNER_EDITION) throw Error("Treino indisponível nesta edição.");
+  // Mesmo no arquivo do dono, um guerreiro normal para que o teste tenha risco.
+  const w = ROSTER.find(c => c.cls === "guerreiro")!;
+  const save = freshSave(860304646, {...w,look:{...w.look},dom:"lamina",ranks:["C","C","C","C"]},PIT.x,PIT.y,PIT.z);
+  save.clock = {day:1,hour:14.5};
+  save.gear.kit.amulet = false;
+  for (const id of ["elmo_ferro","peitoral_ferro","grevas_ferro","botas_ferro","escudo_ferro","escudo_cobre","escudo_mitril","peitoral_mitril"] as const) give(save,id,1);
+  save.gear.kit.worn = band === "leve" ? {escudo:"escudo_cobre"} :
+    band === "média" ? {escudo:"escudo_mitril",peitoral:"peitoral_mitril",grevas:"grevas_ferro"} :
+    {escudo:"escudo_ferro",elmo:"elmo_ferro",peitoral:"peitoral_ferro",grevas:"grevas_ferro",botas:"botas_ferro"};
+  spars.add(save);
+  return save;
+}
+
 const choruses = new WeakSet<Save>();
 export const isChorusTrial = (save: Save) => choruses.has(save);
 export function chorusTrial(seed: number): Save {
-  if (!OWNER_EDITION) throw Error("Ensaio indisponível nesta edição.");
-  const save = freshSave(seed, developerSoul(), SPAWN_X, SPAWN_Y, SPAWN_Z);
+  if (!OWNER_EDITION && !SOLO) throw Error("Ensaio indisponível nesta edição.");
+  const save = startTrial(seed, SPAWN_X, SPAWN_Y, SPAWN_Z);
   save.level = 30;
   save.under = { on: true, falls: 1, wins: 0, scenes: 0 };
   choruses.add(save);
   return save;
 }
+const drills = new WeakSet<Save>();
+export const isCorruptionTrial = (save: Save) => drills.has(save);
+export function corruptionTrial() {
+  if (!OWNER_EDITION && !SOLO) throw Error("Treino indisponível nesta edição.");
+  const save = startTrial(860304646, 626.5, 64, 436.5);
+  save.under = { on: true, falls: 1, scenes: 0, wins: 0 };
+  save.level = 18;
+  drills.add(save);
+  return save;
+}
+
 const rehearsals = new WeakSet<Save>();
 export const isEclipseTrial = (save: Save) => rehearsals.has(save);
 export function eclipseTrial(seed: number, x: number, z: number): Save {
-  if (!OWNER_EDITION) throw Error("Treino indisponível nesta edição.");
-  const save = freshSave(seed, developerSoul(), x, 61, z);
+  if (!OWNER_EDITION && !SOLO) throw Error("Treino indisponível nesta edição.");
+  const save = startTrial(seed, x, 61, z);
   save.level = 30;
   save.clock = { day: 3, hour: 17.8 };
   rehearsals.add(save);
@@ -45,11 +85,11 @@ export function eclipseTrial(seed: number, x: number, z: number): Save {
 const visits = new WeakMap<Save, "cidade" | "avesso">();
 export const isCityVisit = (save: Save) => visits.get(save) === "cidade";
 export const isUnderFlight = (save: Save) => visits.get(save) === "avesso";
-const temporary = (save: Save) => visits.has(save) || isEclipseTrial(save) || isChorusTrial(save);
+const temporary = (save: Save) => isSparring(save) || visits.has(save) || isCorruptionTrial(save) || isChorusTrial(save) || isEclipseTrial(save);
 export function visitCity(seed: number) {
-  if (!OWNER_EDITION) throw Error("Visita indisponível nesta edição.");
+  if (!OWNER_EDITION && !SOLO) throw Error("Visita indisponível nesta edição.");
   const town = SITES[0];
-  const save = freshSave(seed, developerSoul(), town.x + .5, town.y + 1, town.z + 51.5);
+  const save = startTrial(seed, town.x + .5, town.y + 1, town.z + 51.5);
   save.clock = { day: 1, hour: 14.2 };
   give(save, "b:porta", 2);
   visits.set(save, "cidade");
@@ -59,8 +99,8 @@ export function visitCity(seed: number) {
 /** O rio corta duas encostas de gelo neste trecho. A visita começa sobre a água,
  * com uma rota aberta à frente e espaço para a câmera atrás das asas. */
 export function visitUnderFlight() {
-  if (!OWNER_EDITION) throw Error("Visita indisponível nesta edição.");
-  const save = freshSave(234567, developerSoul(), 841.5, 86, 66.5);
+  if (!OWNER_EDITION && !SOLO) throw Error("Visita indisponível nesta edição.");
+  const save = startTrial(234567, 841.5, 86, 66.5);
   save.level = 18;
   save.yaw = save.cam = -Math.PI / 18;
   save.inFlight = true;

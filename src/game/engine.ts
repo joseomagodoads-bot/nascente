@@ -1,3 +1,10 @@
+import {
+  Defense, GUARDS, actionCost, armored, behind, equipment, front, guardHit, postureCap,
+  recoveryDelay, safeRoll, swingPhase, type Impact, type Roll, type Swing,
+} from "./duel";
+import { isSparring, PIT } from "./save";
+import { encounter } from "./entrance-player";
+import { entrances } from "./entrance-list";
 import { bossReady, hasBossModel, prepareBoss } from "./boss-model";
 import * as THREE from "three";
 import { CityTrim } from "@/game/city-trim";
@@ -30,12 +37,12 @@ import { autoQuality, drawsOnCpu, sceneDensity, TIERS, tierOf } from "@/game/qua
 import { loadPrefs, savePrefs, type Prefs } from "@/game/prefs";
 import { isDeveloper, DEV_NAME } from "./developer";
 import { Tempest, DRAGON, DRAGON_HP, aimJoint } from "./tempest";
-import { EclipseFight, ECLIPSE_NAME, LEVIATHAN, SUMMON_RADIUS, eclipseNight } from "./boreal";
+import { EclipseFight, ECLIPSE_NAME, INTRO as ECLIPSE_INTRO, LEVIATHAN, SUMMON_RADIUS, eclipseNight } from "./boreal";
 import { BOREAL_LAKE, BOREAL_LANDING, inBorealLake } from "./boreal-lake";
 import { EclipseView } from "./boreal-view";
 import { Chorus } from "./chorus";
 import { ChorusView } from "./chorus-view";
-import { isCityVisit, isEclipseTrial, isChorusTrial, isUnderFlight } from "./save";
+import { isUnderFlight, isCityVisit, isEclipseTrial, isChorusTrial } from "./save";
 import { TempestFX } from "./tempest-fx";
 import { TempestDragon } from "./tempest-dragon";
 import { TempestWeather } from "./tempest-weather";
@@ -62,7 +69,9 @@ import { Combat } from "@/game/combat";
 import { aimAt, assistScore, bodyDistance, chestY } from "@/game/combat-aim";
 import { Hero, type HeroMotion } from "@/game/hero";
 import { UnderEffects } from "@/game/under-effects";
-import { RuinWatch } from "@/game/ruin-watch";
+import { CorruptionWatch } from "@/game/corruption";
+import { FalseRuin } from "@/game/false-ruin";
+import { isCorruptionTrial } from "@/game/save";
 import { Puppets, type House } from "@/game/puppets";
 import { HangingWorld, PuppetView } from "@/game/puppet-view";
 import { earnThread, puppeteerRank, spendThread, under } from "@/game/under";
@@ -86,7 +95,9 @@ import { skyLabel } from "@/game/sky-clock";
 import { doorOpen, doorTop, isDoor } from "@/game/door";
 import { MAX_CARVED, MAX_PLACED } from "@/game/rules";
 import { lineOfSight } from "@/game/monster-mind";
-import { DEFS, M, MATTER } from "@/game/blocks";
+import { buildPlan, siteFor, type BuildSite, type PlanId, type Layout } from "@/game/building-plans";
+import { doorStyle, floorPower, INLAY } from "@/game/masonry";
+import { DEFS, M, MATTER, isDoorSlot } from "@/game/blocks";
 import { Portals, portalExit, type Portal } from "@/game/portals";
 import { ORES } from "@/game/ores";
 
@@ -145,7 +156,7 @@ const MOB_OPEN = 80;
 const RUN_SPEED = 5.7;
 const HERO_R = 0.3;
 /** Parte da vida (ou do fôlego, no tônico) que cada consumo devolve. */
-const MEAL: Partial<Record<ItemId, number>> & Record<"fruta" | "pao" | "pocao" | "torta", number> = { fruta: 0.18, pao: 0.4, pocao: 0.5, torta: 0.55, tonico: 0.6 };
+const MEAL: Partial<Record<ItemId, number>> & Record<"fruta" | "pao" | "pocao" | "torta", number> = { fruta: 0.18, pao: 0.4, pocao: 0.5, torta: 0.55, tonico: 0.6, selo_verdita: .65, selo_gelaria: 1, selo_solarita: .55 };
 const MEAL_WAIT = 6;
 /** Raio sem monstro nascendo em volta de cada luz do jogador. */
 const LAMP_CALM = 14;
@@ -223,7 +234,8 @@ export class NascenteEngine {
   private omenAt = -99;
   private feedN = 0;
   private feed: (FeedLine & { until: number })[] = [];
-  private watch?: RuinWatch<Mob>;
+  private ruinLens = 0;
+  private watch?: CorruptionWatch;
   private ruinsFX?: UnderEffects;
   private chorus?: Chorus;
   private chorusView?: ChorusView;
@@ -307,6 +319,30 @@ export class NascenteEngine {
   private lock = -1;
   /** Boss que já recebeu a trava automática. */
   private rival = -1;
+  private opening?: () => void;
+  private debut = "";
+
+  private beginOpening() {
+    const kind = this.debut;
+    this.debut = "";
+    const entry = entrances.find(s => s.id === kind);
+    if (!entry || this.player.dead || this.disposed) return;
+    const lake = kind === "orvath" ? this.eclipse : undefined;
+    this.letGo();
+    this.acc = 0;
+    this.pace.hush();
+    this.opening = encounter(this.renderer, entry, this.tier >= 2, this.prefs.steady, ok => {
+      this.opening = undefined;
+      this.letGo();
+      this.pace.hush(2);
+      // Orvath já possui uma aproximação sem dano. Conservar a saída dela,
+      // sem consumir nenhum instante do aviso da primeira mordida.
+      if (ok && lake && lake === this.eclipse && lake.intro) {
+        const advance = ECLIPSE_INTRO - 1.4 - lake.time;
+        if (advance > 0) lake.step(advance, this.player);
+      }
+    });
+  }
   private lockBlend = 0;
   private readonly lockAt = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
@@ -330,6 +366,18 @@ export class NascenteEngine {
   private readonly focus = new THREE.Vector3();
   private turn = 0;
   private swingAt = 0;
+  private swing?: Swing;
+  private defense = new Defense();
+  private roll: Roll = ROLL;
+  private guardHeld = false;
+  private guardTap = false;
+  private lowBreath = 0;
+  private partner?: Mob;
+  private nextRoundAt = 0;
+  private guardNote = "";
+  private noteUntil = 0;
+  private rearLimit = new WeakMap<Mob,number>();
+
   private swingPitch = 0;
   private hitStop = 0;
   private place = "";
@@ -723,6 +771,7 @@ export class NascenteEngine {
     phase: 0,
     air: 0,
     stamina: 100,
+    hurtHeight: 1.8,
     stamWait: 0,
     pushX: 0,
     pushZ: 0,
@@ -798,10 +847,9 @@ export class NascenteEngine {
     this.player.yaw = this.player.face = save.yaw || 0;
     this.camYaw = save.cam || 0;
     if (isCityVisit(save)) { this.camPitch = -.12; this.cityIntro = 1; }
-    // Nas partidas, a posição salva guarda o caminho de volta. A visita avulsa
-    // usa sua própria posição apenas no primeiro voo, antes de atravessar.
+    // `save.x/y/z` guarda para onde voltar. Lá embaixo sempre se chega pela fogueira.
     const visitingRavine = this.below && isUnderFlight(save) && save.inFlight;
-    if (this.below && !visitingRavine) [this.player.x, this.player.y, this.player.z] = [SPAWN_X, SPAWN_Y, SPAWN_Z];
+    if (this.below && !visitingRavine && !isCorruptionTrial(save)) [this.player.x, this.player.y, this.player.z] = [SPAWN_X, SPAWN_Y, SPAWN_Z];
     this.player.level = save.level || 1;
     this.player.xp = save.xp || 0;
     this.recomputeMax(false);
@@ -825,7 +873,7 @@ export class NascenteEngine {
       damage:(move,scale)=>this.hurtPlayer(Math.ceil(this.player.maxHp * scale),null,false,DRAGON+" · "+move),
     },this.below ? undefined : save.tempest,isDeveloper(save.soul));
     this.rainView=new TempestWeather(this.scene,this.air);
-    if (isDeveloper(save.soul) || (!this.below && save.inFlight && (save.gear.items.asas || save.tempest))) this.flight = new Flight();
+    if (isDeveloper(save.soul) || ((!this.below || visitingRavine) && save.inFlight && (save.gear.items.asas || save.tempest))) this.flight = new Flight();
     this.air.gloom = this.below;
     if (this.world.useSky && !this.below) this.skyRays = new SkyRays(this.scene);
     if (save.clock) {
@@ -847,7 +895,7 @@ export class NascenteEngine {
       hour: () => this.air.hour,
       day: () => this.air.day,
       noise: () => (this.player.poseT > 0 || this.player.rollT > 0 || this.sprinting ? 1.6 : Math.min(1, this.planar / RUN_SPEED)),
-      hurtHero: (amount, by, soft, source) => this.hurtPlayer(amount, by, soft, undefined, source),
+      hurtHero: (amount, by, soft, source, impact) => this.hurtPlayer(amount, by, soft, undefined, source, impact),
       protectedAt: (point) => this.calmAt(point),
       lavaAt: (x,y,z) => !!this.lava.look(x,y,z),
       hurtMob: (m, dmg, kx, kz) => this.hurtMob(m, dmg, kx, kz, false, false, "ally"),
@@ -977,7 +1025,7 @@ export class NascenteEngine {
       canReach: (m) => this.inSight(m),
       aim: (range) => this.facePrey(range),
       conduct: (power,kind) => { if (this.eclipse?.active && !this.flying) this.harpoon(power,kind); },
-      hurtMob: (m, dmg, kx, kz, basic, heavy) => this.hurtMob(m, dmg, kx, kz, basic, heavy),
+      hurtMob: (m, dmg, kx, kz, basic, heavy, melee) => this.hurtMob(m, dmg, kx, kz, basic, heavy, "hero", melee),
       pushMob: (m, dx, dz) => this.pushMob(m, dx, dz),
       slide: (dx, dz) => this.slide(this.player, dx, dz, HERO_R),
       floor: (x, z, y) => this.world.floorY(x, z, y + 1.05),
@@ -1101,6 +1149,8 @@ export class NascenteEngine {
       if (e.code === "KeyF") this.releaseAttack();
     };
     this.onBlur = () => {
+      this.guardHeld = this.guardTap = false;
+      this.defense?.lower();
       this.cancelWheelClick();
       this.resetIntent();
       this.keys.clear();
@@ -1288,7 +1338,7 @@ export class NascenteEngine {
       this.swipe = 0;
       const asked = this.mouseAsked;
       this.mouseAsked = false;
-      this.onMouse?.(held, asked);
+      this.onMouse?.(held, asked || !!this.opening);
     };
     this.onMouseDeny = () => {
       // Logo depois do Esc a recusa é passageira; num clique avulso, é a página que não deixa.
@@ -1336,7 +1386,8 @@ export class NascenteEngine {
     this.resize();
     this.timer.connect(document);
     this.terrain.warm(this.player.x, this.player.z, this.player.y);
-    if (this.player.y < MAX_Y) for (let i = 0; i < capacity(this.player.level); i++) this.horde.spawnWild(true);
+    if (isSparring(save)) this.resetSparring();
+    else if (this.player.y < MAX_Y) for (let i = 0; i < capacity(this.player.level); i++) this.horde.spawnWild(true);
     window.__controlsTest = {
       getYaw: this.boundYaw,
       getSpeed: () => this.planar,
@@ -1502,9 +1553,10 @@ export class NascenteEngine {
     this.precision = 0;
   }
   beginAttack() {
-    if (this.paused || this.player.dead || this.build) return;
+    if (this.paused || this.player.dead || this.build || this.defense?.stun) return;
     if (this.flying || this.eclipse?.active || this.workInView()) this.requestAttack();
-    else this.chargeStart ??= this.t;
+    else if (!this.defense?.exhausted) this.chargeStart ??= this.t;
+    else this.lowBreath = this.t + .55;
   }
   releaseAttack(cancel = false) {
     if (this.chargeStart !== null && !cancel && !this.paused && !this.build) {
@@ -1622,7 +1674,10 @@ export class NascenteEngine {
   }
 
   private setBuild(on: boolean) {
-    if (on && this.below) return;
+    if (on && (this.below || this.swing || this.defense?.stun || this.player.rollT > 0)) return;
+    this.guardHeld = this.guardTap = false;
+    this.defense?.lower();
+    this.swing = undefined;
     this.resetIntent();
     this.resetConstruction();
     this.fingers.clear();
@@ -1663,6 +1718,7 @@ export class NascenteEngine {
   equipBlock(i: number) {
     if (!Number.isInteger(i) || !BLOCKS[i]) return;
     this.setBuild(true);
+    if (!this.build) return;
     this.selectBlock(i);
     this.pushHud(true);
   }
@@ -1718,6 +1774,38 @@ export class NascenteEngine {
     }
   }
 
+  private constructionSite(turns: number): BuildSite {
+    const p = this.player;
+    const restricted = p.dead || !p.grounded || this.flying || this.swim.afloat || this.below;
+    return {
+      origin:p, world:this.world, save:this.save, facing:this.camYaw + turns * Math.PI/2,
+      may:(x,y,z) => restricted ? {ok:false,why:"Fique em solo firme no mundo da superfície."} : this.works.may("place",x,y,z),
+      wet:(x,y,z) => !!this.flow.look(x,y,z) || !!this.lava.look(x,y,z),
+      busy:(x,y,z) => this.mobs.some(m => m.alive && m.y<y+1 && m.y+2>y &&
+        Math.abs(m.x-x-.5)<.96 && Math.abs(m.z-z-.5)<.96),
+    };
+  }
+  inspectPlan(plan: Layout, turns:number) {
+    return siteFor(plan,this.constructionSite(turns));
+  }
+  erect(id:PlanId, ore:Layout["ore"], turns:number) {
+    return this.act(() => {
+      const result = buildPlan(id,ore,this.constructionSite(turns));
+      if ("built" in result && result.built) {
+        this.resetConstruction();
+        const columns = new Set<number>();
+        for(const p of result.built) {
+          const k=cellKey(p.x,0,p.z);
+          if(!columns.has(k)) {
+            columns.add(k);
+            this.terrain.touch(p.x,p.z);
+          }
+        }
+      }
+      return {ok:result.ok,text:result.text};
+    },"place");
+  }
+
   /** Toda ação do painel passa por aqui: som, arma na mão e save em dia. */
   act(run: (w: Works) => Done, sound: "forge" | "loot" | "place" | "trade" | "talk" = "loot"): Done {
     const plot = this.works.mine();
@@ -1750,17 +1838,29 @@ export class NascenteEngine {
     if (p.dead) return { ok: false, text: "Tarde demais." };
     if (countOf(this.save, id) <= 0) return { ok: false, text: `Sem ${itemDef(id).name.toLowerCase()}.` };
     if (this.drinkCd > 0) return { ok: false, text: `Espere ${Math.ceil(this.drinkCd)} s.` };
-    if (id === "tonico") {
-      if (p.stamina >= this.combat.stamMax) return { ok: false, text: "Fôlego já está cheio." };
-    } else if (p.hp >= p.maxHp) return { ok: false, text: "Vida já está cheia." };
+    const stamina = id === "tonico" || id === "selo_gelaria" || id === "selo_solarita";
+    const life = id !== "tonico" && id !== "selo_gelaria";
+    if ((!life || p.hp >= p.maxHp) && (!stamina || p.stamina >= this.combat.stamMax))
+      return { ok: false, text: life && stamina ? "Vida e fôlego já estão cheios." : life ? "Vida já está cheia." : "Fôlego já está cheio." };
     give(this.save, id, -1);
     this.drinkCd = MEAL_WAIT;
-    if (id === "tonico") p.stamina = Math.min(this.combat.stamMax, p.stamina + this.combat.stamMax * share);
-    else this.combat.mend(p.maxHp * share);
+    if (stamina) p.stamina = Math.min(this.combat.stamMax, p.stamina + this.combat.stamMax * share);
+    if (life) this.combat.mend(p.maxHp * share);
     this.persist();
     this.audio.consume();
     this.pushHud(true);
     return { ok: true, text: `Você usou ${itemDef(id).name.toLowerCase()}.` };
+  }
+
+  private floorNotice() {
+    const effect = this.underfoot();
+    return effect ? "Piso ativo · " + INLAY[effect].name : "";
+  }
+
+  private underfoot() {
+    const p = this.player;
+    if (!p.grounded || this.flying) return;
+    return floorPower(this.world.cell(Math.floor(p.x), Math.floor(p.y-.05), Math.floor(p.z)));
   }
 
   /** O alimento da vez: o menor que cura o que falta, ou o melhor que houver. */
@@ -1802,6 +1902,7 @@ export class NascenteEngine {
 
   reborn(soul: Soul) {
     if (isDeveloper(this.save.soul) || isDeveloper(soul)) return;
+    this.debut = "";
     this.horde.clearPopulation();
     this.resetConstruction();
     this.build = false;
@@ -1829,6 +1930,8 @@ export class NascenteEngine {
     if (this.disposed) return;
     this.disposed = true;
     this.cancelWheelClick();
+    this.opening?.();
+    this.opening = undefined;
     this.renderer.setAnimationLoop(null);
     this.timer.disconnect();
     window.removeEventListener("keydown", this.onKeyDown);
@@ -1856,6 +1959,7 @@ export class NascenteEngine {
     this.onDisconnect = this.onIntrusion = undefined;
     this.puppetView?.dispose();
     this.overhead?.dispose();
+    this.watch?.dispose();
     this.ruinsFX?.dispose();
     if (window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
     this.buildSight = null;
@@ -1967,6 +2071,13 @@ export class NascenteEngine {
     if (this.disposed) return;
     this.timer.update();
     let delta = this.timer.getDelta();
+    // Keep updating the wall clock, but never accumulate a combat step while
+    // the renderer belongs to the entrance (including asset loading).
+    if (this.opening) return;
+    if (this.debut && !this.paused && !this.veiled) {
+      this.beginOpening();
+      if (this.opening) return;
+    }
     this.tuneQuality(delta);
     if (delta > 0.1) delta = 0.1;
     if (this.paused) {
@@ -1978,6 +2089,10 @@ export class NascenteEngine {
       while (this.acc >= DT) {
         this.step(DT);
         this.acc -= DT;
+        if (this.debut) {
+          this.beginOpening();
+          if (this.opening) return;
+        }
       }
     }
     if (this.veiled) return;
@@ -2062,6 +2177,18 @@ export class NascenteEngine {
     p.dashT = p.leapT = 0;
     p.pushX = p.pushZ = 0;
     p.stamina = this.combat.stamMax;
+    p.stamWait = p.rollCd = p.comboT = 0;
+    this.defense = new Defense();
+    this.guardHeld = this.guardTap = false;
+    this.swing = undefined;
+    this.noteUntil = this.lowBreath = 0;
+    this.sprinting = this.winded = false;
+    this.runT = 0;
+    this.precision = 0;
+    this.strength = 1;
+    this.toil = null;
+    this.chargeStart = null;
+    p.hurtHeight = 1.8;
     p.airDodge = false;
     this.swim.reset();
     this.moltenDepth = this.burning = this.heatWait = this.sparkWait = 0;
@@ -2109,6 +2236,7 @@ export class NascenteEngine {
     if ((this.edge("KeyB") || this.req.build) && !this.player.dead) {
       this.setBuild(!this.build);
       if (this.below) this.say("Nada do que você ergue aqui fica de pé.");
+      else if (!this.build && (this.swing || this.defense.stun || this.player.rollT)) this.say("Espere o fim do movimento.");
       else if (!this.build) this.say("Combate");
       else if (!this.mouseControls) this.say("Arraste para mirar. Use os botões à direita.");
       this.pushHud(true);
@@ -2154,16 +2282,22 @@ export class NascenteEngine {
     p.invuln = Math.max(0, p.invuln - dt);
     p.hurt = Math.max(0, p.hurt - dt);
     p.lift *= Math.exp(-dt * 13);
+    this.defense.tick(dt);
     p.stamWait = Math.max(0, p.stamWait - dt);
-    // Lutando volta um fio; parado volta tudo. Zerado, só depois da pausa.
-    if (p.stamWait <= 0 || p.stamina > 0) p.stamina = Math.min(this.combat.stamMax, p.stamina + dt * this.combat.wind * (p.stamWait > 0 ? 0.3 : 1));
     p.rollCd = Math.max(0, p.rollCd - dt);
     p.comboT = Math.max(0, p.comboT - dt);
     if (p.poseT > 0) {
       p.poseT += dt / Math.max(0.16, p.poseDur);
       if (this.toil && p.poseT >= STRIKE_AT) this.landWork();
-      if (p.striking && p.poseT >= STRIKE_AT) this.landStrike();
-      if (p.poseT >= 1) p.poseT = 0;
+      if (this.swing && !p.dead) {
+        if (p.striking && p.poseT >= STRIKE_AT) this.landStrike();
+        else if (swingPhase(p.poseT) === "golpe") this.swing.repeat?.();
+        if (this.defense.braced && p.poseT >= .60) this.stagger(false);
+      }
+      if (p.poseT >= 1) {
+        p.poseT = p.lunge = 0;
+        this.swing = undefined;
+      }
     }
     p.flipT = Math.max(0, p.flipT - dt);
     p.painT += dt;
@@ -2183,8 +2317,12 @@ export class NascenteEngine {
       if (p.deadT <= 0) this.respawn();
     } else {
       this.works.tickKit(dt);
+      this.updateGuard();
       this.takeWish();
       this.movePlayer(dt);
+      p.hurtHeight = p.rollT > 0 && !p.rollBack && !p.airDodge && !p.rollSoft &&
+        (1 - p.rollT/p.rollDur) >= .17 && (1 - p.rollT/p.rollDur) < .70 ? .76 : 1.8;
+      this.recoverBreath(dt);
       this.heatContact(dt);
       if (this.build) this.stepConstruction(dt);
       if (this.works.stepDrops(dt)) this.audio.loot();
@@ -2194,6 +2332,10 @@ export class NascenteEngine {
 
     this.combat.step(dt);
     this.horde.step(dt);
+    if (isSparring(this.save) && !p.dead && (!this.partner?.alive || Math.hypot(p.x-PIT.x,p.z-PIT.z)>15)) {
+      if (!this.nextRoundAt) this.nextRoundAt = this.t + (this.partner?.alive ? .05 : 2.1);
+      if (this.t >= this.nextRoundAt) this.resetSparring();
+    }
     if (this.below) {
       this.stepUnder(dt);
       if (this.kicked) return;
@@ -2207,6 +2349,7 @@ export class NascenteEngine {
         blocked:!!this.horde.hunts.active || !!this.pendingReturn || !!this.eclipse?.active,
       });
       if (this.tempest.hunting && !pursuing) {
+        this.debut = "tempest";
         this.lock=-1;
         this.chargeStart=null;
         if(this.build) this.setBuild(false);
@@ -2241,6 +2384,8 @@ export class NascenteEngine {
     if (rival !== this.rival) {
       this.rival = rival;
       if (rival >= 0) {
+        const boss = this.horde.rival();
+        if (boss?.boss && !this.horde.hunts.active) this.debut = boss.kind;
         this.lock = rival;
         this.hidden = 0;
       }
@@ -2251,7 +2396,7 @@ export class NascenteEngine {
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
       this.spawnT = 1.1;
-      if (!p.dead && p.y < MAX_Y && this.horde.wildCount() < capacity(p.level)) this.horde.spawnWild();
+      if (!isSparring(this.save) && !p.dead && p.y < MAX_Y && this.horde.wildCount() < capacity(p.level)) this.horde.spawnWild();
     }
 
     this.req.attack = false;
@@ -2268,7 +2413,7 @@ export class NascenteEngine {
     this.mapT -= dt;
     this.hudT += dt;
     this.saveT += dt;
-    if (this.hudT >= (this.eclipse?.reaction(p) ? 1 / 30 : 0.1)) {
+    if (this.hudT >= (this.eclipse?.reaction(p) || this.swing || this.defense.guard || p.rollT > 0 || this.lock >= 0 ? 1 / 30 : 0.1)) {
       this.hudT = 0;
       this.pushHud(false);
       if (this.mapT <= 0 && (!this.build || this.mouseControls)) {
@@ -2309,6 +2454,11 @@ export class NascenteEngine {
    * de um golpe rola assim que o golpe deixa, em vez de o toque se perder.
    */
   private takeWish() {
+    if (this.defense?.stun > 0) {
+      this.wish = this.chargeStart = this.dodgeAim = null;
+      this.charged = false;
+      return;
+    }
     if (this.flying) {
       this.wish = this.dodgeAim = null;
       this.charged = false;
@@ -2340,7 +2490,7 @@ export class NascenteEngine {
 
   private jump(): boolean {
     const p = this.player;
-    if (p.dashT > 0 || p.rollT > 0) return false;
+    if (p.dashT > 0 || p.rollT > 0 || this.swing || this.defense?.stun > 0) return false;
     if (this.swim.afloat) {
       this.leapWet = true;
       return true;
@@ -2354,6 +2504,7 @@ export class NascenteEngine {
     if (p.air > 0.1 || p.vy > 0) {
       // Aviano: um segundo impulso no ar.
       if (!this.combat.flies || p.flips > 0 || p.air < 0.12) return false;
+      if (!this.build && !this.payJump()) return false;
       this.audio.jump();
       p.flips = 1;
       p.vy = 7.6;
@@ -2361,6 +2512,7 @@ export class NascenteEngine {
       this.bursts.emit(p.x, p.y + 0.4, p.z, { n: 14, color: 0xf4f0e6, size: 0.2, speed: 1.6, up: -0.4, life: 0.7, spread: 0.5 });
       return true;
     }
+    if (!this.build && !this.payJump()) return false;
     this.audio.jump();
     p.vy = this.combat.jumpV;
     p.grounded = false;
@@ -2435,7 +2587,7 @@ export class NascenteEngine {
     const ox = p.x;
     const oz = p.z;
     const oldYaw = p.yaw;
-    this.readWings(dt);
+    if (!this.defense?.stun && !this.defense?.guard) this.readWings(dt);
     this.updateSprint(dt, inp.len);
     const foe = this.sprinting ? null : this.lockMob();
     const dragon = this.flying && this.tempest?.locked ? this.tempest.head : undefined;
@@ -2456,7 +2608,7 @@ export class NascenteEngine {
       return;
     }
     if (p.rollT > 0) {
-      const def = p.airDodge ? AIR_DODGE : p.rollBack ? BACKSTEP : ROLL;
+      const def = this.roll ?? ROLL;
       const before = 1 - p.rollT / p.rollDur;
       p.rollT = Math.max(0, p.rollT - dt);
       const u = 1 - p.rollT / p.rollDur;
@@ -2464,7 +2616,7 @@ export class NascenteEngine {
       this.slide(p, p.rollX * go, p.rollZ * go, HERO_R);
       if (!p.rollBack && before < 0.3 && u >= 0.3) this.dust(9);
       // Já de pé e com o manche apontado: sai andando sem esperar o fim.
-      if (!p.rollBack && u > 0.86 && inp.len > 0.3) p.rollT = 0;
+      // Mesmo andando, é preciso terminar de se levantar.
       const carry = p.rollBack ? 0 : inp.len > 0.3 ? 4.2 : 1.6;
       this.velX = p.rollX * carry;
       this.velZ = p.rollZ * carry;
@@ -2503,7 +2655,7 @@ export class NascenteEngine {
       const pace = inp.len === 0 ? 0 : inp.len < 0.55 ? 0.36 : 0.36 + ((inp.len - 0.55) / 0.45) * 0.64;
       const ground = p.grounded ? this.world.cell(Math.floor(p.x), Math.floor(p.y - 0.05), Math.floor(p.z)) : M.AIR;
       const floor = footing(ground);
-      let max = floor.speed * RUN_SPEED * race.spd * this.combat.speed * (1 - Math.min(0.45, this.swim.sub * 0.4)) * this.horde.drag();
+      let max = (floorPower(ground)==="passo" ? 1.18 : 1) * floor.speed * RUN_SPEED * race.spd * this.combat.speed * (1 - Math.min(0.45, this.swim.sub * 0.4)) * this.horde.drag();
       if (this.flying) max = this.flight!.horizontal;
       else if (this.steadyStep()) max *= .32;
       else if (this.sprinting) max *= SPRINT;
@@ -2511,7 +2663,9 @@ export class NascenteEngine {
       else if (target) max *= 0.74 + Math.max(0, inp.y) * 0.2 - Math.max(0, -inp.y) * 0.12;
       if (p.poseT > 0 && !this.tempest?.hunting && !this.eclipse?.active) max *= p.poseT < CANCEL_AT || this.combat.casting ? this.moving : 0.55;
       if (this.moltenDepth > 0 && !this.flying) max *= 1 - Math.min(0.68, this.moltenDepth * 0.66);
-      if (p.hurt > 0.1) max *= 0.45;
+      if (this.defense?.stun > 0 && !this.flying) max = 0;
+      else if (this.defense?.guard) max *= .46;
+      else if (p.hurt > 0.1) max *= 0.45;
       const n = this.flying && target ? (inp.len || 1) : Math.hypot(dir.x, dir.z) || 1;
       const tx = (dir.x / n) * max * pace;
       const tz = (dir.z / n) * max * pace;
@@ -2537,8 +2691,8 @@ export class NascenteEngine {
       // Em rajada livre, a boca da arma acompanha a mira entre os tiros,
       // mesmo se o piloto recuar ou se mover para os lados.
       const firing = this.flying && !this.build && this.req.attack;
-      if ((target || (inp.len > 0 && !firing)) && (p.poseT <= 0 || p.poseT > CANCEL_AT)) {
-        const wishYaw = target ? Math.atan2(p.x - target.x, p.z - target.z) : Math.atan2(-dir.x, -dir.z);
+      if (!this.defense?.stun && (target || this.defense?.guard || (inp.len > 0 && !firing)) && (p.poseT <= 0 || p.poseT > CANCEL_AT)) {
+        const wishYaw = target ? Math.atan2(p.x - target.x, p.z - target.z) : this.defense?.guard ? this.camYaw : Math.atan2(-dir.x, -dir.z);
         const diff = wrapAngle(wishYaw - p.yaw);
         const most = (9 + Math.abs(diff) * 3.5) * dt;
         p.yaw += Math.max(-most, Math.min(most, diff));
@@ -2566,7 +2720,7 @@ export class NascenteEngine {
       this.slide(p, mx, mz, HERO_R);
       // Correr de lado faz a câmera acompanhar a curva, de leve.
       if (!this.flying && !this.build && this.prefs.follow && !target && this.camFree <= 0 && !this.dragging && p.poseT <= 0) this.camYaw -= inp.x * 0.5 * dt * pace;
-      if (p.poseT > 0.82 && inp.len > 0.3 && !this.combat.casting) p.poseT = 0;
+      if (!this.swing && p.poseT > 0.82 && inp.len > 0.3 && !this.combat.casting) p.poseT = 0;
     }
     if (Math.abs(p.pushX) + Math.abs(p.pushZ) > 0.05) {
       this.slide(p, p.pushX * dt, p.pushZ * dt, HERO_R);
@@ -2650,7 +2804,7 @@ export class NascenteEngine {
       p.lift -= 0.12;
       this.dust(8);
       // Tombo alto correndo vira rolamento; parado, é de joelhos.
-      if (drop < -12 && inp.len > 0.4 && p.rollT <= 0 && !p.dead) this.tumble("aterrissa", this.velX, this.velZ);
+      if (drop < -12 && inp.len > 0.4 && p.rollT <= 0 && !p.dead && !this.swing && !this.defense?.stun) this.tumble("aterrissa", this.velX, this.velZ);
       else if (drop < -12) p.landT = 0;
     }
     // O limiar é o avesso do mundo: quem cai por ele chega ao outro lado.
@@ -2665,12 +2819,12 @@ export class NascenteEngine {
       this.runT = 0;
       this.winded = false;
     } else this.runT += dt;
-    this.sprinting = held && !this.winded && this.runT > 0.25 && push > 0.5 && p.rollT <= 0 && p.dashT <= 0 && p.poseT <= 0 && p.stamina > 0;
+    this.sprinting = held && !this.defense?.guard && !this.defense?.stun && !this.defense?.exhausted && !this.winded && this.runT > 0.25 && push > 0.5 && p.rollT <= 0 && p.dashT <= 0 && p.poseT <= 0 && p.stamina > 0;
     if (!this.sprinting) return;
     p.stamina = Math.max(0, p.stamina - SPRINT_COST * dt);
     p.stamWait = Math.max(p.stamWait, 0.35);
     // Zerou: só volta a disparar depois de soltar o botão.
-    if (p.stamina <= 0) this.winded = true;
+    if (p.stamina <= 0) { this.winded = true; this.spend(0); }
   }
 
   private dust(n: number) {
@@ -2739,15 +2893,13 @@ export class NascenteEngine {
     const p = this.player;
     if (this.swim.mode === "arranco") return this.swim.u < 0.7;
     if (p.rollT <= 0 || p.rollSoft) return false;
-    const def = p.rollBack ? BACKSTEP : ROLL;
-    const at = p.rollDur - p.rollT;
-    return at >= def.safeFrom && at <= def.safeTo;
+    return safeRoll(this.roll, p.rollT);
   }
 
   /** Com direção, rola para lá. Sem direção, salta para trás. */
   private startRoll(aim: { x: number; y: number } | null): boolean {
     const p = this.player;
-    if (p.dead || p.rollT > 0 || p.rollCd > 0 || p.dashT > 0 || p.stamina <= 0) return false;
+    if (p.dead || p.rollT > 0 || p.rollCd > 0 || p.dashT > 0 || this.swing || this.defense.stun || this.defense.braced) return false;
     const aloft = p.air > 0.12;
     if (aloft && (p.airDodge || p.leapT > 0 || this.combat.casting)) return false;
     // Um dom pode ser cortado depois que a primeira parte já saiu; golpe comum, só no fim.
@@ -2756,6 +2908,11 @@ export class NascenteEngine {
     const dir = aim ?? this.readStick();
     if (this.swim.afloat) return this.dart(dir);
     const still = Math.hypot(dir.x, dir.y) < 0.22;
+    const gear = equipment(this.save.gear, this.combat.cls);
+    const def = aloft ? AIR_DODGE : still ? BACKSTEP : gear.roll;
+    if (!this.canSpend(def.cost * this.combat.rollCost)) return false;
+    this.roll = def;
+    this.defense.lower();
     p.rollBack = still && !aloft;
     const foe = this.lockMob();
     if (still && aloft) {
@@ -2788,7 +2945,6 @@ export class NascenteEngine {
     if (move.turn && !p.rollBack) p.yaw = Math.atan2(-p.rollX, -p.rollZ);
     p.airDodge = aloft;
     if (aloft) p.vy = Math.max(p.vy, 3.2);
-    const def = aloft ? AIR_DODGE : p.rollBack ? BACKSTEP : ROLL;
     p.rollDur = p.rollT = def.dur;
     p.rollCd = def.dur + 0.06;
     this.spend(def.cost * this.combat.rollCost);
@@ -2809,7 +2965,7 @@ export class NascenteEngine {
   private dart(dir: { x: number; y: number }): boolean {
     const p = this.player;
     const to = this.toWorld(dir.x, dir.y);
-    if (!this.swim.burst(to.x, to.z)) return false;
+    if (!this.canSpend(ROLL.cost * this.combat.rollCost * .8) || !this.swim.burst(to.x, to.z)) return false;
     p.rollCd = 0.7;
     if (Math.hypot(to.x, to.z) > 0.2) p.yaw = Math.atan2(-to.x, -to.z);
     this.spend(ROLL.cost * this.combat.rollCost * 0.8);
@@ -2829,6 +2985,10 @@ export class NascenteEngine {
     p.rollZ = z / n;
     p.yaw = Math.atan2(-p.rollX, -p.rollZ);
     p.rollBack = false;
+    this.roll = ROLL;
+    this.swing = undefined;
+    this.defense.lower();
+    p.striking = false;
     p.rollSoft = true;
     p.rollClip = clip;
     p.rollLeft = false;
@@ -2837,11 +2997,108 @@ export class NascenteEngine {
     this.audio.roll();
   }
 
+  pressGuard(down: boolean) {
+    if (down && !this.guardHeld && !this.build && !this.paused && !this.veiled) this.guardTap = true;
+    this.guardHeld = down;
+  }
+
+  private updateGuard() {
+    const p = this.player, d = this.defense;
+    const press = this.guardTap || this.edge("KeyT");
+    this.guardTap = false;
+    const holding = this.guardHeld || this.held("KeyT");
+    if (this.build || this.flying || this.swim.afloat || p.dead || !p.grounded || p.rollT ||
+        p.dashT || p.leapT || p.poseT || this.combat.casting || this.combat.arts.busy || d.stun || d.exhausted ||
+        (!press && !holding && (!d.guard || d.raised >= d.parry))) {
+      d.lower();
+      return;
+    }
+    const shield = equipment(this.save.gear, this.combat.cls).shield;
+    const fee = d.raise(shield, press, p.stamina);
+    if (fee) this.spend(fee);
+  }
+
+  private canSpend(cost: number) {
+    if (!this.defense?.exhausted && this.player.stamina >= cost) return true;
+    this.lowBreath = this.t + .55;
+    return false;
+  }
+
+  private payJump() {
+    if (!this.canSpend(10)) return false;
+    this.spend(10);
+    this.defense.lower();
+    return true;
+  }
+
+  private recoverBreath(dt: number) {
+    const p = this.player, d = this.defense;
+    const max = this.combat.stamMax;
+    if (d.exhausted && p.stamina >= max * .18) d.exhausted = false;
+    if (p.stamina >= max || p.dead || p.stamWait > 0 || this.sprinting || p.rollT > 0 || d.stun ||
+        this.swing || this.combat.casting || p.leapT > 0 || p.dashT > 0 ||
+        this.swim.mode === "arranco" || this.chargeStart !== null) return;
+    const factor = d.guard ? .24 : this.planar > .5 ? .78 : 1;
+    p.stamina = Math.min(max, p.stamina + dt * this.combat.wind * factor * (this.underfoot() === "folego" ? 1.35 : 1));
+    if (p.stamina >= max * .18) d.exhausted = false;
+  }
+
+  private stagger(broken: boolean) {
+    const p = this.player;
+    this.defense.stagger(broken);
+    this.resetIntent();
+    this.swing = undefined;
+    this.toil = null;
+    this.strength = 1;
+    this.trail.length = 0;
+    p.comboT = p.poseT = p.lunge = p.dashT = p.leapT = p.rollT = 0;
+    p.striking = this.sprinting = false;
+    this.combat.cancel();
+    this.audio.stagger();
+    this.floatAt(p.x,p.y + 2,p.z,broken ? "Guarda quebrada" : "Desequilíbrio","#ffb481");
+  }
+
+  private defend(hit: Impact, by: Mob | null, raw: number) {
+    const d = this.defense, p = this.player;
+    if (!d.guard || d.stun || d.exhausted || hit.kind === "area" || hit.kind === "tick" ||
+        front(p.yaw, hit.dx, hit.dz) < .35) return;
+    const shield = equipment(this.save.gear, this.combat.cls).shield;
+    const parry = hit.kind === "blade" && by?.alive && !by.boss && !by.act?.mv.ultimate &&
+      !this.horde.hunts.custom(by) && d.deflecting && !!GUARDS[shield].parry;
+    const x = p.x - .64*Math.sin(p.yaw), z = p.z - .64*Math.cos(p.yaw);
+    this.vfx.spark(x, p.y+1.17, z, parry ? 0xffedaf : 0xafd9e5, parry ? 2.4 : 1.1);
+    if (parry && by) {
+      this.horde.unbalance(by, 1.32);
+      d.lower();
+      d.target = by.id;
+      d.riposte = 1.32;
+      this.precision = 0;
+      this.audio.stagger();
+      this.floatAt(by.x, by.y + by.alt + by.crown*by.scale + .35, by.z, "Aparado!", "#ffe18a");
+      return { damage: 0, broken: false };
+    }
+    const block = guardHit(shield,hit.kind,raw,p.maxHp,p.stamina);
+    this.spend(block.cost);
+    if (block.broken) this.stagger(true);
+    else {
+      this.guardNote = "Bloqueio  −" + block.cost;
+      this.noteUntil = this.t + .45;
+      this.audio.snap();
+    }
+    return block;
+  }
+
   /** O fôlego pode zerar num golpe, mas nunca fica negativo. */
   private spend(cost: number) {
     const p = this.player;
     p.stamina = Math.max(0, p.stamina - cost);
-    p.stamWait = p.stamina <= 0 ? 0.6 : 0.45;
+    p.stamWait = Math.max(p.stamWait || 0, recoveryDelay(cost, !p.stamina));
+    if (!p.stamina) {
+      this.defense.exhausted = true;
+      this.chargeStart = null;
+      this.guardTap = false;
+      this.defense.lower();
+    }
   }
 
   private playClip(id: string, dur: number) {
@@ -2977,25 +3234,30 @@ export class NascenteEngine {
     if (this.flying) return false;
     if (!this.eclipse?.active && this.workInView()) return this.startWork();
     if (p.attackCd > 0 || p.dead || p.rollT > 0 || p.dashT > 0 || this.combat.casting || this.combat.arts.busy) return false;
-    // Sem fôlego não se levanta a espada; magia não pede fôlego.
-    if (p.stamina <= 0 && this.combat.basic.stam[0] > 0) return false;
-    if (p.poseT > 0 && p.poseT < CANCEL_AT) return false;
-    p.combo = p.comboT > 0 ? p.combo + 1 : 0;
-    const blow = this.combat.swing(p.combo, p.comboT > 0);
-    if (!blow) return false;
-    p.comboT = blow.dur + 0.35;
+    if (this.swing || this.defense?.stun || (p.poseT > 0 && p.poseT < CANCEL_AT)) return false;
     const basic = this.combat.basic;
+    const combo = p.comboT > 0 ? p.combo + 1 : 0;
+    const idx = combo % basic.clips.length;
+    const cost = actionCost(basic.stam[idx % basic.stam.length], charged, !!basic.mana);
+    // Pagar antes de alterar mana, tambor, postura do bardo ou combo.
+    if (!this.canSpend(cost)) return false;
+    const blow = this.combat.swing(combo, p.comboT > 0);
+    if (!blow) return false;
+    this.defense?.lower();
+    p.combo = combo;
     const see = basic.shot ? basic.range : Math.max(3.6, basic.range + 1.2);
     const aim = this.facePrey(see);
     p.yaw = Math.atan2(-aim.fx, -aim.fz);
     const counter = this.precision > this.t && !charged;
     this.strength = charged ? 2.1 : counter ? 1.55 : 1;
     this.precision = 0;
-    this.playClip(blow.clip, blow.dur * (counter ? 0.7 : 1));
+    this.playClip(blow.clip, blow.dur * (charged ? 1.32 : counter ? .78 : 1));
+    p.comboT = p.poseDur + .35;
+    this.swing = { aim, heavy: charged || !!blow.heavy, melee: !basic.shot };
     p.left = blow.left;
     this.swingAt = blow.i;
     this.swingPitch = aim.pitch;
-    if (blow.stam) this.spend(blow.stam);
+    this.spend(cost);
     this.audio.swing(blow.heavy || charged);
     this.toil = null;
     p.striking = true;
@@ -3096,6 +3358,7 @@ export class NascenteEngine {
       this.lock = -1;
       this.resetIntent();
       if (this.build) this.setBuild(false);
+      this.debut = "orvath";
       this.eclipse = new EclipseFight(p, BOREAL_LAKE, SURFACE, night ?? -1, trial, {
         signal: (event, at) => {
           if (event === "harpoon" || event === "escape") {
@@ -3290,11 +3553,9 @@ export class NascenteEngine {
   private landStrike() {
     const p = this.player;
     p.striking = false;
-    const c = this.combat;
-    const aim = this.facePrey(c.basic.range + (c.basic.shot ? 1 : .5));
-    p.yaw = Math.atan2(-aim.fx, -aim.fz);
-    this.swingPitch = aim.pitch;
-    c.land(this.swingAt, aim, this.strength);
+    const swing = this.swing;
+    if (!swing || p.dead) return;
+    swing.repeat = this.combat.land(this.swingAt, swing.aim, this.strength, swing.heavy) || undefined;
     this.strength = 1;
   }
 
@@ -3302,12 +3563,14 @@ export class NascenteEngine {
     if (this.flying) return false;
     const p = this.player;
     if (!this.combat.doms[index] || (p.skillCd[index] > 0 && !this.combat.again(index)) || this.combat.arts.busy || p.dead || p.rollT > 0 || p.dashT > 0 || p.leapT > 0) return false;
-    if (this.combat.casting || (p.striking && p.poseT > 0.2)) return false;
+    if (this.swing || this.defense?.stun || this.defense?.exhausted || this.combat.casting || (p.striking && p.poseT > 0.2)) return false;
     p.striking = false;
     p.lunge = 0;
     const aim = this.facePrey(10);
     p.yaw = Math.atan2(-aim.fx, -aim.fz);
-    return this.combat.begin(index, aim);
+    const started = this.combat.begin(index, aim);
+    if (started) this.defense?.lower();
+    return started;
   }
 
   private fire(x: number, y: number, z: number, vx: number, vy: number, vz: number, dmg: number, knock: number) {
@@ -3326,14 +3589,23 @@ export class NascenteEngine {
     b.mesh.visible = true;
   }
 
-  private hurtMob(m: Mob, dmg: number, kx: number, kz: number, basic = false, heavy = false, source: "hero" | "ally" = "hero"): number {
+  private hurtMob(m: Mob, dmg: number, kx: number, kz: number, basic = false, heavy = false, source: "hero" | "ally" = "hero", melee = false): number {
     if (!m.alive || m.team !== "wild" || this.calmAt(this.player) || this.calmAt(m)) return 0;
     // Resolver a vida restante no mesmo caminho de dano mantém as vitórias,
     // o saque e a animação da morte. O poder não passa para NPCs aliados.
     const lethal = source === "hero" && dmg > 0 && isDeveloper(this.save.soul);
-    if (m.kind === "bandido" && basic && !lethal) {
+    const d = this.defense;
+    const close = melee && source === "hero" && !lethal && !m.boss && !this.horde.hunts.custom(m)
+      && Math.abs(chestY(m) - this.player.y - 1.1) < 1.4 && Math.hypot(m.x-this.player.x,m.z-this.player.z) <= 2.5;
+    const riposte = close && d.riposte > 0 && d.target === m.id;
+    const backstab = close && !riposte && !m.stun && (this.rearLimit.get(m) ?? 0) <= this.t && behind(this.player,m);
+    const critical = riposte || backstab;
+    const exposed = m.act && m.act.t >= m.act.wind + m.act.mv.act && m.act.t < m.act.total;
+    if (critical) dmg *= riposte ? 3 : 2.15;
+    else if (basic && exposed && !this.horde.hunts.custom(m)) dmg *= 1.25;
+    if (m.kind === "bandido" && basic && !lethal && !critical && !m.stun && !exposed) {
       if (heavy) {
-        if ((m.guard ?? 0) >= 2) {m.stun = 0.85; this.say("Guarda quebrada");}
+        if ((m.guard ?? 0) >= 2) {this.horde.unbalance(m,.85); this.say("Guarda quebrada");}
         m.guard = 0;
       } else if ((m.guard ?? 0) >= 2) {this.say("Segure e solte o ataque para quebrar a guarda.");return 0;}
       else m.guard = (m.guard ?? 0) + 1;
@@ -3350,6 +3622,17 @@ export class NascenteEngine {
     }
     const real = this.horde.soften(m, dmg, lethal);
     if (real <= 0) return 0;
+    if (critical) {
+      this.rearLimit.set(m, this.t + 2.2);
+      if (riposte) {
+        d.target = -1;
+        d.riposte = 0;
+        m.stun = Math.min(m.stun, .3);
+      }
+      this.floatAt(m.x,m.y+m.alt+m.crown*m.scale+.5,m.z,riposte ? "Riposta ×3" : "Pelas costas ×2,15","#ffe194");
+      this.vfx.spark(m.x,chestY(m),m.z,0xffd278,2);
+      this.audio.stagger();
+    }
     if (basic && this.works.wearWeapon()) this.applyArm();
     const dealt = Math.max(1, real);
     m.hp -= dealt;
@@ -3357,7 +3640,8 @@ export class NascenteEngine {
     const len = Math.hypot(kx, kz) || 1;
     const push = 0.35 * (1 - m.poise);
     if (!this.horde.hunts.custom(m)) this.pushMob(m, (kx / len) * push, (kz / len) * push);
-    this.horde.struck(m, dealt);
+    const pressure = basic ? (melee ? (heavy ? 35 : 11) + equipment(this.save.gear,this.combat.cls).weaponMass * .52 : 8) : 0;
+    this.horde.struck(m, dealt, pressure);
     this.bursts.emit(m.x, m.y + m.alt + m.crown * m.scale * 0.55, m.z, { n: 7, color: 0xffe2b0, size: 0.09, speed: 3.4, up: 2, life: 0.32, spread: 0.2, fall: 7 });
     if (this.flying) this.volleyDamage(m.id, m.x, m.y + m.alt + m.crown * m.scale + .4, m.z, dealt, m.daze > 0);
     else this.floatAt(m.x, m.y + m.alt + m.crown * m.scale * (m.boss ? 0.6 : 1), m.z, `${Math.round(dealt)}`, m.daze > 0 ? "#ffe7a3" : "#f3ead7");
@@ -3371,6 +3655,7 @@ export class NascenteEngine {
     if (byPlayer) this.combat.killed(m);
     m.aggro = false;
     this.horde.fell(m);
+    if (isSparring(this.save)) { this.say("Vitória · próximo duelo em 2 s"); return; }
     if (!byPlayer || m.team !== "wild") {
       m.wait = m.team === "ally" ? 999 : 3.5;
       return;
@@ -3412,10 +3697,10 @@ export class NascenteEngine {
   }
 
   /** `soft`: veneno, fogo e sopro. Dói sem empurrar nem dar o instante intocável. */
-  private hurtPlayer(amount: number, killer: Mob | null, soft = false, cause = "O veneno", source?: Source) {
+  private hurtPlayer(amount: number, killer: Mob | null, soft = false, cause = "O veneno", source?: Source, impact?: Impact) {
     const p = this.player;
     if (p.dead || this.calmAt(p) || this.pendingReturn) return;
-    if ((killer || source) && this.rollSafe()) {
+    if ((killer || source || !soft) && impact?.kind !== "tick" && this.rollSafe()) {
       if (!soft) this.precision = this.t + 0.86;
       if (!soft) this.combat.dodged();
       return;
@@ -3423,23 +3708,40 @@ export class NascenteEngine {
     if (this.horde.hunts.active?.mode === "training") {this.say("Treino · golpe recebido");return;}
     if (!soft && this.combat.arts.parried(killer)) return;
     if (p.invuln > 0 && !soft) return;
-    let dealt = this.combat.absorb(amount, soft ? null : killer);
+    const floor = this.underfoot();
+    if (floor === "guarda" && killer && !soft) amount *= .88;
+    if (floor === "brasa" && soft && cause !== "A água") amount *= .75;
+    const d = this.defense;
+    const protection = !soft && impact ? this.defend(impact,killer,amount) : undefined;
+    if (protection && !protection.damage) return;
+    const blocked = protection && !protection.broken;
+    const vulnerable = !soft && !protection && (d.stun || (this.swing && swingPhase(p.poseT) === "recuperação"));
+    const incoming = protection?.damage ?? (vulnerable ? amount * 1.25 : amount);
+    let dealt = this.combat.absorb(incoming, soft ? null : killer);
+    if (blocked && dealt > 0) dealt = Math.max(1, dealt);
     if (dealt >= 1 && !soft) {
       dealt = this.works.protect(dealt);
       this.hero.armor(this.save.gear.kit);
     }
-    if (!soft) p.invuln = 0.38;
+    if (!soft) p.invuln = blocked ? .06 : .38;
     if (dealt < 1) return;
     p.hp -= dealt;
     this.floatAt(p.x, p.y + 1.8, p.z, `${Math.round(dealt)}`, "#c44b3c");
-    if (!soft) {
+    const brace = !!this.swing?.melee && armored(this.swing.heavy,p.poseT);
+    if (!soft && !protection && !this.flying && !this.build && !this.combat.run?.src.ult) {
+      const force = (impact?.kind === "crush" || killer?.boss ? 39 : impact?.kind === "shot" ? 13 : 20)
+        + Math.min(35, amount / p.maxHp * 90);
+      const poise = equipment(this.save.gear,this.combat.cls).poise;
+      if (d.hit(force,poise,brace)) this.stagger(false);
+    }
+    if (!soft && !blocked && !brace) {
       p.hurt = 0.28;
       this.shake = Math.min(0.7, this.shake + 0.28);
       this.audio.hurt();
       p.painT = 0;
       p.pain = dealt > p.maxHp * 0.2 ? "hurtHeavy" : "hurtFront";
     }
-    if (killer && !soft) {
+    if (killer && !soft && !blocked && !brace) {
       p.killer = killer.id;
       const kx = p.x - killer.x;
       const kz = p.z - killer.z;
@@ -3481,6 +3783,7 @@ export class NascenteEngine {
   }
 
   private onPlayerKilledBy(killer: Mob | null, source?: Source) {
+    if (isSparring(this.save)) return;
     if (this.below) return; // Não registrar visitantes do avesso como rivais da superfície.
     const idx = MONSTER_KINDS.indexOf(source?.kind ?? killer?.kind ?? "");
     if (idx < 0) return;
@@ -3504,6 +3807,9 @@ export class NascenteEngine {
     }
     p.dead = true;
     this.foldWings();
+    this.swing = undefined;
+    this.defense = new Defense();
+    this.guardHeld = this.guardTap = false;
     this.resetIntent();
     p.hp = 0;
     p.deadT = 2.6;
@@ -3518,7 +3824,34 @@ export class NascenteEngine {
     this.persist();
   }
 
+  resetSparring() {
+    if (!isSparring(this.save)) return;
+    const p = this.player;
+    this.horde.clearPopulation();
+    this.horde.cure();
+    this.combat.adopt();
+    this.nextRoundAt = 0;
+    this.resetIntent();
+    if (this.build) this.setBuild(false);
+    this.drinkCd = 0;
+    p.dead = false;
+    this.putPlayer(PIT.x,PIT.z,PIT.y);
+    p.invuln = .6;
+    p.hp = p.maxHp;
+    p.skillCd.fill(0);
+    p.hurt = p.attackCd = 0;
+    this.camYaw = p.yaw = p.face = 0;
+    this.camPitch = .25;
+    this.camDist = 5.4;
+    this.greeted = true;
+    this.partner = this.horde.loose("bandido","F",3,{...PIT,z:PIT.z-4.5});
+    this.partner.hp = this.partner.max = 270;
+    this.partner.cd = 1.8;
+    this.lock = this.partner.id;
+  }
+
   private respawn() {
+    if (isSparring(this.save)) return this.resetSparring();
     if (this.below) return this.cross(false);
     if (this.horde.hunts.active) this.horde.clearPopulation();
     const p = this.player;
@@ -3807,7 +4140,7 @@ export class NascenteEngine {
     const leaves = this.world.toggleDoor(c.x, c.y, c.z, cell => this.doorInWay(cell));
     if (!leaves.length) return;
     for (const leaf of leaves) this.terrain.touch(leaf.x, leaf.z);
-    this.audio.block("madeira", doorOpen(this.world.cell(c.x, c.y, c.z)) ? .42 : .78);
+    this.audio.block(doorStyle(BLOCKS[this.world.dropAt(c.x,c.y,c.z)]?.id)?.metal ? "metal" : "madeira", doorOpen(this.world.cell(c.x, c.y, c.z)) ? .42 : .78);
   }
 
   /** Em combate, só oferece uma porta ao alcance e sem outra parede no caminho. */
@@ -3818,9 +4151,13 @@ export class NascenteEngine {
     let best = 2.5;
     let near: (Cell & { action: "Abrir" | "Fechar" }) | undefined;
     for (let x = ix - 2; x <= ix + 2; x++) for (let z = iz - 2; z <= iz + 2; z++) {
-      const m = this.world.cell(x, iy, z);
+      // Os projetos assentam o piso um bloco acima da trilha. A maçaneta
+      // deve estar ao alcance antes de o jogador saltar para a soleira.
+      const lower = this.world.cell(x, iy, z);
+      const raised = !isDoor(lower);
+      const m = raised ? this.world.cell(x, iy + 1, z) : lower;
       if (!isDoor(m)) continue;
-      const y = iy - Number(doorTop(m));
+      const y = iy + Number(raised) - Number(doorTop(m));
       const dx = x + .5 - p.x, dz = z + .5 - p.z;
       const distance = Math.hypot(dx, dz);
       if (distance >= best || Math.abs(p.y - y) > 1.15) continue;
@@ -3966,7 +4303,7 @@ export class NascenteEngine {
       if (this.block === WATER_BLOCK) return "Encha um balde em um rio, lago ou nascente.";
       return "Sem blocos. Escolha outro material.";
     }
-    if (this.block === blockIndex("porta")) {
+    if (isDoorSlot(this.block)) {
       const upper = this.works.may("place", x, y + 1, z);
       if (!upper.ok) return upper.why;
       if (this.world.placed.size + 2 > MAX_PLACED) return "Reserve dois blocos no limite de construção.";
@@ -4015,10 +4352,13 @@ export class NascenteEngine {
     if (!this.world.placeCell(cell.x, cell.y, cell.z, this.block, false, this.doorAlongZ)) return;
     this.save.bag[this.block] -= 1;
     this.terrain.touch(cell.x, cell.z);
-    this.audio.block(MATTER[this.world.cell(cell.x, cell.y, cell.z)], 0.5);
+    const m = this.world.cell(cell.x, cell.y, cell.z);
+    this.audio.block(isDoor(m) && doorStyle(BLOCKS[this.block].id)?.metal ? "metal" : MATTER[m], 0.5);
+    const effect = floorPower(m);
+    if (effect) this.say(INLAY[effect].name + " · " + INLAY[effect].text);
     this.settle(cell.x, cell.y, cell.z);
     this.noteFrame(cell.x, cell.y, cell.z);
-    if (this.block === blockIndex("porta"))
+    if (isDoorSlot(this.block))
       this.say(this.mouseControls ? "Clique direito na porta para abrir." : "Toque na porta para abrir.");
     if (this.block === blockIndex("fornalha"))
       this.say(this.mouseControls ? "Clique na fornalha para fundir." : "Toque na fornalha para fundir.");
@@ -4163,7 +4503,8 @@ export class NascenteEngine {
       : player.air > 0.12;
     const speed = digRate(this.save.gear, now.plan.tool, this.swim.below, airborne,
       this.works.miningBoost(), this.winded ? 0.3 : 1);
-    now.progress = now.plan.seconds === 0 ? 1 : Math.min(1, now.progress + dt * speed / now.plan.seconds);
+    const boost = now.plan.placed === undefined && !now.plan.vein && this.underfoot()==="mina" ? 1.25 : 1;
+    now.progress = now.plan.seconds === 0 ? 1 : Math.min(1, now.progress + dt * speed * boost / now.plan.seconds);
     now.beat -= dt;
     const { x, y, z } = now;
     // Os veios 3D ocupam a colisão, mas não um voxel. A cada golpe completo,
@@ -4186,7 +4527,7 @@ export class NascenteEngine {
     const m = now.plan.material;
     if (now.beat <= 0) {
       now.beat = 0.2;
-      this.audio.block(MATTER[m], 0.1);
+      this.audio.block(isDoor(m) && doorStyle(BLOCKS[this.world.dropAt(x,y,z)]?.id)?.metal ? "metal" : MATTER[m], 0.1);
       const color = BLOCKS[this.world.dropAt(x, y, z)]?.color ?? 0x8d877e;
       this.bursts.emit(x + 0.5, y + 0.6, z + 0.5, { n: 4, color, size: 0.09, speed: 2.2, up: 1.8, life: 0.45, spread: 0.45, fall: 8 });
     }
@@ -4210,7 +4551,7 @@ export class NascenteEngine {
     }
     const got = this.world.breakCell(x, y, z);
     if (got === null) return;
-    this.audio.block(MATTER[m], 1);
+    this.audio.block(isDoor(m) && doorStyle(BLOCKS[got].id)?.metal ? "metal" : MATTER[m], 1);
     if(!own && m===M.GRASS && Math.random()<.4) this.works.drop("b:sementes", 1, x + .5, y + .55, z + .5);
     if (ore && !own) {
       const def = ORES[ore];
@@ -4683,10 +5024,15 @@ export class NascenteEngine {
       this.holdTool(plan.level && plan.placed === undefined ? plan.tool : null, plan.level);
     }
     if (this.flying && !this.build) clip = null;
+    const guard = this.defense ?? new Defense();
+    if (guard.guard && !rolling && !swim && !p.dead) {
+      clip = { id: "braceShield", u: guard.deflecting ? .35 : .75 };
+    }
+    if (guard.stun && !p.dead && !swim) clip = { id: "guardBreak", u: 1 - guard.stun/(guard.broken ? 1.1 : .54) };
     const ghosted = p.invuln > 0.5 && !p.dead && !rolling;
     const flash = p.hurt > 0.16 ? 0.5 : 0;
     hero.tint(flash, flash * 0.25, flash * 0.2, ghosted ? 0.5 : 1);
-    hero.charge(this.combat.cls.hue, this.combat.casting ? Math.min(1, p.poseT * 2.4) * 0.55 : 0);
+    hero.charge(guard.deflecting ? 0xffedaa : this.combat.cls.hue, guard.deflecting ? .55 : this.combat.casting ? Math.min(1, p.poseT * 2.4) * .55 : 0);
     hero.pose({
       t: this.t,
       dt,
@@ -4712,7 +5058,7 @@ export class NascenteEngine {
     if (!hand && !working && !digging) this.holdTool(null);
     g.updateMatrixWorld(true);
     const cuts = this.combat.run ? this.combat.run.acts.some((a) => a.k === "cut" || a.k === "execute") : !this.combat.basic.shot;
-    this.paintTrail(!working && p.poseT > 0.26 && p.poseT < 0.62 && cuts, dt);
+    this.paintTrail(!working && (this.swing ? swingPhase(p.poseT) === "golpe" : p.poseT > .26 && p.poseT < .62) && cuts, dt);
   }
 
   /** Caindo para dentro de água funda: o corpo vira de cabeça para baixo. */
@@ -4750,6 +5096,12 @@ export class NascenteEngine {
     const tracking = flight ? 46 + flight.speed * .96 : 14;
     this.focus.x += (x - this.focus.x) * ease(tracking);
     this.focus.z += (z - this.focus.z) * ease(tracking);
+    // Afastar suavemente a câmera para enquadrar as garras sem tomar a mira.
+    const mimic = this.below && !flight && !this.eyeView && !this.chorus?.fight
+      ? this.mobs.find(m => m.alive && m.kind === "mimico" && m.corruption) : undefined;
+    const span = mimic ? 1 - THREE.MathUtils.smoothstep(Math.hypot(mimic.x-x,mimic.z-z),8,19) : 0;
+    this.ruinLens = this.below && !flight && !this.eyeView
+      ? THREE.MathUtils.lerp(this.ruinLens ?? 0, span, ease(4.8)) : 0;
     const skyDuel = flight && (this.tempest?.hunting || foe || this.chorus?.fight);
     this.focus.y += (y + (this.chorus?.fight ? (this.camera.aspect < .9 ? 2.59 : 2.12) : skyDuel ? 2.05 : flight ? 2.8 : 1.5) * p.visual - this.focus.y) * ease(flight ? tracking + 6 : 8);
 
@@ -4772,7 +5124,7 @@ export class NascenteEngine {
     const rz = -Math.sin(this.camYaw);
     // No duelo a câmera sai de trás da nuca e deixa o centro livre para o disparo.
     const want = this.chorus?.fight ? (this.camera.aspect < .9 ? .33 : 2.4) :
-      this.eclipse?.active ? (this.camera.aspect < .9 ? .87 : 1.55) : skyDuel ? (this.camera.aspect < .9 ? 1.12 : 2.45) : flight ? .12 : this.camera.aspect < 0.9 ? 0.36 : 0.55;
+      this.ruinLens > .01 ? (this.camera.aspect < .9 ? .36 + .67*this.ruinLens : .55 + 1.32*this.ruinLens) : this.eclipse?.active ? (this.camera.aspect < .9 ? .87 : 1.55) : skyDuel ? (this.camera.aspect < .9 ? 1.12 : 2.45) : flight ? .12 : this.camera.aspect < 0.9 ? 0.36 : 0.55;
     const f = this.focus;
     let side = 0;
     while (side < want && !this.nearWall(f.x + rx * (side + 0.1), f.y, f.z + rz * (side + 0.1))) side += 0.1;
@@ -4789,7 +5141,7 @@ export class NascenteEngine {
     const wingRoom = this.chorus?.fight ? (flight ? 5.2 : 2.5) : this.eclipse?.active ? 4.2
       : skyDuel ? (portrait ? 4.9 : 3.8) + margin
       : flight ? (portrait ? 4.45 : 3.25) + .45 * fast + margin : 0;
-    const far = this.camDist + Math.min(4, Math.max(0, tall - 2.2) * 0.9)
+    const far = this.camDist + Math.max(3.1 * this.ruinLens, Math.min(4, Math.max(0, tall - 2.2) * 0.9))
       + (p.dead ? 1.2 : this.rival >= 0 ? 1.45 : 0) + Math.max(wingRoom, this.spectacle.lens.want * 5);
     this.camFar += (far - this.camFar) * ease(3);
     this.camSlope += ((flight ? 0 : this.slopeAhead(x, y, z)) - this.camSlope) * ease(2.2);
@@ -4849,7 +5201,7 @@ export class NascenteEngine {
     }
     // Ult gigante: o olhar sobe para mostrar o colosso, sem perder o herói de vista.
     this.awe += (this.spectacle.lens.want - this.awe) * ease(2.6);
-    this.look.y += this.awe * 3.5;
+    this.look.y += this.awe * 3.5 + (foe ? .15 : .83) * this.ruinLens;
     if (this.shake > 0) {
       const s = this.prefs.steady ? 0 : this.shake * 0.5;
       this.camera.position.x += Math.sin(this.t * 71) * s * 0.4;
@@ -4859,7 +5211,7 @@ export class NascenteEngine {
     // Um único enquadramento para o impulso e a técnica, sem somar os dois zooms.
     this.punch = Math.max(this.punch * Math.exp(-dt * 7), this.spectacle.takeKick());
     const wind = this.prefs.steady ? 0 : Math.max(fast * 6 + (flight?.rush ?? 0) * 4, orbit * 4);
-    const fov = this.baseFov + this.prefs.fov + (this.chorus?.fight ? (portrait ? 24 : 12) : this.eclipse?.active ? 19 : 0) - (flight && !skyDuel && !this.awe ? 6 : 0) - (this.puppets?.hang ?? 0) * 7 + Math.max(wind, this.awe * 14)
+    const fov = this.baseFov + 9 * this.ruinLens + this.prefs.fov + (this.chorus?.fight ? (portrait ? 24 : 12) : this.eclipse?.active ? 19 : 0) - (flight && !skyDuel && !this.awe ? 6 : 0) - (this.puppets?.hang ?? 0) * 7 + Math.max(wind, this.awe * 14)
       + (this.sprinting && !this.prefs.steady ? 5 : 0) - this.punch * 9;
     if (Math.abs(fov - this.camera.fov) > 0.02) {
       this.camera.fov += (fov - this.camera.fov) * ease(5);
@@ -5260,7 +5612,7 @@ export class NascenteEngine {
     this.blockOutline.material.color.setHex(this.denied ? 0xff7867 : digging ? 0xffc25e : 0xfff5df);
     this.faceMarker.show(hit, face, state === "idle" ? "use" : state);
     if (face && state === "place") {
-      const door = this.block === blockIndex("porta");
+      const door = isDoorSlot(this.block);
       this.ghost.position.set(face.x + .5, face.y + (door ? 1 : .5), face.z + .5);
       this.ghost.scale.set(door && this.doorAlongZ ? .15 : 1, door ? 2 : 1, door && !this.doorAlongZ ? .15 : 1);
       this.ghost.visible = true;
@@ -5554,6 +5906,7 @@ export class NascenteEngine {
     this.camPitch=0.42;
     if (mode === "training") this.save.bell = true;
     this.horde.beginHunt(region,mode,origin);
+    if (mode === "boss") this.debut = kind;
     this.lock = this.horde.rival()!.id;
     this.rival = this.lock;
     this.hidden=0;
@@ -5564,6 +5917,7 @@ export class NascenteEngine {
 
   leaveHunt() {
     if (!this.horde.hunts.active || this.player.dead) return;
+    this.debut = "";
     this.horde.clearPopulation();
     this.resetConstruction();
     this.build = false;
@@ -5707,7 +6061,7 @@ export class NascenteEngine {
 
   /** Reacender a fogueira apagada é a saída sem morrer. */
   relight() {
-    if (!this.below || isChorusTrial(this.save) || this.player.dead || !this.byFire()) return;
+    if (!this.below || isCorruptionTrial(this.save) || isChorusTrial(this.save) || this.player.dead || !this.byFire()) return;
     if (this.chorus?.fight) return this.say("Até as cinzas se apagaram.");
     if (this.puppets?.bare || this.puppeteer?.alive) return this.say("Agora não. Tem alguém atrás de você.");
     this.relighting = true;
@@ -5815,13 +6169,88 @@ export class NascenteEngine {
   }
 
 
+  private openCorruption() {
+    const p = this.player, drill = isCorruptionTrial(this.save);
+    this.watch = new CorruptionWatch(this.world, new FalseRuin(this.scene, this.world, this.terrain), {
+      spawn: (kind, at, rank, level) => this.horde.loose(kind,
+        rank ?? puppeteerRank(Math.ceil(p.level * .7)), level ?? Math.min(10, Math.ceil(p.level * .6)), at),
+      retire: m => {
+        if (this.lock === m.id) this.lock = -1;
+        this.horde.dismissUnder(m);
+      },
+      damage: (m, amount) => this.hurtPlayer(drill ? Math.min(Math.max(0,p.hp-1),amount) : amount, m),
+      effect: (event, m) => {
+        const tint=m.def.look.g, {x,y,z}=m;
+        if (event==="arm") { this.audio.warn(); this.audio.drum(true); }
+        if (event==="reveal" || event==="hide") {
+          this.audio.signal("crack");
+          if (event==="reveal") {
+            if (drill) this.feed.length = 0;
+            this.audio.roar(.65);
+            this.shake=Math.max(this.shake,.19);
+          }
+          this.bursts.emit(x,y+1.1,z,{n:28,color:0x997f79,size:.38,speed:2.7,up:2.6,life:.96,spread:2.2,fall:5});
+        }
+        if (event==="step" || event==="bounce") {
+          if (event==="bounce") this.audio.chip(false);
+          this.bursts.emit(x,y+.16,z,{n:6,color:0x826376,size:.2,speed:1.2,up:1.1,life:.46,spread:.34,fall:4});
+        }
+        if (event==="strike") {
+          this.audio.swing(true);
+          for(let i=-6;i<=6;i++) {
+            const a=m.face+.19*i;
+            this.bursts.emit(x-3.7*Math.sin(a),y+.6,z-3.7*Math.cos(a),
+              {n:3,color:tint,size:.17,speed:1.8,up:2.8,life:.41,spread:.22,fall:6});
+          }
+        }
+        if (event==="fuse") { this.audio.warn(); this.audio.snap(); }
+        if (event==="burst") {
+          this.audio.boom(m.kind==="saltadorMinerio"?.72:1.1);
+          this.shake=Math.max(this.shake,Math.max(0,.42-.046*Math.hypot(x-p.x,z-p.z)));
+          this.bursts.emit(x,y+.53,z,{n:33,color:tint,size:.29,speed:6.4,up:4,life:.68,spread:.4,fall:9});
+          this.bursts.emit(x,y+.4,z,{n:16,color:0xffefd0,size:.19,speed:5.1,up:4,life:.35,spread:.2,fall:4});
+          this.bursts.emit(x,y+.2,z,{n:16,color:m.def.look.b,size:.46,speed:2.8,up:2.6,life:.92,spread:.55,fall:3});
+          this.horde.fx.pillar(x,y,z,m.def.range*.55,2.3,tint,.36);
+          if (m.kind==="saltadorGelo" || m.kind==="saltadorCristal")
+            this.horde.fx.erupt(x,y,z,m.def.range*.73,tint,1.25);
+        }
+      },
+      hint: line => {
+        if (drill) this.feed.length=0;
+        this.tell(line, "dica", 6);
+      },
+      seen: at => this.exposed(at.x, at.y, at.z),
+      lava: at => !!this.lava.look(Math.floor(at.x),at.y,Math.floor(at.z)),
+      random: Math.random,
+    }, drill);
+  }
+
+  restartCorruption() {
+    if (!this.below || !isCorruptionTrial(this.save)) return;
+    this.watch?.dispose();
+    this.combat.clear();
+    this.horde.clearPopulation();
+    this.feed.length=0;
+    this.lock=-1;
+    this.putPlayer(626.5,436.5);
+    this.camYaw=this.player.yaw=this.player.face=0;
+    this.camPitch=-.075;
+    this.camDist=6.8;
+    this.player.hp=this.player.maxHp;
+    this.openCorruption();
+  }
+
   private openUnder() {
     const mem = under(this.save);
     this.openChorus();
-    this.watch = new RuinWatch<Mob>();
+    this.openCorruption();
     this.ruinsFX = new UnderEffects(this.scene, this.world, this.air.sky);
     const cathedral = this.world.ruinsNear(SPAWN_X, SPAWN_Z, 64).find(s => s.kind === "catedral");
-    if (cathedral) {
+    if (isCorruptionTrial(this.save)) {
+      this.camYaw = this.player.yaw = this.player.face = 0;
+      this.camPitch = -.075;
+      this.camDist = 6.8;
+    } else if (cathedral) {
       this.camYaw = this.player.yaw = this.player.face = Math.atan2(SPAWN_X - cathedral.x - 0.5, SPAWN_Z - cathedral.z - 0.5);
       this.camPitch = 0.09;
     }
@@ -5930,19 +6359,11 @@ export class NascenteEngine {
     const p = this.player;
     for (let i=this.feed.length-1;i>=0;i--) if(this.feed[i].until<this.t)this.feed.splice(i,1);
     const chorus=this.chorus!;
-    if (!this.turning && !p.dead && !document.hidden && !this.veiled) chorus.step(dt);
-    if (this.kicked || p.dead) return;
+    if (!this.turning && !p.dead && !document.hidden && !this.veiled && !isCorruptionTrial(this.save)) chorus.step(dt);
+    if (this.kicked || p.dead) { this.watch!.step(0,p,true); return; }
     const puppets = this.puppets!;
-    const occupied = !chorus.trial && !chorus.fight && this.watch!.step(this.t, this.world, p, puppets, ({ kind, at, name, warning }) => {
-      this.audio.signal(warning);
-      this.say(name);
-      this.bursts.emit(at.x, at.y + 0.6, at.z, {
-        n: 24, color: 0x75616c, size: 0.35, speed: 1.5, up: 1.8, life: 1.2, spread: 0.85,
-      });
-      const m = this.horde.loose(kind, puppeteerRank(Math.ceil(p.level * 0.7)), Math.min(20, Math.ceil(p.level * 0.6)), at);
-      m.daze = 1.1;
-      return m;
-    }, m => this.horde.dismissUnder(m));
+    const sceneBusy = chorus.trial || !!chorus.fight || puppets.stage !== "espera" && puppets.stage !== "passeia";
+    const occupied = this.watch!.step(dt,p,sceneBusy);
     // O Titereiro mantém sua luta e seus fios nos intervalos do primeiro ato.
     // Um disfarce antigo não pode perseguir o jogador no meio de um convite.
     const early = !chorus.trial && chorus.seconds>400 && chorus.seconds<1480 && !chorus.active && !this.byFire();
@@ -5972,9 +6393,9 @@ export class NascenteEngine {
     // Na chegada, o jogo diz como se sai. Depois disso, silêncio.
     if (!this.greeted && chorus.trial && this.t > .35) {
       this.greeted=true;
-      this.tell(this.mouseControls?"Ensaio · M para escolher a cena":"Ensaio · Escolha uma cena no menu","dica",4.9);
+      this.tell(this.mouseControls?"Ensaio · M para escolher a cena":"Ensaio · Escolha uma cena no menu","dica",6);
     }
-    if (!this.greeted && this.t > 1.2 && !chorus.trial) {
+    if (!this.greeted && !isCorruptionTrial(this.save) && this.t > 1.2 && !chorus.trial) {
       this.greeted = true;
       this.tell("É Valdória, muito tempo depois", "dica", 9);
       this.tell("Reacenda a fogueira para voltar", "dica", 9);
@@ -6016,10 +6437,22 @@ export class NascenteEngine {
     const enemy = this.horde.rival() ?? target;
     const hunter = enemy && this.horde.hunts.custom(enemy) ? enemy : null;
     const action = hunter?.action;
-    const recovery = enemy?.boss && enemy.act && enemy.act.t >= enemy.act.wind + enemy.act.mv.act;
-    const warning = recovery ? "Guarda baixa · ataque" : enemy?.daze ? "Vulnerável · ataque agora" : action ?
+    const recovery = enemy?.act && enemy.act.t >= enemy.act.wind + enemy.act.mv.act;
+    const opening = this.defense.riposte > 0 && this.defense.target === enemy?.id && enemy?.alive;
+    const signal = enemy?.act && !enemy.boss && !action && enemy.act.basic && !enemy.act.mv.name ?
+      enemy.act.t < enemy.act.wind ? "Preparando golpe" : "Golpe ativo" : "";
+    const warning = opening ? "Riposta · ataque de perto" : recovery ? "Guarda baixa · ataque" : enemy?.daze || enemy?.stun ? "Vulnerável · ataque agora" : action ?
       (stage(action,action.t)==="recuperar" ? "Guarda baixa · ataque" : stage(action,action.t)==="eco" ? "Eco · saia da marca" : action.label) :
-      enemy?.guard && enemy.guard>=2 ? "Guarda · use golpe pesado" : enemy?.act?.mv.name ?? "";
+      signal || (enemy?.guard && enemy.guard>=2 ? "Guarda · use golpe pesado" : enemy?.act?.mv.name ?? "");
+    const d = this.defense, load = equipment(this.save.gear,this.combat.cls);
+    const safe = this.rollSafe();
+    const state = d.stun ? (d.broken ? "Guarda quebrada" : "Sem postura") :
+      d.exhausted ? "Exausto · +" + Math.max(1, Math.ceil(this.combat.stamMax*.18 - p.stamina)) : d.deflecting ? "Aparar" :
+      this.swing ? (p.poseT < STRIKE_AT ? "Preparo" : p.poseT < .60 ? "Golpe" : "Recuperação") :
+      this.t < this.noteUntil ? this.guardNote : d.guard ? "Defendendo" :
+      this.chargeStart !== null && this.t - this.chargeStart >= .38 ? "Solte · pesado" :
+      safe ? "Intocável" : p.rollT > 0 ? "Esquiva" : this.lowBreath > this.t ? "Sem fôlego" :
+      this.sprinting ? "Correndo" : isSparring(this.save) ? (this.touch ? "Treino" : "T · Defender") : "";
     const skills = this.combat.doms.map((def, i) => ({
       name: def.name,
       rank: this.save.soul.ranks[i],
@@ -6055,6 +6488,12 @@ export class NascenteEngine {
       maxHp: p.maxHp,
       stamina: p.stamina / this.combat.stamMax,
       stamMax: this.combat.stamMax,
+      duel: this.flying || this.build || p.dead ? undefined : {
+        weight:load.weight, band:load.band, guard:d.guard, state, safe, tired:d.exhausted || this.lowBreath > this.t,
+        delay:p.stamWait > 0, ready:d.deflecting,
+        vulnerable:!!d.stun || !!this.swing && p.poseT >= .60,
+        posture:d.stun ? 0 : Math.max(0, 1 - d.strain / load.poise),
+      },
       hue: `#${this.combat.cls.hue.toString(16).padStart(6, "0")}`,
       locked: this.lock >= 0 || !!front?.locked || !!lakeFight?.locked,
       level: p.level,
@@ -6091,6 +6530,8 @@ export class NascenteEngine {
         ? {
             name: target.name, rank: target.rank, hp: Math.max(0, target.hp), max: target.max, kind: target.kind, level: target.level,
             stage: STAGES[stageIndex(target.level)].name, skills: CLASSES[target.rank].skills,
+            posture: target.boss || this.horde.hunts.custom(target) ? undefined :
+              target.stun > 0 ? 0 : Math.max(0, 1 - target.strain/postureCap(target.poise)),
           }
         : null,
       reaction: this.build ? undefined : lakeFight?.reaction(p),
@@ -6121,7 +6562,7 @@ export class NascenteEngine {
       excavation: this.excavation(),
       stations: this.works.nearStations(),
       kiln: !!this.works.kiln(),
-      zone: this.works.zone(),
+      zone: this.floorNotice() || this.works.zone(),
       clockLabel:this.below ? "O relógio não anda aqui" : front?.blood ? clock.replace(/[^·]+$/, " Lua de Sangue") : clock+(front?.label?" · "+front.label:""),
       hasPlot: this.works.mine() !== null,
       denied: this.build ? this.denied : "",

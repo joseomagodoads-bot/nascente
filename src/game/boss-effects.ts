@@ -2,7 +2,16 @@ import * as THREE from "three";
 
 // Pontos de emissão medidos no espaço de repouso dos 18 GLBs. Cada ponto é
 // convertido uma vez para o espaço do osso e se move junto com a pele animada.
-type Style = "plume" | "flame" | "acid" | "petal" | "arc" | "blade" | "frost" | "ray" | "ember";
+type Style =
+  | "plume"
+  | "flame"
+  | "acid"
+  | "petal"
+  | "arc"
+  | "blade"
+  | "frost"
+  | "ray"
+  | "ember";
 type Socket = [Style, string, number, number, number, number];
 type Palette = [number, number, ...Socket[]];
 const recipes: Record<string, Palette> = {
@@ -95,12 +104,84 @@ const recipes: Record<string, Palette> = {
   ],
   fornalha: [0xf5300a, 0xffb738, ["flame", "skull_jaw", 0, 2.35, 1.87, 0.18]],
 };
+// Coordenadas de emissão nas esculturas de teste, medidas na pose de repouso.
+// A forma Véu usa os pontos antigos. Armas recebem a ponta da própria geometria.
+const sculptSockets: Record<string, Socket[]> = {
+  bossFloresta: [
+    ["petal", "Cabeca", -0.89, 2.39, 1.02, 0.28],
+    ["petal", "Cabeca", 0.89, 2.39, 1.02, 0.28],
+  ],
+  bossPantano: [
+    ["acid", "skull0_jaw", 0.21, 1.86, 1.52, 0.13],
+    ["acid", "skull1_jaw", 1.32, 1.58, 1.02, 0.11],
+    ["acid", "skull-1_jaw", -1.22, 1.4, 1.11, 0.11],
+  ],
+  bossDeserto: [
+    ["arc", "Ferrao", -0.17, 1.56, 0.04, 0.15],
+    ["arc", "Pinca1", 0.75, 0.54, 2.03, 0.12],
+    ["arc", "Pinca-1", -0.75, 0.54, 2.03, 0.12],
+  ],
+  bossTrevas: [
+    ["blade", "Espada", 0, 0, 0, 0.08],
+    ["ember", "AsaD", -0.68, 0.46, -0.23, 0.1],
+    ["ember", "AsaE", 0.68, 0.46, -0.23, 0.1],
+  ],
+  bossSagrado: [
+    ["ray", "Aureola", 0, 1.89, -0.15, 0.33],
+    ["frost", "Braco-1", -0.4, 1.05, 0.24, 0.07],
+  ],
+  bossVulcao: [
+    ["flame", "crater_jaw", -0.56, 1.78, 1.16, 0.12],
+    ["flame", "furnace_jaw", 0.56, 1.66, 1.1, 0.12],
+    ["plume", "crater", -0.56, 2.2, 0.8, 0.09],
+    ["plume", "wing_1", 0.56, 1.57, 0.2, 0.13],
+    ["plume", "wing_-1", -0.56, 1.57, 0.2, 0.13],
+  ],
+  secretoDragao: [
+    ["flame", "skull_jaw", -0.05, 2.46, 0.37, 0.09],
+    ["ember", "wing_1", 0.72, 0.63, -0.12, 0.12],
+    ["ember", "wing_-1", -0.72, 0.63, -0.12, 0.12],
+  ],
+  secretoDemonio: [
+    ["flame", "Alma", 0, 1.47, 0.43, 0.21],
+    ["ember", "GarraBraco-1_0", 0, 0, 0, 0.13],
+    ["ember", "GarraBraco1_0", 0, 0, 0, 0.13],
+    ["ember", "GarraBraco-1_1", 0, 0, 0, 0.11],
+    ["ember", "GarraBraco1_1", 0, 0, 0, 0.11],
+  ],
+  secretoGelo: [
+    ["frost", "Olho", 0.02, 1.39, 0.5, 0.14],
+    ["frost", "Mao-1", -1.09, 0.89, 0.47, 0.12],
+    ["frost", "Mao1", 1.09, 0.89, 0.47, 0.12],
+  ],
+  galhardo: [
+    ["petal", "Cabeca", -0.84, 2.45, 1.12, 0.21],
+    ["petal", "Cabeca", 0.84, 2.45, 1.12, 0.21],
+  ],
+  avo: [
+    ["acid", "Palpo-1", -0.78, 0.24, 1.58, 0.09],
+    ["acid", "Palpo1", 0.78, 0.24, 1.58, 0.09],
+  ],
+  sacristao: [
+    ["ray", "Aureola", 0, 1.96, -0.12, 0.24],
+    ["blade", "Espada", 0, 0, 0, 0.08],
+  ],
+  fornalha: [["flame", "skull_jaw", -0.04, 0.58, 1.78, 0.15]],
+};
 const V = THREE.Vector3;
 const { sin, cos, PI } = Math;
 const phase = (x: number) => x - Math.floor(x);
-function modelMatrix(bone: THREE.Object3D, body: THREE.Object3D, result: THREE.Matrix4) {
+function modelMatrix(
+  bone: THREE.Object3D,
+  body: THREE.Object3D,
+  result: THREE.Matrix4,
+) {
   result.identity();
-  for (let node: THREE.Object3D | null = bone; node && node !== body; node = node.parent) {
+  for (
+    let node: THREE.Object3D | null = bone;
+    node && node !== body;
+    node = node.parent
+  ) {
     node.updateMatrix();
     result.premultiply(node.matrix);
   }
@@ -113,7 +194,9 @@ export function bossEffects(
   veil: boolean,
   parts: THREE.SkinnedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[],
 ) {
-  const [base, light, ...sources] = recipes[kind];
+  const [base, light, ...prior] = recipes[kind];
+  const sculpt = body.userData.remodelado === true;
+  const sources = (sculpt && sculptSockets[kind]) || prior;
   const hue = new THREE.Color(veil ? 0xffd782 : base),
     hot = new THREE.Color(light);
   const nodes = sources.map(([style, name, x, y, z, size]) => {
@@ -128,7 +211,8 @@ export function bossEffects(
       let far = 0;
       const point = new V();
       for (const part of parts) {
-        if (part.material.name !== "edge") continue;
+        if (part.material.name !== "edge" && !(sculpt && kind === "oleiro"))
+          continue;
         const { position, skinIndex } = part.geometry.attributes;
         for (let i = 0; i < position.count; i++) {
           if (part.skeleton.bones[skinIndex.getX(i)] !== bone) continue;
@@ -148,10 +232,13 @@ export function bossEffects(
   // A hidra sopra pela cabeça central. No vulcão, o jato parte da boca
   // superior. Os demais usam a mandíbula única, quando houver.
   const mouth =
-    nodes.find(n => n.bone.name === "skull0_jaw" || n.bone.name === "crater_jaw") ??
-    nodes.find(n => n.bone.name.endsWith("_jaw"));
+    nodes.find(
+      (n) => n.bone.name === "skull0_jaw" || n.bone.name === "crater_jaw",
+    ) ?? nodes.find((n) => n.bone.name.endsWith("_jaw"));
   const glow = parts.filter((p) =>
-    /^(light|luz|brasa|heart|lueur|chama|raio|core|iris|espírito)$/i.test(p.material.name),
+    /^(light|luz|brasa|heart|lueur|chama|raio|core|iris|espírito|glow|pulse|heat|sol|brilho|aqua|jade|ambar|acido)$/i.test(
+      p.material.name,
+    ),
   );
   const original = glow.map((p) => p.material.emissiveIntensity);
   // Dois lotes por chefe. As partículas têm teste de profundidade e o
@@ -160,12 +247,14 @@ export function bossEffects(
     viewport = { value: 1 };
   function batch(points: boolean, count: number) {
     const geo = new THREE.BufferGeometry();
-    const position = new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(
-      THREE.DynamicDrawUsage,
-    );
-    const shade = new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(
-      THREE.DynamicDrawUsage,
-    );
+    const position = new THREE.BufferAttribute(
+      new Float32Array(count * 3),
+      3,
+    ).setUsage(THREE.DynamicDrawUsage);
+    const shade = new THREE.BufferAttribute(
+      new Float32Array(count * 3),
+      3,
+    ).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute("position", position);
     geo.setAttribute("shade", shade);
     const material = new THREE.ShaderMaterial({
@@ -190,7 +279,9 @@ export function bossEffects(
           #include <colorspace_fragment>
         }`,
     });
-    const mesh = points ? new THREE.Points(geo, material) : new THREE.Mesh(geo, material);
+    const mesh = points
+      ? new THREE.Points(geo, material)
+      : new THREE.Mesh(geo, material);
     mesh.name = points ? "Fagulhas" : "Rastros";
     mesh.frustumCulled = false;
     mesh.renderOrder = 11;
@@ -258,21 +349,28 @@ export function bossEffects(
     end = new V(),
     side = new V(),
     right = new V(1, 0, 0);
-  const history = Array.from({ length: 12 }, () => ({ base: new V(), tip: new V(), time: -10 }));
+  const history = Array.from({ length: 12 }, () => ({
+    base: new V(),
+    tip: new V(),
+    time: -10,
+  }));
   let elapsed = 0,
     tPrev = -1,
     index = 0;
   function animate(dt: number, t: number | null) {
     elapsed += dt;
     const u = t ?? 0;
-    const charge = Math.min(1, u * 3.2) * Math.max(0, Math.min(1, (0.82 - u) * 3.2));
+    const charge =
+      Math.min(1, u * 3.2) * Math.max(0, Math.min(1, (0.82 - u) * 3.2));
     const hit = Math.exp(-((u - 0.47) ** 2) / 0.012);
     if (!dt || !t || u < tPrev) for (const v of history) v.time = -10;
     tPrev = u;
     for (let i = 0; i < glow.length; i++)
       glow[i].material.emissiveIntensity =
         original[i] *
-        (1 + fade.value * (0.23 + 0.14 * sin(elapsed * 3 + i) + charge * 0.9 + hit * 0.9));
+        (1 +
+          fade.value *
+            (0.23 + 0.14 * sin(elapsed * 3 + i) + charge * 0.9 + hit * 0.9));
     if (fade.value <= 0) {
       for (const v of history) v.time = -10;
       dust.flush();
@@ -322,8 +420,18 @@ export function bossEffects(
               dir.set(cos(time * 8 + f * 8), 0.45, sin(time * 8 + f * 8));
               start.addScaledVector(dir, s);
             }
-            end.copy(start).addScaledVector(dir, s * (0.59 + charge * 0.78) * sin(f * PI));
-            strip(start, end, side, s * 0.085, 0, sin(PI * f) * (0.65 + charge * 0.26), 0.1);
+            end
+              .copy(start)
+              .addScaledVector(dir, s * (0.59 + charge * 0.78) * sin(f * PI));
+            strip(
+              start,
+              end,
+              side,
+              s * 0.085,
+              0,
+              sin(PI * f) * (0.65 + charge * 0.26),
+              0.1,
+            );
           }
         }
         if (u > 0.14 && u < 0.86 && dt > 0) {
@@ -430,7 +538,9 @@ export function bossEffects(
         leaf = style === "petal",
         poison = style === "acid";
       for (let n = 0; n < (rays ? 24 : 16); n++) {
-        const q = phase(time * (poison ? 0.92 : leaf ? 0.27 : 0.67) + n * 0.618034);
+        const q = phase(
+          time * (poison ? 0.92 : leaf ? 0.27 : 0.67) + n * 0.618034,
+        );
         const theta = n * (rays ? PI / 12 : 2.4) + time * (rays ? 0.175 : 1.1);
         const twinkle = sin(PI * q);
         const scale = s * (1 + charge * 0.46 + hit * 0.55);
@@ -440,12 +550,16 @@ export function bossEffects(
           side.set(-sin(theta), flat ? 0 : cos(theta), flat ? cos(theta) : 0);
           dir.transformDirection(mat);
           side.transformDirection(mat);
-          start.copy(center).addScaledVector(dir, s * (rays ? 1.01 : 1.08 + 0.29 * twinkle));
+          start
+            .copy(center)
+            .addScaledVector(dir, s * (rays ? 1.01 : 1.08 + 0.29 * twinkle));
           end
             .copy(start)
             .addScaledVector(
               dir,
-              scale * (rays ? 0.05 + 0.29 * twinkle * twinkle : 0.54) * (0.83 + 0.14 * sin(n * 4)),
+              scale *
+                (rays ? 0.05 + 0.29 * twinkle * twinkle : 0.54) *
+                (0.83 + 0.14 * sin(n * 4)),
             );
           strip(
             start,
@@ -475,8 +589,14 @@ export function bossEffects(
             .multiplyScalar(scale)
             .add(center);
           // Filete que afina ao longo da trajetória da gota.
-          dir.set(cos(theta) * 1.3, -4.9 * q + 0.6 * hit, sin(theta) * 0.72 + 0.8 + hit * 2.65);
-          end.copy(p).addScaledVector(dir, -scale * Math.min(q, 0.055 + hit * 0.146));
+          dir.set(
+            cos(theta) * 1.3,
+            -4.9 * q + 0.6 * hit,
+            sin(theta) * 0.72 + 0.8 + hit * 2.65,
+          );
+          end
+            .copy(p)
+            .addScaledVector(dir, -scale * Math.min(q, 0.055 + hit * 0.146));
           strip(p, end, right, s * 0.033, 0, twinkle * 0.62, 0);
           dust.add(p, 0.11, twinkle * 0.71, scale * (0.25 + 0.54 * q));
           dust.add(p, 0.93, twinkle, scale * 0.21);
@@ -488,7 +608,12 @@ export function bossEffects(
           )
             .multiplyScalar(scale)
             .add(center);
-          dust.add(p, phase(n * 0.254), twinkle * 0.86, scale * (0.12 + 0.33 * (1 - q)));
+          dust.add(
+            p,
+            phase(n * 0.254),
+            twinkle * 0.86,
+            scale * (0.12 + 0.33 * (1 - q)),
+          );
         }
       }
     }

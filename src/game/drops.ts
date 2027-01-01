@@ -117,6 +117,11 @@ export const DROPS: Record<string, DropTable> = {
   espelhoVivo: one("caca:luz", 0.8),
 
   // Mundo Invertido
+  mimico: two("caca:espectro", 0.8, "caca:garra", 0.28),
+  saltadorBrasa: two("caca:brasa", 0.82, "caca:gel", 0.22),
+  saltadorGelo: two("caca:cristal", 0.8, "caca:gel", 0.22),
+  saltadorMinerio: two("caca:malha", 0.78, "caca:cristal", 0.24),
+  saltadorCristal: two("caca:cristal", 0.82, "caca:raio", 0.26),
   titereiro: two("caca:espectro", 0.76, "caca:seda", 0.2),
   caoOssario: two("caca:osso", 0.82, "caca:presa", 0.24),
   sineiroOco: two("caca:malha", 0.78, "caca:espectro", 0.2),

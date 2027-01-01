@@ -1,3 +1,5 @@
+import { equipment, safeMillis } from "./duel";
+import { BuildingPanel, type PlanChoice } from "@/game/building-panel";
 import { DEV_NAME, isDeveloper } from "./developer";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type DragEvent, type ReactNode } from "react";
 import { Anvil as AnvilIcon, Grid3X3, List, Backpack, BookOpen, Check, Flame, Hammer, House, LockKeyhole, Minus, Plus, Search, Shield, X, ArrowDownAZ, Box, ChevronDown, Trash2, PackageOpen } from "lucide-react";
@@ -557,6 +559,8 @@ function Pack({ initial, engine, tell, browse, onClose, building, activeBlock, s
     targetPart && (kit.worn[targetPart] || (targetPart === "escudo" && kit.amulet));
   const wearLabel = canDraw ? "Empunhar" : chosen?.active ? "Desequipar" : occupied ? "Trocar" : "Equipar";
   const activeStats = works.arm();
+  const load = equipment(gear,cls);
+  let future = load;
   const currentDefense = guardPercent(gear);
   const chosenWeapon = selectingWeapon ? gear.weapons.find(w => w.id === current) : null;
   const afterStats = chosenWeapon ? weaponStats(chosenWeapon) : null;
@@ -566,7 +570,10 @@ function Pack({ initial, engine, tell, browse, onClose, building, activeBlock, s
     if (current === "amuleto") delete worn.escudo;
     else worn[targetPart] = current;
     afterDefense = guardPercent({ ...gear, kit: { ...kit, worn } });
+    if (chosen?.active) delete worn[targetPart];
+    future = equipment({...gear, kit:{...kit,worn,amulet:current==="amuleto" ? !chosen?.active : targetPart === "escudo" ? false : kit.amulet}},cls);
   }
+  if (typeof current === "number" && canEquip) future = equipment({...gear,equipped:chosen?.active ? -1 : current},cls);
   const compare = (now: number, next: number) => now === next ? now + "%" : now + "% → " + next + "%";
   const stat = (key: "dmg" | "speed") => {
     const now = Math.round((activeStats?.[key] ?? 1) * 100);
@@ -601,6 +608,11 @@ function Pack({ initial, engine, tell, browse, onClose, building, activeBlock, s
         <div className="bag-heading">
           <h4>Equipamento</h4>
           <span className="bag-defense"><Shield size={14} aria-hidden />{guardPercent(gear)}% <span>defesa</span></span>
+        </div>
+        <div className="bag-load">
+          <strong>Carga {load.weight} · {load.band}</strong>
+          {future.weight !== load.weight ? <b> → {future.weight} · {future.band}</b> : <span> · Postura {load.poise}</span>}
+          <div>Rolar · {String(load.roll.cost * engine.combat.rollCost).replace(".",",")} de fôlego · {safeMillis(load.band)} ms · {load.shield}</div>
         </div>
         <div className="bag-rack">
           <button type="button" aria-label={canEquip && chosen.pick.kind === "weapon" ?
@@ -1146,6 +1158,9 @@ const TABS: { id: Exclude<CraftTab, "agora">; name: string }[] = [
   { id: "oficinas", name: "Oficinas" },
   { id: "fundir", name: "Fundir" },
   { id: "ferramentas", name: "Ferramentas" },
+  { id: "portas", name: "Portas" },
+  { id: "pisos", name: "Pisos" },
+  { id: "balizas", name: "Balizas" },
   { id: "blocos", name: "Blocos" },
   { id: "armas", name: "Armas" },
   { id: "caca", name: "Caça" },
@@ -1237,6 +1252,8 @@ function Craft({ engine, tell, onForge, onEquipment, target, onClose }: {
     if (focus === "bancada") return "agora";
     return furnace || (forge && !near.includes("bancada")) || focus === "forja" ? "fundir" : "agora";
   });
+  const [projects, showProjects] = useState(false);
+  const previousProject = useRef<PlanChoice|null>(null);
   const [grid, setGrid] = useState<{ guide?: Recipe } | null>(null);
   const [madeBlock, setMadeBlock] = useState<ItemId | null>(null);
   const [batch, setBatch] = useState<{ id: string; times: number } | null>(null);
@@ -1278,6 +1295,8 @@ function Craft({ engine, tell, onForge, onEquipment, target, onClose }: {
       } else if (m.id.startsWith("b:")) setMadeBlock(m.id);
     }
   };
+  if (projects) return <BuildingPanel previous={previousProject} engine={engine} tell={tell} close={onClose} back={()=>showProjects(false)}
+    find={name=>{ change("blocos"); setQuery(name); showProjects(false); }}/>;
   const family = ARMS[works.held()].name;
   const q = normalizeTerm(query);
   const tier = RARITIES.find(t => normalizeTerm(t.name) === q);
@@ -1330,6 +1349,9 @@ function Craft({ engine, tell, onForge, onEquipment, target, onClose }: {
   return (
     <>
       <div className="work-toolbar">
+        {!grid && <button type="button" className="work-grid-toggle plan-entry" onClick={()=>showProjects(true)}>
+          <House size={17} aria-hidden/>Projetos
+        </button>}
         <button type="button" className="work-grid-toggle" aria-pressed={!!grid} aria-label={grid ? "Receitas" : "Grade 3 × 3"}
           onClick={() => grid ? setGrid(null) : showGrid(list.find(({ r }) => r.at === "bancada")?.r ?? gridOptions[0]?.r)}>
           {grid ? <><List size={17} aria-hidden />Receitas</> : <><Grid3X3 size={17} aria-hidden />3 × 3</>}
@@ -1443,6 +1465,7 @@ function Craft({ engine, tell, onForge, onEquipment, target, onClose }: {
             icon = <ItemIcon item={itemDef(m.id)} />;
             name = `${itemDef(m.id).name}${m.n * times > 1 ? ` ×${m.n * times}` : ""}`;
             if (itemDef(m.id).group === "uso" || itemDef(m.id).group === "defesa") text = itemDef(m.id).text;
+            if (r.tab==="portas" || r.tab==="pisos" || r.tab==="balizas") text = itemDef(m.id).text;
             if (m.id.startsWith("liga:")) text = itemDef(cost[0][0]).text.split(". ")[0] + ".";
             if (r.id === "assar_pao") text = "Recupera 40% da vida por pão.";
             if (r.id === "b_fornalha") text = "Coloque no chão para cozinhar, fundir ou queimar blocos.";

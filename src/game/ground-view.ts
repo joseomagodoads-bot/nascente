@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { DEFS, M, PLACED, TINT_LAYERS } from "@/game/blocks";
+import { doorStyle } from "@/game/masonry";
+import { DEFS, M, TEX, PLACED, TINT_LAYERS } from "@/game/blocks";
 import { BLOCKS } from "@/game/content";
 import { itemDef, type ItemId } from "@/game/gear";
 import { MATERIALS, RELICS, type Aspect } from "@/game/hunt-loot";
@@ -158,9 +159,11 @@ export class GroundView {
       pose.updateMatrix();
       mesh.setMatrixAt(mesh.count, pose.matrix);
       if (def) {
-        layers.setXYZ(mesh.count, def.top, def.side, def.bottom);
+        const style = material === M.DOOR ? doorStyle(d.id.slice(2)) : undefined;
+        const layer = style?.metal ? TEX.metal : def.side;
+        layers.setXYZ(mesh.count, def.top, layer, def.bottom);
         const c = def.tint === "biome" ? lawn : def.tint;
-        tint.setRGB(c[0], c[1], c[2]);
+        if (style) tint.setHex(style.color); else tint.setRGB(c[0], c[1], c[2]);
       } else tint.setHex(itemDef(d.id).color).multiplyScalar(1.35);
       mesh.setColorAt(mesh.count++, tint);
       if (d.vy === undefined && spots.count < LIMIT) {

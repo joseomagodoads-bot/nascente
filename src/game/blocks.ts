@@ -1,3 +1,4 @@
+import { MINERALS, WOODS, STONE_IDS } from "@/game/masonry";
 import { ORE_IDS, ORES as ROCKS, type OreId } from "@/game/ores";
 
 /** Tudo que pode ocupar uma célula do mundo, e com que textura aparece. */
@@ -15,6 +16,7 @@ const BASE_TEX = {
   furnace: 89, furnaceTop: 90, seeds: 91, gilt: 92, royalMetal: 93, oreHex: 94, oreRift: 95, stained: 96, rose: 97, panel: 98,
   oreCoal: 99, orePlate: 100, oreNeedle: 101, coke: 102,
   mulch: 103, blueSlate: 104, prism: 105, ochre: 106, bluePeat: 107, salt: 108, amber: 109,
+  passo: 110, folego: 111, guarda: 112, mina: 113, brasa: 114, baliza: 115, filete: 116,
 } as const;
 // As camadas das ruínas ficam sempre depois das texturas do mundo vivo.
 export const BASE_TEX_COUNT = Object.keys(BASE_TEX).length;
@@ -26,7 +28,7 @@ export const TEX = {
 export const TEX_COUNT = Object.keys(TEX).length;
 /** As mesmas máscaras servem ao terreno, à mochila e ao bloco que cai no chão. */
 export const ORE_LAYERS = [TEX.ore, TEX.oreDeep, TEX.oreHex, TEX.oreRift, TEX.oreCoal, TEX.orePlate, TEX.oreNeedle] as const;
-export const TINT_LAYERS = [TEX.grassSide, TEX.holySide, TEX.cap, ...ORE_LAYERS] as const;
+export const TINT_LAYERS = [TEX.grassSide, TEX.holySide, TEX.cap, TEX.passo, TEX.folego, TEX.guarda, TEX.mina, TEX.brasa, TEX.baliza, TEX.filete, ...ORE_LAYERS] as const;
 /** Folhagem recortada, na ordem em que `makeSprites` a desenha. */
 export const SPRITE = { leaf: 0, needle: 1, grass: 2, tall: 3, fern: 4, poppy: 5, daisy: 6, reed: 7, dry: 8, wheat: 9, thorn: 10, bell: 11 } as const;
 
@@ -68,6 +70,7 @@ export const M = {
   DOOR_Z: 186, DOOR_Z_TOP: 187, DOOR_Z_OPEN: 188, DOOR_Z_OPEN_TOP: 189,
   DOOR_Z_RIGHT: 190, DOOR_Z_RIGHT_TOP: 191, DOOR_Z_RIGHT_OPEN: 192, DOOR_Z_RIGHT_OPEN_TOP: 193,
   FLOWERBOX: 194, FRUITBOX: 195, BREADBOX: 196,
+  ...STONE_IDS,
 } as const;
 
 export type Kind = "ground" | "tree" | "leaf" | "build";
@@ -353,6 +356,11 @@ export const ADDITIONS = [
   [M.SALT, "sal_gema", "Sal-gema", 0xf5e7db],
   [M.AMBER, "ambar", "Âmbar", 0xe89729],
   [M.DOOR, "porta", "Porta de madeira", 0xbf844b],
+  // Todas as folhas compartilham os 16 estados físicos. A espécie vem de placed.
+  ...WOODS.map(([wood, name, color]) => [M.DOOR, `porta_${wood}`, "Porta de " + name, color] as const),
+  ...MINERALS.map(s => [M.DOOR, `porta_${s.ore}`, "Porta de " + s.name, s.color] as const),
+  ...MINERALS.map(s => [s.tile, `piso_${s.ore}`, "Piso de " + s.name, s.color] as const),
+  ...MINERALS.map(s => [s.beacon, `baliza_${s.ore}`, "Baliza de " + s.name, s.color] as const),
 ] as const;
 
 /**
@@ -394,7 +402,15 @@ for (let m: number = M.DOOR; m <= M.DOOR_Z_RIGHT_OPEN_TOP; m++) {
   def(m, T.boards, "build", PLACED.indexOf(M.DOOR), [0.85, 0.54, 0.3]);
   defs[m].clear = true; // Folha fina. As faces dos batentes continuam visíveis.
 }
-PLACED.forEach((m, i) => { if (m !== M.AIR) defs[m].drop = i; });
+for (const s of MINERALS) {
+  const rgb = tintOf(s.color);
+  def(s.tile, [T[s.inlay], T.filete, T.slateBrick], "build", 2, rgb);
+  const light = s.ore === "carvao" ? tintOf(0xff9342) : rgb;
+  def(s.beacon, [T[s.inlay], T.baliza, T.filete], "build", 2, light,
+    [.18 + .82 * light[0], .18 + .82 * light[1], .18 + .82 * light[2]]);
+}
+PLACED.forEach((m, i) => { if (m !== M.AIR && m !== M.DOOR) defs[m].drop = i; });
+export const isDoorSlot = (i: number) => PLACED[i] === M.DOOR;
 for (const m of [M.GLASS]) defs[m].clear = true;
 for (const m of [M.SAND, M.GRAVEL, M.REDSAND, M.WHITESAND, M.BLACKSAND]) defs[m].loose = true;
 const hard = (t: number, ...ids: number[]) => ids.forEach((m) => (defs[m].hard = t));
@@ -451,6 +467,7 @@ sounds("folha", M.SEED);
 sounds("vidro", M.HAIL);
 sounds("terra", M.MULCH, M.OCHRE, M.BLUE_PEAT);
 sounds("vidro", M.PRISM, M.AMBER);
+sounds("vidro", ...MINERALS.map(m => m.beacon));
 sounds("metal", ...METAL_BLOCKS.map(([, m]) => m));
 for (let m: number = M.DOOR; m <= M.DOOR_Z_RIGHT_OPEN_TOP; m++) matter[m] = "madeira";
 export const MATTER: readonly Matter[] = matter;

@@ -5,7 +5,8 @@ import { SKY_ISLANDS, skyPlan, islandHere } from "@/game/sky-islands";
 import { Frontiers, LOT as GRID } from "@/game/frontiers";
 import { FRONTIER_PLANS } from "@/game/frontier-plans";
 import { BIOMES, CORE_BIOMES, isFrontier, type CoreBiomeId, type BiomeId } from "@/game/content";
-import { DEFS, M, ORES, ORE_BLOCK, PLACED, type Rgb, type VeinOre } from "@/game/blocks";
+import { MINERALS } from "@/game/masonry";
+import { isDoorSlot, DEFS, M, ORES, ORE_BLOCK, PLACED, type Rgb, type VeinOre } from "@/game/blocks";
 import { clamp, fbm, h32, hash01, ridge, rng, smooth, step01 } from "@/game/noise";
 import { HUTS, UNDER_NAME, deadGround, deadTint, deadTree, wear, wornPlan } from "@/game/ruins";
 import { Blueprint, CARVE, CITY_WALL, DEMON_YARD, HOLY_YARD, HUT_R, LANDMARKS, MINIS, SITES, ruinedHouse, type Site, SMITHY as SMITHY_LOT } from "@/game/structures";
@@ -195,7 +196,7 @@ for (const m of [M.STONE, M.DEEP, M.CORE, M.LIME, M.GLOOMROCK, M.BASALT, M.SANDS
 
 /** Lâmpadas de obra e cogumelos: cada um ilumina, sem sorteio. */
 const ALWAYS_LIT = new Uint8Array(256);
-for (const m of [M.LAMP, M.GLOW, M.GLOOMCAP, M.GLOWSTONE, M.FURNACE]) ALWAYS_LIT[m] = 1;
+for (const m of [M.LAMP, M.GLOW, M.GLOOMCAP, M.GLOWSTONE, M.FURNACE, ...MINERALS.map(s=>s.beacon)]) ALWAYS_LIT[m] = 1;
 
 /** Nascente que cai de uma parede ou do teto de uma caverna. (x, y, z) é a célula de onde a água sai. */
 export type Spring = { x: number; y: number; z: number };
@@ -1358,6 +1359,13 @@ export class World {
     const [x, y, z] = cellAt(k);
     if (y < WATER) this.waterDirty.add(k);
     const id = chunkId(x >> 4, z >> 4);
+    // Atualiza apenas a célula alterada. A consulta de nascimento não varre as obras.
+    let lights = this.lampChunks.get(id);
+    const slot = this.placed.get(k);
+    if (slot !== undefined && DEFS[PLACED[slot]]?.light) {
+      if (!lights) this.lampChunks.set(id, lights = new Set());
+      lights.add(k);
+    } else if (lights?.delete(k) && !lights.size) this.lampChunks.delete(id);
     let set = this.marks.get(id);
     if (this.placed.has(k) || this.carved.has(k) || this.doors.has(k)) {
       if (!set) this.marks.set(id, (set = new Set()));
@@ -2311,29 +2319,45 @@ export class World {
     return this.guard(x, z, y) !== null;
   }
 
-  private write(x: number, y: number, z: number, m: number) {
-    const c = this.chunk(x >> 4, z >> 4);
-    const i = (x & 15) + (z & 15) * CHUNK;
-    if (y < 0) {
-      this.deepCells(c)[i + (y - MIN_Y) * 256] = m;
-      this.surveyLights(c);
-    } else {
-      c.vox[i + y * 256] = m;
-      this.survey(c);
+  private pendingSurvey?: Set<Chunk>;
+
+  /** Uma leitura de altura e luz por pedaço editado, mesmo ao erguer uma casa. */
+  batchEdits<T>(apply: () => T): T {
+    if (this.pendingSurvey) return apply();
+    const dirty = this.pendingSurvey = new Set<Chunk>();
+    try { return apply(); }
+    finally {
+      this.pendingSurvey = undefined;
+      for (const c of dirty) this.survey(c);
     }
   }
 
-  private lampsAt = -1;
-  private lamps: [number, number, number][] = [];
+  private write(x: number, y: number, z: number, m: number) {
+    const c = this.chunk(x >> 4, z >> 4);
+    const i = (x & 15) + (z & 15) * CHUNK + (y<0 ? y-MIN_Y : y)*256;
+    const vox = y<0 ? this.deepCells(c) : c.vox;
+    const previous = vox[i];
+    vox[i] = m;
+    // Girar a folha não mexe na altura nem nas fontes de luz.
+    if (previous === m || (isDoor(previous) && isDoor(m))) return;
+    if (this.pendingSurvey) this.pendingSurvey.add(c);
+    else if (y < 0) this.surveyLights(c);
+    else this.survey(c);
+  }
 
-  /** Há luz que o jogador acendeu a até `r` blocos? É o que afasta monstro de nascer. */
+  private readonly lampChunks = new Map<number, Set<number>>();
   lampNear(x: number, y: number, z: number, r: number): boolean {
-    if (this.lampsAt !== this.changes) {
-      this.lampsAt = this.changes;
-      this.lamps = [];
-      for (const [k, t] of this.placed) if (DEFS[PLACED[t]]?.light) this.lamps.push(cellAt(k));
+    const x0 = Math.floor((x-r)/CHUNK), z0 = Math.floor((z-r)/CHUNK);
+    const x1 = Math.floor((x+r)/CHUNK), z1 = Math.floor((z+r)/CHUNK);
+    for (let cz=z0; cz<=z1; cz++) for (let cx=x0; cx<=x1; cx++) {
+      const lamps = this.lampChunks.get(chunkId(cx,cz));
+      if (!lamps) continue;
+      for (const k of lamps) {
+        const [a,b,c] = cellAt(k);
+        if (Math.abs(b-y)<8 && (a+.5-x)**2+(c+.5-z)**2 < r*r) return true;
+      }
     }
-    return this.lamps.some(([a, b, c]) => Math.abs(b - y) < 8 && Math.hypot(a + 0.5 - x, c + 0.5 - z) < r);
+    return false;
   }
 
   /** Índice em BLOCKS do que esta célula entrega ao ser quebrada. */
@@ -2342,19 +2366,21 @@ export class World {
   }
 
   /** Muda uma folha por inteiro. A linha que monta a malha recebe os mesmos dois bytes. */
-  private writeDoor(x: number, y: number, z: number, m: number, own: boolean) {
-    for (let h = 0; h < 2; h++) {
-      const k = cellKey(x, y + h, z);
-      const material = m ? m + h : 0;
-      const door = own || doorOpen(material) ? material : undefined;
-      if (door) this.doors.set(k, door);
-      else this.doors.delete(k);
-      if (own && m) this.placed.set(k, DEFS[m].drop);
-      else this.placed.delete(k);
-      this.write(x, y + h, z, material);
-      this.remember(k);
-      this.onEdit?.({ k, t: this.placed.get(k) ?? -1, cut: this.carved.has(k), door });
-    }
+  private writeDoor(x: number, y: number, z: number, m: number, slot?: number) {
+    this.batchEdits(() => {
+      for (let h = 0; h < 2; h++) {
+        const k = cellKey(x, y + h, z);
+        const material = m ? m + h : 0;
+        const door = slot !== undefined || doorOpen(material) ? material : undefined;
+        if (door) this.doors.set(k, door);
+        else this.doors.delete(k);
+        if (slot !== undefined && m) this.placed.set(k, slot);
+        else this.placed.delete(k);
+        this.write(x, y + h, z, material);
+        this.remember(k);
+        this.onEdit?.({ k, t: this.placed.get(k) ?? -1, cut: this.carved.has(k), door });
+      }
+    });
   }
 
   /** A maçaneta de uma porta dupla move as duas folhas, mesmo entre pedaços. */
@@ -2370,7 +2396,7 @@ export class World {
     const pair = doorMaterial(alongZ, !doorRight(base));
     const other = this.cell(a, y, b);
     if (other === (doorOpen(base) ? swingDoor(pair) : pair) && this.cell(a, y + 1, b) === other + 1 &&
-        this.placed.has(cellKey(x, y, z)) === this.placed.has(cellKey(a, y, b))) leaves.push({ x: a, y, z: b });
+        this.placed.get(cellKey(x, y, z)) === this.placed.get(cellKey(a, y, b))) leaves.push({ x: a, y, z: b });
     return leaves;
   }
 
@@ -2379,7 +2405,7 @@ export class World {
     if (doorOpen(this.cell(x, y, z)) && leaves.some(occupied)) return [];
     for (const c of leaves) {
       const m = this.cell(c.x, c.y, c.z);
-      this.writeDoor(c.x, c.y, c.z, swingDoor(m), this.placed.has(cellKey(c.x, c.y, c.z)));
+      this.writeDoor(c.x, c.y, c.z, swingDoor(m), this.placed.get(cellKey(c.x, c.y, c.z)));
     }
     return leaves;
   }
@@ -2395,7 +2421,7 @@ export class World {
     const placed = this.placed.get(k);
     if (isDoor(m)) {
       if (placed === undefined || !this.doorLeaves(x, y, z).length) return null;
-      this.writeDoor(x, y - Number(doorTop(m)), z, 0, true);
+      this.writeDoor(x, y - Number(doorTop(m)), z, 0);
       return placed;
     }
     // Tirar o piso não pode deixar uma porta flutuando.
@@ -2418,10 +2444,21 @@ export class World {
           !this.solid(x, y - 1, z) || !this.cell(x, y - 1, z) || isDoor(this.cell(x, y - 1, z)) ||
           this.cell(x, y, z) || this.cell(x, y + 1, z) || this.solid(x, y + 1, z) ||
           this.isWater(x, y, z) || this.isWater(x, y + 1, z)) return false;
-      // Outra folha à esquerda permite fazer uma porta dupla com duas unidades.
-      const left = this.cell(x - Number(!alongZ), y, z - Number(alongZ));
-      const right = left === doorMaterial(alongZ) && this.placed.has(cellKey(x - Number(!alongZ), y, z - Number(alongZ)));
-      this.writeDoor(x, y, z, doorMaterial(alongZ, right), true);
+      // A dupla pode começar por qualquer lado. Nunca tome uma folha de outro par.
+      const dx = Number(!alongZ), dz = Number(alongZ);
+      const same = (sign: number) => {
+        const a = x + dx*sign, b = z + dz*sign;
+        const m = this.cell(a, y, b);
+        return this.placed.get(cellKey(a,y,b)) === block && isDoor(m) && !doorTop(m) &&
+          !doorOpen(m) && doorAlongZ(m)===alongZ && this.doorLeaves(a,y,b).length===1;
+      };
+      const right = same(-1);
+      if (right || same(1)) {
+        const a=x+(right?-dx:dx), b=z+(right?-dz:dz);
+        const needed = doorMaterial(alongZ,!right);
+        if (this.cell(a,y,b)!==needed) this.writeDoor(a,y,b,needed,block);
+      }
+      this.writeDoor(x, y, z, doorMaterial(alongZ, right), block);
       return true;
     }
     const source = this.moltenAt(x, y, z);
@@ -2471,6 +2508,7 @@ export class World {
     this.wetCells.clear();
     this.waterDirty.clear();
     this.marks.clear();
+    this.lampChunks.clear();
     this.ruins = undefined;
     for (const p of placed) this.placed.set(p.k, p.t);
     // O save tem um só item por porta. A metade superior ocupa a célula

@@ -1,5 +1,8 @@
+import { safeMillis } from "./duel";
+import { SOLO, SOLO_VERSION } from "./solo";
+import { EntranceGallery } from "./entrance-gallery";
+import { Film, Hammer } from "lucide-react";
 import { version } from "../../desktop/package.json";
-import { MaterialBook } from "@/game/material-book";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Eye, BookOpen, Castle, ChevronLeft, Compass, Copy, Dices, Feather, Flame, Gamepad2, Map, MapPinned, Maximize2, Minimize2, ScrollText, Settings, Swords, Volume2, VolumeX, Waves, X } from "lucide-react";
 import { gameAudio } from "./audio";
@@ -18,10 +21,12 @@ import { DEV_NAME, developerSoul } from "./developer";
 import { Stage } from "./stage";
 import { Wordmark } from "./wordmark";
 
-type Screen = "developer" | "materials" | "new" | "library" | "same" | "options" | "guide" | Archive;
+type Screen = "practice" | "developer" | "new" | "library" | "same" | "options" | "guide" | Archive;
 type Props = {
   onChorus?: () => void;
   onUnderFlight?: () => void;
+  onSpar?: (band: "leve" | "média" | "pesada") => void;
+  onCorruption?: () => void;
   onVisit?: () => void;
   onEclipseTrial?: () => void;
   onDeveloper?: () => string | void;
@@ -63,6 +68,7 @@ export function FlightGuide({ desk }: { desk: boolean }) {
 
 export function Guide({ desk }: { desk: boolean }) {
   return <div className="nv-guide">
+    {SOLO && <><h3><Map /> Sua campanha solo</h3><p>O progresso fica neste navegador. Abra o mesmo endereço no mesmo aparelho para continuar. Os visitantes no chat são personagens do jogo.</p></>}
     <h3><Flame /> O primeiro caminho</h3>
     <p>Procure Lia na fogueira e pegue a carta. Cruze o portal para o Castelo de Valdória e entregue a carta a Dário, junto ao arco.</p>
     <h3><Gamepad2 /> Movimento</h3>
@@ -71,6 +77,9 @@ export function Guide({ desk }: { desk: boolean }) {
     <h3><Swords /> Combate</h3>
     <p>{desk ? "Clique para atacar. Segure e solte para um golpe pesado. Use Shift para rolar e o botão direito para travar a mira." :
       "Toque na espada para atacar. Segure e solte para um golpe pesado. Toque na seta circular para rolar ou segure para correr."} Esquive no instante do golpe para contra-atacar. Contra inimigos voadores, espere o rasante e ataque enquanto eles estão baixos.</p>
+    <p>{desk ? "Segure T" : "Segure o escudo"} de frente para bloquear. Com o broquel de cobre ou o escudo médio, aperte pouco antes de um corte e ataque de perto para dar uma riposta. O ferro aguenta mais pancadas, mas não apara. Saia das áreas marcadas no chão.</p>
+    <p>O peso da arma e das peças equipadas muda a rolagem. Abaixo de 30 ela é leve. De 30 até 69 é média e a partir de 70 é pesada. Sem direção você recua. Sem fôlego, solte a defesa e aguarde a barra voltar a 18%. O número depois de “Exausto” mostra quanto falta. A barra dourada indica a postura.</p>
+    <p>Aproxime-se por trás para um crítico. Se a postura se esgotar, o golpe é interrompido. A parte central do golpe pesado resiste à interrupção. Acerte durante a recuperação do inimigo para causar mais dano.</p>
     <h3><Feather /> Voo e combate aéreo</h3>
     <p>Na bancada, abra Fabricar → Ferramentas. Combine 4 penas de voo, 2 barras de ferro e 1 cristal de luz para fazer as Asas do Vendaval. Elas funcionam na mochila de qualquer classe.</p>
     <FlightGuide desk={desk} />
@@ -85,6 +94,9 @@ export function Guide({ desk }: { desk: boolean }) {
     <p>Em Fabricar → Oficinas, monte a bancada no seu terreno ou use a da fogueira. Junte oito pedras e uma madeira para fazer a fornalha. Toque em Equipar e depois no chão.</p>
     <p>Toque na fornalha e escolha a receita e o combustível em Fundir. Use carvão, madeira, madeira seca, turfa ou lava. O balde volta vazio. Cada fornalha prepara um lote por vez, mesmo com o jogo fechado. Quando a brasa ficar dourada, toque em Recolher.</p>
     <p>Selecione as sementes e plante na terra ou na grama. Terra arada e água por perto aceleram a safra. Segure sobre o trigo dourado para colher. A colheita devolve sementes. Junte três trigos e um carvão para fazer pão.</p>
+    <h3><Hammer/>Projetos e minérios</h3>
+    <p>Durante a partida, abra Fabricar → Projetos. Escolha o minério e monte um pórtico, uma guarita ou um abrigo. Toque em uma peça para ver a receita. O projeto usa o estoque da mochila e precisa de chão seco e nivelado. Consulte Atlas → Materiais para encontrar o minério.</p>
+    <p>Na bancada, seis tábuas iguais formam uma porta. Também vale combinar quatro madeiras com duas barras ou dois coques. Junte duas portas iguais, fechadas e na mesma direção para fazer um portão. Os pisos dão bônus enquanto você estiver sobre eles. As balizas iluminam a área.</p>
     <h3><Waves /> Água e canais</h3>
     <p>Faça um balde com três barras de ferro na bancada. Cada coleta exige um balde vazio. Despejar a água ou usá-la em uma receita devolve o balde. {desk ? "Gire a rodinha até Água. Clique com o botão direito no rio para encher o balde e em um lugar seco para despejar." : "Em Construir, escolha Água. Toque no rio para encher o balde e no chão para despejar."} Você pode recolher água de rios, lagos e nascentes. Em uma queda, procure a origem da correnteza.</p>
     <p>Para fazer um canal, cave até um rio abaixo da linha da água. Feche a passagem com blocos para secar o trecho sem outra entrada. Segure {desk ? "Espaço" : "Pular"} para subir pela cachoeira.</p>
@@ -135,13 +147,20 @@ function PrivateHero({ enter, desk }: { enter: () => string | void; desk: boolea
   </div>;
 }
 
-export function Gate({ onChorus, onUnderFlight, onVisit, onEclipseTrial, onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
+export function Gate({ onSpar, onCorruption, onUnderFlight, onChorus, onVisit, onEclipseTrial, onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
+  const [cinema, setCinema] = useState(() => SOLO && new URLSearchParams(location.search).get("aberturas") === "1");
   const [screen, show] = useState<Screen | null>(null);
   useEffect(()=>{
-    if(new URLSearchParams(location.search).get("materiais")==="1"){
-      show("materials");
-      const url=new URL(location.href);
-      url.searchParams.delete("materiais");
+    if (SOLO && new URLSearchParams(location.search).get("treinos") === "1" && !cinema) {
+      show("practice");
+    }
+  },[]);
+  useEffect(() => {
+    if (!SOLO) return;
+    const url = new URL(location.href);
+    if (url.searchParams.has("aberturas") || url.searchParams.has("treinos")) {
+      url.searchParams.delete("aberturas");
+      url.searchParams.delete("treinos");
       history.replaceState(history.state,"",url);
     }
   },[]);
@@ -170,7 +189,7 @@ export function Gate({ onChorus, onUnderFlight, onVisit, onEclipseTrial, onDevel
   }, [app]);
   useEffect(() => {
     const navigate = (e: KeyboardEvent) => {
-      if (screen || e.ctrlKey || e.metaKey || e.altKey || !nav.current) return;
+      if (cinema || screen || e.ctrlKey || e.metaKey || e.altKey || !nav.current) return;
       const choices = Array.from(nav.current.querySelectorAll("button"));
       const i = choices.findIndex(b => b === document.activeElement);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -184,7 +203,7 @@ export function Gate({ onChorus, onUnderFlight, onVisit, onEclipseTrial, onDevel
     };
     window.addEventListener("keydown", navigate);
     return () => window.removeEventListener("keydown", navigate);
-  }, [screen]);
+  }, [screen, cinema]);
 
   async function copySeed() {
     if (!existing) return;
@@ -198,7 +217,7 @@ export function Gate({ onChorus, onUnderFlight, onVisit, onEclipseTrial, onDevel
     }
   }
 
-  const titles = { developer: DEV_NAME, materials:"Atlas de materiais", new: "Novo mundo", library: "Meus mundos", same: "Nova alma", guide: "Como jogar", options: "Configurações" };
+  const titles = { practice: "Treinos e visitas", developer: DEV_NAME, new: "Novo mundo", library: "Meus mundos", same: "Nova alma", guide: "Como jogar", options: "Configurações" };
   return <main className={"nv-gate" + (prefs.steady ? " nv-steady" : "")}>
     <div className="nv-scenery" aria-hidden />
     <div className="nv-embers" aria-hidden>
@@ -208,7 +227,7 @@ export function Gate({ onChorus, onUnderFlight, onVisit, onEclipseTrial, onDevel
         "--drift": (i % 2 ? 1 : -1) * (15 + (i % 5) * 10) + "px",
       } as CSSProperties}/>)}
     </div>
-    <small className="nv-revision">v{version}</small>
+    <small className="nv-revision">{SOLO ? "Solo · " + SOLO_VERSION.split("-")[0] : "v" + version}</small>
     <div className="nv-tools">
       {onDeveloper && <button type="button" className="nv-owner" aria-label="??? · Desenvolvedor" onClick={() => show("developer")}>
         <svg viewBox="0 0 28 24" width="26" height="23" fill="currentColor" aria-hidden>
@@ -216,7 +235,6 @@ export function Gate({ onChorus, onUnderFlight, onVisit, onEclipseTrial, onDevel
           <path d="M3 11Q5 17 12 18L9 14ZM25 11Q23 17 16 18L19 14ZM14 20l1.5 1.5L14 23l-1.5-1.5Z"/>
         </svg>{DEV_NAME}
       </button>}
-      <button type="button" className="nv-material-link nv-materials" aria-label="Atlas de materiais" onClick={()=>show("materials")}><BookOpen size={17}/><span>Blocos</span></button>
       <button type="button" className="nv-icon" aria-label={muted ? "Ativar som" : "Silenciar"} onClick={() => {
         applyOptions(prefs, { muted: !muted }); setMuted(!muted);
         if (muted) gameAudio.ui("confirm");
@@ -233,10 +251,14 @@ export function Gate({ onChorus, onUnderFlight, onVisit, onEclipseTrial, onDevel
           onClick={() => existing ? onContinue() : candidate === null ? show("new") : onBorn(false)}>
           <span>{existing ? "Continuar" : "Entrar no mundo"}</span>
         </button>
+        <button type="button" className="nv-reel-entry" onClick={()=>setCinema(true)}><Film/>Aberturas dos chefes</button>
+        {SOLO ? <button type="button" onClick={() => show("practice")}><Swords />Treinos e visitas</button> : <>
+        {onCorruption && <button type="button" className="nv-under-link" data-sound="confirm" onClick={onCorruption}><Flame />Testar corrompidos</button>}
         {onChorus && <button className="co-start" type="button" data-sound="confirm" onClick={onChorus}><Eye />Testar O Coro</button>}
         {onUnderFlight && <button type="button" data-sound="confirm" onClick={onUnderFlight}><Feather />Voar no Mundo Invertido</button>}
         {onVisit && <button type="button" data-sound="confirm" onClick={onVisit}><Castle />Visitar Valdória</button>}
         {onEclipseTrial && <button type="button" data-sound="confirm" onClick={onEclipseTrial}><Waves />Treinar com Orvath</button>}
+        </>}
         {existing && <p className="nv-current">{existing.unborn ? "Escolher classe" : classById(existing.soul.cls).name + " · " + raceById(existing.soul.race).name} · Nv. {existing.level}</p>}
         <button type="button" onClick={() => show("new")}><Compass />{existing ? "Novo mundo" : "Escolher semente"}</button>
         {(existing || copies.length > 0) && <button type="button" onClick={() => show("library")}><Map />Meus mundos</button>}
@@ -244,9 +266,24 @@ export function Gate({ onChorus, onUnderFlight, onVisit, onEclipseTrial, onDevel
         <button type="button" onClick={() => show("guide")}><BookOpen />Como jogar</button>
       </nav>
     </div>
+    {cinema && <EntranceGallery close={()=>setCinema(false)}/>}
     {screen && <Panel key={typeof screen === "string" ? screen : screen.key} title={typeof screen === "string" ? titles[screen] : "Ativar mundo salvo"} close={close}>
       {screen === "developer" && onDeveloper && <PrivateHero enter={onDeveloper} desk={desk}/>}
-      {screen === "materials" && <MaterialBook/>}
+      {screen === "practice" && SOLO && <section className="nv-trials">
+        <p>Ao sair do treino, a campanha continua de onde parou.</p>
+        {onSpar && <div className="nv-spar">
+          <h3><Swords/> Duelo de treino</h3>
+          <p>Enfrente o Bandido da Estrada. {desk ? "Segure T para bloquear. Aperte T" : "Segure o escudo para bloquear. Toque nele"} antes do corte e ataque de perto para dar uma riposta.</p>
+          <div>{(["leve","média","pesada"] as const).map((band,i)=>
+            <button key={band} type="button" onClick={()=>onSpar(band)}><strong>{["Leve","Média","Pesada"][i]}</strong><small>{["Broquel","Escudo","Torre"][i]}</small><small>{safeMillis(band)} ms</small></button>)}</div>
+          <small>Os tempos indicam a proteção ao rolar. A torre bloqueia sem aparar. Troque as peças na mochila.</small>
+        </div>}
+        <button className="nv-line" type="button" onClick={onEclipseTrial}><Waves /><span>Orvath<small>Enfrente o leviatã no Lago do Eclipse.</small></span></button>
+        <button className="nv-line" type="button" onClick={onChorus}><Eye /><span>O Coro<small>Responda ao visitante no Mundo Invertido.</small></span></button>
+        <button className="nv-line" type="button" onClick={onCorruption}><Flame /><span>Corrompidos<small>Chegue perto da casa e siga o Mímico até a torre.</small></span></button>
+        <button className="nv-line" type="button" onClick={onUnderFlight}><Feather /><span>Voo no Mundo Invertido<small>Atravesse o cânion por cima do rio.</small></span></button>
+        <button className="nv-line" type="button" onClick={onVisit}><Castle /><span>Castelo de Valdória<small>Explore a cidade, as casas e as muralhas.</small></span></button>
+      </section>}
       {screen === "options" && <Options prefs={prefs} />}
       {screen === "guide" && <Guide desk={desk}/>}
       {screen === "new" && <form onSubmit={e => { e.preventDefault(); if (candidate !== null) onBorn(false); }} className="nv-world">

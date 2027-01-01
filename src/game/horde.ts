@@ -3,13 +3,14 @@ import { NAUSEA_SECONDS } from "@/game/geysers";
 import * as THREE from "three";
 import type { Blow } from "@/game/titans";
 import { Zs } from "./zone-shape";
+import { BOSS_ULTIMATES, bossUltimate, choreograph, ultimateOf, type RiteId } from "./boss-ultimates";
 import { bossShelters, eruptionAngle, formation, insideArena } from "./battlefield";
 import { Encounters, type Mode } from "./hunts/encounters";
 import { capacity, hunts, sourceOf, type Source, type Position } from "./hunts/rules";
 import type { CoreBiomeId } from "./content";
 import type { AudioBus } from "@/game/audio";
 import {
-  BOSSES, CAVE_SPAWNS, CLASSES, RUIN_KINDS, MAX_LEVEL, MONSTER_KINDS, RANKS, RANK_COLOR, SECRET_BOSSES, SPAWNS, STAGES, defOf, mobDmg, mobHp, rankIndex, rollLevel, rollRank, stageIndex,
+  BOSSES, CAVE_SPAWNS, CLASSES, CORRUPTED, MAX_LEVEL, MONSTER_KINDS, RANKS, RANK_COLOR, SECRET_BOSSES, SPAWNS, STAGES, defOf, mobDmg, mobHp, rankIndex, rollLevel, rollRank, stageIndex,
   type BossDef, type MonsterDef, type Rank,
 } from "@/game/bestiary";
 import type { MobFx } from "@/game/combat";
@@ -17,7 +18,10 @@ import { HordeFx, Mark } from "@/game/horde-fx";
 import type { Spectacle } from "./spectacle";
 import { bake, clearKit, makeMonster, type MonsterRig } from "@/game/monster-kit";
 import { findPath, flankGoal, lineOfSight, openGround, perceive, retreat, temperOf, type Temper } from "@/game/monster-mind";
+import { poseCorrupted } from "./corrupted-bodies";
+import { SWEEP_HALF, HIT_AT, type Corruption } from "./corruption";
 import { poseMonster, type Anim } from "@/game/monster-pose";
+import { postureCap, shotContact, type Impact } from "./duel";
 import { ELEMENTS, type Ail, type Element, type Fx, type Move } from "@/game/moves";
 import type { Save } from "@/game/save";
 import type { World } from "@/game/world";
@@ -45,6 +49,7 @@ type Act = {
 };
 
 export type Mob = {
+  corruption?: Corruption;
   guard?: number;
   id: number;
   kind: string;
@@ -131,6 +136,7 @@ export type Mob = {
   lastAnim: Anim | null;
   lastSince: number;
   skillCd: number[];
+  ultimateAt?: { time: number; used: boolean };
   pickT: number;
   combo: number;
   dashT: number;
@@ -178,6 +184,9 @@ export type Mob = {
 };
 
 export type Zone = {
+  /** Sincroniza o aviso com o próprio ataque, inclusive no quadro de criação. */
+  gesture?: Act;
+  contactAt?: number;
   source: Source;
   shape: Zs;
   owner: Mob;
@@ -209,6 +218,7 @@ export type Zone = {
   /** Orientação do aviso em relação à frente do atacante. */
   offset?: number;
   charge?: boolean;
+  rite?: RiteId;
   lock: number;
   ahead: number;
   hold: number;
@@ -250,6 +260,7 @@ export type Stage = {
   /** Camada de espetáculo, a mesma dos dons do herói. */
   spectacle?: Spectacle;
   hero: {
+    hurtHeight?: number;
     x: number; y: number; z: number; yaw: number; hp: number; maxHp: number; dead: boolean; level: number;
     grounded: boolean; rollT: number; striking: boolean; poseT: number; stamina: number;
   };
@@ -260,7 +271,7 @@ export type Stage = {
   hour?(): number;
   day?(): number;
   /** `soft`: veneno e queimadura, sem empurrão nem instante intocável. */
-  hurtHero(amount: number, by: Mob | null, soft?: boolean, source?: Source): void;
+  hurtHero(amount: number, by: Mob | null, soft?: boolean, source?: Source, impact?: Impact): void;
   protectedAt(p: Position): boolean;
   hurtMob(m: Mob, dmg: number, kx: number, kz: number): number;
   killMob(m: Mob, byPlayer: boolean): void;
@@ -286,6 +297,7 @@ export type HudBoss = {
   /** 0 a 1: quanto falta para quebrar a postura. */
   strain: number;
   charging?: boolean;
+  impactIn?: number;
   cue?: string;
   dazed: boolean;
 };
@@ -331,10 +343,12 @@ export class Horde {
   private wallOn = 0;
   private drumT = 0;
   private readonly gemGeo = new THREE.OctahedronGeometry(0.085, 0);
-  private readonly ail: Record<Ail, number> = { queima: 0, veneno: 0, frio: 0, preso: 0 };
+  private readonly ail: Record<Ail, number> = { sangra:0, queima: 0, veneno: 0, frio: 0, preso: 0 };
   private ailT = 0;
   private nauseaUntil = 0;
   private lastAil: "queima" | "veneno" = "queima";
+  private bloodTick = 0;
+  private wound?: {source:Source; dmg:number};
   private readonly ailHits: Partial<Record<"queima" | "veneno", { dmg: number; source: Source }>> = {};
   private readonly dir = new THREE.Vector3();
 
@@ -362,7 +376,7 @@ export class Horde {
 
   ailWord(): string {
     const a = this.ail;
-    return a.preso > 0 ? "Preso" : a.veneno > 0 ? "Envenenado" : a.queima > 0 ? "Queimando" : a.frio > 0 ? "Congelando" : this.nauseaUntil > this.t ? "Náusea" : "";
+    return a.preso > 0 ? "Preso" : a.sangra > 0 ? "Sangrando" : a.veneno > 0 ? "Envenenado" : a.queima > 0 ? "Queimando" : a.frio > 0 ? "Congelando" : this.nauseaUntil > this.t ? "Náusea" : "";
   }
 
   /** O enxofre reduz a passada sem mexer na câmera nem acumular penalidades. */
@@ -398,15 +412,21 @@ export class Horde {
 
   bossHud(): HudBoss | null {
     const hunt = this.hunts.active;
+    const cast = this.rival()?.act;
+    let soonest = Infinity;
+    if (cast?.mv.ultimate) for (const z of this.zones) {
+      if (z.rite && z.dur > 0 && z.delay > 0) soonest = Math.min(soonest, z.delay);
+    }
+    const warning = cast?.mv.ultimate && Number.isFinite(soonest) ? { impactIn: soonest, cue: cast.mv.name } : {};
     if (hunt) {
       const m = hunt.enemy;
-      return { name: m.name, title: hunt.mode === "rival" ? "revanche" : hunt.mode === "training" ? "treino" : hunt.mode === "lesson" ? "duelo" : `fase ${m.phase2 ? 2 : 1}`,
+      return { ...warning, name: m.name, title: hunt.mode === "rival" ? "revanche" : hunt.mode === "training" ? "treino" : hunt.mode === "lesson" ? "duelo" : `fase ${m.phase2 ? 2 : 1}`,
         rank: m.rank, hp: Math.max(0, m.hp), max: m.max, form: "", strain: m.strain / 100, dazed: m.daze > 0 };
     }
     const m = this.fight?.boss;
     if (!m?.boss) return null;
     return {
-      name: m.boss.name, title: m.boss.title, rank: m.rank, hp: Math.max(0, m.hp), max: m.max,
+      ...warning, name: m.boss.name, title: m.boss.title, rank: m.rank, hp: Math.max(0, m.hp), max: m.max,
       form: m.phase3 ? m.boss.secret!.form : m.phase2 ? m.boss.form : "", strain: Math.min(1, m.strain / this.breakAt(m)), dazed: m.daze > 0,
     };
   }
@@ -437,6 +457,8 @@ export class Horde {
     this.ailT = 0;
     delete this.ailHits.queima;
     delete this.ailHits.veneno;
+    this.wound = undefined;
+    this.bloodTick = 0;
   }
 
   clearPopulation() {
@@ -466,6 +488,7 @@ export class Horde {
     const radius = this.on.world.lairs.find((l) => l.biome === region)?.r ?? 16;
     this.hunts.active = { region, mode, enemy, center: origin, radius };
     this.hunts.attach(enemy);
+    if (mode === "boss" || mode === "training") enemy.ultimateAt = { time: this.t + 7, used: false };
     if (this.hunts.custom(enemy)) enemy.flight = undefined;
     enemy.cd = 1.2;
     enemy.yaw = enemy.face = Math.atan2(enemy.x - this.on.hero.x, enemy.z - this.on.hero.z);
@@ -515,6 +538,7 @@ export class Horde {
   placeMob(m: Mob, kind: string, rank: Rank, team: "wild" | "ally", x: number, y: number, z: number, name?: string, level = 1) {
     m.id = this.nextId++;
     m.guard = 0;
+    m.corruption = undefined;
     const def = defOf(kind);
     if (m.kind !== kind) {
       m.gem.removeFromParent();
@@ -565,6 +589,7 @@ export class Horde {
     m.grow = 1;
     m.growT = 45 + Math.random() * 60;
     m.cap = RANKS.length - 1;
+    m.ultimateAt = undefined;
     m.skillCd = def.skills.map(() => 1 + Math.random() * 2);
     m.yaw = m.face = Math.random() * TAU;
     m.alive = true;
@@ -808,7 +833,7 @@ export class Horde {
   }
 
   /** Depois do golpe entrar: reage, avisa o bando, perde a postura. */
-  struck(m: Mob, dealt: number) {
+  struck(m: Mob, dealt: number, pressure = 0) {
     if (this.hunts.custom(m)) return;
     if (m.kind === "esqueleto" && m.act && m.act.t < m.act.wind) {
       this.cancel(m);
@@ -831,7 +856,7 @@ export class Horde {
     }
     if (m.boss) {
       if (m.daze > 0 || m.shift > 0) return;
-      m.strain += dealt;
+      m.strain += dealt * (pressure >= 32 ? 1.6 : 1);
       if (m.strain >= this.breakAt(m)) {
         m.strain = 0;
         m.daze = 3.4;
@@ -842,11 +867,29 @@ export class Horde {
       }
       return;
     }
-    if (dealt > m.max * (0.13 + m.poise * 0.45)) {
+    // Os golpes diretos acumulam pressão. Dano periódico não trava o monstro.
+    if (pressure > 0 && !m.stun && !m.daze) {
+      m.strain += pressure;
+      if (m.strain >= postureCap(m.poise)) {
+        this.unbalance(m, .72);
+        this.on.float(m.x,m.y + m.crown * m.scale + .25,m.z,"Postura quebrada","#ffe7a3");
+        this.on.audio.stagger();
+        return;
+      }
+    }
+    if (!pressure && dealt > m.max * (0.13 + m.poise * 0.45)) {
       m.stun = Math.max(m.stun, 0.32 * (1 - m.poise * 0.6));
       this.cancel(m);
       m.cd = Math.max(m.cd, 0.45);
     }
+  }
+
+  unbalance(m: Mob, seconds: number) {
+    this.cancel(m);
+    m.guard = 0;
+    m.strain = 0;
+    m.stun = Math.max(m.stun, seconds);
+    m.cd = Math.max(m.cd, seconds + .12);
   }
 
   /** `true` se a cria não morre agora: a primordial levanta uma vez. */
@@ -932,7 +975,17 @@ export class Horde {
     } else this.stepLairs(dt);
     this.hunts.tick(dt);
     for (const m of this.mobs) {
-      if (this.hunts.custom(m)) { if (m.alive) this.hunts.update(m, dt); }
+      if (this.hunts.custom(m)) {
+        if (!m.alive) continue;
+        if (m.act?.mv.ultimate) {
+          this.hunts.update(m, dt);
+          if (m.stun > 0 || m.daze > 0 || this.on.hero.dead) this.cancel(m);
+          else this.runAct(m, dt);
+        } else if (!m.action && !m.stun && !m.daze && m.cd <= 0 && this.ultimateReady(m)) {
+          m.model.moving = false;
+          this.start(m, bossUltimate(ultimateOf(m.kind)!), false);
+        } else this.hunts.update(m, dt);
+      }
       else this.stepMob(m, dt);
     }
     // Antes de resolver dano, inclusive depois de um empurrão ou investida.
@@ -956,7 +1009,7 @@ export class Horde {
     const w = this.on.world;
     const kinds: string[] = [];
     const deep = w.caveAt(p.x, p.y + 0.5, p.z);
-    if (w.ruined) kinds.push("titereiro", ...RUIN_KINDS);
+    if (w.ruined) kinds.push("titereiro", ...CORRUPTED);
     else if (deep) for (const r of CAVE_SPAWNS[deep]) kinds.push(r.kind);
     else {
       for (const [dx, dz] of AROUND) for (const r of SPAWNS[w.biomeId(p.x + dx, p.z + dz)]) kinds.push(r.kind);
@@ -996,7 +1049,10 @@ export class Horde {
     for (const k of ["cd", "slow", "hurt", "stun", "after", "react", "hopT", "dodgeCd", "wardT", "rageT", "daze", "ghost", "shift", "pickT", "orbitT", "pathT"] as const) m[k] = Math.max(0, m[k] - dt);
     for (let i = 0; i < m.skillCd.length; i++) m.skillCd[i] = Math.max(0, m.skillCd[i] - dt);
     m.lastSince += dt;
-    m.strain = Math.max(0, m.strain - m.max * 0.012 * dt);
+    m.strain = Math.max(0, m.strain - (m.boss ? m.max * 0.012 : 7) * dt);
+    // A IA de emboscada usa os mesmos temporizadores, dano e interpolação,
+    // mas só o encontro do avesso pode mover ou armar essas criaturas.
+    if (m.corruption) return;
     if (m.team === "ally") {
       m.ally -= dt;
       if (m.ally <= 0) {
@@ -1023,7 +1079,7 @@ export class Horde {
       this.start(m, SHOUT, true);
     }
     const turns = m.boss && (m.phase2 ? m.boss.secret && !m.phase3 && m.hp < m.max * 0.27 : m.hp < m.max * (m.boss.secret ? 0.62 : 0.52));
-    if (turns && !m.circle && m.daze <= 0 && !m.leap && m.under <= 0) this.shiftForm(m);
+    if (turns && !m.act?.mv.ultimate && !m.circle && m.daze <= 0 && !m.leap && m.under <= 0) this.shiftForm(m);
 
     if (m.boss && m.stun > 0) {
       // Boss não para: atordoar só o atrasa e desgasta a postura.
@@ -1648,12 +1704,16 @@ export class Horde {
     const grow = m.boss ? 0 : Math.max(0, (m.scale - 1) * 0.6);
     const list = m.def.skills;
     const life = m.hp / m.max;
+    if (m.boss && this.ultimateReady(m)) {
+      const mv = list.find(s => s.ultimate);
+      if (mv) return { mv, basic: false };
+    }
     let sum = 0;
     const can: { i: number; w: number }[] = [];
     const n = m.boss ? list.length : Math.min(list.length, m.team === "ally" ? Math.min(1, open) : open);
     for (let i = 0; i < n; i++) {
       const s = list[i];
-      if (m.skillCd[i] > 0 || d < s.min || d > s.max + grow || (s.below !== undefined && life > s.below)) continue;
+      if (s.ultimate || m.skillCd[i] > 0 || d < s.min || d > s.max + grow || (s.below !== undefined && life > s.below)) continue;
       const stage = m.phase3 ? 3 : m.phase2 ? 2 : 1;
       if (s.phase && (s.phase > stage || (s.phase === 1 && stage > 1))) continue;
       // O primeiro ataque completo da segunda fase apresenta o desenho desse chefe.
@@ -1822,9 +1882,46 @@ export class Horde {
     return CLASSES[m.rank].haste * (m.fury ? 0.85 : 1) * (m.rageT > 0 ? 0.8 : 1);
   }
 
+  private ultimateReady(m: Mob) {
+    const state = m.ultimateAt;
+    return state && !this.on.hero.dead && (this.t >= state.time || (!state.used && m.hp <= 0.74 * m.max)) && !!ultimateOf(m.kind);
+  }
+
+  private armUltimate(m: Mob, kind: RiteId) {
+    const duel = this.hunts.active;
+    const arena = duel ? { x: duel.center.x, z: duel.center.z, r: duel.radius } : this.fight?.lair;
+    if (!arena) return;
+    const spec = BOSS_ULTIMATES[kind], action = m.act!;
+    m.ultimateAt = { time: this.t + spec.cd, used: true };
+    const hero = this.on.hero;
+    const hits = choreograph(kind, m, hero, arena);
+    const base = m.boss ? this.power(m) : m.def.dmg;
+    let last = 0, lastBeat = -1, audible = -1;
+    m.yaw = Math.atan2(m.x - hero.x, m.z - hero.z);
+    for (const hit of hits) {
+      const { multiplier, ...area } = hit;
+      const loud = area.delay > audible + 0.29;
+      if (loud) audible = area.delay;
+      last = Math.max(last, area.delay + area.dur);
+      if (lastBeat < 0) lastBeat = area.delay;
+      if (area.delay - lastBeat >= 0.55) {
+        action.segs.push({ from: lastBeat + 0.21, hit: area.delay, anim: spec.anim });
+        lastBeat = area.delay;
+      }
+      const y = this.ground(hit.x, hit.z, m.y);
+      this.zone(m, { ...area, rite: kind, el: spec.el, dmg: multiplier * base, loud, ail: false,
+        y: Math.abs(y - m.y) > 2.5 ? m.y : y });
+    }
+    action.mv = { ...action.mv, act: last - action.wind };
+    action.total = last + action.mv.rest;
+    this.show({ title: "Ultimate · " + spec.name, sub: spec.guide, kind: "forma" }, spec.wind + 0.5);
+    this.on.audio.roar(0.72);
+    this.fx.show?.ultimate(m, last, arena, hits[0]);
+  }
+
   private start(m: Mob, mv: Move, basic: boolean) {
     const h = this.haste(m);
-    const wind = Math.max(m.boss ? 0.56 : 0.26, mv.wind * h);
+    const wind = mv.ultimate ? mv.wind : Math.max(m.boss ? 0.56 : 0.26, mv.wind * h);
     const segs: Act["segs"] = [];
     const hitAfter = (t: number) => {
       for (const [at] of mv.fx) if (at >= t - 0.001) return at;
@@ -1833,6 +1930,7 @@ export class Horde {
     segs.push({ from: 0, hit: wind, anim: mv.anim });
     for (const [at, anim] of mv.then ?? []) segs.push({ from: wind + at, hit: wind + hitAfter(at + 0.05), anim });
     m.act = { mv, t: 0, wind, total: wind + mv.act + mv.rest * h, next: 0, segs, basic };
+    if (mv.ultimate) return this.armUltimate(m, ultimateOf(m.kind)!);
     if (m.boss) {
       const target = this.targetOf(m);
       if (target) m.act.aim = { x: target.x, y: target.y, z: target.z };
@@ -1843,14 +1941,29 @@ export class Horde {
       else if (!basic) this.on.audio.warn();
     }
     // As áreas que o jogador precisa ler aparecem já na hora de armar.
-    for (const [at, f] of mv.fx) this.foretell(m, f, wind + at, basic);
+    for (const [at, f] of mv.fx) {
+      const first = this.zones.length;
+      this.foretell(m, f, wind + at, basic);
+      for (let i = first; i < this.zones.length; ++i) {
+        const z = this.zones[i];
+        if (z.landing || z.puddle) continue;
+        z.gesture = m.act;
+        z.contactAt = z.delay;
+        if (basic && f.k === "cone") z.dur = mv.act;
+      }
+    }
   }
 
   private cancel(m: Mob) {
     if (m.act || m.leap) {
+      if (m.act?.mv.ultimate) {
+        this.banner = null;
+        this.bannerT = 0;
+        this.on.spectacle?.domains.fall();
+      }
       m.lastAnim = null;
       for (const z of this.zones) {
-        if (z.owner === m && (m.boss || z.follow || z.landing) && (z.live <= 0 || z.lock < 0 || z.turn)) z.dur = -1;
+        if (z.owner === m && (z.gesture === m.act || z.rite || ((m.boss || z.follow || z.landing) && (z.live <= 0 || z.lock < 0 || z.turn)))) z.dur = -1;
       }
     }
     m.act = null;
@@ -1867,6 +1980,15 @@ export class Horde {
   private runAct(m: Mob, dt: number) {
     const a = m.act!;
     a.t += dt;
+    if (a.mv.ultimate) {
+      if (a.t >= a.total) {
+        m.act = null;
+        m.lastAnim = null;
+        m.senseT = 0;
+        m.cd = 0.36;
+      }
+      return;
+    }
     const target = this.targetOf(m);
     const strike = a.t - a.wind;
     // A mira de cada golpe é memorizada antes do impacto, inclusive em voo.
@@ -2360,7 +2482,7 @@ export class Horde {
     const dz = zz - z.z;
     const d = Math.hypot(dx, dz);
     // No duelo vale o centro dos pés. Não aumentar a marca por uma colisão invisível.
-    if (z.owner.boss) pad = 0;
+    if (z.owner.boss || z.rite) pad = 0;
     if (z.shape === Zs.Ring) {
       const at = z.r * Math.min(1, z.live / z.dur) * 0.94;
       return Math.abs(d - at) < 0.5 + pad * 0.3 && y - z.y < 0.55 && y - z.y > -1.5;
@@ -2376,9 +2498,9 @@ export class Horde {
     const fx = -Math.sin(z.yaw);
     const fz = -Math.cos(z.yaw);
     const along = dx * fx + dz * fz;
-    if (z.shape === Zs.Line) return along >= (z.owner.boss ? 0 : -0.3) && along < z.r + pad * 0.4 && Math.abs(dx * fz - dz * fx) < z.w / 2 + pad * 0.6;
+    if (z.shape === Zs.Line) return along >= (z.owner.boss || z.rite ? 0 : -0.3) && along < z.r + pad * 0.4 && Math.abs(dx * fz - dz * fx) < z.w / 2 + pad * 0.6;
     if (d > z.r + pad * 0.6) return false;
-    return d < (z.owner.boss ? 0.001 : 0.8) || along / d > Math.cos(z.arc / 2);
+    return d < .001 || along / d >= Math.cos(z.arc / 2);
   }
 
   private stepZones(dt: number) {
@@ -2386,7 +2508,8 @@ export class Horde {
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
       const m = z.owner;
-      if (z.dur < 0 || ((!m.alive || m.id !== z.source.id) && !z.puddle && z.live <= 0 && (z.follow || z.landing))) {
+      if (z.dur < 0 || (z.gesture?.basic && z.shape === Zs.Cone &&
+          (m.act !== z.gesture || z.gesture.t >= z.gesture.wind + z.gesture.mv.act)) || ((!m.alive || m.id !== z.source.id) && !z.puddle && z.live <= 0 && (z.follow || z.landing))) {
         this.zones.splice(i, 1);
         continue;
       }
@@ -2427,6 +2550,8 @@ export class Horde {
           z.y = m.y;
           z.z = m.z;
           z.delay = 0;
+        } else if (z.gesture && z.contactAt !== undefined && m.act === z.gesture) {
+          z.delay = Math.max(0, z.contactAt - z.gesture.t);
         } else z.delay = Math.max(0, z.delay - dt);
         if (z.delay > 0) continue;
         this.land(z);
@@ -2453,7 +2578,18 @@ export class Horde {
       if (!p.dead && !z.hits.has(-1) && this.inside(z, p.x, p.y, p.z, 0.35)) {
         const before = p.hp;
         const author = m.alive && m.id === z.source.id ? m : null;
-        this.on.hurtHero(z.dmg, author, z.soft, z.source);
+        const melee = z.shape === Zs.Cone && !z.tick && !z.rite && !z.soft;
+        const anim = z.gesture?.mv.anim;
+        const crushing = anim === "cutelo" || anim === "pancada" || !!m.boss;
+        // O gume alto passa sobre o corpo encolhido. Pancadas, raízes e áreas
+        // continuam perigosas no chão, inclusive no final da cambalhota.
+        if (melee && !crushing && m.kind !== "arvore" && !m.def.fly) {
+          const edge = z.y + m.alt + Math.min(1.42, m.crown * m.scale * .64);
+          if (p.y > edge + .24 || p.y + (p.hurtHeight ?? 1.8) < edge - .16) return;
+        }
+        this.on.hurtHero(z.dmg, author, z.soft, z.source, {
+          kind: melee ? crushing ? "crush" : "blade" : "area", dx: z.x-p.x, dz: z.z-p.z,
+        });
         z.hits.add(-1);
         if (p.hp < before) {
           if (author?.act && z.shape === Zs.Line && author.act.mv.name === z.source.move) author.act.hooked = true;
@@ -2483,7 +2619,7 @@ export class Horde {
     if (z.dmg <= 0) return;
     const hex = ELEMENTS[z.el].color;
     const big = m.boss ? 1.6 : 1;
-    if (m.boss) this.fx.boss.impact(m, z);
+    if (m.boss || z.rite) this.fx.boss.impact(m, z);
     this.fx.show?.land(m, z);
     if (z.ahead === -1) {
       m.sink = 0;
@@ -2522,8 +2658,10 @@ export class Horde {
         const d = (i / 5) * z.r;
         this.fx.bursts.emit(z.x - Math.sin(z.yaw) * d, z.y + 0.4, z.z - Math.cos(z.yaw) * d, { n: 4, color: hex, size: 0.26 * big, speed: 1.4, up: 1.6, life: 0.4, spread: z.w * 0.4 });
       }
-      this.on.audio.boom(1.2);
-      this.on.shake(m.boss ? 0.2 : 0.08);
+      if (z.loud) {
+        this.on.audio.boom(1.2);
+        this.on.shake(m.boss ? 0.2 : 0.08);
+      }
     } else if (z.shape === Zs.Cone && !z.tick) {
       // Rastro do corte: um arco de faíscas.
       const n = z.show > 0 ? 9 : 5;
@@ -2589,10 +2727,10 @@ export class Horde {
       let hit = s.life <= 0 || this.on.world.solid(Math.floor(from.x), Math.floor(from.y), Math.floor(from.z)) ||
         !lineOfSight(this.on.world, from, s);
       if (!hit && s.team === "wild") {
-        if (!p.dead && Math.hypot(p.x - s.x, p.z - s.z) < reach && Math.abs(p.y + 0.9 - s.y) < 1.15) {
+        if (!p.dead && shotContact(from, s, p, reach)) {
           const before = p.hp;
           const author = s.owner.alive && s.owner.id === s.source.id ? s.owner : null;
-          this.on.hurtHero(s.dmg, author, false, s.source);
+          this.on.hurtHero(s.dmg, author, false, s.source, {kind:"shot", dx:-s.vx, dz:-s.vz});
           hit = true;
           if (p.hp < before) {
             if (author) this.feed(author, before - p.hp);
@@ -2627,6 +2765,12 @@ export class Horde {
     const a = ELEMENTS[el].ail;
     if (hold > 0) this.ail.preso = Math.max(this.ail.preso, hold);
     if (!a) return;
+    if (a === "sangra") {
+      if (!this.ail.sangra) this.bloodTick = .65;
+      this.ail.sangra = 3.4;
+      this.wound = {source, dmg: Math.max(1, dmg * .09)};
+      return;
+    }
     this.ail[a] = Math.max(this.ail[a], a === "frio" ? 2 : 3);
     if (a === "queima" || a === "veneno") {
       this.lastAil = a;
@@ -2638,6 +2782,13 @@ export class Horde {
     const a = this.ail;
     const p = this.on.hero;
     for (const k of Object.keys(a) as Ail[]) a[k] = Math.max(0, a[k] - dt);
+    if (!p.dead && a.sangra > 0 && this.wound && (this.bloodTick -= dt) <= 0) {
+      this.bloodTick += .65;
+      const {source,dmg} = this.wound;
+      const owner = this.mobs.find(m => m.alive && m.id === source.id) ?? null;
+      this.on.hurtHero(dmg,owner,true,source,{kind:"tick",dx:0,dz:0});
+      this.fx.bursts.emit(p.x, p.y+.88, p.z,{n:3,color:0xc03947,size:.1,speed:1.4,up:.5,life:.38,spread:.26});
+    }
     // Uma lâmina nos pés não basta. A água na cintura apaga a queimadura.
     if (a.queima > 0 && this.on.immersed(p.x, p.y + 0.65, p.z)) a.queima = 0;
     else if (p.rollT > 0) a.queima = Math.max(0, a.queima - dt * 2);
@@ -2650,7 +2801,7 @@ export class Horde {
     const hit = this.ailHits[kind];
     if (!hit) return;
     const owner = this.mobs.find((m) => m.alive && m.id === hit.source.id) ?? null;
-    this.on.hurtHero(hit.dmg, owner, true, hit.source);
+    this.on.hurtHero(hit.dmg, owner, true, hit.source, {kind:"tick",dx:0,dz:0});
     this.fx.bursts.emit(p.x, p.y + 1, p.z, { n: 3, color: kind === "queima" ? 0xff8a3a : 0xa8e04a, size: 0.16, speed: 0.6, up: 1.5, life: 0.5, spread: 0.3 });
   }
 
@@ -2750,6 +2901,7 @@ export class Horde {
 
   private wake(m: Mob, lair: Lair) {
     this.fight = { boss: m, lair, y: m.y };
+    m.ultimateAt = { time: this.t + 8, used: false };
     this.zones.length = 0;
     for (const shot of this.shots) shot.alive = false;
     m.aggro = true;
@@ -2827,6 +2979,12 @@ export class Horde {
     for (const m of this.mobs) {
       if (!m.alive) continue;
       const hex = ELEMENTS[m.def.el].color;
+      const c = m.corruption;
+      if (c?.phase === "fuse") {
+        this.fx.mark(Mark.Disc, m.x, m.y, m.z, 0, c.radius, c.radius, c.progress, 0, m.def.look.g, .95);
+      } else if (c?.phase === "strike" && c.progress < HIT_AT) {
+        this.fx.mark(Mark.Cone, m.x, m.y, m.z, m.face, c.radius, c.radius, c.progress / HIT_AT, SWEEP_HALF, 0xff603c, 1);
+      }
       // Anéis que encolhem: o puxão. Anel aberto e parado: o olhar.
       if (m.pullT > 0 && m.pullF < 8) for (let i = 0; i < 3; i++) this.fx.mark(Mark.Ring, m.x, m.y, m.z, 0, 12, 12, 1 - ((this.t * 0.8 + i / 3) % 1), 0.05, hex, 0.7);
       if (m.gazeT > 0 && this.fight) this.fx.mark(Mark.Disc, this.fight.lair.x, m.y, this.fight.lair.z, 0, this.fight.lair.r, this.fight.lair.r, m.gazeT % 0.7, 0, 0xd8f8ff, 0.4);
@@ -2840,13 +2998,21 @@ export class Horde {
   }
 
   private drawZone(z: Zone) {
+    if (z.rite) {
+      if (z.dur < 0) return;
+      this.fx.boss.ultimate(z);
+    }
     if (z.owner.boss && z.dmg > 0 && z.delay <= 0 && (z.tick || z.shape === Zs.Ring)) this.fx.boss.sustain(z.owner, z, this.t);
     if (z.show <= 0) return;
-    const hex = ELEMENTS[z.el].color;
-    const staged = z.wall || (z.owner.boss && z.shape === Zs.Disc && !z.landing && !z.puddle);
+    const hex = z.rite ? BOSS_ULTIMATES[z.rite].color : ELEMENTS[z.el].color;
+    const staged = z.rite ? z.shape !== Zs.Doom : z.wall || (z.owner.boss && z.shape === Zs.Disc && !z.landing && !z.puddle);
     const full = staged ? Math.min(1.3, z.full) : z.full;
     const u = z.delay > 0 ? 1 - z.delay / full : 1;
     if (z.shape === Zs.Ring) {
+      if (z.rite && z.delay > 0) {
+        if (z.delay < 1.3) this.fx.mark(Mark.Ring, z.x, z.y, z.z, 0, z.r, z.r, 1 - u, 0.32 / z.r, hex, 0.6);
+        return;
+      }
       this.fx.mark(Mark.Ring, z.x, z.y, z.z, 0, z.r, z.r, Math.min(1, z.live / z.dur), 0.5 / z.r, hex, 1);
       return;
     }
@@ -2954,7 +3120,10 @@ export class Horde {
       hurt: m.hurt, daze: Math.min(1, Math.max(m.daze, m.stun * 1.5)), dead, asleep: m.asleep, bank: m.bank,
     });
 
-    m.gem.visible = m.alive && !m.boss && !body && away < 22;
+    const c = m.alive ? m.corruption : undefined;
+    if (c && (this.tick + m.id) % every === 0)
+      poseCorrupted(m.rig, c.phase, c.progress, this.t);
+    m.gem.visible = m.alive && !c && !m.boss && !body && away < 22;
     m.gem.rotation.y += dt * 1.5;
     if (m.rig.aura.visible) {
       m.rig.aura.rotation.y = this.t * 0.8;
@@ -2971,6 +3140,7 @@ export class Horde {
     else em.set(m.rageT > 0 || m.fury ? 0xff3a1a : hex).multiplyScalar(Math.max(heat, m.rageT > 0 || m.fury ? 0.14 + Math.sin(this.t * 9) * 0.05 : 0));
     const dim = m.asleep > 0.5 ? 0.25 : 1;
     const pulse = (m.phase3 ? 2 : m.phase2 ? 1.5 : 1) + wind * 0.9 + Math.sin(this.t * 3 + m.id) * 0.1;
+    if (c?.phase === "fuse") em.set(m.def.look.g).multiplyScalar(.1 + .6 * c.progress ** 2);
     body?.light(em, dim * pulse * (1 - dead));
     m.rig.glow.color.copy(m.rig.glowColor).multiplyScalar(dim * pulse * (m.alive ? 1 : 1 - dead));
   }

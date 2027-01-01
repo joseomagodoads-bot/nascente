@@ -1,0 +1,184 @@
+.nv-run[data-intro] {
+  background: #040409;
+}
+.nv-run[data-intro] > :not(.nv-skip-intro) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+.nv-run[data-intro="playing"] > canvas:first-child {
+  visibility: visible !important;
+  filter: none;
+  transform: none;
+}
+.nv-skip-intro {
+  position: absolute;
+  z-index: 120;
+  right: max(env(safe-area-inset-right), 18px);
+  top: max(env(safe-area-inset-top), 16px);
+  padding: 11px 17px;
+  border: 1px solid #f9d68c61;
+  background: #100c09c4;
+  font:
+    500 14px Outfit,
+    sans-serif;
+  color: #fae9c8;
+  border-radius: 30px;
+}
+dialog.nv-theater {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  background: #030407;
+  color: #f7e8cd;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  font:
+    500 15px Outfit,
+    sans-serif;
+}
+.nv-theater::backdrop {
+  background: #030407;
+}
+.nv-theater canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+.nv-theater header,
+.nv-theater footer {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  left: 0;
+  right: 0;
+  padding-inline: max(3vw, env(safe-area-inset-left), 12px)
+    max(3vw, env(safe-area-inset-right), 12px);
+}
+.nv-theater header {
+  top: 0;
+  padding-top: max(env(safe-area-inset-top), 8px);
+  background: linear-gradient(#000b, transparent);
+  padding-bottom: 16px;
+}
+.nv-theater header span {
+  font-size: 12px;
+  letter-spacing: 0.09em;
+  color: #ffdda2;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px black;
+}
+.nv-theater select {
+  background: #0c0b0bc9;
+  border: 1px solid #d6b7794d;
+  color: inherit;
+  padding: 8px 12px;
+  font: inherit;
+  max-width: 58vw;
+  border-radius: 6px;
+}
+.nv-theater header button {
+  margin-left: auto;
+}
+.nv-theater button {
+  color: inherit;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+  touch-action: manipulation;
+  background: #050507b8;
+  border: 1px solid #f7deaa40;
+  border-radius: 50%;
+}
+.nv-theater button:hover,
+.nv-skip-intro:hover {
+  color: #fff5d3;
+  background: #42341e;
+  border-color: #ffe6b1;
+}
+.nv-theater button svg {
+  width: 18px;
+  height: 18px;
+}
+.nv-theater footer {
+  bottom: max(env(safe-area-inset-bottom), 6px);
+  justify-content: center;
+  gap: 7px;
+}
+.nv-time {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #8177615c;
+}
+.nv-time span {
+  display: block;
+  height: 100%;
+  background: #f5d298;
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.nv-theater-status {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: center;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font: clamp(18px, 3vw, 32px) var(--font-display);
+  text-align: center;
+  width: min(90%, 520px);
+  text-shadow: 0 2px 3px #000;
+}
+.nv-theater-status button {
+  padding: 0 20px;
+  border-radius: 8px;
+  font:
+    500 16px Outfit,
+    sans-serif;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .nv-theater header {
+    padding-block: 3px;
+    gap: 5px;
+  }
+  .nv-theater footer {
+    justify-content: end;
+    gap: 3px;
+    bottom: 4px;
+  }
+  .nv-theater button {
+    min-width: 36px;
+    height: 36px;
+  }
+  .nv-theater select {
+    padding: 6px;
+    font-size: 14px;
+  }
+  .nv-gate .nv-links:has(.nv-reel-entry) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: min(52vw, 410px);
+    gap: 1px 4px;
+  }
+  .nv-gate .nv-links:has(.nv-reel-entry) :is(.nv-primary, p) {
+    grid-column: 1/-1;
+  }
+  .nv-gate .nv-links:has(.nv-reel-entry) button:not(.nv-primary) {
+    gap: 5px;
+    font-size: 14px;
+  }
+}

@@ -2,19 +2,29 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.18.0 • Crafting and combat
+
+[Download the game from GitHub](https://github.com/joseomagodoads-bot/nascente/archive/refs/heads/main.zip), extract the archive and open `Nascente.html` with the `offline` directory beside it. [Leia em português](README.pt-BR.md).
+
+Press **C** or open **Mochila → Fabricar → Projetos** in the campaign. Choose a gate, guard post or mine shelter, then pick one of 25 ores. The panel shows your stock and the exact bill of materials. Select a part to see its recipe. Building requires dry, level ground and uses the items in your pack. Your world keeps the finished structure.
+
+The workbench offers seven wooden doors, 25 mineral doors, 25 floor tiles with five different effects and 25 light beacons. Place two matching closed doors next to each other to make a double gate. Press **V** or tap the interaction prompt to open it. Use **Atlas → Materiais** to explore the materials.
+
+The campaign also includes the Corrupted, boss introductions and the new stamina, posture and parry mechanics. See [combat controls](docs/combate.md). With Node.js 24, run `npm ci`, `npm run typecheck`, `npm run test:game` and `npm run offline:repo` to verify and rebuild the public game.
+
 ## Nascente 2.14.0 • O Coro
 
 Visitors start appearing after five active minutes in the Inverted World. Press **Enter** or tap **Responder** to reply. These encounters run locally and chat stays on the device. Headphones help locate the calls for help. Captions indicate the direction of each call.
 
 The creature responds to gunfire and pursues airborne players. Surviving the chase ends the local session. Rejoin with the same character and remaining health.
 
-In the private edition, **Testar O Coro** starts a separate rehearsal. Use the pause menu or **M** to jump to a scene. Ignore every lure to see the creature after 95 seconds. Ranged spells leave at least 1 HP during rehearsal. Following a visitor or touching the creature can still kill the character.
+Under **Treinos e visitas**, **O Coro** starts a separate rehearsal. Use the pause menu or **M** to jump to a scene. Ignore every lure to see the creature after 95 seconds. Ranged spells leave at least 1 HP during rehearsal. Following a visitor or touching the creature can still kill the character.
 
 ## Nascente 2.13.2 • The Inverted World
 
 Half of each 8 × 4 × 8 region in the Inverted World has an unfinished surface. Some triangles lift away from the rock and snap back into place with a brief burst of static. The ground stays solid. Water, lava and ores retain their original materials.
 
-Enable **Reduzir movimento e tremores** in the display settings for a stationary mesh with no static sound. The private build includes a temporary flight over the canyon under **Voar no Mundo Invertido**.
+Enable **Reduzir movimento e tremores** in the display settings for a stationary mesh with no static sound. Choose **Treinos e visitas → Voo no Mundo Invertido** for a temporary flight over the canyon.
 
 ## Nascente 2.13.1 • Compact HUD
 
@@ -56,7 +66,7 @@ Na lua nova, entre 18h48 e 5h12 do jogo, chegue a até 114 blocos do centro para
 
 ## Nascente 2.8.0
 
-**Blocos → Minérios** lists all 25 ores, their depth ranges and pickaxe requirements. Tin, zinc, nickel, titanium and tungsten now occur in the world. Hold the mining control over an exposed vein or an ore block, then walk over the drops. Hits carry over between exploration and building.
+**Atlas → Materiais → Minérios** lists all 25 ores, their depth ranges and pickaxe requirements. Tin, zinc, nickel, titanium and tungsten now occur in the world. Hold the mining control over an exposed vein or an ore block, then walk over the drops. Hits carry over between exploration and building.
 
 The workbench packs four raw units into a block and unpacks them without loss. In **Fabricar → Fundir**, smelt one raw metal into one bar or turn coal into coke. Choose the fuel and queue up to four batches per furnace. The queue keeps running offline. Collect batches in order. The anvil turns two refined units into two building blocks, each recyclable in the furnace for one refined unit.
 
@@ -83,13 +93,9 @@ At a workbench, open **Mochila → Fabricar → Ferramentas**. Craft **Asas do V
 * Hold attack, F or the left mouse button to fire the **Repetidora de Impacto**. Rounds explode on contact. Solid blocks shield targets behind them. Your class weapon and abilities return on landing.
 * Toggle lock with R, right click or the target control. Strafe to circle Canglong. Headshots during a charge deal extra damage. Dive below Y 112 to escape. Building keeps precision flight.
 
-In the private edition use **Menu → Personagem → Invocar Canglong** to practice in orbit.
-
 ## Sky islands
 
 In **new worlds**, follow the sky rays north from the campfire. The arch is 35 blocks away. Wing markers on the map show the Arch of Wind (Y 105), Hanging Garden (Y 120) and Aurora Lighthouse (Y 129). Zoom in to read the landing heights. Bring blocks to build a way up and a bridge back. Mining and building changes persist. Older worlds keep their original terrain to preserve existing builds.
-
-The developer test edition has its own save with flight, five wing colors, dynamic wind, diving and an upper atmosphere. The regular campaign, offline HTML and standard installer leave this character disabled. Host developer builds privately. The public source allows independent local builds.
 
 ## Mundo Invertido · the Upside Down
 

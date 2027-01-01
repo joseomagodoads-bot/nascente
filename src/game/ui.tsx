@@ -1,3 +1,4 @@
+import { SOLO } from "@/game/solo";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import {
   Apple,
@@ -103,7 +104,8 @@ import { PLUMAGE, safePlumage } from "./flight";
 import { DEV_NAME, OWNER_EDITION, isDeveloper } from "./developer";
 import { BOREAL_LANDING } from "./boreal-lake";
 import { ChorusHud, Ejected } from "./chorus-ui";
-import { isChorusTrial, chorusTrial, chooseSoul, visitCity, isCityVisit, visitUnderFlight, isUnderFlight, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
+import { isChorusTrial, chorusTrial, visitUnderFlight, isUnderFlight } from "@/game/save";
+import { sparring, isSparring, corruptionTrial, isCorruptionTrial, chooseSoul, visitCity, isCityVisit, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
 import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
 import { SITES } from "@/game/structures";
@@ -218,19 +220,24 @@ export function NascenteApp() {
           {shelf ? (
             <Gate
               existing={shelf.save}
-              onChorus={OWNER_EDITION ? () => {
+              onChorus={(SOLO || OWNER_EDITION) ? () => {
                 setError("");
                 enter(chorusTrial(existing?.seed ?? 860304646));
               } : undefined}
-              onUnderFlight={OWNER_EDITION ? () => {
+              onUnderFlight={(SOLO || OWNER_EDITION) ? () => {
                 setError("");
                 enter(visitUnderFlight());
               } : undefined}
-              onVisit={OWNER_EDITION ? () => {
+              onSpar={SOLO ? band => { setError(""); enter(sparring(band)); } : undefined}
+              onCorruption={(SOLO || OWNER_EDITION) ? () => {
+                setError("");
+                enter(corruptionTrial());
+              } : undefined}
+              onVisit={(SOLO || OWNER_EDITION) ? () => {
                 setError("");
                 enter(visitCity(existing?.seed ?? 860304646));
               } : undefined}
-              onEclipseTrial={OWNER_EDITION ? () => {
+              onEclipseTrial={(SOLO || OWNER_EDITION) ? () => {
                 setError("");
                 enter(eclipseTrial(existing?.seed ?? 860304646, BOREAL_LANDING.x + .5, BOREAL_LANDING.z + .5));
               } : undefined}
@@ -269,7 +276,7 @@ export function NascenteApp() {
             setTrip({n:0,inward:false});setStored(saved);setPhase("ejected");
           }}
           onCross={(inward) => {
-            if(isChorusTrial(saveRef.current!) || isUnderFlight(saveRef.current!)) {setShelf(worldShelf());setPhase("gate");return;}
+            if(isSparring(saveRef.current!) || isChorusTrial(saveRef.current!) || isUnderFlight(saveRef.current!) || isCorruptionTrial(saveRef.current!)) {setShelf(worldShelf());setPhase("gate");return;}
             setTrip((t) => ({ n: t.n + 1, inward }));
           }} onWorlds={() => {
           setTrip({ n: 0, inward: false });
@@ -556,6 +563,7 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
               </span>
             </p>
           )}
+          {compact && !hud?.dead && hud?.zone?.startsWith("Piso ativo") && <p className="nv-buff mt-1 text-xs">{hud.zone}</p>}
           {hud?.buff && <p className="nv-buff mt-1 text-xs text-accent">{hud.buff}</p>}
           {compact && hud?.ail && !hud.dead && <p className="nv-buff mt-1 text-xs text-accent">{hud.ail}</p>}
           {hud && !showPlace && <p key={hud.biome} className="nv-arrival" data-busy={!!hud.target || !!hud.boss}>{hud.biome}</p>}
@@ -777,6 +785,14 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
             </button>
           </Pad>
           {!hud?.flying && <>
+          {!hud?.swim && <Pad x={44} y={242} size={48}>
+            <button type="button" aria-label="Defender. Toque no instante do corte para aparar"
+              aria-pressed={!!hud?.duel?.guard}
+              {...hold(()=>engineRef.current?.pressGuard(true),()=>engineRef.current?.pressGuard(false))}
+              className="nv-parry flex size-full touch-none items-center justify-center rounded-full border border-line bg-bg/85 text-fg active:scale-95">
+              <Shield className="size-6"/>
+            </button>
+          </Pad>}
           <Pad x={129} y={42} size={50}>
             <button
               type="button"
@@ -960,6 +976,7 @@ const ICONS: Partial<Record<ActKind, LucideIcon>> = {
 };
 /** O ícone vem do efeito que mais define o dom. */
 function iconOf(dom: Dom): LucideIcon {
+  if (dom.acts[0]?.k.startsWith("legend:")) return Sparkles;
   const order: ActKind[] = ["form", "dice", "guard", "tether", "corpse", "cage", "meteor", "familiar", "wall", "vortex", "bubble", "lure", "whirl", "flurry", "grab", "mark", "orbit", "trap", "breath", "ray", "leech", "spiral", "clash", "wave", "zip", "charm", "shove", "bloom", "toss", "haste", "freeze", "rewind", "summon", "command", "rain", "chain", "execute", "pillar", "shield", "pull", "leap", "dash", "blink", "vanish", "beam", "bolt", "spikes", "zone", "heal", "nova", "cut", "buff"];
   const k = order.find((o) => dom.acts.some((a) => a.k === o)) ?? "cut";
   return ICONS[k] ?? Sparkles;
@@ -1191,8 +1208,8 @@ function SoulSheet({ save, desk, onClose }: { save: Save; desk: boolean; onClose
         </ul>
         <p className="mt-3 text-sm leading-snug text-muted">
           {desk
-            ? "WASD anda e o mouse olha em volta. Bater com arma gasta fôlego; dons e golpes de mago gastam mana. Shift rola, gasta fôlego e te deixa intocável por um instante; segurar corre. O botão direito trava a câmera na cria à frente."
-            : "Segure uma seta à esquerda para andar. Deslize entre duas setas ou pressione ambas para andar na diagonal. Arraste o cenário para olhar em volta. Toque em Rolar para esquivar. Com asas, dois toques para frente fazem você decolar. Segure o botão de rolar enquanto avança para correr. Rolar e atacar com arma gastam fôlego. Dons e golpes de mago gastam mana. Use a mira para travar no alvo e deslize para trocar."}
+            ? "WASD movimenta o personagem. Ataques, pulos e esquivas gastam fôlego. Shift com direção rola. Segure para correr. O botão direito trava a mira. Segure T para bloquear ou aperte antes do corte para aparar com escudo leve ou médio."
+            : "Segure uma seta à esquerda para andar. Deslize entre duas setas ou pressione ambas para andar na diagonal. Arraste o cenário para olhar em volta. Toque em Rolar para esquivar. Com asas, dois toques para frente fazem você decolar. Segure o botão de rolar enquanto avança para correr. Ataques e esquivas gastam fôlego. Segure o escudo para bloquear ou toque antes do corte para aparar com um escudo leve ou médio. Use a mira para travar no alvo e deslize para trocar."}
         </p>
       </div>
       <button
@@ -1282,16 +1299,6 @@ function Menu({
         </div>
         <div key={page} className="nv-inner">
         {page === "soul" && <>
-        {isChorusTrial(save) && engine && <section className="nv-building-options">
-          <h3>O Coro · Ensaio</h3>
-          <p>Escolha uma cena. As esperas são curtas e o ensaio não altera a sua campanha.</p>
-          {hud?.under?.story?.hp===undefined && <div className="co-jump">
-            {([["guest","Visitante"],["friend","Convite"],["voice","Socorro"],["haunt","Interferência"],["chorus","Aparição"]] as const).map(([id,label])=>
-              <button type="button" className="nv-line" key={id} onClick={()=>{onClose();engine.skipChorus(id);}}>{label}</button>)}
-          </div>}
-          <p>{desk?"Use Enter para responder e aperte Espaço duas vezes para voar.":"Toque em Responder para escrever. Toque duas vezes em subir para voar."} Em voo, segure o ataque para atirar.</p>
-          <p>Os feitiços deixam pelo menos 1 de vida no ensaio. Se seguir um visitante ou encostar no Coro, você morre.</p>
-        </section>}
         <p className="text-sm text-muted">{race.name} · {save.kills} abates · {save.deaths} quedas</p>
         {hud && prefs?.compactHud && <section className="nv-summary" aria-label="Estado do personagem">
           <Vitals hud={hud}/>
@@ -1338,7 +1345,27 @@ function Menu({
         </div>
         </Instructions>}
         {!!save.dragonKills && <p className="text-sm text-muted">Vitórias sobre Canglong · {save.dragonKills}</p>}
-        {isDeveloper(save.soul) && !isChorusTrial(save) && engine && !hud?.hunt && <section className="flex flex-col gap-2">
+        {isChorusTrial(save) && engine && <section className="nv-building-options">
+          <h3>Ensaio de O Coro</h3>
+          <p>Escolha uma cena. As esperas são curtas e o ensaio não altera a sua campanha.</p>
+          {hud?.under?.story?.hp===undefined && <div className="co-jump">
+            {([["guest","Visitante"],["friend","Convite"],["voice","Socorro"],["haunt","Interferência"],["chorus","Aparição"]] as const).map(([id,label])=>
+              <button type="button" className="nv-line" key={id} onClick={()=>{onClose();engine.skipChorus(id);}}>{label}</button>)}
+          </div>}
+          <p>{desk?"Use Enter para responder e aperte Espaço duas vezes para voar.":"Toque em Responder para escrever. Toque duas vezes em subir para voar."} Em voo, segure o ataque para atirar.</p>
+          <p>Os feitiços deixam pelo menos 1 de vida no ensaio. Se seguir um visitante ou encostar no Coro, você morre.</p>
+        </section>}
+        {isSparring(save) && engine && <section className="nv-building-options">
+          <h3>Duelo de treino</h3>
+          <p>Use a mochila para trocar o peso do equipamento. Acerte durante a recuperação do adversário.</p>
+          <button type="button" onClick={()=>{engine.resetSparring();onClose();}}>Reiniciar duelo</button>
+        </section>}
+        {isCorruptionTrial(save) && engine && <section className="nv-building-options">
+          <h3>Treino do Mundo Invertido</h3>
+          <button type="button" className="nv-line" onClick={() => {engine.restartCorruption(); onClose();}}>Reiniciar encontro</button>
+          <p className="text-sm text-muted">Aproxime-se a pé e siga a criatura até a segunda construção. Role quando ele abrir os braços. A campanha fica intacta.</p>
+        </section>}
+        {!isCorruptionTrial(save) && !isChorusTrial(save) && isDeveloper(save.soul) && engine && !hud?.hunt && <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold text-fg">Teste do Mundo Invertido</h3>
           <button type="button" className="nv-line" onClick={() => { onClose(); engine.testUnder("atravessar"); }}>
             {hud?.under ? "Voltar ao mundo vivo" : "Ir ao Mundo Invertido"}
@@ -1356,7 +1383,7 @@ function Menu({
         </section>}
         <button type="button" onClick={() => setFailed(!onWorlds())}
           className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-line text-sm text-fg">
-          <LogOut className="size-4" /> {isChorusTrial(save) ? "Sair do ensaio" : (isCityVisit(save) || isUnderFlight(save)) ? "Sair da visita sem salvar" : isEclipseTrial(save) ? "Sair do treino" : "Salvar e voltar aos mundos"}
+          <LogOut className="size-4" /> {isSparring(save) || isCorruptionTrial(save) ? "Sair do treino sem salvar" : isChorusTrial(save) ? "Sair do ensaio" : isCityVisit(save) || isUnderFlight(save) ? "Sair da visita sem salvar" : isEclipseTrial(save) ? "Sair do treino" : "Salvar e voltar aos mundos"}
         </button>
         {failed && <p role="alert" className="text-sm text-[#ff957a]">Falha ao salvar. A partida continua aberta. Verifique o espaço e o acesso ao armazenamento deste aparelho.</p>}
 

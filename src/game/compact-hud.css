@@ -256,3 +256,27 @@
 @media (max-width:650px) and (orientation:landscape) {
   .nv-run[data-compact=true] .nv-pause header .nv-caption {display:none}
 }
+
+/* O pulso da esquiva segue o tempo da simulação. Nenhuma animação CSS prolonga o aviso. */
+.nv-duel {width:100%;color:#e3c696;font:600 11px/1.2 var(--font-sans);text-transform:capitalize;align-self:center}
+.nv-duel-line {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 7px 4px;background:#091623de;border-radius:0 0 5px 5px}
+.nv-duel strong {color:#f5eedc}
+.nv-duel[data-warn=true] strong {color:#ff9f81}
+.nv-duel[data-safe=true] strong {color:#91f5da}
+.nv-balance {height:4px;border-radius:4px 4px 0 0;overflow:hidden;background:#291f1c}
+.nv-balance i {display:block;height:100%;background:#eabe76}
+.nv-enemy .nv-balance {margin-top:4px;height:3px;border-radius:2px}
+.nv-run .nv-parry[aria-pressed=true] {box-shadow:0 0 0 2px #f8d68c inset;color:#ffdf99}
+.nv-condition[data-wait=true] [data-tone=stamina] {border-color:#ffe2a4}
+.nv-condition[data-empty=true] [data-tone=stamina] {--tone:#b4442f;border-color:#ff996b;background:#4b211b}
+.nv-run[data-mode=fight] .nv-condition [data-tone=stamina] {max-width:none}
+.nv-run[data-mode=fight] [data-tone=stamina] i {transition:none}
+.nv-run[data-device=desk][data-mode=fight] .nv-duel {width:100%}
+.nv-spar {padding:14px 16px 12px;background:#102536;border:1px solid #486071;border-radius:10px}
+.nv-spar h3 {display:flex;align-items:center;gap:10px;font:500 1.3rem var(--font-display);color:#ffe3a4;margin:0 0 6px}
+.nv-spar>div {display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:9px}
+.nv-spar button {display:grid;text-align:center;gap:1px;padding:8px 0;border:1px solid #9d8458;background:#14202a;border-radius:7px;color:#ffe1a5}
+.nv-spar button:hover,.nv-spar button:focus-visible {border-color:#ffd47f;background:#353026}
+.nv-spar small {color:#c3d2db;font:400 .8rem/1.32 var(--font-sans)}
+.bag-load {font-size:12px;line-height:1.45;color:#cad8dd;padding:6px 0 10px}
+.bag-load strong,.bag-load b {color:#f8d999}

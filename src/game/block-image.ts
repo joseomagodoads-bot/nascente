@@ -1,5 +1,6 @@
 import { BASE_TEX_COUNT, DEFS, M, PLACED, TEX_COUNT } from "@/game/blocks";
-import { LAVA_BLOCK, WATER_BLOCK } from "@/game/content";
+import { doorArt } from "@/game/door-art";
+import { BLOCKS, LAVA_BLOCK, WATER_BLOCK } from "@/game/content";
 import { MASKED, TEX_SIZE } from "@/game/textures";
 
 /** Cubinho desenhado com a mesma textura do mundo, para a barra de blocos e a mochila. */
@@ -73,6 +74,21 @@ function draw(i: number): string {
   const g = c.getContext("2d")!;
   g.imageSmoothingEnabled = false;
   if (PLACED[i] === M.DOOR) {
+    const parts = doorArt(BLOCKS[i].id);
+    if (parts) {
+      for (const [half, list] of parts.entries()) {
+        for (const part of [...list].sort((a,b) => a.depth-b.depth)) {
+          const x = 12 + 40*part.x, y = 62 - (half + part.y + part.h)*30;
+          g.fillStyle = part.paint;
+          g.fillRect(x,y,40*part.w,Math.max(1,30*part.h));
+          if (part.h>.08) {
+            g.fillStyle = "#ffffff40"; g.fillRect(x,y,40*part.w,1);
+            g.fillStyle = "#120c1970"; g.fillRect(x,y+30*part.h-1,40*part.w,1);
+          }
+        }
+      }
+      return c.toDataURL();
+    }
     // Tábuas verticais, cintas de ferro, rebites e puxador de latão.
     g.fillStyle = "#382218";
     g.fillRect(12, 2, 40, 60);

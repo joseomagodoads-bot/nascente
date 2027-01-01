@@ -192,7 +192,7 @@ test("todas as técnicas acertam parado, despistam no eixo Y e respeitam o sinal
     const { s, p, hits, run, fly } = sim();
     fly();
     const names: string[] = [];
-    for (let n = 0; n < 3; n++) {
+    for (let n = 0; n < 4; n++) {
       for (let k = 0; k < 400 && !s.spell; k++) run(1 / 60);
       const spell = s.spell!;
       names.push(spell.name);
@@ -207,7 +207,8 @@ test("todas as técnicas acertam parado, despistam no eixo Y e respeitam o sinal
       assert.equal(s.sound, "strike");
       if (dodge) p.y -= 17;
     }
-    assert.equal(new Set(names).size, 3);
+    assert.equal(new Set(names).size, 4);
+    assert.equal(names[3], "Firmamento Partido");
   }
   const m = { x: 0, y: 160, z: 0 };
   const spell = { name: "Sopro do trovão" as const, marks: [m], radius: 3, left: 0, duration: 2 };
@@ -273,7 +274,7 @@ test("a luta mantém a tempestade após o amanhecer e retoma a vida salva", () =
   assert.ok(!restored.hunting && !restored.lift);
 });
 
-test("um lote de efeitos cobre as três magias e some sem vazar geometrias", () => {
+test("um lote de efeitos cobre as quatro magias e some sem vazar geometrias", () => {
   const scene = new THREE.Scene(),
     cam = new THREE.PerspectiveCamera();
   cam.position.set(512, 158, 605);
@@ -282,7 +283,7 @@ test("um lote de efeitos cobre as três magias e some sem vazar geometrias", () 
   fly();
   const mesh = scene.children[0] as THREE.Mesh;
   const seen = new Set<string>();
-  for (let k = 0; k < 420; k++) {
+  for (let k = 0; k < 570; k++) {
     run(1 / 30);
     fx.update(cam, s, k / 30, k % 2 === 0, k % 3 === 0);
     if (s.spell) {
@@ -293,7 +294,7 @@ test("um lote de efeitos cobre as três magias e some sem vazar geometrias", () 
     if (k % 20 === 0)
       assert.ok(mesh.geometry.getAttribute("position").array.every(Number.isFinite));
   }
-  assert.equal(seen.size, 3);
+  assert.equal(seen.size, 4);
   fx.dispose();
   assert.equal(scene.children.length, 0);
 });

@@ -710,6 +710,34 @@ export function bakeBlockPixels(hd: boolean, ruins = true): BlockPixels {
     return { c: mix([0.5, 0.46, 0.4], enamel, joint), h, gloss: joint * (0.74 - craze * 2) };
   };
   paint[TEX.metal] = (i, u, v) => plate(i, u, v, false);
+  // A alfa é a máscara da incrustação. A pedra e as juntas ficam neutras.
+  for (const kind of ["passo","folego","guarda","mina","brasa","baliza","filete"] as const) {
+    paint[TEX[kind]] = (i,u,v) => {
+      const x=Math.abs(u-.5), y=Math.abs(v-.5), s=Math.max(x,y), d=x+y;
+      const bevel = s>.455 && s<.482, edge = s>.484;
+      const pin = Math.hypot(x-.378, y-.378) < .031;
+      const band = (s>.409 && s<.435) || pin;
+      const ring = d<.357 && d>.323;
+      let mark = false;
+      switch (kind) {
+        case "passo": mark = x<.23 && Math.abs(Math.abs(v-.61+x*.8)-.112)<.048; break;
+        case "folego": mark = x<.28 && Math.abs(Math.abs(v-.5+.063*Math.sin(u*15))-.09)<.036; break;
+        case "guarda": mark = x<.212 && v<.72 && v>.19+x*.7 && (x>.155 || v<.27+x*.7 || v>.655 || (x<.037 && v>.34)); break;
+        case "mina": mark = (x<.038 && y<.262) || (x<.271 && Math.abs(v-.67+1.9*x*x)<.045); break;
+        case "brasa": mark = (d<.24 && d>.157) || d<.067 || (ring && Math.min(x,y)<.086); break;
+        case "baliza": mark = s<.325 && d<.472 && (x>.035 || y<.13) && (y>.035 || x<.13); break;
+        case "filete": mark = y<.045 || (y>.089 && y<.115 && x<.3) || d<.19; break;
+      }
+      const line = mark || band || (kind==="baliza" && ring);
+      const lamp = kind==="baliza" && mark;
+      const rough = .85 + mid[i]*.14 + grit[i]*.13;
+      const rock: Rgb = edge ? [.09,.10,.135] : bevel ? [.58,.57,.54] : [.25,.27,.32];
+      return { c: mul(line ? [.99,.98,.97] : rock, rough * (lamp || pin ? 1.18 : 1)),
+        h: edge ? .04 : line ? .84 : bevel ? .62 : .32 + fine[i]*.13,
+        tint: line ? (pin ? .6 : 1) : 0, gloss: line ? .88 : .14,
+        glow: lamp ? .92 : mark ? .19 : band ? .075 : 0 };
+    };
+  }
   paint[TEX.shelf] = (i, u, v) => {
     const f = (v * 2) % 1;
     if (f < 0.12 || f > 0.94 || u < 0.05 || u > 0.95) return { ...paint[TEX.plank](i, u, v), h: 0.95 };

@@ -28,7 +28,7 @@ export function normalizeTerm(value: string) {
     .trim();
 }
 
-const tabs = ["Minérios", "Construção", "Madeiras", "Solos", "Cultivo"] as const;
+const tabs = ["Minérios", "Portas", "Pisos", "Balizas", "Construção", "Madeiras", "Solos", "Cultivo"] as const;
 type Group = (typeof tabs)[number];
 type RecordEntry = { i: number; name: string; id: ItemId; m: number; category: Group };
 const entries: RecordEntry[] = [
@@ -42,6 +42,7 @@ const entries: RecordEntry[] = [
   ...BLOCKS.map((b, i): RecordEntry => {
     const m = PLACED[i];
     const category =
+      m === M.DOOR ? "Portas" : b.id.startsWith("piso_") ? "Pisos" : b.id.startsWith("baliza_") ? "Balizas" :
       m === M.SEED || m === M.SOIL || m === M.HAY || m === M.GRASS
         ? "Cultivo"
         : MATTER[m] === "madeira" || MATTER[m] === "folha"
@@ -177,7 +178,7 @@ export function MaterialBook({ initialItem = "ferro" }: { initialItem?: ItemId }
                 <h3>{e.name}</h3>
               </div>
             </div>
-            {e.m !== M.AIR && e.m !== M.SEED && !e.id.startsWith("b:bruto_") && !e.id.startsWith("b:bloco_") && (
+            {e.category!=="Portas" && e.category!=="Pisos" && e.category!=="Balizas" && e.m !== M.AIR && e.m !== M.SEED && !e.id.startsWith("b:bruto_") && !e.id.startsWith("b:bloco_") && (
               <p>
                 <Pickaxe size={16} />
                 {TOOL_NAME[tool]}
@@ -210,7 +211,15 @@ export function MaterialBook({ initialItem = "ferro" }: { initialItem?: ItemId }
                 {recipe.cost.map(([id, n]) => n + " " + itemDef(id).name.toLowerCase()).join(" + ")}
               </p>
             )}
-            {ore ? <OreProcess id={ore.id} /> : <div>{desc}</div>}
+            {ore ? <>
+              <OreProcess id={ore.id} />
+              <div className="ore-uses">{["porta","piso","baliza"].map(key => {
+                const target = entries.find(entry => entry.id === "b:"+key+"_"+ore.id)!;
+                return <button type="button" key={key} onClick={() => {filter("");choose(target.category);pick(target)}}>
+                  {sample(target)}{target.name}
+                </button>;
+              })}</div>
+            </> : <div>{desc}</div>}
             {e.category === "Cultivo" && (
               <p>
                 <Sprout size={16} />

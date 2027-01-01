@@ -28,3 +28,6 @@ verificacao/
 __pycache__/
 
 privado/
+
+dist-solo/
+Catalogo.html

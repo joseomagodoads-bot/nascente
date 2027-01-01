@@ -1,3 +1,4 @@
+import { esculturas } from "./esculturas";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
@@ -48,7 +49,11 @@ export const bossList = files.map(([kind, file, height]) => {
     height,
     veil,
     name: name + (kind === sacred ? (veil ? " · Véu" : " · Máscara") : ""),
-    category: boss ? (boss.secret ? "Chefe secreto" : "Chefe de bioma") : "Caçada",
+    category: boss
+      ? boss.secret
+        ? "Chefe secreto"
+        : "Chefe de bioma"
+      : "Caçada",
   };
 });
 type Spec = (typeof bossList)[number];
@@ -68,20 +73,45 @@ function freeScene(scene: THREE.Object3D) {
     if (!(node instanceof THREE.SkinnedMesh)) return;
     skeletons.add(node.skeleton);
     node.geometry.dispose();
-    for (const v of Object.values(node.material)) if (v instanceof THREE.Texture) textures.add(v);
+    for (const v of Object.values(node.material))
+      if (v instanceof THREE.Texture) textures.add(v);
     node.material.dispose();
   });
   for (const s of skeletons) s.dispose();
   for (const map of textures) {
     map.dispose();
-    if (typeof ImageBitmap !== "undefined" && map.image instanceof ImageBitmap) map.image.close();
+    if (typeof ImageBitmap !== "undefined" && map.image instanceof ImageBitmap)
+      map.image.close();
   }
 }
 
 async function decode(spec: Spec) {
+  // O catálogo local e o jogo em arquivo único continuam funcionando sem servidor.
+  // Em caso de rede instável, o GLB antigo ainda permite concluir a luta.
+  const file = esculturas[spec.file];
+  if (
+    file &&
+    typeof location !== "undefined" &&
+    /^https?:$/.test(location.protocol)
+  ) {
+    try {
+      const rsp = await fetch("/modelos/" + file, {
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!rsp.ok || rsp.headers.get("content-type")?.includes("text/html"))
+        throw Error(spec.file);
+      return await parseModel(spec, new Uint8Array(await rsp.arrayBuffer()));
+    } catch (e) {
+      console.warn("Usando o modelo alternativo de " + spec.name, e);
+    }
+  }
   const url = urls["./bosses/" + spec.file + ".glb.gz"];
   if (!url) throw Error("Arquivo de chefe ausente: " + spec.file);
   const data = await readBytes(url, spec.name);
+  return parseModel(spec, data);
+}
+
+async function parseModel(spec: Spec, data: Uint8Array) {
   // O servidor pode já ter removido a compressão HTTP.
   const glb = data[0] === 31 && data[1] === 139 ? gunzipSync(data) : data;
   const gltf = await new GLTFLoader().parseAsync(glb.buffer as ArrayBuffer, "");
@@ -148,19 +178,28 @@ function request(spec: Spec) {
 }
 
 export function bossReady(kind: string) {
-  return ready.has(specFor(kind).file) && (kind !== sacred || ready.has(veiled.file));
+  return (
+    ready.has(specFor(kind).file) && (kind !== sacred || ready.has(veiled.file))
+  );
 }
 
 export async function prepareBoss(kind: string) {
   if (!hasBossModel(kind)) return;
   await Promise.all(
-    kind === sacred ? [request(specFor(kind)), request(veiled)] : [request(specFor(kind))],
+    kind === sacred
+      ? [request(specFor(kind)), request(veiled)]
+      : [request(specFor(kind))],
   );
 }
 
 // O pico do golpe gravado no GLB fica a 47% do clipe. Prendê-lo ao impacto
 // anunciado preserva a janela de esquiva mesmo se o chefe mudar de velocidade.
-export function strikeTime(t: number, start: number, impact: number, end: number) {
+export function strikeTime(
+  t: number,
+  start: number,
+  impact: number,
+  end: number,
+) {
   const progress =
     t < impact
       ? (0.47 * (t - start)) / Math.max(0.001, impact - start)
@@ -192,7 +231,10 @@ function instance(resource: Resource) {
   // Em combate, a origem anatômica fica nos pés, não no meio da cauda.
   body.position.y = -box.min.y * scale;
   group.add(body);
-  const meshes: THREE.SkinnedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
+  const meshes: THREE.SkinnedMesh<
+    THREE.BufferGeometry,
+    THREE.MeshStandardMaterial
+  >[] = [];
   const skeletons = new Set<THREE.Skeleton>();
   const base: THREE.Color[] = [];
   const legs: { bone: THREE.Bone; side: number; rest: THREE.Quaternion }[] = [];
@@ -213,7 +255,10 @@ function instance(resource: Resource) {
   const effects = bossEffects(body, spec.kind, spec.veil, meshes);
   const mixer = new THREE.AnimationMixer(body);
   const idle = mixer.clipAction(resource.idle).play();
-  const strike = mixer.clipAction(resource.attack).setLoop(THREE.LoopOnce, 1).play();
+  const strike = mixer
+    .clipAction(resource.attack)
+    .setLoop(THREE.LoopOnce, 1)
+    .play();
   strike.paused = true;
   strike.clampWhenFinished = true;
   strike.weight = 0;
@@ -246,11 +291,15 @@ function instance(resource: Resource) {
         leg.bone.rotateX(step * leg.side * 0.36 * (1 - strike.weight));
       }
       effects.animate(dt, progress);
-      body.position.y = -box.min.y * scale + Math.abs(step) * spec.height * 0.018;
+      body.position.y =
+        -box.min.y * scale + Math.abs(step) * spec.height * 0.018;
     },
     light(tint: THREE.Color = black, intensity = 1) {
       for (let i = 0; i < meshes.length; i++)
-        meshes[i].material.emissive.copy(base[i]).multiplyScalar(intensity).add(tint);
+        meshes[i].material.emissive
+          .copy(base[i])
+          .multiplyScalar(intensity)
+          .add(tint);
     },
     surfaces(fn: (m: THREE.MeshStandardMaterial) => void) {
       for (const mesh of meshes) fn(mesh.material);
@@ -278,5 +327,8 @@ function gait(name: string) {
   if (/^(CoxaE|Escapula-1|Anca1|hip_R|shoulder_L)$/.test(name)) return -1;
   const leg = /^(Pata|Anca)(-?1)_(-?\d)$/.exec(name);
   if (!leg) return 0;
-  return Number(leg[2]) * (leg[1] === "Anca" ? Number(leg[3]) : leg[3] === "1" ? -1 : 1);
+  return (
+    Number(leg[2]) *
+    (leg[1] === "Anca" ? Number(leg[3]) : leg[3] === "1" ? -1 : 1)
+  );
 }

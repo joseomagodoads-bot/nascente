@@ -8,19 +8,32 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Nascente 2.18.0 • Construção e combate
+
+Dentro do mundo, pressione **C** ou toque em **Mochila → Fabricar**. Em **Projetos**, escolha um pórtico duplo, uma guarita ou um abrigo de mina. Selecione um dos 25 minérios, confira as peças da mochila e use **Girar** para mudar a direção. Toque no nome de uma peça para abrir a receita. Ao voltar a Projetos, a seleção continua a mesma.
+
+A entrada fica a dois blocos do personagem. O terreno precisa estar nivelado, livre e seco. Cada obra usa as peças da campanha e permanece no mundo salvo. O abrigo já inclui uma fornalha. Se faltar alguma peça ou o terreno estiver ocupado, o jogo conserva o estoque.
+
+- **Portas**. Na bancada, junte quatro madeiras e duas barras de ferro para obter uma porta de ferro. Duas portas iguais, fechadas e alinhadas formam um portão. Use **V** ou toque na interação próxima. Há sete portas de madeira e 25 de materiais refinados.
+- **Pisos e balizas**. Os pisos dão bônus enquanto você estiver sobre eles. As balizas iluminam e inibem o surgimento de criaturas comuns nas proximidades. Use **Atlas → Materiais** para consultar as receitas.
+- **Combate**. O peso do equipamento altera a esquiva. A defesa usa fôlego e uma aparada bem cronometrada abre uma janela para a riposta. Consulte [controles e regras do duelo](docs/combate.md).
+- **Exploração**. As aberturas dos chefes e os Corrompidos estão incluídos. O Mímico pode se disfarçar de construção.
+
+Para compilar o arquivo público e os recursos que o acompanham, use Node.js 24, `npm ci` e `npm run offline:repo`. Para executar os testes, use `npm run typecheck` e `npm run test:game`.
+
 ## Nascente 2.14.0 • O Coro
 
 Quando aparece um apelido no Mundo Invertido, use **Enter** ou toque em **Responder** para conversar. Os visitantes são personagens simulados no próprio jogo. O texto do chat não sai do aparelho. Use fones para acompanhar a direção dos gritos. A legenda indica de onde veio cada chamado.
 
 Os primeiros sinais surgem aos cinco minutos de jogo no avesso. O relógio do encontro para ao pausar. O Coro reage aos disparos e persegue até quem está voando. Sobreviver ao fim da perseguição encerra a sessão. Você pode entrar de novo com o mesmo personagem e a vida restante.
 
-Na edição privada, **Testar O Coro** abre uma partida temporária. Use **M** ou o menu de pausa para escolher uma cena. Se ignorar todos os avisos, a aparição começa em 95 segundos. No ensaio, os feitiços deixam ao menos 1 ponto de vida. Seguir o visitante ou encostar no chefe continua sendo fatal.
+Em **Treinos e visitas**, **O Coro** abre uma partida temporária. Use **M** ou o menu de pausa para escolher uma cena. Se ignorar todos os avisos, a aparição começa em 95 segundos. No ensaio, os feitiços deixam ao menos 1 ponto de vida. Seguir o visitante ou encostar no chefe continua sendo fatal.
 
 ## Nascente 2.13.2 • Mundo Invertido
 
 No Mundo Invertido, metade das posições em cada região de 8 × 4 × 8 blocos recebe uma superfície incompleta. Algumas faces deixam os triângulos à mostra, se descolam e voltam ao lugar com uma breve interferência. A pedra continua sólida. Minérios, água e lava mantêm a aparência original.
 
-Em **Configurações → Imagem**, ative **Reduzir movimento e tremores** para manter a malha estática e silenciar as interferências. Na edição privada, escolha **Voar no Mundo Invertido** para visitar o cânion sem salvar.
+Em **Configurações → Imagem**, ative **Reduzir movimento e tremores** para manter a malha estática e silenciar as interferências. Em **Treinos e visitas**, escolha **Voo no Mundo Invertido** para visitar o cânion sem salvar.
 
 ## Nascente 2.13.1 • Interface compacta
 
@@ -46,7 +59,7 @@ Com asas, o direcional do celular ganha oito posições. Qualquer classe pode fa
 
 ### Mineração e fundição
 
-O Atlas em **Blocos → Minérios** mostra os 25 minérios, as faixas de altura, a picareta mínima e o caminho até o bloco refinado. Para encontrar as novas jazidas em rocha, procure nestas faixas.
+O Atlas em **Atlas → Materiais → Minérios** mostra os 25 minérios, as faixas de altura, a picareta mínima e o caminho até o bloco refinado. Para encontrar as novas jazidas em rocha, procure nestas faixas.
 
 | Minério | Altura Y | Picareta mínima |
 | --- | --- | --- |
@@ -109,7 +122,7 @@ Cada um dos três níveis produz um estrondo e ondas de pressão. O voo livre ch
 
 Ao decolar, a **Repetidora de Impacto** substitui a arma e os dons da classe. A rajada dispara dez tiros por segundo. A explosão atinge inimigos próximos ao ponto de impacto. Paredes dão cobertura e os blocos permanecem intactos. Ao pousar, o equipamento e os dons da classe voltam.
 
-Aproxime-se de Canglong acima de Y 134. Com a mira travada, use as laterais para circular o dragão e sair das marcas. Acerte a cabeça durante a carga para causar dano extra. Para fugir, solte a mira e acelere ou desça abaixo de Y 112. Na edição privada, abra **Menu → Personagem → Invocar Canglong** para treinar em órbita.
+Aproxime-se de Canglong acima de Y 134. Com a mira travada, use as laterais para circular o dragão e sair das marcas. Acerte a cabeça durante a carga para causar dano extra. Para fugir, solte a mira e acelere ou desça abaixo de Y 112.
 
 ## Mundo Invertido
 
@@ -127,8 +140,6 @@ Aproxime-se de Canglong acima de Y 134. Com a mira travada, use as laterais para
 ## Ilhas de Valdória
 
 Nos **mundos novos**, siga as arraias celestes ao norte da fogueira. O centro do arco fica a 35 blocos. As asas no mapa marcam o Arco do Vento (Y 105), o Jardim Suspenso (Y 120) e o Farol da Aurora (Y 129). Aproxime o mapa para ver a altura de cada piso. Na campanha, leve blocos para construir a subida e uma ponte de volta. As ilhas podem ser mineradas e modificadas. Mundos antigos mantêm a geração original para preservar as obras.
-
-A edição de testes do desenvolvedor tem uma partida separada com voo, cinco cores de asas, som de vento, mergulho e passagem pela alta atmosfera. A campanha, o HTML offline e o instalador padrão não oferecem esse personagem. `npm run offline -- --compact --parts --owner` gera a edição de testes em `privado/`, que o git ignora. A compilação de testes exige hospedagem privada. O código-fonte público permite criar cópias locais independentes.
 
 ## Versão 2.4 · Três selos e dez covis
 

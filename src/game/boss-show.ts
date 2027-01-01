@@ -214,6 +214,27 @@ export class BossShow {
     this.s.wide(0.6, dur);
   }
 
+  ultimate(m: Mob, duration: number, arena: { x: number; z: number; r: number }, anchor: { x: number; z: number }) {
+    const { pal } = this.look(m);
+    this.stage(m, duration, arena);
+    this.s.charge(m.x, m.y, m.z, m.scale * 2.4, pal, Math.min(1.75, m.act!.wind));
+    const cast = m.act!;
+    this.s.dim(0.52, Math.min(1.5, cast.wind), pal, V(m.x, m.y + 1, m.z));
+    const eclipse = m.kind === "secretoDragao";
+    if (eclipse || m.kind === "bossVulcao") {
+      const floor = m.y;
+      const star = this.s.domains.orb(eclipse ? "buraco" : "sol", pal, anchor.x, floor + 9, anchor.z);
+      this.s.play(cast.wind, () => {
+        if (m.act !== cast) { star.size = 0; return; }
+        const u = Math.min(1, cast.t / cast.wind);
+        // A umbra cresce atrás da espiral. O núcleo de Ignarok despenca na cratera.
+        star.size = eclipse ? 3.4 * out(u) : 4.1 * Math.min(1, u * 2);
+        star.y = floor + (eclipse ? 8.94 - 7 * u ** 5 : 10.76 - 10 * u ** 3);
+      }, star.end);
+      if (!eclipse) this.s.rocks(anchor.x, floor, anchor.z, pal, { n: 22, r: 5, size: 0.38, lift: 7, dur: cast.wind });
+    }
+  }
+
   /** Um golpe do colosso: ele se ergue no primeiro e desce no último. */
   colossus(m: Mob, f: Extract<Fx, { k: "colossus" }>, z: Zone, lair: { x: number; z: number; r: number }) {
     const { pal } = this.look(m);

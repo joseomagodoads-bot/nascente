@@ -1,3 +1,4 @@
+import { isDoorSlot } from "@/game/blocks";
 import { BLOCKS, WATER_BLOCK, LAVA_BLOCK, shelf } from "@/game/content";
 
 export const SLOT_COUNT = 9;
@@ -68,5 +69,5 @@ export function carefulStep(x: number, z: number, dx: number, dz: number, suppor
 }
 
 export function repeatable(block: number) {
-  return block !== WATER_BLOCK && block !== LAVA_BLOCK && BLOCKS[block]?.id !== "sementes" && BLOCKS[block]?.id !== "porta";
+  return block !== WATER_BLOCK && block !== LAVA_BLOCK && BLOCKS[block]?.id !== "sementes" && !isDoorSlot(block);
 }

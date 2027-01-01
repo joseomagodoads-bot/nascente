@@ -1,3 +1,5 @@
+import { LegendInk } from "./legend-ink";
+import type { Stage as LegendStage } from "./legend-stage";
 import * as THREE from "three";
 import { Bursts } from "@/game/atmosphere";
 import type { Act, Art, ClassId, Shape } from "@/game/classes";
@@ -343,6 +345,12 @@ const v2 = new THREE.Vector3();
 export type Shot = { mesh: THREE.Group; body: THREE.Mesh; glow: THREE.Sprite; spin: boolean; hue: number; next: number; shape: Shape };
 
 export class Vfx {
+  private ink?: LegendInk;
+  paintLegend(stage: LegendStage) {
+    (this.ink ??= new LegendInk(this.scene)).render(stage, this.show.density < .65);
+  }
+  endLegend() { this.ink?.clear(); }
+
   readonly bursts: Bursts;
   private live: Live[] = [];
   private pool: THREE.Mesh<THREE.BufferGeometry, FxMat>[] = [];
@@ -368,6 +376,7 @@ export class Vfx {
 
   /** Uma nova escolha no palco encerra inclusive os vultos do herói anterior. */
   clearPreview() {
+    this.endLegend();
     if (this.ownShow) this.show.clear();
     for (const l of this.live) {
       l.mesh.removeFromParent();
@@ -385,6 +394,7 @@ export class Vfx {
 
   dispose() {
     this.clearPreview();
+    this.ink?.dispose();
     if (this.ownShow) this.show.dispose();
     for (const m of this.pool) m.material.dispose();
     for (const g of this.shapes.values()) g.dispose();

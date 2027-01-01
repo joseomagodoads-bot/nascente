@@ -6,15 +6,28 @@ import { fileURLToPath } from "node:url";
 
 const path = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const { version } = JSON.parse(await readFile(path("desktop/package.json"), "utf8"));
-// --owner includes the winged developer character. It goes to privado/, which
-// git ignores, so the public download never carries it.
-const owner = process.argv.includes("--owner");
-const dest = (name) => path((owner ? "privado/" : "") + name);
-if (owner) await mkdir(dest(""), { recursive: true });
+// O pacote do repositório sempre usa a edição pública da campanha.
+const solo = process.argv.includes("--solo");
+const { esculturas } = solo ? await import("../src/game/esculturas.ts") : { esculturas: {} };
+const modelData = async key => "data:application/gzip;base64," +
+  (await readFile(path("public/modelos/" + esculturas[key]))).toString("base64");
+const embedded = new Set();
+const dest = path;
 const result = await build({
-  mode: owner ? "owner" : "production",
+  mode: "production",
   configFile: path("desktop/vite.config.mjs"),
   base: "./",
+  define: solo ? { __NASCENTE_SOLO__: "true", __SOLO_VERSION__: JSON.stringify(version + "-solo.1") } : {},
+  plugins: solo ? [{
+    name: "nascente-solo-modelos",
+    enforce: "pre",
+    async load(id) {
+      const key = id.match(/\/bosses\/([^/]+)\.glb\.gz\?url/)?.[1];
+      if (!key || !esculturas[key]) return null;
+      embedded.add(key);
+      return "export default " + JSON.stringify(await modelData(key));
+    }
+  }] : [],
   build: { write: false, assetsInlineLimit: 3350000 },
 });
 const files = (Array.isArray(result) ? result : [result]).flatMap((r) => r.output);
@@ -41,6 +54,11 @@ js = js.replace(
 );
 if (bosses.length !== 18) throw Error("Expected all 18 boss models in the build");
 let prelude = "";
+if (solo) {
+  if (embedded.size !== 17) throw Error("Faltam esculturas no jogo Solo.");
+  const skins = { "18_Canglong": await modelData("18_Canglong"), "19_Orvath": await modelData("19_Orvath") };
+  prelude = "<script>globalThis.nascenteGiants=" + JSON.stringify(skins) + "</script>";
+}
 if (split) await mkdir(dest("offline"), { recursive: true });
 for (let start = 0; start < bosses.length; start += 6) {
   const payload = JSON.stringify(bosses.slice(start, start + 6));
