@@ -133,3 +133,90 @@ test("voltar a subir da região escolhida mantém o planeta, a Lua e o Sol nos m
   assert.ok(again.sun.distanceTo(v.sun)<.001);
   assert.ok(Math.abs(again.ground().x-at.x)<.001);
 });
+
+test("subir e avançar chegam à Lua até com a câmera apontada para outra direção",()=>{
+  for (const hz of [15,30,60]) for (const forward of [0,1]) {
+    const trip=new Voyage({...start,y:248},.6);
+    const aim=point(trip.moonDir);
+    const dt=1/hz;
+    trip.advance(dt,aim.yaw+.025,aim.pitch-.02,0,forward,1,420);
+    assert.equal(trip.course,"moon");
+    const range=trip.moonGap;
+    let landed=0;
+    for(let i=0;i<340*hz;i++) {
+      const s=trip.advance(dt,-1.2,.3,0,forward,1,420);
+      if (i===60*hz) {
+        assert.ok(range-trip.moonGap>25000);
+        assert.ok(trip.planetGap>19000);
+      }
+      if (s.landed) landed++;
+    }
+    assert.equal(landed,1);
+    assert.equal(trip.walking,true);
+    assert.equal(trip.course,undefined);
+    trip.advance(dt,0,.1,0,0,0,0);
+    for(let i=0;i<hz;i++)trip.advance(dt,0,.1,0,0,1,420);
+    assert.equal(trip.walking,false);
+  }
+});
+
+test("uma pausa, o movimento lateral ou um mergulho liberam o rumo da travessia",()=>{
+  for(const [x,f,lift] of [[0,0,0],[1,1,0],[0,1,-1],[0,-1,0]]) {
+    const trip=new Voyage(start,.31);
+    let aim=point(trip.moonDir);
+    aim=trip.advance(.03,aim.yaw,aim.pitch,0,1,0,420);
+    assert.equal(trip.course,"moon");
+    trip.advance(.03,aim.yaw,aim.pitch,x,f,lift,420);
+    assert.equal(trip.course,undefined);
+  }
+});
+
+test("os primeiros meteoritos e a patrulha entram no campo de visão em órbita baixa",()=>{
+  for (const seed of [1,12,731,12490]) {
+    const trip=new Voyage({...start,y:248},0);
+    const combat=new SpaceCombat({hurt:()=>{},impact:()=>{},destroyed:()=>{}},seed);
+    let aim=point(trip.moonDir);
+    let rock=0, ship=0;
+    for(let i=0;i<6*60;i++) {
+      aim=trip.advance(1/60,aim.yaw,aim.pitch,0,1,0,420);
+      const ray=heading(aim.yaw,aim.pitch);
+      combat.step(1/60,trip,ray);
+      const visible=combat.actors.filter(a=>ray.dot(a.at)>.887*a.at.length());
+      if (visible.some(a=>a.kind==="rock")) rock++;
+      if (visible.some(a=>a.kind==="ship")) ship++;
+    }
+    assert.ok(rock>120 && ship>35,JSON.stringify({seed,rock,ship}));
+  }
+});
+
+test("a repetidora no nível 1 permite atravessar o cinturão e chegar vivo",()=>{
+  const trip=new Voyage(start,0);
+  let lost=0, ships=0, rocks=0;
+  const combat=new SpaceCombat({hurt:n=>{lost+=n;},impact:()=>{},destroyed:(a,credit)=>{
+    if(credit && a.kind==="ship")ships++;
+    if(credit && a.kind==="rock")rocks++;
+  }},235);
+  let aim=point(trip.moonDir);
+  const eye=new Vector3(0,1.4,0);
+  for(let i=0;i<60*344 && !trip.walking;i++) {
+    aim=trip.advance(1/60,aim.yaw,aim.pitch,0,1,0,420);
+    const ray=heading(aim.yaw,aim.pitch);
+    combat.step(1/60,trip,ray);
+    if(i%6===0)combat.fire(eye,eye,ray,9.85);
+    assert.ok(combat.actors.length<=34);
+  }
+  assert.ok(trip.walking && lost<100 && ships>0 && rocks>0,JSON.stringify({lost,ships,rocks}));
+});
+
+test("a chegada deixa Valdória visível acima do horizonte lunar em diferentes longitudes",()=>{
+  for (const yaw of [0,1.5,3.3,5.8]) {
+    const v=new Voyage({...start,y:248},yaw);
+    let aim=point(v.moonDir);
+    for(let n=0;n<350*20 && !v.walking;n++)
+      aim=v.advance(.05,aim.yaw,aim.pitch,0,1,0,420);
+    assert.ok(v.walking);
+    assert.ok(v.planetGap>130000);
+    assert.ok(v.worldDir.y>.15);
+    assert.ok(heading(aim.yaw,aim.pitch).angleTo(v.worldDir)<.36);
+  }
+});

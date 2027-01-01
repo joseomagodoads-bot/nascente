@@ -36,6 +36,19 @@ function finish(m:T.InstancedMesh) {
   if(m.visible) m.instanceMatrix.needsUpdate=m.instanceColor!.needsUpdate=true;
 }
 
+// A base quente acompanha a rocha. O rastro se afina e perde brilho
+// na direção oposta ao movimento relativo observado pelo piloto.
+function wake() {
+  const cone=new T.ConeGeometry(1,1,10,4,true).translate(0,.5,0).rotateX(Math.PI/2);
+  const positions=cone.getAttribute("position");
+  const color=new T.BufferAttribute(new Float32Array(positions.count*3),3);
+  for(let i=0;i<positions.count;i++) {
+    const heat=(1-positions.getZ(i))**3;
+    color.setXYZ(i,heat,heat*heat,heat**3);
+  }
+  return cone.setAttribute("color",color);
+}
+
 function stone(detail:number) {
   const g=new T.IcosahedronGeometry(1,detail);
   const p=g.getAttribute("position");
@@ -241,16 +254,32 @@ export class SpaceView {
   readonly group=new T.Group();
   private rocks=batch(this.group,stone(2),36);
   private ships=batch(this.group,interceptor(),6);
+  private trails=batch(this.group,wake(),64);
   private embers=batch(this.group,new T.OctahedronGeometry(1),1152);
   private rings=batch(this.group,new T.TorusGeometry(1,.026,4,40),24);
   private q=new T.Quaternion();
   private moon?:MoonPatch;
   private drift=new T.Vector3();
   private lastTime=0;
-  private particles=Array.from({length:155},(_,i)=>new T.Vector3(hash(i),hash(i+177),hash(i+870)).multiplyScalar(168).subScalar(84));
+  private particles=Array.from({length:340},(_,i)=>new T.Vector3(hash(i),hash(i+177),hash(i+870)).multiplyScalar(168).subScalar(84));
 
   constructor(scene:T.Scene) {
     this.group.name="Entre Valdória e a Lua";
+    // A atmosfera é desenhada no passe transparente. As rochas, os
+    // disparos e as patrulhas precisam aparecer também na órbita baixa.
+    for (const mesh of [this.rocks,this.ships,this.embers,this.rings,this.trails]) {
+      mesh.renderOrder=10;
+      mesh.material.transparent=true;
+      mesh.material.side=T.FrontSide;
+    }
+    this.ships.material.side=T.DoubleSide;
+    this.ships.material.forceSinglePass=true;
+    this.trails.renderOrder=11;
+    this.trails.material.depthWrite=false;
+    this.trails.material.side=T.DoubleSide;
+    this.trails.material.forceSinglePass=true;
+    this.trails.material.blending=T.AdditiveBlending;
+    this.trails.material.opacity=.32;
     scene.add(this.group);
   }
 
@@ -261,7 +290,7 @@ export class SpaceView {
 
   update(v:Voyage, combat:SpaceCombat,x:number,y:number,z:number,t:number,low:boolean,steady:boolean) {
     this.group.position.set(x,y,z);
-    this.rocks.count=this.ships.count=this.embers.count=this.rings.count=0;
+    this.rocks.count=this.ships.count=this.trails.count=this.embers.count=this.rings.count=0;
     const surface=v.onMoon && v.clearance<417;
     if(surface) this.moon??=new MoonPatch(this.group);
     if(this.moon) {
@@ -275,14 +304,15 @@ export class SpaceView {
     this.drift.copy(v.drift).multiplyScalar(dt*60);
     if(!surface && v.clearance>95) {
       const speed=this.drift.length()/(dt||1);
-      const streak=steady?.035:Math.min(1.62,.04+speed*.0038);
+      const streak=steady?.11:Math.min(3.1,.08+speed*.0072);
       const dir=speed>0 ? a.copy(this.drift).normalize() : up;
       this.q.setFromUnitVectors(axis,dir);
-      for(let i=0;i<(low?73:this.particles.length);i++) {
+      for(let i=0;i<(low?204:this.particles.length);i++) {
         const p=this.particles[i].sub(this.drift);
         for(let j=0;j<3;j++)p.setComponent(j,T.MathUtils.euclideanModulo(p.getComponent(j)+84,168)-84);
         if(p.lengthSq()<65 || p.lengthSq()>7000)continue;
-        put(this.embers,p,this.q,.032,.032,streak, i%4?0x8daace:0xffd4af);
+        const width=i%5?.073:.13;
+        put(this.embers,p,this.q,width,width,streak*(.4+.6*hash(i)), i%4?0x98bce3:0xffd4af);
       }
     }
     for(const actor of combat.actors) {
@@ -290,7 +320,21 @@ export class SpaceView {
       const {at,radius:r,age,id,flash}=actor;
       if(actor.kind==="rock") {
         scratch.rotation.set(age*.27+id,id*2.17+age*.41,.36*age);
-        put(this.rocks,at,scratch.quaternion,r,r*.91,r*1.1,flash>0?0xffbd70:0xb19789);
+        put(this.rocks,at,scratch.quaternion,r,r*.91,r*1.1,flash>0?0xffdf8f:0xc4a296);
+        const tail=c.copy(v.drift).multiplyScalar(60).sub(actor.velocity);
+        if(tail.lengthSq()>1) {
+          this.q.setFromUnitVectors(axis,tail.normalize());
+          const length=(4.4+hash(id+502)*2+Math.sin(age*9+id)*.32)*r;
+          put(this.trails,at,this.q,r*1.14,r*1.14,length,0xff7515);
+          for(let i=0;i<(low?12:18);i++) {
+            const h=hash(id*19+i), k=(h+age*(.68+.3*h))%1;
+            const angle=TAU*hash(id*11+i);
+            b.set(Math.cos(angle),Math.sin(angle),0).multiplyScalar(r*(1.1-k*.27))
+              .applyQuaternion(this.q).addScaledVector(tail,length*k).add(at);
+            const s=r*(1-k)*(.043+.07*h);
+            put(this.embers,b,this.q,s,s,s*(5+hash(i)*8),i%3?0xff6719:0xffca66);
+          }
+        }
         for(let i=0;i<(low?5:10);i++) {
           const angle=TAU*hash(id+i);
           a.set(Math.sin(angle)*r*.92,Math.cos(angle)*r*.92,.42*r*Math.sin(i*3)).applyQuaternion(scratch.quaternion).add(at);
@@ -342,7 +386,7 @@ export class SpaceView {
         put(this.embers,a,this.q,scale,scale,scale*3.7,u>.55?0xa34723:i%3?0xff801c:0xfffca5);
       }
     }
-    for(const m of [this.rocks,this.ships,this.embers,this.rings])finish(m);
+    for(const m of [this.rocks,this.ships,this.trails,this.embers,this.rings])finish(m);
   }
 
   dispose() {

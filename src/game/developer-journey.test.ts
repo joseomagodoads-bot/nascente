@@ -588,3 +588,61 @@ test("comando normal das asas percorre a rota lunar nos dois controles e volta a
     assert.ok(!e.flying && player.grounded && player.y===60);
   }
 });
+
+test("subida contínua desde o chão inicia a travessia com asas da mochila ou de ultimate",()=>{
+  for(const touch of [true,false]) for(const temporary of [true,false]) {
+    const {e,player,frame}=rig(false);
+    e.save.gear={items:temporary?{}:{asas:1}};
+    e.combat.ults={flight:temporary, clear(){this.flight=false;}};
+    e.gainXp=()=>{};
+    player.x=player.z=1600;
+    if(touch) {
+      e.pressFlightAxis(1);
+      e.stick.y=1;
+    } else {
+      e.pilotTap("Space",0);
+      e.pilotTap("Space",.15);
+      e.down.add("Space");
+      e.down.add("KeyW");
+    }
+    frame(15*30,30);
+    assert.equal(e.voyage?.course,"moon");
+    assert.equal(e.combat.ults.flight,false);
+    assert.ok(e.canFly);
+    const from=e.voyage.planetGap, to=e.voyage.moonGap;
+    frame(90*30,30);
+    assert.ok(e.voyage.planetGap>from+29000 && e.voyage.moonGap<to-36000);
+    frame(250*30,30);
+    assert.equal(e.voyage.walking,true);
+    assert.equal(e.save.gear.items.asas,temporary?undefined:1);
+  }
+});
+
+test("com asas, manter o salto resgata um toque duplo fora da janela de tempo",()=>{
+  for (const touch of [false,true]) {
+    const {e,frame}=rig(false);
+    e.save.gear={items:{asas:1}};
+    if(touch)e.pressJump(true);
+    else e.down.add("Space");
+    frame(25);
+    assert.ok(!e.flying);
+    frame(60*14);
+    assert.equal(e.voyage?.course,"moon");
+  }
+});
+
+test("Espaço + W decolam da fogueira sem prender nas pedras sob o Arco do Vento",()=>{
+  for(const hz of [20,60]) {
+    const {e,player,frame}=rig(false);
+    e.world=new World(860304646,true,true);
+    e.save.gear={items:{asas:1}};
+    Object.assign(player,{x:512.5,z:600.5,y:64});
+    e.down.add("KeyW");
+    e.down.add("Space");
+    for(let t=0;t<15*hz && !e.voyage;t++){
+      frame(1,hz);
+      if(e.flying)assert.ok(e.flightRoom(player.x,player.y,player.z));
+    }
+    assert.equal(e.voyage?.course,"moon");
+  }
+});

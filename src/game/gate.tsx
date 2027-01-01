@@ -61,7 +61,8 @@ export function FlightGuide({ desk }: { desk: boolean }) {
       ? "Aperte W, ↑ ou Espaço duas vezes para decolar. Em voo, segure Espaço para subir ou Shift para descer e pousar. Você também pode pressionar W ou S duas vezes e segurar a segunda."
       : "Toque duas vezes em ↑ ou em Pular para decolar. Para subir, toque duas vezes em ↑ e segure no segundo toque. Faça o mesmo em ↓ para descer e pousar."}</p>
     <p>Segure uma direção para acelerar. Cada estrondo marca um dos três níveis. Solte para estabilizar o voo.</p>
-    <p>Para chegar à Lua, mire no disco e {desk ? "segure W" : "mantenha a seta para a frente pressionada"}. Em órbita, voe paralelo ao horizonte para contornar o planeta. Desça para pousar. Na Lua, toque para saltar e segure para levantar voo.</p>
+    <p>Com asas, também dá para decolar segurando {desk ? "Espaço" : "Pular"}. No primeiro voo, mantenha a subida sem girar a câmera para seguir até a Lua. Para escolher o rumo manualmente, centralize o disco na mira e {desk ? "segure W" : "segure ↑"}. Quando aparecer “Em rota”, mantenha o avanço. Você pode mirar e disparar contra patrulhas sem sair da rota. Solte para parar ou mova-se de lado para mudar de rumo.</p>
+    <p>O pouso é automático. Na Lua, solte o comando de subida. Depois, {desk ? "segure Espaço" : "toque duas vezes em ↑ e segure o segundo toque"} para decolar. Mire no planeta azul e avance para voltar. Voe paralelo ao horizonte para contorná-lo.</p>
     <p>{desk
       ? "Segure o botão esquerdo do mouse para disparar e use o direito para fixar o alvo."
       : "Segure o ataque para disparar. Arraste o dedo para mirar ou toque na mira para fixar o alvo."} No ar, a Repetidora de Impacto substitui sua arma e seus dons. Os tiros explodem ao atingir o alvo ou o cenário.</p>

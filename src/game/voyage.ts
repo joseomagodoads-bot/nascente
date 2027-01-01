@@ -9,6 +9,7 @@ const UP = new Vector3(0, 1, 0);
 const clamp = MathUtils.clamp;
 export type XYZ = { x:number; y:number; z:number };
 export type SkyChart = { origin: [number, number]; moon: number[]; sun: number[] };
+type Course = "moon" | "planet";
 export type Passage = SkyChart & {
   pos: number[]; axes: number[];
   pitch: number; walking: boolean; hop: number;
@@ -42,6 +43,11 @@ export class Voyage {
   clearance = 0;
   walking = false;
   hop = 0;
+  // A direção da travessia é independente da câmera de combate.
+  course?: Course;
+  private landingSite?: Vector3;
+  private approach = new Vector3();
+  private waitForRelease = false;
   private jumpTime = 0;
   private leapHeld = false;
   private ray = new Vector3();
@@ -138,20 +144,90 @@ export class Voyage {
     this.axes.premultiply(this.delta).normalize();
   }
 
-  advance(dt:number, yaw:number, pitch:number, x:number, forward:number, lift:number, speed:number) {
+  /** O planeta pode esconder a Lua e vice-versa. O rumo é adquirido só
+   * pelo corpo que se vê, nunca através da superfície sob o jogador. */
+  private pickCourse(ray: Vector3, pitch: number, climbing: boolean, launch: boolean): Course | undefined {
+    const here = this.onMoon ? this.moonDir : this.worldDir;
+    const there = this.onMoon ? this.worldDir : this.moonDir;
+    const localRadius = this.onMoon ? MOON : PLANET + EXIT_Y - SEA_Y;
+    const localDistance = this.onMoon ? MOON + this.moonGap : PLANET + this.planetGap;
+    const horizon = Math.sqrt(Math.max(0, 1 - (localRadius / localDistance) ** 2));
+    const disc = this.onMoon ? PLANET / (PLANET + this.planetGap) : MOON / (MOON + this.moonGap);
+    // Ao voar nivelado, respeite a órbita. Um disco centrado continua
+    // selecionável, mesmo se estiver bem sobre a linha do horizonte.
+    const level = this.clearance < 4800 && Math.abs(pitch) < .055 && !climbing;
+    // Na decolagem sem correção manual, a Lua nasce um pouco acima e
+    // à direita da mira. Aceite aquele enquadramento uma única vez.
+    const limit = launch ? Math.cos(.222) : level ? Math.sqrt(Math.max(0, 1 - disc * disc)) : Math.cos(.152);
+    if (ray.dot(there) > limit && here.dot(there) < horizon) return this.onMoon ? "planet" : "moon";
+    // Uma pausa depois do meio do trajeto não pode impedir a retomada.
+    // Perto de Valdória, a mira volta a escolher o bloco da reentrada.
+    if (this.clearance > (this.onMoon ? 4800 : 20000) && ray.dot(here) > Math.cos(.121)) {
+      return this.onMoon ? "moon" : "planet";
+    }
+    return undefined;
+  }
+
+  // A reta que passa pelo centro da Lua deixaria Valdória no zênite.
+  // Mire por dentro da borda visível. Assim a própria posição de pouso
+  // coloca o planeta acima do horizonte sem reposicionar nenhum astro.
+  private approachSite() {
+    const axis = this.moon.clone().normalize().negate();
+    const tangent = Math.abs(axis.y) < .95 ? UP.clone() : new Vector3(1,0,0);
+    tangent.addScaledVector(axis,-tangent.dot(axis)).normalize();
+    const normal = tangent.multiplyScalar(Math.sin(1.22)).addScaledVector(axis,Math.cos(1.22));
+    const site = normal.clone().multiplyScalar(MOON - 4).add(this.moon);
+    const aim = this.approach.subVectors(site,this.pos).normalize();
+    // Uma partida do outro lado da Lua exige aproximação pelo lado visível.
+    if (aim.dot(normal) > -.19 || aim.dot(this.moonDir.clone().applyQuaternion(this.axes)) < .991) return;
+    return site;
+  }
+
+  get destination() {
+    if (this.course === "moon" && this.landingSite)
+      return this.approach.subVectors(this.landingSite,this.pos).normalize().applyQuaternion(this.inv);
+    return this.course === "moon" ? this.moonDir : this.course === "planet" ? this.worldDir : undefined;
+  }
+
+  get finalApproach() {
+    return this.landingSite ? 1 - MathUtils.smoothstep(this.clearance, 6, 435) : 0;
+  }
+
+  get remaining() {
+    if (this.course === "planet") return this.planetGap - (EXIT_Y-SEA_Y);
+    if (this.landingSite) return this.pos.distanceTo(this.landingSite);
+    return this.onMoon ? this.clearance : this.moonGap;
+  }
+
+  advance(dt:number, yaw:number, pitch:number, x:number, forward:number, lift:number, speed:number, launch = false) {
     this.before.copy(this.pos);
     this.oldAxes.copy(this.axes);
     const ray=heading(yaw,pitch,this.ray);
+    const holdingLift = lift > 0;
     const local=this.move.set(Math.cos(yaw)*x,0,-Math.sin(yaw)*x);
     const near=this.clearance<4800;
-    const other=this.onMoon ? this.worldDir : this.moonDir;
     const farBody=this.onMoon ? this.moonDir : this.worldDir;
-    const toward=forward>0 && !lift;
-    // A assistência cobre apenas alvos pequenos no fundo da mira.
-    // Com o disco perto e largo, o ponto atingido é o ponto escolhido.
-    const aimOther=toward && ray.dot(other)>.995 && (!near || Math.abs(pitch)>=.11);
-    const aimNear=toward && this.clearance>(this.onMoon ? 49000 : 60000) && ray.dot(farBody)>.995;
-    let coast=near && farBody.y<-.9999 && !aimOther && !lift && (Math.abs(pitch)<.11 || !forward);
+    if (this.waitForRelease) {
+      if (lift <= 0) this.waitForRelease = false;
+      else lift = 0;
+    }
+    // ↑ com toque simples, ↑ mantido no segundo toque e W + Espaço
+    // usam o mesmo vetor enquanto a mira estiver no disco. Depois de
+    // entrar em rota é possível mirar nos inimigos sem desviar o voo.
+    const pushing = forward > .1 || lift > 0;
+    if (this.walking || !pushing || forward < 0 || lift < 0 || Math.abs(x) > .14) {
+      this.course = undefined;
+      this.landingSite = undefined;
+    } else if (!this.course) {
+      this.course = this.pickCourse(ray, pitch, lift > 0, launch);
+      if (this.course === "moon" && this.moonGap > 28000) this.landingSite = this.approachSite();
+    }
+    const target = this.destination;
+    if (target) {
+      forward = Math.max(forward, lift);
+      lift = 0;
+    }
+    let coast=near && farBody.y<-.9999 && !target && !lift && (Math.abs(pitch)<.11 || !forward);
     const oldWalk=this.walking;
     if(this.walking) {
       if(lift>0 && !this.leapHeld && this.clearance<.18) this.hop=5.6;
@@ -170,15 +246,19 @@ export class Voyage {
     }
     const horizontal=coast || this.walking || !!lift;
     if(horizontal) local.addScaledVector(heading(yaw,0,this.up),forward);
-    else local.addScaledVector(aimOther ? other : aimNear ? farBody : ray,forward);
+    else local.addScaledVector(target ?? ray,forward);
     if(lift && !this.walking) {
       // Subir/descer é radial. Funciona também no lado escuro, sem
       // exigir que o jogador ache o nadir com uma câmera de terceira pessoa.
       local.multiplyScalar(.55).addScaledVector(farBody,-lift);
     }
     if(local.lengthSq()>1) local.normalize();
-    if(this.onMoon && !this.walking && this.clearance<320)
-      speed=Math.min(speed,26+394*MathUtils.smoothstep(this.clearance,3,320));
+    if(this.onMoon && !this.walking && this.clearance<320) {
+      const radial=this.landingSite && target ? Math.max(.25,target.dot(this.moonDir)) : 1;
+      const descent=this.landingSite ? 32+388*MathUtils.smoothstep(this.clearance,3,175)
+        : 26+394*MathUtils.smoothstep(this.clearance,3,320);
+      speed=Math.min(speed,descent/radial);
+    }
     const gap=this.clearance;
     const radius=(this.onMoon?MOON:PLANET)+(this.onMoon?this.moonGap:this.planetGap);
     this.pos.addScaledVector(local.applyQuaternion(this.axes),speed*dt);
@@ -195,10 +275,14 @@ export class Voyage {
       this.pos.setLength(radius+(this.walking ? this.hop*dt : 0));
       if(this.onMoon) this.pos.add(this.moon);
     }
+    const arriving = !!this.landingSite;
     const wasLunar=this.onMoon;
     this.measure();
     if(this.onMoon && (this.clearance<0 || (this.clearance<.015 && lift<=0))) {
       this.pos.addScaledVector(this.normal,-this.clearance);
+      if (!oldWalk) this.waitForRelease = holdingLift;
+      this.course = undefined;
+      this.landingSite = undefined;
       this.walking=true;
       this.hop=0;
       this.measure();
@@ -214,7 +298,13 @@ export class Voyage {
       yaw=Math.atan2(-ray.x,-ray.z);
       pitch=-Math.asin(clamp(ray.y,-1,1));
     }
-    if(this.walking && !oldWalk) pitch=.17;
+    if(this.walking && !oldWalk) {
+      pitch=.17;
+      if (arriving) {
+        yaw=Math.atan2(-this.worldDir.x,-this.worldDir.z);
+        pitch=-.048;
+      }
+    }
     const vertical=wasLunar===this.onMoon ? (this.clearance-gap)/dt : this.drift.y/dt;
     return {yaw,pitch,vertical,landed:this.walking&&!oldWalk,launched:!this.walking&&oldWalk,
       reenter:!this.onMoon && this.planetGap<=EXIT_Y-SEA_Y+1e-6};

@@ -388,3 +388,28 @@
 }
 .nv-skybar[data-lake=true] .nv-sky-health i {background:#69e1ce}
 .nv-skybar[data-lake=true] .nv-sky-charge i {background:#ffbd70}
+
+/* A leitura da rota fica junto do velocímetro e deixa a mira livre. */
+.nv-course {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 4px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font: 600 12px/1.35 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #c4f8ff;
+  background: #07121dd9;
+}
+.nv-course span { color: #e5ebf5; }
+.nv-course i + span { border-left: 1px solid #527187; padding-left: 6px; }
+.nv-run[data-device=touch] .nv-course { font-size: 10px; gap: 4px; padding: 2px 4px; }
+.nv-course i {
+  width: 7px;
+  height: 7px;
+  background: #83ebff;
+  transform: rotate(45deg);
+}

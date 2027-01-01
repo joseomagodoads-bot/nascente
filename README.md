@@ -2,6 +2,16 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.20.1 • Lunar crossing
+
+[Play on desktop or mobile](https://nascente-solo.vercel.app/)
+
+Carry wings or use a flying Knight, Death Knight or Necromancer ultimate. Double-tap **Space** on desktop or **↑** on mobile and hold the second press. With wings, holding **Space** or **Jump** also works. On your first launch, leave the camera centered and keep climbing. Once clear of the atmosphere, you will turn toward the Moon. If already in space, center the Moon and hold **W** or **↑**.
+
+**Em rota** confirms the heading. The instruments show both distances and estimated time. The radar shows the receding world. A direct crossing takes about five and a half minutes. Hold attack to destroy meteors and interceptors. You can turn to fire while maintaining course. Release movement to stop or strafe to break away.
+
+Release the climb control after touchdown. To return, take off from the Moon, face the blue planet and fly forward. Space propulsion lasts through the trip even after a flying ultimate ends. Reentry without wings uses assisted descent.
+
 ## Nascente 2.20.0 • Class ultimates
 
 [Play Nascente Solo](https://nascente-solo.vercel.app/) · [All 30 ultimates and durations in Portuguese](docs/ultimates.md)

@@ -447,14 +447,15 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
     if (!engine.mouseControls) engine.releaseMouse();
   }), []);
 
-  // Se o botão sumir antes do pointerup, o salto ou a corrida não ficam presos.
+  // A corrida some em voo. O salto continua no mesmo lugar e conserva
+  // a pressão do dedo até o piloto soltar ou cancelar o gesto.
   useEffect(() => {
     const engine = engineRef.current;
     if (engine && !desk && hud?.flying) {
-      engine.pressJump(false);
+      if (hud.build) engine.pressJump(false);
       engine.holdRun = false;
     }
-  }, [desk, hud?.flying]);
+  }, [desk, hud?.flying, hud?.build]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -556,7 +557,12 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
           {showPlace && <p className="nv-region">
             {hud?.flightStats && !hud.build ? <FlightReadout stats={hud.flightStats} /> : <>{hud?.biome ?? "…"}<span>{hud?.build ? "Construção" : hud?.cls}</span></>}
           </p>}
-          {(!compact || hud?.boss?.name === "Orvath") && <p className="nv-zone">{hud?.boss?.name==="Orvath" ? (desk ? "C mergulha · Espaço sobe" : "↓ Mergulhar · ↑ Subir") : hud?.flying && !hud.build ? hud.biome : hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>}
+          {hud?.flightStats?.other ? (
+            <div className="nv-course">
+              {hud.flightStats.eta && <><i aria-hidden />Em rota · {Math.floor(hud.flightStats.eta / 60)}min {String(hud.flightStats.eta % 60).padStart(2, "0")}s</>}
+              <span>{hud.flightStats.other}</span>
+            </div>
+          ) : (!compact || hud?.boss?.name === "Orvath") && <p className="nv-zone">{hud?.boss?.name==="Orvath" ? (desk ? "C mergulha · Espaço sobe" : "↓ Mergulhar · ↑ Subir") : hud?.flying && !hud.build ? hud.biome : hud?.zone || (SITES.find((s) => s.name === hud?.biome)?.line ?? biome?.line ?? "Abrindo o mundo")}</p>}
           {hud && (!desk || hud.build) && (compact ? <CompactVitals hud={hud} touch={!desk}/> : <Vitals hud={hud}/>)}
           {hud && !hud.build && !hud.flying && hud.mech.max > 0 && (
             <p className="nv-class-meter mt-1.5 flex items-center gap-1.5 text-xs text-fg/90">
@@ -821,10 +827,11 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
               {hud?.swim ? <ArrowDown className="size-6" /> : hud?.rollCd ? hud.rollCd.toFixed(1) : <RotateCw className="size-6" />}
             </button>
           </Pad>
+          </>}
           <Pad x={180} y={52} size={46}>
             <button
               type="button"
-              aria-label={hud?.swim ? "Subir. Na superfície, saltar" : hud?.canFly ? "Pular. Toque duas vezes para voar" : "Pular"}
+              aria-label={hud?.flying ? "Subir" : hud?.swim ? "Subir. Na superfície, saltar" : hud?.canFly ? "Pular. Toque duas vezes para voar" : "Pular"}
               {...hold(
                 () => engineRef.current?.pressJump(true),
                 () => engineRef.current?.pressJump(false),
@@ -834,7 +841,6 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
               <ArrowUp className="size-5" />
             </button>
           </Pad>
-          </>}
           <Pad x={44} y={hud?.flying ? 129 : 186} size={46}>
             <button
               type="button"

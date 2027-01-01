@@ -8,6 +8,16 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Nascente 2.20.1 • Travessia lunar
+
+[Jogar no PC ou celular](https://nascente-solo.vercel.app/)
+
+Com **asas na mochila** ou o poder de voo do Cavaleiro, Cavaleiro da Morte ou Necromante, aperte **Espaço** no PC ou **↑** no celular duas vezes. Segure o segundo toque. Com asas, também é possível decolar segurando **Espaço** ou **Pular**. Na primeira decolagem, mantenha a câmera na posição inicial. Após a saída da atmosfera, a subida se curva em direção à Lua. Se já estiver no espaço, mire no disco lunar e mantenha **W** ou **↑**.
+
+**Em rota** confirma o rumo. O visor mostra a distância até os dois mundos e o tempo estimado. O radar acompanha o mundo que fica para trás. A viagem direta leva cerca de cinco minutos e meio. Mantenha o avanço e segure o ataque para destruir meteoritos e naves. Você pode girar a câmera para enfrentar a patrulha. Solte os comandos de movimento para parar ou voe de lado para sair da rota.
+
+O pouso é automático. Solte a subida ao chegar. Para voltar, decole da Lua, mire no planeta azul e avance. A propulsão espacial permanece disponível após o fim de um poder de voo. Quem regressa sem asas tem descida assistida na atmosfera.
+
 ## Nascente 2.20.0 • Ultimates de classe
 
 [Jogar Nascente Solo](https://nascente-solo.vercel.app/) · [Consultar os 30 ultimates e suas durações](docs/ultimates.md)

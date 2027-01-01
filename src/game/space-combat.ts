@@ -39,8 +39,10 @@ export class SpaceCombat {
   readonly blasts:Blast[]=[];
   readonly beams:{from:Vector3;to:Vector3;time:number}[]=[];
   private timer=0;
-  private swarm=1.2;
-  private raid=6.2;
+  private swarm=.65;
+  private raid=3.2;
+  private enRoute=false;
+  private firstDeparture=true;
   private seq=0;
   private wave=0;
   private last=new Vector3();
@@ -61,7 +63,7 @@ export class SpaceCombat {
   }
 
   add(kind:Actor["kind"],at:Vector3,velocity:Vector3,radius:number) {
-    const hp=kind==="ship"?58:kind==="bolt"?1:Math.round(6+radius*.68);
+    const hp=kind==="ship"?85:kind==="bolt"?1:Math.round(6+radius*.68);
     const a:Actor={kind,at,velocity,radius,hp,age:0,id:++this.seq,reload:2.75,flash:0};
     this.actors.push(a);
     return a;
@@ -100,8 +102,23 @@ export class SpaceCombat {
     return best;
   }
 
+  // O tiro direto tem prioridade. Só em travessia, compense o pequeno
+  // deslocamento da câmera e ajude a acompanhar ameaças perto da mira.
+  private assist(eye:Vector3, ray:Vector3) {
+    let best:Actor|undefined, score=0;
+    for(const a of this.actors) {
+      if(a.hp<=0 || a.kind==="bolt")continue;
+      const diff=segment.subVectors(a.at,eye), range=diff.length();
+      const dot=diff.dot(ray)/Math.max(range,1);
+      if(range>MAX_RANGE || dot < (a.kind==="ship"?.946:.984))continue;
+      const priority=dot+(a.kind==="ship"?.052:0)+(a===this.locked?.1:0);
+      if(priority>score){score=priority;best=a;}
+    }
+    return best;
+  }
+
   fire(from:Vector3,eye:Vector3,ray:Vector3,power:number) {
-    const a=this.target(eye,ray);
+    const a=this.target(eye,ray) ?? (this.enRoute ? this.assist(eye,ray) : undefined);
     const to=a?a.at.clone():eye.clone().addScaledVector(ray,MAX_RANGE);
     if(this.beams.length>=6)this.beams.shift();
     this.beams.push({from:from.clone(),to,time:0});
@@ -112,38 +129,46 @@ export class SpaceCombat {
   }
 
   private populate(dt:number, v:Voyage) {
-    if(v.clearance<820 || v.walking) return;
+    if(v.walking || v.clearance < (v.onMoon ? 520 : 100)) return;
     this.timer+=dt;
     this.swarm-=dt;
     this.raid-=dt;
     const f=this.facing, speed=this.track.length();
-    if(speed>24) f.copy(this.track).normalize();
+    // Mesmo quando o impulso inicial é vertical, o primeiro campo
+    // atravessa a frente da câmera. Depois ele segue a direção da viagem.
+    if(speed>24 && (v.course || f.dot(this.track)>.8*speed)) f.copy(this.track).normalize();
     side.crossVectors(f,Math.abs(f.y)>.98 ? zAxis : up).normalize();
     rise.crossVectors(side,f).normalize();
     if(this.swarm<=0 && this.actors.length<24) {
       // Os cinturões ficam mais densos no meio da travessia.
       const belt=v.clearance>39000;
-      this.swarm=(belt?3.8:6.5)+this.rand()*3.1;
-      const contact=(++this.wave%3)===1;
-      for(let i=0;i<(belt?7:4);i++) {
+      this.swarm=(belt?2.7:3.9)+this.rand()*1.25;
+      const contact=(++this.wave%5)===3 && v.clearance>900;
+      const count=belt?7:5;
+      const turn=this.rand()*Math.PI*2;
+      for(let i=0;i<count;i++) {
         const centered=i===0 && contact;
-        const gap=centered?590:290+this.rand()*350;
+        const gap=centered?540:220+i*72+this.rand()*48;
         const at=f.clone().multiplyScalar(gap).add(this.center);
-        const offset=centered?0:(30+this.rand()*165);
-        const angle=this.rand()*Math.PI*2;
-        at.addScaledVector(side,Math.cos(angle)*offset).addScaledVector(rise,Math.sin(angle)*offset*.7);
-        const velocity=centered ? this.track.clone().addScaledVector(f,-128)
-          : f.clone().multiplyScalar(-32-this.rand()*55).addScaledVector(side,(this.rand()-.5)*31);
-        this.add("rock",at,velocity,centered?12+this.rand()*7:5+this.rand()*13);
+        const angle=turn+i*2.4, offset=centered?0:gap*(.16+this.rand()*.29);
+        const dx=Math.cos(angle)*offset, dy=Math.sin(angle)*offset*.73;
+        at.addScaledVector(side,dx).addScaledVector(rise,dy);
+        // Faixas com velocidades relativas diferentes. As rochas próximas
+        // cruzam a tela por vários segundos mesmo a 420 m/s.
+        const velocity=this.track.clone().addScaledVector(f,centered?-128:-64-this.rand()*53)
+          .addScaledVector(side,-dx*.075).addScaledVector(rise,-dy*.07);
+        this.add("rock",at,velocity,centered?14:Math.min(offset*.52,9+this.rand()*12));
       }
     }
     if(this.raid<=0 && this.actors.length<24) {
-      this.raid=23+this.rand()*12;
+      this.raid=16+this.rand()*8;
       const sign=this.rand()<.5?-1:1;
-      for(let j=0;j<(this.timer>50 && this.rand()>.65?2:1);j++) {
-        const at=f.clone().multiplyScalar(245+50*j).addScaledVector(side,(j?-1:1)*sign*59)
-          .addScaledVector(rise,17-26*j);
-        this.add("ship",at,this.track.clone(),8.2);
+      const count=this.timer>50 && this.rand()>.74 ? 2:1;
+      for(let j=0;j<count;j++) {
+        const flank=(j?-1:1)*sign;
+        const at=f.clone().multiplyScalar(202+76*j).addScaledVector(side,flank*98)
+          .addScaledVector(rise,14-35*j);
+        this.add("ship",at,this.track.clone().addScaledVector(side,-flank*24),10.4);
       }
     }
   }
@@ -151,7 +176,13 @@ export class SpaceCombat {
   step(dt:number,v:Voyage,view:Vector3) {
     this.track.copy(v.drift).divideScalar(dt);
     this.facing.copy(view);
-    if(v.clearance<560) this.actors.length=0;
+    if(v.course && this.firstDeparture) {
+      this.firstDeparture=false;
+      this.swarm=Math.min(this.swarm,.45);
+      this.raid=Math.min(this.raid,3.2);
+    }
+    this.enRoute=!!v.course;
+    if(v.walking || v.clearance<(v.onMoon ? 440 : 95)) this.actors.length=0;
     this.populate(dt,v);
     for(let i=this.blasts.length-1;i>=0;i--) {
       const b=this.blasts[i];
@@ -176,12 +207,15 @@ export class SpaceCombat {
         const dir=segment.subVectors(this.center,a.at).normalize();
         const range=a.at.distanceTo(this.center);
         side.crossVectors(dir,Math.abs(dir.y)>.96?zAxis:up).normalize();
-        const lateral=a.reload<.92 ? 0 : Math.sin(a.age*1.13+a.id)*20;
+        // Uma entrada pelo flanco deixa tempo para avistar a nave antes
+        // que ela cruze a mira e passe ao alcance da assistência de tiro.
+        const lateral=a.age<1.65 ? -Math.sign(a.at.dot(side))*17
+          : a.reload<.92 ? 0 : Math.sin(a.age*1.13+a.id)*13;
         const speed=a.age>14 ? -115 : Math.max(-50,Math.min(74,(range-94)*1.6));
         a.velocity.lerp(closest.copy(this.track).addScaledVector(dir,speed).addScaledVector(side,lateral),1-Math.exp(-3.4*dt));
         a.reload-=dt;
         if(a.reload<=0 && range<240 && a.age<14 && this.actors.length<34) {
-          a.reload=3.65;
+          a.reload=5.85;
           this.add("bolt",a.at.clone(),dir.clone().multiplyScalar(65).add(this.track),1.14);
         }
       }

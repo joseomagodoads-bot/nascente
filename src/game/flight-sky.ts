@@ -426,6 +426,54 @@ export class FlightSky {
     }
   }
 
+  // No radar da travessia, mostre o mundo deixado para trás mesmo se
+  // estiver fora da câmera. A projeção é do próprio atlas da reentrada.
+  private globe?: HTMLCanvasElement;
+  private pixels?: ImageData;
+  drawDeparture(ctx: CanvasRenderingContext2D, v: Voyage, radius: number) {
+    const size = 96;
+    const canvas = this.globe ??= document.createElement("canvas");
+    if (canvas.width !== size) canvas.width = canvas.height = size;
+    const surface = canvas.getContext("2d");
+    if (!surface) return;
+    const image = this.pixels ??= surface.createImageData(size, size);
+    const out = image.data, atlas = this.map.image.data!;
+    const planet = v.course === "moon";
+    const ratio = planet ? PLANET / (PLANET + v.planetGap) : MOON / (MOON + v.moonGap);
+    const front = (planet ? v.worldDir : v.moonDir).clone().negate().applyQuaternion(v.axes);
+    const light = v.sun.clone();
+    const right = new THREE.Vector3(0, 0, 1);
+    if (Math.abs(front.z) > .99) right.set(0, 1, 0);
+    right.cross(front).normalize();
+    const up = front.clone().cross(right), n = new THREE.Vector3();
+    // A raiz mantém o disco distante legível na tela pequena.
+    const r = radius * .91 * Math.sqrt(ratio);
+    for (let j=0, k=0; j<size; j++) for (let i=0; i<size; i++, k+=4) {
+      const x=(i+.5)*2/size-1, y=1-(j+.5)*2/size;
+      const z2=1-x*x-y*y;
+      if(z2<=0) { out[k+3]=0; continue; }
+      const z=Math.sqrt(z2);
+      n.copy(front).multiplyScalar(z).addScaledVector(right,x).addScaledVector(up,y);
+      const col=Math.min(255, Math.floor(128+Math.atan2(n.x,n.y)*128/Math.PI));
+      const row=Math.min(127, Math.floor(64+Math.asin(Math.max(-1,Math.min(1,n.z)))*128/Math.PI));
+      const p=(row*256+col)*4;
+      const lit=.48+.66*Math.max(0,n.dot(light)), rim=(1-z)**3;
+      const band=Math.sin(35*n.z+6*Math.sin(8*n.x+5*n.y))+.58*Math.sin(28*n.y-17*n.x);
+      const cloud=planet ? 156*Math.max(0,band-.64) : 0;
+      for(let c=0;c<3;c++) {
+        const base=planet ? Math.sqrt(atlas[p+c]*255) + c*19 : 161+25*band+c*10;
+        out[k+c]=(base+cloud)*lit+rim*(110+c*80);
+      }
+      out[k+3]=255;
+    }
+    surface.putImageData(image,0,0);
+    ctx.save();
+    ctx.shadowColor=planet?"#248dfa":"#bfdaff";
+    ctx.shadowBlur=radius*.13;
+    ctx.drawImage(canvas,-r,-r,r*2,r*2);
+    ctx.restore();
+  }
+
   private align(body: THREE.Vector3, target: THREE.Vector3, amount: number) {
     this.arc.setFromUnitVectors(body, target);
     body.applyQuaternion(this.turn.identity().slerp(this.arc, amount));

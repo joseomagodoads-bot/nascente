@@ -48,7 +48,7 @@ import { TempestFX } from "./tempest-fx";
 import { TempestDragon } from "./tempest-dragon";
 import { TempestWeather } from "./tempest-weather";
 import { approachSeconds } from "./flight-motion";
-import { Flight, SKY_CEILING, SONIC_SPEED, skyHeight, safePlumage } from "./flight";
+import { Flight, MAX_AIRSPEED, SKY_CEILING, SONIC_SPEED, skyHeight, safePlumage } from "./flight";
 import { SkyRays } from "./sky-rays";
 import { AirGun, AIR_RANGE, AIR_SHOT_SPEED } from "./air-gun";
 import { FlightSky } from "./flight-sky";
@@ -447,6 +447,7 @@ export class NascenteEngine {
   private skyRays?: SkyRays;
   private orbitPitch = 0;
   private orbitManual = false;
+  private launchAssist = false;
   private voyage?: Voyage;
   private spaceView?: SpaceView;
   private encounter?: SpaceCombat;
@@ -470,7 +471,7 @@ export class NascenteEngine {
     return !!this.combat?.ults?.flight && !this.voyage && !this.tempest?.hunting && !this.eclipse?.active;
   }
   get canFly() {
-    return !this.eclipse?.active && (isDeveloper(this.save.soul) ||
+    return !this.eclipse?.active && (!!this.voyage || isDeveloper(this.save.soul) ||
       (!this.horde?.hunts?.active && (!!this.save.gear?.items?.asas || !!this.tempest?.lift || !!this.combat?.ults?.flight)));
   }
 
@@ -553,7 +554,9 @@ export class NascenteEngine {
     const p=this.player;
     if(this.voyage || this.below || this.build || !this.flying ||
       this.tempest?.hunting || this.eclipse?.active || this.horde?.hunts?.active ||
-      (!this.save.gear?.items?.asas && !isDeveloper(this.save.soul))) return;
+      (!this.save.gear?.items?.asas && !isDeveloper(this.save.soul) && !this.combat?.ults?.flight && !saved?.passage)) return;
+    // No espaço a propulsão é da viagem. As asas temporárias não viram
+    // item permanente e o retorno sem equipamento usa a descida assistida.
     this.combat?.ults?.clear();
     const trip=this.voyage=saved?.passage ? Voyage.restore(p,this.camYaw,saved.passage)
       : Voyage.launch(p,this.camYaw,this.save.skyChart);
@@ -568,6 +571,7 @@ export class NascenteEngine {
     const pitch=saved?.passage?.pitch;
     this.camPitch=Number.isFinite(pitch) ? THREE.MathUtils.clamp(pitch!,-1.568,1.568)
       : this.orbitManual ? this.camPitch : .025;
+    this.launchAssist = !saved && !this.orbitManual;
     this.orbitManual=true;
     this.encounter=new SpaceCombat({
       hurt:(amount,cause)=>this.hurtPlayer(amount,null,false,cause),
@@ -600,7 +604,12 @@ export class NascenteEngine {
     const forward=axis ? 0 : inp.y;
     air.steer(dt,Math.max(inp.len,Math.abs(lift)),0,false,false,false,460);
     const before=this.camYaw;
-    const step=v.advance(dt,before,this.camPitch,inp.x,forward,lift,air.horizontal);
+    if (this.camFree > 0 || this.dragging || Math.abs(inp.x) > .14 || forward < 0 || down) this.launchAssist = false;
+    // O primeiro impulso vertical atravessa a atmosfera antes da curva.
+    // Com avanço explícito a curva já pode começar junto ao horizonte.
+    const initial = (this.launchAssist && forward > .1) || (up && !v.onMoon && v.planetGap >= 2900);
+    const step=v.advance(dt,before,this.camPitch,inp.x,forward,lift,air.horizontal,initial);
+    if (v.course || v.onMoon) this.launchAssist = false;
     this.camYaw=step.yaw;
     this.camPitch=step.pitch;
     this.turn=wrapAngle(this.camYaw-before)/dt;
@@ -633,6 +642,7 @@ export class NascenteEngine {
     }
     if(step.landed) {
       air.brake();
+      air.frame.speed=0;
       air.frame.land=true;
       air.frame.impact=.35;
       p.landT=0;
@@ -666,17 +676,22 @@ export class NascenteEngine {
     this.leaveSpace();
   }
 
-  private travelReadout(v:Voyage) {
-    const ray=heading(this.camYaw,this.camPitch,this.skyAim);
-    const radial=this.verticalInput() || this.held("Space") || this.holdJump || this.held("ShiftLeft") || this.held("ShiftRight");
-    const lunar=radial ? v.onMoon : ray.dot(v.moonDir)>ray.dot(v.worldDir);
-    const gap=lunar?v.moonGap:v.planetGap;
-    const distance=gap>=1000 ? (gap/1000).toFixed(1).replace(".",",")+" km" : Math.max(0,Math.round(gap))+" m";
-    if(v.onMoon && v.clearance<300) return {
-      state:v.walking ? lunarRegion(v.normal) : "Lua",
-      range:v.walking ? "Lua" : Math.max(0,Math.round(v.clearance))+" m",
+  private travelReadout(v: Voyage) {
+    const km = (m: number) => (m / 1000).toFixed(1).replace(".", ",") + " km";
+    const planet = "Valdória " + km(v.planetGap);
+    if (v.walking) return { state: lunarRegion(v.normal), range: "Lua", other: planet };
+    const lunar = v.course ? v.course === "moon" : v.onMoon;
+    const gap = Math.max(0, lunar ? (v.onMoon ? v.clearance : v.moonGap) : v.planetGap);
+    const measure = gap >= 1000 || (!v.course && !v.onMoon)
+      ? (gap / 1000).toFixed(1).replace(".", ",") + " km"
+      : Math.round(gap) + " m";
+    return {
+      state: lunar ? "Lua" : "Valdória",
+      range: measure,
+      other: lunar ? planet : "Lua " + km(v.moonGap),
+      // A aproximação final desacelera nos últimos metros.
+      eta: v.course ? Math.max(1, Math.ceil(v.remaining / MAX_AIRSPEED)) : undefined,
     };
-    return {state:lunar?"Lua":"Valdória",range:distance};
   }
 
   private foldWings(impact?: number) {
@@ -701,7 +716,11 @@ export class NascenteEngine {
     }
     if (this.flying) return;
     this.wingTime = this.holdJump || this.held("Space") ? (this.wingTime || 0) + dt : 0;
-    const heldLift = (owner || this.tempest?.lift || this.combat?.ults?.flight) && this.wingTime >= (owner ? .21 : .45);
+    // Teclados e telas lentas podem perder a janela do toque duplo.
+    // Com asas, um salto mantido também estende o voo.
+    const heldLift = (owner || this.tempest?.lift || this.combat?.ults?.flight)
+      ? this.wingTime >= (owner ? .21 : .45)
+      : !!this.save.gear?.items?.asas && this.wingTime >= .7;
     if ((!heldLift && this.verticalInput() !== 1) || p.rollT > 0 || p.dashT > 0 || p.leapT > 0 ||
         p.poseT > 0 || this.combat?.casting || this.combat?.arts?.busy) return;
     if (!owner && !this.combat?.ults?.flight && !this.save.gear?.items?.asas && (p.y < 40 || this.checkRoof(p.x,p.y+1,p.z))) {
@@ -733,6 +752,27 @@ export class NascenteEngine {
 
   /** Voo livre. Consulta apenas a caixa ocupada e dispensa varrer a coluna
    * inteira até o chão a cada quadro sobre montanhas e cavernas. */
+  // Subir em diagonal a partir da fogueira pode levar o piloto
+  // diretamente para a base do Arco do Vento. Tire apenas a componente
+  // que entra na ilha e termine a subida pela borda, sem atravessar blocos.
+  private skirtSkyIslands() {
+    const p=this.player;
+    if (!this.world.useSky || this.build || p.y<65 || p.y>130) return;
+    for (const island of SKY_ISLANDS) {
+      if (p.y < island.y-32 || p.y > island.y+1) continue;
+      const dx=p.x-island.x-.5, dz=p.z-island.z-.5;
+      const d=Math.hypot(dx,dz), margin=d-island.r-1.5;
+      if(margin>2)continue;
+      const nx=d>0 ? dx/d : 0, nz=d>0 ? dz/d : 1;
+      const radial=this.velX*nx+this.velZ*nz;
+      const allowed=THREE.MathUtils.clamp(-margin*6,-12,8);
+      if(radial<allowed) {
+        this.velX+=nx*(allowed-radial);
+        this.velZ+=nz*(allowed-radial);
+      }
+    }
+  }
+
   private flyVertical(dt: number) {
     const p = this.player;
     const air = this.flight!;
@@ -1037,7 +1077,7 @@ export class NascenteEngine {
       damage:(move,scale)=>this.hurtPlayer(Math.ceil(this.player.maxHp * scale),null,false,DRAGON+" · "+move),
     },this.below ? undefined : save.tempest,isDeveloper(save.soul));
     this.rainView=new TempestWeather(this.scene,this.air);
-    if (isDeveloper(save.soul) || ((!this.below || visitingRavine) && save.inFlight && (save.gear.items.asas || save.tempest))) this.flight = new Flight();
+    if (isDeveloper(save.soul) || ((!this.below || visitingRavine) && save.inFlight && (save.gear.items.asas || save.tempest || save.passage))) this.flight = new Flight();
     this.air.gloom = this.below;
     if (this.world.useSky && !this.below) this.skyRays = new SkyRays(this.scene);
     if (save.clock) {
@@ -2871,6 +2911,7 @@ export class NascenteEngine {
       if (this.flying) {
         // O limite é do vetor inteiro, inclusive quando se muda de eixo na reentrada.
         const air = this.flight!;
+        if (air.vertical>0 && !target && (this.verticalInput()>0 || this.held("Space") || this.holdJump)) this.skirtSkyIslands();
         const cap = air.limit * Math.min(1, air.horizontal / (Math.hypot(air.horizontal * pace, air.vertical) || 1));
         const ratio = Math.min(1, cap / (Math.hypot(this.velX, this.velZ) || 1));
         this.velX *= ratio;
@@ -5553,6 +5594,20 @@ export class NascenteEngine {
       this.owedYaw=this.owedPitch=0;
       return;
     }
+    // Ao soltar a mira de uma patrulha, reencontre o destino sem tirar
+    // o controle de quem ainda está girando a câmera ou atirando de lado.
+    const dest = this.voyage?.destination;
+    if (dest && !this.dragging && this.camFree <= 0 && !this.held("KeyQ") && !this.held("KeyY")) {
+      const landing = this.voyage!.finalApproach;
+      const planet = this.voyage!.worldDir;
+      const yaw = Math.atan2(-dest.x, -dest.z);
+      // Com a patrulha para trás, acompanhe de lado a desaceleração e
+      // enquadre o horizonte do pouso sem uma inversão seca de câmera.
+      const turn = THREE.MathUtils.euclideanModulo(Math.atan2(-planet.x, -planet.z) - yaw, Math.PI*2);
+      const pitch = THREE.MathUtils.lerp(Math.atan2(-dest.y, Math.hypot(dest.x, dest.z)), -.048, landing);
+      if (Math.abs(pitch) < 1.56) this.camYaw += wrapAngle(yaw + turn*landing - this.camYaw) * ease(4);
+      this.camPitch += (pitch - this.camPitch) * ease(4);
+    }
     const giant = this.chorus?.fight;
     if (giant && giant.age < 3.85 && !this.dragging && this.camFree<=0 && !this.build) {
       this.owedYaw=this.owedPitch=this.orbitPitch=0;
@@ -6037,9 +6092,16 @@ export class NascenteEngine {
         const x=d>1e-6?dx*reach/d:0,y=d>1e-6?dy*reach/d:reach;
         dot(x,y,size+2,"#04101e");dot(x,y,size,color);
       };
-      mark(v.sunDir,7,"#ffb849");mark(v.worldDir,10,"#43bafa");mark(v.moonDir,8,"#dce8fd");
+      if (v.course && this.flightSky) {
+        this.flightSky.drawDeparture(ctx, v, r);
+        for (const a of this.encounter?.actors ?? []) {
+          if (a.kind === "rock" && a.hp > 0 && a.at.dot(f) > 0) mark(a.at, 2, "#ffb363");
+        }
+      } else {
+        mark(v.sunDir,7,"#ffb849");mark(v.worldDir,10,"#43bafa");mark(v.moonDir,8,"#dce8fd");
+        dot(0,0,3,"#ffffff");
+      }
       for(const a of this.encounter?.actors??[])if(a.kind==="ship" && a.hp>0)mark(a.at,5,"#ff6049");
-      dot(0,0,3,"#ffffff");
       ctx.restore();
       return;
     }
@@ -6847,6 +6909,7 @@ export class NascenteEngine {
       flightStats: this.flying ? { y: Math.floor(p.y), speed: airspeed,
         stage: this.flight!.frame.stage ?? 0,
         range:trip?.range,
+        eta:trip?.eta, other:trip?.other,
         state:trip?.state ?? (this.build ? "Construção" : (this.flight!.frame.reentry ?? 0) > .05 ? "Reentrada" :
           airspeed >= SONIC_SPEED ? "Supersônico" : p.vy < -17 ? "Mergulho" :
           airspeed >= 25 ? "Impulso" : airspeed <= 1 ? "Pairando" : "Voo") } : undefined,
@@ -6915,7 +6978,7 @@ export class NascenteEngine {
     const home = !!this.horde.hunts.active || p.dead || p.y<MIN_Y;
     this.save.x = home ? SPAWN_X : p.x;
     this.save.y = home ? SPAWN_Y : p.y;
-    if (this.flight) this.save.inFlight = !home && this.flying && (!!this.save.gear.items.asas || !!this.tempest?.lift || isDeveloper(this.save.soul));
+    if (this.flight) this.save.inFlight = !home && this.flying && (!!this.voyage || !!this.save.gear.items.asas || !!this.tempest?.lift || isDeveloper(this.save.soul));
     this.save.passage=!home && this.flying ? this.voyage?.snapshot(this.camPitch) : undefined;
     this.save.z = home ? SPAWN_Z : p.z;
     this.save.yaw = p.yaw;

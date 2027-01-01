@@ -4,7 +4,7 @@
 
 Use **4** no teclado ou toque na **quarta habilidade** com o personagem no chão. A duração na tabela conta desde a ativação até o fim da sequência. O indicador junto à vida mostra quanto tempo resta nos poderes mais longos. A recarga aparece no próprio botão.
 
-- Para **voar** com as asas ou a montaria abertas, dê dois toques em **Espaço** ou **Pular**. Use **F**, clique ou segure o ataque para disparar. Ao acabar o efeito, quem não possui asas desce até pousar. No espaço e nas batalhas aéreas especiais, o equipamento de voo reassume o disparo.
+- Para **voar** com as asas ou a montaria abertas, dê dois toques em **Espaço** ou **Pular**. Use **F**, clique ou segure o ataque para disparar. Ao acabar o efeito, quem não possui asas desce até pousar. A partir da versão 2.20.1, atravessar a atmosfera com o Cavaleiro, o Cavaleiro da Morte ou o Necromante encerra a transformação e transfere o voo à propulsão espacial até a reentrada. No espaço e nas batalhas aéreas especiais, o equipamento de voo reassume o disparo.
 - Com o **Pistoleiro**, dê dois toques numa direção ou use a esquiva várias vezes. O avanço segue a mira e respeita paredes e desníveis.
 - Em campo aberto, a lâmina do **Samurai** nivela até quatro camadas de terreno natural em um raio de nove blocos. O chão sob os pés, lotes, construções, minérios e áreas protegidas permanecem no lugar. Durante caçadas, no Mundo Invertido e em arenas especiais, só os inimigos recebem o golpe.
 - O **Criomante** paralisa monstros comuns por sete segundos. Chefes mantêm a resistência ao congelamento.
