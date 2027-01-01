@@ -1,3 +1,4 @@
+import { OWNER_EDITION } from "./developer";
 import { useRef, type CSSProperties } from "react";
 import { MessageCircle, Send, X } from "lucide-react";
 import type { HudSnap } from "./content";
@@ -52,8 +53,8 @@ export function Ejected({trial,saved,again,leave}:{trial:boolean;saved:boolean;a
       <small>Mundo Invertido</small>
       <h1 id="co-title">Desconectado do mundo</h1>
       <p>O Coro encerrou sua sessão.</p>
-      <p className="co-muted">{trial?"Fim do ensaio. A campanha ficou intacta.":saved?"Você continua vivo. Seu progresso foi salvo.":"Não foi possível salvar a saída. Seu último salvamento foi mantido."}</p>
-      <button type="button" onClick={again}>{trial?"Repetir ensaio":"Voltar ao mundo"}</button>
+      <p className="co-muted">{OWNER_EDITION && trial?"Fim do ensaio. A campanha ficou intacta.":saved?"Você continua vivo. Seu progresso foi salvo.":"Não foi possível salvar a saída. Seu último salvamento foi mantido."}</p>
+      <button type="button" onClick={again}>{OWNER_EDITION && trial?"Repetir ensaio":"Voltar ao mundo"}</button>
       <button type="button" onClick={leave}>Menu principal</button>
     </section>
   </div>;

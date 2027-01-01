@@ -17,7 +17,7 @@ import type { Save } from "./save";
 import { parseSeed, randomSeed, type Archive } from "./seed";
 import { SeedMap } from "./seed-map";
 import { shell } from "./shell";
-import { DEV_NAME, developerSoul } from "./developer";
+import { DEV_NAME, developerSoul, OWNER_EDITION } from "./developer";
 import { Stage } from "./stage";
 import { Wordmark } from "./wordmark";
 
@@ -28,6 +28,7 @@ type Props = {
   onSpar?: (band: "leve" | "média" | "pesada") => void;
   onCorruption?: () => void;
   onVisit?: () => void;
+  onYard?: () => void;
   onEclipseTrial?: () => void;
   onDeveloper?: () => string | void;
   existing: Save | null; copies: Archive[]; seed: string;
@@ -147,16 +148,16 @@ function PrivateHero({ enter, desk }: { enter: () => string | void; desk: boolea
   </div>;
 }
 
-export function Gate({ onSpar, onCorruption, onUnderFlight, onChorus, onVisit, onEclipseTrial, onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
-  const [cinema, setCinema] = useState(() => SOLO && new URLSearchParams(location.search).get("aberturas") === "1");
+export function Gate({ onYard, onSpar, onCorruption, onUnderFlight, onChorus, onVisit, onEclipseTrial, onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
+  const [cinema, setCinema] = useState(() => OWNER_EDITION && new URLSearchParams(location.search).get("aberturas") === "1");
   const [screen, show] = useState<Screen | null>(null);
   useEffect(()=>{
-    if (SOLO && new URLSearchParams(location.search).get("treinos") === "1" && !cinema) {
+    if (OWNER_EDITION && new URLSearchParams(location.search).get("treinos") === "1" && !cinema) {
       show("practice");
     }
   },[]);
   useEffect(() => {
-    if (!SOLO) return;
+    if (!OWNER_EDITION) return;
     const url = new URL(location.href);
     if (url.searchParams.has("aberturas") || url.searchParams.has("treinos")) {
       url.searchParams.delete("aberturas");
@@ -217,7 +218,7 @@ export function Gate({ onSpar, onCorruption, onUnderFlight, onChorus, onVisit, o
     }
   }
 
-  const titles = { practice: "Treinos e visitas", developer: DEV_NAME, new: "Novo mundo", library: "Meus mundos", same: "Nova alma", guide: "Como jogar", options: "Configurações" };
+  const titles = { practice: OWNER_EDITION ? "Treinos e visitas" : "", developer: OWNER_EDITION ? "Desenvolvedor" : "", new: "Novo mundo", library: "Meus mundos", same: "Nova alma", guide: "Como jogar", options: "Configurações" };
   return <main className={"nv-gate" + (prefs.steady ? " nv-steady" : "")}>
     <div className="nv-scenery" aria-hidden />
     <div className="nv-embers" aria-hidden>
@@ -229,7 +230,7 @@ export function Gate({ onSpar, onCorruption, onUnderFlight, onChorus, onVisit, o
     </div>
     <small className="nv-revision">{SOLO ? "Solo · " + SOLO_VERSION.split("-")[0] : "v" + version}</small>
     <div className="nv-tools">
-      {onDeveloper && <button type="button" className="nv-owner" aria-label="??? · Desenvolvedor" onClick={() => show("developer")}>
+      {OWNER_EDITION && onDeveloper && <button type="button" className="nv-owner" aria-label="??? · Desenvolvedor" onClick={() => show("developer")}>
         <svg viewBox="0 0 28 24" width="26" height="23" fill="currentColor" aria-hidden>
           <path d="M1 2Q3 10 11 13L14 19 17 13Q25 10 27 2L17 7 14 13 11 7Z"/>
           <path d="M3 11Q5 17 12 18L9 14ZM25 11Q23 17 16 18L19 14ZM14 20l1.5 1.5L14 23l-1.5-1.5Z"/>
@@ -251,14 +252,6 @@ export function Gate({ onSpar, onCorruption, onUnderFlight, onChorus, onVisit, o
           onClick={() => existing ? onContinue() : candidate === null ? show("new") : onBorn(false)}>
           <span>{existing ? "Continuar" : "Entrar no mundo"}</span>
         </button>
-        <button type="button" className="nv-reel-entry" onClick={()=>setCinema(true)}><Film/>Aberturas dos chefes</button>
-        {SOLO ? <button type="button" onClick={() => show("practice")}><Swords />Treinos e visitas</button> : <>
-        {onCorruption && <button type="button" className="nv-under-link" data-sound="confirm" onClick={onCorruption}><Flame />Testar corrompidos</button>}
-        {onChorus && <button className="co-start" type="button" data-sound="confirm" onClick={onChorus}><Eye />Testar O Coro</button>}
-        {onUnderFlight && <button type="button" data-sound="confirm" onClick={onUnderFlight}><Feather />Voar no Mundo Invertido</button>}
-        {onVisit && <button type="button" data-sound="confirm" onClick={onVisit}><Castle />Visitar Valdória</button>}
-        {onEclipseTrial && <button type="button" data-sound="confirm" onClick={onEclipseTrial}><Waves />Treinar com Orvath</button>}
-        </>}
         {existing && <p className="nv-current">{existing.unborn ? "Escolher classe" : classById(existing.soul.cls).name + " · " + raceById(existing.soul.race).name} · Nv. {existing.level}</p>}
         <button type="button" onClick={() => show("new")}><Compass />{existing ? "Novo mundo" : "Escolher semente"}</button>
         {(existing || copies.length > 0) && <button type="button" onClick={() => show("library")}><Map />Meus mundos</button>}
@@ -266,10 +259,17 @@ export function Gate({ onSpar, onCorruption, onUnderFlight, onChorus, onVisit, o
         <button type="button" onClick={() => show("guide")}><BookOpen />Como jogar</button>
       </nav>
     </div>
-    {cinema && <EntranceGallery close={()=>setCinema(false)}/>}
+    {OWNER_EDITION && cinema && <EntranceGallery close={()=>setCinema(false)}/>}
     {screen && <Panel key={typeof screen === "string" ? screen : screen.key} title={typeof screen === "string" ? titles[screen] : "Ativar mundo salvo"} close={close}>
-      {screen === "developer" && onDeveloper && <PrivateHero enter={onDeveloper} desk={desk}/>}
-      {screen === "practice" && SOLO && <section className="nv-trials">
+      {OWNER_EDITION && screen === "developer" && onDeveloper && <>
+        <div className="nv-trials">
+          <button type="button" className="nv-line" onClick={() => show("practice")}><Swords /><span>Treinos e visitas</span></button>
+          {onYard && <button type="button" className="nv-line" onClick={onYard}><Hammer/><span>Oficina de construção</span></button>}
+          <button type="button" className="nv-line" onClick={()=>{close();setCinema(true)}}><Film/><span>Aberturas dos chefes</span></button>
+        </div>
+        <PrivateHero enter={onDeveloper} desk={desk}/>
+      </>}
+      {OWNER_EDITION && screen === "practice" && <section className="nv-trials">
         <p>Ao sair do treino, a campanha continua de onde parou.</p>
         {onSpar && <div className="nv-spar">
           <h3><Swords/> Duelo de treino</h3>

@@ -1,3 +1,4 @@
+import { OWNER_EDITION } from "./developer";
 import { bossReady, clearBossModels, prepareBoss, strikeTime } from "./boss-model";
 import { NAUSEA_SECONDS } from "@/game/geysers";
 import * as THREE from "three";
@@ -420,7 +421,7 @@ export class Horde {
     const warning = cast?.mv.ultimate && Number.isFinite(soonest) ? { impactIn: soonest, cue: cast.mv.name } : {};
     if (hunt) {
       const m = hunt.enemy;
-      return { ...warning, name: m.name, title: hunt.mode === "rival" ? "revanche" : hunt.mode === "training" ? "treino" : hunt.mode === "lesson" ? "duelo" : `fase ${m.phase2 ? 2 : 1}`,
+      return { ...warning, name: m.name, title: hunt.mode === "rival" ? "revanche" : OWNER_EDITION && hunt.mode === "training" ? "treino" : hunt.mode === "lesson" ? "duelo" : `fase ${m.phase2 ? 2 : 1}`,
         rank: m.rank, hp: Math.max(0, m.hp), max: m.max, form: "", strain: m.strain / 100, dazed: m.daze > 0 };
     }
     const m = this.fight?.boss;
@@ -478,6 +479,7 @@ export class Horde {
   }
 
   beginHunt(region: CoreBiomeId, mode: Mode, origin: Position) {
+    if (mode === "training" && !OWNER_EDITION) return;
     const h = hunts[region];
     const saved = mode === "rival" ? this.on.save.rivals?.[region] : null;
     const kind = saved?.kind ?? (mode === "lesson" ? h.lesson : h.kind);

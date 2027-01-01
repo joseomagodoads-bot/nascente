@@ -1,13 +1,19 @@
-# Nascente Solo 2.18.0 | Combate
+# Nascente Solo 2.18.1 | Combate
 
 ## Primeiro duelo
 
-Entre em **Treinos e visitas → Duelo de treino → Leve**. A luta começa com a mira travada no Bandido da Estrada. O guerreiro de treino tem equipamentos que você pode trocar na mochila. O treino usa uma partida temporária.
+Na campanha, entre no mundo e encontre um inimigo de ataque corpo a corpo. Você também pode escolher uma caçada na fogueira. Observe a postura do inimigo e a sua barra de fôlego. Os passos de defesa, aparada e rolagem abaixo funcionam durante o jogo normal.
+
+### Exercício exclusivo da edição de desenvolvimento
+
+Entre em **Desenvolvedor → Treinos e visitas → Duelo de treino → Leve**. A luta começa com a mira travada no Bandido da Estrada. O guerreiro de treino tem equipamentos que você pode trocar na mochila. O treino usa uma partida temporária.
 
 1. Deixe o bandido atacar uma vez e observe a preparação. No ataque seguinte, segure a defesa de frente e veja o consumo de fôlego.
 2. Solte a defesa. No próximo corte, pressione de novo pouco antes do contato. Assim que aparecer a indicação de riposta, ataque de perto. Se ele já estiver longe, aproxime-se primeiro.
 3. Role para o lado e volte com um ataque na recuperação dele. Segure o ataque até aparecer “Solte · pesado” para romper a guarda do bandido.
 4. Repita com a carga pesada. A torre segura melhor os impactos. A esquiva exige mais precisão. Para reiniciar, abra o menu e escolha **Reiniciar duelo**.
+
+## Controles da campanha
 
 | Ação | Teclado e mouse | Tela de toque |
 |---|---|---|
@@ -86,10 +92,11 @@ npm run typecheck
 npm run test:game
 npm run build:solo
 npx playwright install chromium
-node scripts/validar-duelo.mjs
+npm run test:public
+npm run test:duel
 ```
 
-A versão web local fica em `dist-solo/`. Para recriar o jogo que acompanha o código no GitHub, execute `npm run offline:repo`. Mantenha a pasta `offline` ao lado de `Nascente.html`.
+A campanha pública fica em `dist-solo/`. O teste de duelo gera uma versão separada em `privado/qa/`. A Vercel publica somente a campanha. Para recriar o jogo que acompanha o código no GitHub, execute `npm run offline:repo`. Mantenha a pasta `offline` ao lado de `Nascente.html`.
 
 As regras ficam em `src/game/duel.ts`. O motor aplica custos e sincroniza ações em `engine.ts`. A mira e os contatos usam `combat-aim.ts`, `combat.ts` e `horde.ts`. O modo de treino é temporário em `save.ts`. O teste de navegador controla o avanço da simulação apenas na cópia em memória. O jogo distribuído usa o relógio normal.
 

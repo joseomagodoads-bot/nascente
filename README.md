@@ -2,6 +2,16 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.18.1 • Combat
+
+[Play Nascente Solo](https://nascente-solo.vercel.app/)
+
+Watch your stamina and look for an opening as the enemy recovers. Equipment load affects roll distance and the duration of invulnerability.
+
+Click or press **F** to attack. Hold and release for a heavy strike. Tap **Shift** to roll or hold to sprint. Tap **T** as a hit lands to parry or hold to guard. Use **R** or right-click to lock on.
+
+Hunts, rematches and automatic boss introductions remain in the campaign. The developer character, summons, practice fights, test visits, free building materials and the introduction gallery are restricted to the developer build. The public Solo deployment serves only `dist-solo`.
+
 ## Nascente 2.18.0 • Crafting and combat
 
 [Download the game from GitHub](https://github.com/joseomagodoads-bot/nascente/archive/refs/heads/main.zip), extract the archive and open `Nascente.html` with the `offline` directory beside it. [Leia em português](README.pt-BR.md).

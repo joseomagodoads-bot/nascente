@@ -35,14 +35,14 @@ import { digRate, followSeam, sameDig, type Dig } from "@/game/mining";
 import { Pace } from "@/game/pace";
 import { autoQuality, drawsOnCpu, sceneDensity, TIERS, tierOf } from "@/game/quality";
 import { loadPrefs, savePrefs, type Prefs } from "@/game/prefs";
-import { isDeveloper, DEV_NAME } from "./developer";
+import { isDeveloper, DEV_NAME, OWNER_EDITION } from "./developer";
 import { Tempest, DRAGON, DRAGON_HP, aimJoint } from "./tempest";
 import { EclipseFight, ECLIPSE_NAME, INTRO as ECLIPSE_INTRO, LEVIATHAN, SUMMON_RADIUS, eclipseNight } from "./boreal";
 import { BOREAL_LAKE, BOREAL_LANDING, inBorealLake } from "./boreal-lake";
 import { EclipseView } from "./boreal-view";
 import { Chorus } from "./chorus";
 import { ChorusView } from "./chorus-view";
-import { isUnderFlight, isCityVisit, isEclipseTrial, isChorusTrial } from "./save";
+import { isYard, isUnderFlight, isCityVisit, isEclipseTrial, isChorusTrial } from "./save";
 import { TempestFX } from "./tempest-fx";
 import { TempestDragon } from "./tempest-dragon";
 import { TempestWeather } from "./tempest-weather";
@@ -846,6 +846,7 @@ export class NascenteEngine {
     this.player.z = Number.isFinite(save.z) ? save.z : SPAWN_Z;
     this.player.yaw = this.player.face = save.yaw || 0;
     this.camYaw = save.cam || 0;
+    if (isYard(save)) { this.camPitch = .065; this.greeted = true; }
     if (isCityVisit(save)) { this.camPitch = -.12; this.cityIntro = 1; }
     // `save.x/y/z` guarda para onde voltar. Lá embaixo sempre se chega pela fogueira.
     const visitingRavine = this.below && isUnderFlight(save) && save.inFlight;
@@ -1388,7 +1389,7 @@ export class NascenteEngine {
     this.terrain.warm(this.player.x, this.player.z, this.player.y);
     if (isSparring(save)) this.resetSparring();
     else if (this.player.y < MAX_Y) for (let i = 0; i < capacity(this.player.level); i++) this.horde.spawnWild(true);
-    window.__controlsTest = {
+    if (OWNER_EDITION) window.__controlsTest = {
       getYaw: this.boundYaw,
       getSpeed: () => this.planar,
       setKeys: (codes) => {
@@ -1961,7 +1962,7 @@ export class NascenteEngine {
     this.overhead?.dispose();
     this.watch?.dispose();
     this.ruinsFX?.dispose();
-    if (window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
+    if (OWNER_EDITION && window.__controlsTest?.getYaw === this.boundYaw) delete window.__controlsTest;
     this.buildSight = null;
     this.faceMarker.dispose();
     this.ghost.geometry.dispose();
@@ -3300,7 +3301,7 @@ export class NascenteEngine {
 
   eclipseHint() {
     const night = eclipseNight(this.air.day, this.air.hour);
-    if (isEclipseTrial(this.save)) return "Treino · Reiniciar batalha com Orvath";
+    if (OWNER_EDITION && isEclipseTrial(this.save)) return "Treino · Reiniciar batalha com Orvath";
     if (this.eclipse?.active) return "Orvath · Combate em andamento";
     if (night === null) return "Gelo · Orvath desperta nas noites de lua nova.";
     return this.save.eclipse?.night === night
@@ -3449,7 +3450,7 @@ export class NascenteEngine {
     );
     if (!hit.killed) return;
     if (f.practice) {
-      this.say("Orvath derrotado · treino concluído");
+      if (OWNER_EDITION) this.say("Orvath derrotado · treino concluído");
       return;
     }
     this.save.kills++;
@@ -3546,7 +3547,7 @@ export class NascenteEngine {
       this.gainXp(12000);
       const prize = this.works.treasure("canglong", q.x, q.y, q.z, true);
       this.say("Canglong · +12.000 XP · " + prize);
-    } else this.say("Canglong abatido · fim do treino");
+    } else if (OWNER_EDITION) this.say("Canglong abatido · fim do treino");
     this.persist();
   }
 
@@ -3705,7 +3706,7 @@ export class NascenteEngine {
       if (!soft) this.combat.dodged();
       return;
     }
-    if (this.horde.hunts.active?.mode === "training") {this.say("Treino · golpe recebido");return;}
+    if (OWNER_EDITION && this.horde.hunts.active?.mode === "training") {this.say("Treino · golpe recebido");return;}
     if (!soft && this.combat.arts.parried(killer)) return;
     if (p.invuln > 0 && !soft) return;
     const floor = this.underfoot();
@@ -3825,7 +3826,7 @@ export class NascenteEngine {
   }
 
   resetSparring() {
-    if (!isSparring(this.save)) return;
+    if (!OWNER_EDITION || !isSparring(this.save)) return;
     const p = this.player;
     this.horde.clearPopulation();
     this.horde.cure();
@@ -5864,7 +5865,7 @@ export class NascenteEngine {
     if (this.below) return;
     const p = this.player;
     if (p.dead || this.horde.rival() || !this.calmAt(p)) return;
-    if (mode === "training" && !this.save.victories?.includes("sagrado")) return;
+    if (mode === "training" && (!OWNER_EDITION || !this.save.victories?.includes("sagrado"))) return;
     if (mode === "training") region = "sagrado";
     const rival = mode === "rival" ? this.save.rivals?.[region] : undefined;
     if (mode === "rival" && !rival) return;
@@ -5911,7 +5912,7 @@ export class NascenteEngine {
     this.rival = this.lock;
     this.hidden=0;
     this.pace.hush(3);
-    this.say(mode === "lesson" ? "Segure o ataque e solte para um golpe pesado" : mode === "training" ? "Treino sem dano" : this.horde.rival()!.name);
+    this.say(mode === "lesson" ? "Segure o ataque e solte para um golpe pesado" : OWNER_EDITION && mode === "training" ? "Treino sem dano" : this.horde.rival()!.name);
     this.persist();
   }
 
@@ -6391,7 +6392,7 @@ export class NascenteEngine {
       }
     } else if (this.turning <= 0) this.relit = Math.max(0, this.relit - dt * 1.5);
     // Na chegada, o jogo diz como se sai. Depois disso, silêncio.
-    if (!this.greeted && chorus.trial && this.t > .35) {
+    if (OWNER_EDITION && !this.greeted && chorus.trial && this.t > .35) {
       this.greeted=true;
       this.tell(this.mouseControls?"Ensaio · M para escolher a cena":"Ensaio · Escolha uma cena no menu","dica",6);
     }
@@ -6452,7 +6453,7 @@ export class NascenteEngine {
       this.t < this.noteUntil ? this.guardNote : d.guard ? "Defendendo" :
       this.chargeStart !== null && this.t - this.chargeStart >= .38 ? "Solte · pesado" :
       safe ? "Intocável" : p.rollT > 0 ? "Esquiva" : this.lowBreath > this.t ? "Sem fôlego" :
-      this.sprinting ? "Correndo" : isSparring(this.save) ? (this.touch ? "Treino" : "T · Defender") : "";
+      this.sprinting ? "Correndo" : OWNER_EDITION && isSparring(this.save) ? (this.touch ? "Treino" : "T · Defender") : "";
     const skills = this.combat.doms.map((def, i) => ({
       name: def.name,
       rank: this.save.soul.ranks[i],
@@ -6480,7 +6481,7 @@ export class NascenteEngine {
       weaponName: equipped ? weaponName(equipped, this.works.held()) : birthWeapon(this.works.held()),
       weaponLife: equipped ? 1 - (equipped.wear ?? 0) / weaponLife(equipped) : null,
       defense: guardPercent(this.save.gear),
-      refuge:this.calmAt(p),hunt:duel?({training:"Treino",lesson:"Duelo",boss:"Caçada",rival:"Revanche"})[duel.mode]:"",
+      refuge:this.calmAt(p),hunt:duel?({training:OWNER_EDITION ? "Treino" : "",lesson:"Duelo",boss:"Caçada",rival:"Revanche"})[duel.mode]:"",
       warning:stormFight || lakeFight ? "" : warning,
       flash:!!hunter && hunter.signal>0,
       charge:this.chargeStart===null?0:Math.min(1,(this.t-this.chargeStart)/0.38),rollCd:p.rollCd,counter:this.precision>this.t,
@@ -6562,7 +6563,7 @@ export class NascenteEngine {
       excavation: this.excavation(),
       stations: this.works.nearStations(),
       kiln: !!this.works.kiln(),
-      zone: this.floorNotice() || this.works.zone(),
+      zone: this.floorNotice() || (OWNER_EDITION && isYard(this.save) ? "Oficina · Fabricar › Projetos · sem salvar" : this.works.zone()),
       clockLabel:this.below ? "O relógio não anda aqui" : front?.blood ? clock.replace(/[^·]+$/, " Lua de Sangue") : clock+(front?.label?" · "+front.label:""),
       hasPlot: this.works.mine() !== null,
       denied: this.build ? this.denied : "",
