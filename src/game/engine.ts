@@ -2,6 +2,7 @@ import {
   Defense, GUARDS, actionCost, armored, behind, equipment, front, guardHit, postureCap,
   recoveryDelay, safeRoll, swingPhase, type Impact, type Roll, type Swing,
 } from "./duel";
+import { FrameBudget } from "./frame-budget";
 import { isSparring, PIT } from "./save";
 import { encounter } from "./entrance-player";
 import { entrances } from "./entrance-list";
@@ -42,7 +43,7 @@ import { BOREAL_LAKE, BOREAL_LANDING, inBorealLake } from "./boreal-lake";
 import { EclipseView } from "./boreal-view";
 import { Chorus } from "./chorus";
 import { ChorusView } from "./chorus-view";
-import { isYard, isUnderFlight, isCityVisit, isEclipseTrial, isChorusTrial } from "./save";
+import { isUnderFlight, isCityVisit, isEclipseTrial, isChorusTrial } from "./save";
 import { TempestFX } from "./tempest-fx";
 import { TempestDragon } from "./tempest-dragon";
 import { TempestWeather } from "./tempest-weather";
@@ -391,6 +392,8 @@ export class NascenteEngine {
   private tier: number;
   /** Quadros por segundo, em média suave. */
   private fps = 60;
+  private readonly frameBudget = new FrameBudget();
+  private lastDensity = -1;
   private readonly swim: Swimmer;
   private readonly flow: Flow;
   private readonly lava: Flow;
@@ -846,7 +849,6 @@ export class NascenteEngine {
     this.player.z = Number.isFinite(save.z) ? save.z : SPAWN_Z;
     this.player.yaw = this.player.face = save.yaw || 0;
     this.camYaw = save.cam || 0;
-    if (isYard(save)) { this.camPitch = .065; this.greeted = true; }
     if (isCityVisit(save)) { this.camPitch = -.12; this.cityIntro = 1; }
     // `save.x/y/z` guarda para onde voltar. Lá embaixo sempre se chega pela fogueira.
     const visitingRavine = this.below && isUnderFlight(save) && save.inFlight;
@@ -2029,12 +2031,17 @@ export class NascenteEngine {
     const parent = this.canvas.parentElement ?? this.canvas;
     const w = parent.clientWidth || 1;
     const h = parent.clientHeight || 1;
+    const same = this.viewW === w && this.viewH === h;
     this.viewW = w;
     this.viewH = h;
     this.pausedDraw = 0;
     const ratio = sceneDensity(this.tier, this.prefs.quality, window.devicePixelRatio || 1,
       w, h, this.pace.load.scale, this.touch);
-    this.renderer.setDrawingBufferSize(w, h, ratio);
+    const effective = this.frameBudget.density(ratio, w, h, window.devicePixelRatio || 1);
+    if (!same || this.lastDensity !== effective) {
+      this.renderer.setDrawingBufferSize(w, h, effective);
+      this.lastDensity = effective;
+    }
     const aspect = w / Math.max(1, h);
     this.camera.aspect = aspect;
     if (w < 64 || h < 64) {
@@ -2109,11 +2116,13 @@ export class NascenteEngine {
 
   /** Resolução e alcance seguem o que o aparelho aguenta, para baixo e para cima. */
   private tuneQuality(delta: number) {
-    if (this.paused || this.veiled) {
+    if (this.paused || this.veiled || document.hidden) {
       this.pace.hush();
+      this.frameBudget.pause();
       return;
     }
-    if (delta > 0) this.fps += (1 / delta - this.fps) * Math.min(1, delta * 1.5);
+    if (this.frameBudget.sample(delta)) this.resize();
+    this.fps = this.frameBudget.measure(delta,this.fps);
     if (this.prefs.quality !== "auto" || !this.pace.feed(delta)) return;
     this.prefs.rung = this.pace.rung;
     savePrefs(this.prefs);
@@ -2136,13 +2145,15 @@ export class NascenteEngine {
   private dress() {
     const t = TIERS[this.tier];
     const ultra = this.prefs.quality === "ultra";
+    this.frameBudget.configure(this.prefs.quality, this.prefs.fluid, this.touch, this.noGpu);
     this.terrain.setDetail(t.detail, t.rich, t.carved, ultra);
     this.horde.fx.boss.rich = t.rich;
     this.spectacle.density = [1, 0.7, 0.45, 0.28][this.tier] ?? 1;
     this.screen.bloom = this.tier < 2;
     this.renderer.shadowMap.enabled = this.air.sun.castShadow = t.shadow > 0;
     // Mesmo sem a passagem de sombra, o céu e a posição do sol precisam de escala finita.
-    this.air.setShadow(ultra ? Math.min(4096, this.renderer.capabilities.maxTextureSize) : t.shadow || 512);
+    const requested = Math.min(ultra ? 4096 : t.shadow || 512, this.renderer.capabilities.maxTextureSize);
+    this.air.setShadow(this.frameBudget.shadowSize(requested));
   }
 
   private putPlayer(x: number, z: number, savedY?: number) {
@@ -4934,11 +4945,15 @@ export class NascenteEngine {
     else this.crack.hide();
     this.works.draw(dt, this.t, this.build);
     this.groundView.draw(this.works.drops, p);
+    this.terrain.uploadSurface(this.renderer);
 
     // Fora da qualidade alta a sombra anda em quadros alternados.
     const shadow = this.air.sun.shadow;
     this.beatN++;
-    shadow.autoUpdate = this.renderer.shadowMap.enabled && (!this.rehearsed || this.beatN % TIERS[this.tier].every === 0);
+    shadow.autoUpdate = this.renderer.shadowMap.enabled && this.frameBudget.shadow(
+      !this.rehearsed || this.beatN % TIERS[this.tier].every === 0, this.beatN, this.world.changes,
+      this.planar > .2 || this.flying || p.poseT > 0 || this.spectacle.heat > .03,
+      !this.rehearsed || shadow.needsUpdate || !shadow.map, this.air.sun.target.position);
     if (!this.rehearsed) {
       this.rehearsed = true;
       this.vfx.rehearse(this.hero, x, y, z);
@@ -4950,7 +4965,8 @@ export class NascenteEngine {
       this.puppetView?.rehearse(false, x, y, z);
       this.spectacle.clear();
     }
-    this.pool.reflect(this.renderer, this.camera, this.tier, this.prefs.quality === "ultra");
+    this.pool.reflect(this.renderer, this.camera, this.tier, this.prefs.quality === "ultra",
+      this.frameBudget.mirrorInterval, shadow.autoUpdate);
     this.screen.render(this.renderer, this.camera, dt, () => {
       const boss = this.horde.rival();
       return boss ? [this.hero.group, boss.mesh] : [this.hero.group];
@@ -6563,7 +6579,7 @@ export class NascenteEngine {
       excavation: this.excavation(),
       stations: this.works.nearStations(),
       kiln: !!this.works.kiln(),
-      zone: this.floorNotice() || (OWNER_EDITION && isYard(this.save) ? "Oficina · Fabricar › Projetos · sem salvar" : this.works.zone()),
+      zone: this.floorNotice() || this.works.zone(),
       clockLabel:this.below ? "O relógio não anda aqui" : front?.blood ? clock.replace(/[^·]+$/, " Lua de Sangue") : clock+(front?.label?" · "+front.label:""),
       hasPlot: this.works.mine() !== null,
       denied: this.build ? this.denied : "",

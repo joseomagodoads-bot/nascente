@@ -21,6 +21,7 @@ export class SurfaceMaps {
   private aniso: number;
   private job?: Worker;
   private pending = 0;
+  private staging?: { texture:THREE.DataArrayTexture; index:number; cache?:THREE.WebGLRenderer["properties"] };
   private finish?: () => void;
   ready: Promise<void> = Promise.resolve();
 
@@ -29,6 +30,8 @@ export class SurfaceMaps {
     this.sampler = { value: detailMap(makeSurfaceField(128), 128, aniso) };
   }
   private cancel() {
+    this.staging?.texture.dispose();
+    this.staging = undefined;
     this.job?.terminate();
     this.job = undefined;
     this.pending = 0;
@@ -41,12 +44,25 @@ export class SurfaceMaps {
       this.sampler.value.anisotropy = Math.min(8, aniso);
       this.sampler.value.needsUpdate = true;
     }
-    if (this.pending === target) return;
+    if (this.pending === target) {
+      if (this.staging && this.staging.texture.anisotropy !== Math.min(8, aniso)) {
+        this.staging.texture.anisotropy = Math.min(8, aniso);
+        this.staging.index = 0;
+      }
+      return;
+    }
     this.cancel();
     if (this.sampler.value.image.width === target || typeof Worker === "undefined") return;
     const accept = (data: Uint8Array<ArrayBuffer>) => {
+      const texture = detailMap(data, target, this.aniso);
+      if (target >= 1024) {
+        this.job?.terminate();
+        this.job = undefined;
+        this.staging = {texture, index:0};
+        return;
+      }
       const old = this.sampler.value;
-      this.sampler.value = detailMap(data, target, this.aniso);
+      this.sampler.value = texture;
       old.dispose();
       this.cancel();
     };
@@ -69,6 +85,35 @@ export class SurfaceMaps {
       // O mapa base segue ativo em navegadores que bloqueiam workers inline.
       this.cancel();
     }
+  }
+  /** Uma ou duas camadas por quadro. O jogo continua desenhando o mapa
+   * anterior até o relevo completo estar disponível, inclusive após restauração. */
+  upload(renderer: THREE.WebGLRenderer) {
+    const stage = this.staging;
+    if (!stage) return;
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    if (gl.isContextLost()) return;
+    const tex = stage.texture;
+    if (renderer.properties !== stage.cache) {
+      stage.index = 0;
+      stage.cache = renderer.properties;
+      tex.clearLayerUpdates();
+    }
+    const count = tex.image.depth;
+    const end = Math.min(count, stage.index + (tex.image.width >= 2048 ? 1 : 2));
+    // A opção de mipmaps integra a chave de cache do Three. Mantenha-a
+    // estável durante o envio. O callback roda com a textura ainda ligada.
+    tex.mipmapsAutoUpdate = false;
+    tex.onUpdate = end === count ? () => gl.generateMipmap(gl.TEXTURE_2D_ARRAY) : null;
+    for (; stage.index < end; stage.index++) tex.addLayerUpdate(stage.index);
+    tex.needsUpdate = true;
+    renderer.initTexture(tex);
+    if (gl.isContextLost() || end < count) return;
+    const old = this.sampler.value;
+    this.sampler.value = tex;
+    this.staging = undefined;
+    old.dispose();
+    this.cancel();
   }
   dispose() {
     this.cancel();

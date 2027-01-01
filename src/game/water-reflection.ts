@@ -91,7 +91,7 @@ export class WaterReflection {
     return true;
   }
 
-  draw(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, tier: number, ultra = false) {
+  draw(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, tier: number, ultra = false, interval = 0, shadow = false) {
     const u = this.mat.uniforms;
     if (tier >= 2 || u.uRich.value < 0.5) {
       if (this.target) this.dispose();
@@ -106,9 +106,9 @@ export class WaterReflection {
     }
     // Entre capturas a projeção antiga continua presa ao mundo, mesmo em movimento.
     const now = performance.now();
-    if (++this.frames < (high ? 2 : 4) || now < this.next) return;
+    if (++this.frames < (high ? 2 : 4) || now < this.next || (interval && shadow && this.frames < 5)) return;
     this.frames = 0;
-    this.next = now + (ultra ? 32 : high ? 48 : 95);
+    this.next = now + (interval || (ultra ? 32 : high ? 48 : 95));
     if (!this.inView(camera, reach) || !this.pose(camera, ultra ? 196 : high ? 165 : 108)) {
       u.uMirrorReach.value = 0;
       return;

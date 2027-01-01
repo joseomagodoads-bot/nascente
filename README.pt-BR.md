@@ -16,7 +16,11 @@ A barra de stamina mostra quando você pode atacar, rolar e defender. O peso do 
 
 No PC, clique ou use **F** para atacar. Segure e solte para um ataque pesado. Toque em **Shift** para rolar ou segure para correr. Use **T** no instante do golpe para aparar ou segure para defender. **R** ou o botão direito trava a mira.
 
-A campanha mantém as caçadas, as revanches e as aberturas automáticas dos chefes. O personagem de desenvolvedor, as invocações, os treinos, as visitas de teste, a oficina de materiais gratuitos e a galeria de aberturas ficam na edição de desenvolvimento. A publicação do Solo usa somente `dist-solo`.
+A campanha mantém as caçadas, as revanches e as aberturas automáticas dos chefes. O personagem de desenvolvedor, as invocações, os treinos, as visitas de teste e a galeria de aberturas ficam na edição de desenvolvimento. A publicação do Solo usa somente `dist-solo`.
+
+Dentro da partida, abra **Mochila → Fabricar → Projetos** para construir com os itens do seu mundo. No computador, **C** abre a fabricação.
+
+Em **Configurações**, a opção **Priorizar fluidez** ajusta a resolução 3D em Alta e Ultra quando a taxa de quadros cai. A distância visível e os textos permanecem iguais. As texturas carregam em etapas e as sombras acompanham as alterações nos blocos.
 
 ## Nascente 2.18.0 • Construção e combate
 

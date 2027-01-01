@@ -55,6 +55,7 @@ try {
       await page.goto((mode==="offline"?offline.href:origin+"/")+shortcuts,{waitUntil:"domcontentloaded"});
       await play.waitFor();
       await verify();
+      assert.doesNotMatch(await page.locator("nav.nv-links").innerText(),/oficina|projetos|blocos|materiais/i);
       if(mode==="offline") assert.equal(await page.locator('script[src^="offline/"]').count(),7);
       await press(page.getByText("Como jogar",{exact:true}));
       const close = page.getByRole("button",{name:"Fechar",exact:true});
@@ -66,6 +67,28 @@ try {
         await press(page.getByRole("button",{name:"Nascer",exact:true}));
         await page.locator(".nv-duel").first().waitFor({state:"visible"});
         await verify();
+        // O primeiro projeto deve abrir na campanha, com a mochila real,
+        // e preservar a obra e o minério durante a consulta de uma receita.
+        const button = name=>page.getByRole("button",{name,exact:true}).first();
+        if (mobile) {
+          await press(button("Mochila"));
+          await press(page.locator(".nv-bag").getByText("Fabricar",{exact:true}).first());
+        } else {
+          await page.keyboard.press("c");
+        }
+        await press(button("Projetos"));
+        const material = page.locator(".bp-sheet select");
+        assert.equal(await material.locator("option").count(),25);
+        await material.selectOption("ferro");
+        await press(button("Abrigo de mina"));
+        assert.ok(await page.locator(".bp-build").isDisabled());
+        await press(page.locator(".bp-stock button",{hasText:"Porta de ferro"}));
+        await page.locator('input[aria-label="Buscar receita"]').waitFor();
+        assert.equal(await page.locator('input[aria-label="Buscar receita"]').inputValue(),"Porta de ferro");
+        await press(button("Projetos"));
+        assert.equal(await page.locator(".bp-tabs [aria-pressed=true]").innerText(),"Abrigo de mina");
+        assert.equal(await material.inputValue(),"ferro");
+        assert.deepEqual(errors,[]);
       }
       console.log("OK",mode,version.version);
     } catch (error) {

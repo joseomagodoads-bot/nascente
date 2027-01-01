@@ -67,7 +67,7 @@ export function Options({ prefs, refresh, noGpu }: { prefs: Prefs; refresh?: () 
   const set = (delta: Partial<Prefs>) => {
     applyOptions(prefs, delta);
     render({ ...prefs });
-    if (delta.quality !== undefined) refresh?.();
+    if (delta.quality !== undefined || delta.fluid !== undefined) refresh?.();
   };
   function testSound() {
     window.clearTimeout(timer.current);
@@ -90,7 +90,7 @@ export function Options({ prefs, refresh, noGpu }: { prefs: Prefs; refresh?: () 
     const d = initialPrefs();
     if (tab === "audio") set({ effects: d.effects, ambience: d.ambience, music: d.music, muted: d.muted });
     if (tab === "input") set({ device: d.device, padPosition: d.padPosition, look: d.look, follow: d.follow, invertY: d.invertY });
-    if (tab === "screen") set({ quality: d.quality, steady: d.steady, meter: d.meter, compactHud: d.compactHud, fov: d.fov });
+    if (tab === "screen") set({ quality: d.quality, fluid: d.fluid, steady: d.steady, meter: d.meter, compactHud: d.compactHud, fov: d.fov });
   };
   return <div className="nv-options">
     <div className="nv-tabs" role="group" aria-label="Configurações">
@@ -118,6 +118,10 @@ export function Options({ prefs, refresh, noGpu }: { prefs: Prefs; refresh?: () 
           choices={[["auto", "Auto"], ["ultra", "Ultra"], ...TIERS.map((t): [QualityPref, string] => [t.id, t.name])]}
           change={quality => set({ quality })} />
         <p className="nv-sub">{quality[v.quality]}</p>
+        {(v.quality === "alta" || v.quality === "ultra") && <>
+          <Switch label="Priorizar fluidez" on={v.fluid} change={fluid => set({fluid})} />
+          <p className="nv-sub">Ajusta a resolução 3D, as sombras e os reflexos conforme o desempenho. A interface mantém a resolução da tela.</p>
+        </>}
         {noGpu && <p className="nv-sub">Aceleração gráfica indisponível. A qualidade mínima pode ajudar.</p>}
         <Slider name="Campo de visão" value={v.fov} min={-6} max={15}
           display={v.fov === 0 ? "Padrão" : (v.fov > 0 ? "+" : "") + v.fov + "°"} change={fov => set({ fov })} />

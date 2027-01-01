@@ -28,7 +28,6 @@ type Props = {
   onSpar?: (band: "leve" | "média" | "pesada") => void;
   onCorruption?: () => void;
   onVisit?: () => void;
-  onYard?: () => void;
   onEclipseTrial?: () => void;
   onDeveloper?: () => string | void;
   existing: Save | null; copies: Archive[]; seed: string;
@@ -148,7 +147,7 @@ function PrivateHero({ enter, desk }: { enter: () => string | void; desk: boolea
   </div>;
 }
 
-export function Gate({ onYard, onSpar, onCorruption, onUnderFlight, onChorus, onVisit, onEclipseTrial, onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
+export function Gate({ onSpar, onCorruption, onUnderFlight, onChorus, onVisit, onEclipseTrial, onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
   const [cinema, setCinema] = useState(() => OWNER_EDITION && new URLSearchParams(location.search).get("aberturas") === "1");
   const [screen, show] = useState<Screen | null>(null);
   useEffect(()=>{
@@ -264,7 +263,6 @@ export function Gate({ onYard, onSpar, onCorruption, onUnderFlight, onChorus, on
       {OWNER_EDITION && screen === "developer" && onDeveloper && <>
         <div className="nv-trials">
           <button type="button" className="nv-line" onClick={() => show("practice")}><Swords /><span>Treinos e visitas</span></button>
-          {onYard && <button type="button" className="nv-line" onClick={onYard}><Hammer/><span>Oficina de construção</span></button>}
           <button type="button" className="nv-line" onClick={()=>{close();setCinema(true)}}><Film/><span>Aberturas dos chefes</span></button>
         </div>
         <PrivateHero enter={onDeveloper} desk={desk}/>

@@ -343,10 +343,12 @@ export class Terrain {
 
     if (this.forge.apart) {
       // Mandar a malha para a placa também custa: no máximo duas por quadro.
+      const until = performance.now() + Math.min(1.65, this.allowance * .6);
       for (let i = 0; i < (this.detail.near <= 2 ? 1 : 2); i++) {
         const made = this.forge.take();
         if (!made) break;
         this.accept(made, x, z);
+        if (performance.now() >= until) break;
       }
       this.order(x, z, camera);
     } else {
@@ -587,6 +589,10 @@ export class Terrain {
     this.horizons.delete(p);
     this.group.remove(p);
     p.geometry.dispose();
+  }
+
+  uploadSurface(renderer: THREE.WebGLRenderer) {
+    this.surface.upload(renderer);
   }
 
   get reliefSize() {
