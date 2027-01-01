@@ -59,7 +59,8 @@ test("as quatro carapaças são distintas e os corrompidos ficam fora dos sortei
     assert.equal(MONSTER_KINDS.filter(id => id === kind).length, 1, kind);
     assert.equal(MONSTERS[kind].look.a, kind === "mimico" ? "mimico" : "saltador");
     assert.ok(!living.has(kind), kind);
-    assert.equal(huntDrops(kind, () => 0.99).length, 1, kind);
+    assert.ok(huntDrops(kind, () => 0).length >= 1, kind);
+    assert.equal(huntDrops(kind, () => 0.99).length, 0, kind);
   }
   const { horde } = arena();
   t.after(() => horde.dispose());

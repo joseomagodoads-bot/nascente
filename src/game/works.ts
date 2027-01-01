@@ -801,7 +801,7 @@ export class Works {
     const { save, world } = this.host;
     const prizes: { id: ItemId; n: number }[] = huntDrops(kind, rng);
     const creature = MONSTERS[kind];
-    if (creature?.ore && prizes.length === 1) {
+    if (creature?.ore && prizes.length < 2) {
       const [extra] = lootOf(creature, rank, 0, null, rng);
       if (extra) prizes.push({ id: extra.ore, n: extra.n });
     }
