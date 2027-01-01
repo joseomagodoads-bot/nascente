@@ -130,7 +130,8 @@ export const gameAudio = {
     play("portal", 0.46, 1, 0.5);
   },
   loot() {
-    play("coin", 0.33, vary(), 0.15);
+    play("coin", 0.22, vary(1.08), 0.12);
+    play("chime", 0.08, 1.7);
   },
   forge() {
     play("anvil", 0.52, vary(0.84));

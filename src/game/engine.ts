@@ -4945,7 +4945,7 @@ export class NascenteEngine {
     if (this.dig) this.crack.show(this.dig.x, this.dig.y, this.dig.z, this.dig.progress);
     else this.crack.hide();
     this.works.draw(dt, this.t, this.build);
-    this.groundView.draw(this.works.drops, p);
+    this.groundView.draw(this.works.drops, p, this.t);
     this.terrain.uploadSurface(this.renderer);
 
     // Fora da qualidade alta a sombra anda em quadros alternados.

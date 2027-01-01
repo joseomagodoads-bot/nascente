@@ -14,6 +14,8 @@ export type GroundDrop = {
   vy?: number;
   vx?: number;
   vz?: number;
+  /** Segundos no chão. Só materiais de caça e relíquias usam este prazo. */
+  age?: number;
 };
 type Feet = { x: number; y: number; z: number; dead?: boolean };
 type Floor = Pick<World, "solid" | "changes">;
@@ -21,7 +23,11 @@ const itemIds = new Set(ITEMS.map(it => it.id));
 const HALF = 0.18;
 const CLEARANCE = HALF * Math.SQRT2;
 const REACH = 1.15;
+const MAGNET = 2.7;
 const ACTIVE = 32;
+const HUNT_LIFE = 120;
+const HUNT_CAP = 48;
+const huntId = (id: string) => id.startsWith("caca:") || id.startsWith("reliquia:");
 
 export function readDrops(raw: unknown): GroundDrop[] {
   if (!Array.isArray(raw)) return [];
@@ -36,6 +42,7 @@ export function readDrops(raw: unknown): GroundDrop[] {
       id: row.id, count: row.count, x: row.x, y: row.y, z: row.z,
       yaw: safe(row.yaw, Math.PI * 2), wait: Math.max(0, safe(row.wait, 1)),
     };
+    if (huntId(row.id) && Number.isFinite(row.age)) d.age = Math.max(0, Math.min(HUNT_LIFE, row.age));
     if (Number.isFinite(row.vy) || !Number.isInteger(row.y)) {
       d.vy = safe(row.vy, 20);
       d.vx = safe(row.vx, 1);
@@ -46,9 +53,9 @@ export function readDrops(raw: unknown): GroundDrop[] {
   return result;
 }
 
-function reachable(world: Floor, p: Feet, d: GroundDrop) {
+function reachable(world: Floor, p: Feet, d: GroundDrop, reach = REACH) {
   const dx = d.x - p.x, dz = d.z - p.z, dy = d.y - p.y;
-  if (p.dead || dy < -0.55 || dy > 1.18 || dx * dx + dz * dz > REACH ** 2) return false;
+  if (p.dead || dy < -0.55 || dy > 1.18 || dx * dx + dz * dz > reach ** 2) return false;
   // Um degrau é alcançável. Uma parede, o teto ou o piso interrompem a coleta.
   const hand = p.y + 1.12;
   for (let i = 1; i < 10; i++) {
@@ -111,11 +118,21 @@ export class GroundItems {
   spawn(id: ItemId, count: number, x: number, y: number, z: number) {
     if (!Number.isSafeInteger(count) || count < 1) return;
     const yaw = Math.random() * Math.PI * 2;
+    const hunt = huntId(id);
     const d: GroundDrop = {
       id, count, x, y, z, yaw, wait: 0.55,
-      vx: Math.cos(yaw) * 0.54, vy: 1.65, vz: Math.sin(yaw) * 0.54,
+      vx: Math.cos(yaw) * (hunt ? 0.85 : 0.54), vy: hunt ? 2.35 : 1.65, vz: Math.sin(yaw) * (hunt ? 0.85 : 0.54),
     };
-    (this.save.groundDrops ??= []).push(d);
+    if (hunt) d.age = 0;
+    const all = this.save.groundDrops ??= [];
+    if (hunt) {
+      const piled = all.filter((item) => huntId(item.id));
+      if (piled.length >= HUNT_CAP) {
+        const oldest = piled.reduce((a, b) => (a.age ?? 0) >= (b.age ?? 0) ? a : b);
+        oldest.count = 0;
+      }
+    }
+    all.push(d);
     this.nearby.push(d);
     this.revision++;
   }
@@ -143,7 +160,21 @@ export class GroundItems {
         continue;
       }
       d.wait = Math.max(0, d.wait - dt);
+      if (huntId(d.id)) {
+        d.age = (d.age ?? 0) + dt;
+        if (d.age >= HUNT_LIFE) d.count = 0;
+      }
       const settled = this.resting.has(d);
+      if (settled && huntId(d.id) && !p.dead) {
+        const dx = p.x - d.x, dz = p.z - d.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.08 && dist < MAGNET && reachable(world, p, d, MAGNET)) {
+          const pull = Math.min(dist, 3.4 * dt);
+          d.x += dx / dist * pull;
+          d.z += dz / dist * pull;
+          this.revision++;
+        }
+      }
       if (dirty || !settled) {
         if (!dirty && this.blocked.has(d)) continue;
         this.revision++;

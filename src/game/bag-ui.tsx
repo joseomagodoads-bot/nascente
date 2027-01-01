@@ -12,6 +12,7 @@ import { normalizeTerm } from "@/game/material-book";
 import { birthWeapon } from "@/game/class-gifts";
 import { FieldGuide, RarityLabel, RelicSocket, RelicTargets } from "@/game/hunt-ui";
 import { HuntIcon } from "@/game/hunt-icon";
+import { huntLookText } from "@/game/hunt-look";
 import { boundTo, rarity, RARITIES } from "@/game/hunting-forge";
 import { FUEL_IDS, KILN_FUELS, KILN_CAPACITY, kilnHeat, kilnRecipe, kilnQueueSize, kilnSeconds, withFuel, type KilnFuel } from "@/game/homestead";
 import { OreIcon } from "@/game/ore-icon";
@@ -1022,6 +1023,7 @@ function Detail({ engine, pick, tell, browse, build, selectTool, seeInAtlas }: {
       <p className="bag-stock-count">{collect ? "Balde vazio disponível" :
         n ? <><strong>{n}</strong> de {itemLimit(def.id)} na pilha</> : "Sem unidades na mochila"}</p>
       <p className="bag-description">{def.text}</p>
+      {huntLookText(def.id) && <p className="bag-description">{huntLookText(def.id)}</p>}
       {def.id.startsWith("reliquia:") && <RelicTargets engine={engine} id={def.id} tell={tell} showWeapons={() => browse("armas", "épica")} />}
       {def.group === "bloco" && (n > 0 || collect) &&
         <button type="button" className={go + " bag-primary"} onClick={() => build(def.id)}>
@@ -1540,7 +1542,7 @@ function CostLine({ engine, cost, icons }: { engine: NascenteEngine; cost: Cost;
       {cost.map(([id, n]) => {
         const had = countOf(engine.save, id);
         return (
-          <span key={id} className={had >= n ? "text-[#a7cd83]" : "text-[#ffa298]"}>
+          <span key={id} title={huntLookText(id) || itemDef(id).name} className={had >= n ? "text-[#a7cd83]" : "text-[#ffa298]"}>
             {icons && <span className="work-ingredient"><ItemIcon item={itemDef(id)} /></span>}
             {itemDef(id).name} {had}/{n}
           </span>

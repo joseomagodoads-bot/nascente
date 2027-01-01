@@ -1,4 +1,5 @@
 import type { ItemDef } from "@/game/gear";
+import { huntRarity, RARITY_COLOR } from "@/game/hunt-look";
 
 // As três camadas usam a mesma escala dos ícones de equipamento da mochila.
 type Glyph = [contorno: string, reflexo: string, gravura: string];
@@ -232,12 +233,18 @@ const glyphs: Record<string, Glyph> = {
   ],
 };
 
+export function huntGlyph(id: string) {
+  return glyphs[id];
+}
+
 export function HuntIcon({ item }: { item: ItemDef }) {
   const [shape, light, engraving] = glyphs[item.id] ?? glyphs["caca:cristal"];
   const relic = item.id.startsWith("reliquia:");
+  const rarity = huntRarity(item.id);
   const color = "#" + item.color.toString(16).padStart(6, "0");
   return (
     <svg viewBox="0 0 32 32" className="size-9 shrink-0" aria-hidden="true" strokeLinejoin="round">
+      {rarity && <rect x="1.2" y="1.2" width="29.6" height="29.6" rx="6" fill="none" stroke={RARITY_COLOR[rarity]} strokeWidth={rarity === "reliquia" ? 2.2 : 1.5} />}
       <path d={shape} fillRule="evenodd" fill={color} stroke={relic ? "#ffdc85" : "#211610b0"} strokeWidth="1.35" />
       <path d={light} fill="#fff" opacity=".52" />
       <path d={engraving} fill="none" stroke="#201222" opacity=".62" strokeWidth="1.7" strokeLinecap="round" />
