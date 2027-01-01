@@ -8,6 +8,7 @@ import { countOf, itemDef, weaponName, type ItemId, type Weapon } from "@/game/g
 import { baseTier, rarity } from "@/game/hunting-forge";
 import { HUNT_TABLE, RELICS, MATERIALS, COMPONENT_NAMES, relicEffect } from "@/game/hunt-loot";
 import { DROPS } from "@/game/drops";
+import { huntLookText } from "@/game/hunt-look";
 import { OreIcon } from "@/game/ore-icon";
 import { HuntIcon } from "@/game/hunt-icon";
 import { MaterialBook, normalizeTerm } from "@/game/material-book";
@@ -81,6 +82,7 @@ export function FieldGuide({engine, initialItem, showUses, showWeapons}: {
                   {item.group === "minerio" ? <OreIcon item={item} /> : <HuntIcon item={item} />}
                   <div>
                     <strong>{item.name}</strong>
+                    <p>{huntLookText(id)}</p>
                     <p>{raw ? "2 unidades na bancada rendem 1 " + COMPONENT_NAMES[raw.aspect].toLowerCase() + "." :
                       item.group === "minerio" ? "A chance cresce com a classe da criatura. A partir de S, são duas unidades." :
                       relicEffect(entry.relic)}</p>

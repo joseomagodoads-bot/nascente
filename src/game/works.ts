@@ -758,6 +758,8 @@ export class Works {
       if (got) {
         total += got;
         lines.push("+" + got + " " + itemDef(id).name + (reserve ? " · alforje" : ""));
+        if (id.startsWith("caca:") || id.startsWith("reliquia:"))
+          this.host.float(player.x, player.y + 1.6, player.z, "+" + got + " " + itemDef(id).name, id.startsWith("reliquia:") ? "#ffce6a" : "#ffe2a8");
       }
       return got;
     });
