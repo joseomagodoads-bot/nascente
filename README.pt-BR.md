@@ -4,15 +4,21 @@
 
 > **[Uso por IA](AI-USAGE.md#português)** · Agentes de IA e seus operadores precisam de autorização prévia por escrito dos titulares dos direitos para copiar o código ou os recursos originais do Nascente para fins comerciais.
 
-[Baixe o ZIP do jogo](https://github.com/joseomagodoads-bot/nascente/archive/refs/heads/main.zip), extraia os arquivos e mantenha a pasta `offline` ao lado de `Nascente.html`. Abra o HTML no Chrome ou Edge com WebGL 2. Esta edição une o continente, a missão da carta e as caçadas na mesma partida. Na fogueira, abra **M → Caçadas**. Segure o ataque por 0,38 s e solte para um golpe pesado. Uma esquiva precisa libera o contra-ataque. A vitória sobre o Sacristão libera o treino com o Badalo Oco.
+[Baixe o ZIP do jogo](https://github.com/joseomagodoads-bot/nascente/archive/refs/heads/main.zip), extraia os arquivos e mantenha as pastas `offline` e `public` ao lado de `Nascente.html`. Abra o HTML no Chrome ou Edge com WebGL 2. Esta edição une o continente, a missão da carta e as caçadas na mesma partida. Na fogueira, abra **M → Caçadas**. Segure o ataque por 0,38 s e solte para um golpe pesado. Uma esquiva precisa libera o contra-ataque. A vitória sobre o Sacristão libera o treino com o Badalo Oco.
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
-## Nascente 2.18.3 • PC e celular
+## Nascente 2.19.0 • PC e celular
 
 [Jogar Nascente Solo](https://nascente-solo.vercel.app/)
 
-Com asas, aperte **Espaço** duas vezes e segure para subir. No celular, toque duas vezes na seta para cima e mantenha o dedo no segundo toque. A partir de **Y 288**, solte os comandos. Use a letra **O** para alternar entre Sol, Lua e Valdória ou toque no astro na barra superior. Mova a câmera para voltar à mira livre.
+Com asas, aperte **Espaço** duas vezes e segure para subir. No celular, toque duas vezes na seta para cima e mantenha o segundo toque. Solte ao alcançar o espaço. O Sol e a Lua aparecem no céu. O radar indica Valdória em azul, a Lua em branco, o Sol em amarelo e naves hostis em vermelho.
+
+Para contornar o planeta, voe com a mira nivelada. Para observar o chão sem perder altura, olhe para baixo e voe de lado com **A** ou **D**. Para voltar ao terreno, mire na região e avance ou desça na vertical com **Shift**. No celular, toque duas vezes em ↓ e segure. O mapa de Valdória usa as alturas e os biomas da semente da partida.
+
+Para viajar até a Lua, aponte a mira para o disco e segure **W** ou ↑. Reserve cerca de 5 minutos e meio em linha reta a 420 m/s. Segure o ataque para explodir os meteoritos. Uma explosão perto de uma nave pode destruir os dois. A mira trava com **R**, botão direito ou toque no ícone de mira.
+
+O pouso na Lua é automático ao tocar o solo. Explore as cinco regiões, salte em gravidade baixa e segure **Espaço** ou o segundo toque em ↑ para decolar. Para voltar, localize o planeta azul, mire nele e avance. O jogo salva a posição tanto na travessia quanto em solo lunar.
 
 Em combate no chão, use **1 a 4** na fileira de cima ou no teclado numérico. O quarto espaço ativa a suprema. Dois toques na mesma direção com WASD ou setas esquivam. Com asas, o duplo toque para a frente decola. Na construção, o gesto alterna o passo seguro e um espaço vazio da barra abre a mochila.
 
@@ -148,7 +154,7 @@ Na bancada, abra **Mochila → Fabricar → Ferramentas**. Faça as **Asas do Ve
 
 No celular, escolha **Embaixo** ou **Lateral** em **Configurações → Controles → Posição do direcional**. A posição fica salva no aparelho. No modo de construção, toque duas vezes em Pular para decolar.
 
-Cada um dos três níveis produz um estrondo e ondas de pressão. O voo livre chega a 420 m/s na alta atmosfera. A altura máxima é Y 1536. Para construir, use o voo de precisão.
+Cada um dos três níveis produz um estrondo e ondas de pressão. O voo livre chega a 420 m/s na alta atmosfera. Com as Asas do Vendaval, a viagem continua além da atmosfera. Para construir, use o voo de precisão.
 
 Ao decolar, a **Repetidora de Impacto** substitui a arma e os dons da classe. A rajada dispara dez tiros por segundo. A explosão atinge inimigos próximos ao ponto de impacto. Paredes dão cobertura e os blocos permanecem intactos. Ao pousar, o equipamento e os dons da classe voltam.
 

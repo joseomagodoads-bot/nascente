@@ -2,11 +2,13 @@ import * as THREE from "three";
 import type { SkyUniforms } from "./atmosphere";
 import type { FlightFrame } from "./flight";
 
-export type SkyBody = "solar" | "lunar" | "world";
+import { MOON, PLANET, MAP_SCALE, SEA_Y, EXIT_Y, type Voyage } from "./voyage.ts";
+import type { World } from "./world";
 
-// Perspectiva de Valdória vista do alto. A câmara observa uma esfera com
-// distância ao centro unitária. O limbo passa de 89° a 21° e depois a 7°.
-// Só o fundo usa esta escala, nunca as colisões, a altitude nem a velocidade.
+const landColors: Record<string,number> = {
+  floresta:0x419951,pantano:0x538153,deserto:0xc89b60,gelo:0xb8dcea,
+  sagrado:0x92b957,trevas:0x53496d,vulcao:0x935649,
+};
 const VERT = /* glsl */ `
   uniform float uDepth;
   varying vec3 vRay;
@@ -18,7 +20,10 @@ const VERT = /* glsl */ `
 `;
 
 const FRAG = /* glsl */ `
-  uniform sampler2D uNoise;
+  uniform sampler2D uNoise, uMap;
+  uniform float uVoyage, uMoonNear, uMoonRadius;
+  uniform mat3 uAxes;
+  uniform vec3 uPlanet;
   uniform vec3 uSunDir, uSunGlow, uLow, uHigh, uSolar, uLunar;
   uniform float uHour, uCover, uHeight, uLite, uMoon, uBlood, uRadius, uLight, uPhase;
   varying vec3 vRay;
@@ -133,11 +138,114 @@ const FRAG = /* glsl */ `
     return ground + vec3(.016, .088, .245) * edge * edge * (.10 + day * .68);
   }
 
+  // Intersecção do raio com as duas esferas. As normais do atlas e a
+  // posição de reentrada são projetadas no mesmo referencial.
+  float crater(vec2 p) {
+    vec2 tile=floor(p);
+    float h=fract(sin(dot(tile,vec2(23.7,41.19)))*5174.15);
+    if(h<.42)return 0.;
+    vec2 v=fract(p)-.32-vec2(fract(h*8.1),fract(h*17.8))*.36;
+    float r=length(v)/(.075+.22*h);
+    return (smoothstep(.58,.97,r)-smoothstep(.97,1.29,r))*.33
+         - (1.-smoothstep(.44,.98,r))*.29;
+  }
+
+  vec3 dustyMoon(vec3 n, vec3 d, float mu) {
+    vec3 s = uAxes*n;
+    vec2 p = s.xy + vec2(.53,-.38)*s.z;
+    vec3 mottling = texture2D(uNoise,p*.62).rgb;
+    vec3 rock = texture2D(uNoise,p*3.4+mottling.gb*.22).rgb;
+    float seas = smoothstep(.45,.65,mottling.r*.73 + rock.b*.27);
+    vec2 q=p+(.5-mottling.rg)*.038;
+    float pit=crater(q*5.7)+crater(q*13.6+vec2(.7,.41))*.72;
+    if(uLite<.5) pit+=.4*crater(p*47.)+.18*crater(p*121.);
+    float albedo = (1.02-.57*seas+(.5-rock.g)*.68+pit);
+    float sun=dot(n,uSolar)+.29*pit+.15*(mottling.b-.5);
+    float terminator = smoothstep(-.06,.08,sun);
+    vec3 ash = mix(vec3(.75,.81,.94),vec3(.49,.6,.79),seas);
+    vec3 light = vec3(.24,.31,.46)*(.66+.34*mu) + terminator*(.33+.78*max(0.,sun))*vec3(1.,.94,.83);
+    vec3 color=ash*light*albedo + vec3(.17,.23,.38)*pow(1.-mu,3.);
+    return mix(color,color*vec3(2.5,.36,.19),uBlood);
+  }
+
+  vec3 worldSurface(vec3 n, vec3 d, float mu) {
+    vec3 a=uAxes*n;
+    vec2 uv=vec2(.5+atan(a.x,a.y)/6.2831853,.5+asin(clamp(a.z,-1.,1.))/3.14159265);
+    vec4 atlas=texture2D(uMap,uv);
+    vec2 st=a.xz*.94+a.y*vec2(.33,.52);
+    vec3 warp=texture2D(uNoise,st*1.7).rgb;
+    vec3 detail=texture2D(uNoise,st*11.6+warp.rg*.5).rgb;
+    float land=smoothstep(.25,.75,atlas.a+.1*(detail.g-.5));
+    float grain=texture2D(uNoise,st*91.+detail.rg).g;
+    vec3 ground=atlas.rgb*(.43+.46*warp.g+.47*detail.r+.36*grain);
+    ground=mix(ground,vec3(.003,.036,.13)*(.47+.62*grain+.62*detail.g),.78*(1.-land));
+    ground+=vec3(.015,.052,.036)*4.*land*(1.-land);
+    float light=max(0.,dot(n,uSolar));
+    float day=smoothstep(-.20,.31,dot(n,uSolar));
+    vec2 stream=st*vec2(1.75,3.6)+warp.rb*.52+uHour*vec2(.00074,.00034);
+    float cloud=texture2D(uNoise,stream).g;
+    if(uLite<.5) cloud+=(texture2D(uNoise,stream*4.5+detail.gb*.31).r-.5)*.42;
+    float veil=smoothstep(.53,.77,cloud);
+    float glint=pow(max(0.,dot(reflect(d,n),uSolar)),94.);
+    ground+=vec3(.68,.64,.46)*glint*(1.-land);
+    ground=mix(ground,vec3(.9,.935,1.),veil*.87);
+    vec3 result=ground*(.28+day*(.18+.65*light));
+    return result+vec3(.016,.125,.415)*pow(1.-mu,2.4)*(.34+.66*day);
+  }
+
+  vec3 sphere(vec3 color, vec3 d, vec3 axis, float radius, bool isMoon) {
+    float mu=dot(d,axis);
+    float r=length(cross(d,axis));
+    float pixel=max(.00005,.65*length(fwidth(d)));
+    // A distância angular continua suave também quando o horizonte se
+    // aproxima dos 90 graus. O seno sozinho cria um segundo halo atrás.
+    float edge=acos(clamp(mu,-1.,1.))-asin(clamp(radius,0.,1.));
+    if(!isMoon && abs(edge)<radius*.45) {
+      vec3 tangent=(d*mu-axis)/max(.0001,r);
+      float strength=.28+.72*smoothstep(-.5,.52,dot(tangent,uSolar));
+      float limb=abs(edge)/max(.0009,radius*.020);
+      color+=strength*(vec3(.02,.25,1.)*exp(-limb*.53)+vec3(.65,.94,.98)*exp(-limb*2.5));
+    }
+    if(isMoon) {
+      float halo=exp(-abs(edge)/min(.018,.001+radius*.29));
+      color+=vec3(.055,.073,.12)*halo;
+    }
+    if(edge<pixel) {
+      float h=sqrt(max(0.,radius*radius-r*r));
+      vec3 n=normalize(d*(mu-h)-axis);
+      float facing=clamp(-dot(n,d),0.,1.);
+      vec3 surface=isMoon?dustyMoon(n,d,facing):worldSurface(n,d,facing);
+      if(!isMoon) surface+=vec3(.26,.59,.94)*pow(1.-facing,6.);
+      color=mix(color,surface,1.-smoothstep(-pixel,pixel,edge));
+    }
+    return color;
+  }
+
+  vec3 travelSky(vec3 d) {
+    vec3 color=night(uAxes*d);
+    float r=length(d-uSolar);
+    float pixel=max(.0001,length(fwidth(d))*.51);
+    float corona=exp(-max(0.,r-.028)*74.);
+    float sunlight=.108*exp(-r*5.)+.38*exp(-r*24.)+.94*corona;
+    color+=vec3(1.,.58,.205)*sunlight+vec3(2.,1.75,1.28)*(1.-smoothstep(.028-pixel,.028+pixel,r));
+    if(uMoonNear>.5) {
+      color=sphere(color,d,uPlanet,uRadius,false);
+      return sphere(color,d,uLunar,uMoonRadius,true);
+    }
+    color=sphere(color,d,uLunar,uMoonRadius,true);
+    return sphere(color,d,uPlanet,uRadius,false);
+  }
+
   void main() {
     vec3 d = normalize(vRay);
+    if (uVoyage>.999) {
+      gl_FragColor=vec4(travelSky(d),1.);
+      #include <colorspace_fragment>
+      return;
+    }
     float orbit = smoothstep(.49, .98, uHeight);
     float nightSky = smoothstep(.44, .735, uHeight);
-    float t = mix(.016, sqrt(1. - uRadius*uRadius), orbit);
+    float t = mix(.016, sqrt(max(0.,1. - uRadius*uRadius)), orbit);
     float mu = -d.y;
     float gap = mu - t;
     float alpha = smoothstep(.30, .635, uHeight);
@@ -173,6 +281,7 @@ const FRAG = /* glsl */ `
       vec3 halo = vec3(.017, .29, .97) * exp(-rim * .93) + vec3(.77, 1., .78) * exp(-rim * 3.8);
       c += halo * strength * blend;
     }
+    if(uVoyage>0.) c=mix(c,travelSky(d),uVoyage);
     gl_FragColor = vec4(c, alpha);
     #include <colorspace_fragment>
   }
@@ -188,11 +297,49 @@ export class FlightSky {
   private readonly arc = new THREE.Quaternion();
   private readonly turn = new THREE.Quaternion();
 
+  private readonly map = new THREE.DataTexture(new Uint8Array(256*128*4),256,128);
+  private readonly axes = new THREE.Matrix4();
+  private nextRow = 128;
+  private atlasX = NaN;
+  private atlasZ = NaN;
+
+  // O atlas é amostrado sem criar chunks nem alterar o mapa descoberto.
+  // Dividir as linhas mantém o custo da primeira decolagem fora de um único quadro.
+  private paint(world: World, ox:number, oz:number) {
+    if(ox!==this.atlasX || oz!==this.atlasZ) {
+      this.atlasX=ox; this.atlasZ=oz;
+      this.nextRow=0;
+    }
+    if(this.nextRow>=128) return;
+    const data=this.map.image.data!;
+    const stop=Math.min(128,this.nextRow+(this.nextRow===0 ? 16 : 8));
+    for(let line=this.nextRow;line<stop;line++) for(let col=0;col<256;col++) {
+      // Primeiro o equador e a faixa de lançamento. Depois os polos.
+      const row=line%2===0 ? 64+(line>>1) : 63-(line>>1);
+      const x=Math.floor(ox+(col-127.5)*Math.PI*MAP_SCALE/128);
+      const z=Math.floor(oz+(row-63.5)*Math.PI*MAP_SCALE/128);
+      const h=world.heightAt(x,z), i=(row*256+col)*4;
+      const biome=world.biomeId(x,z);
+      const water=h<60 && biome!=="gelo";
+      const color=water ? 0x053166 : landColors[biome] ?? 0x297642;
+      const k=water ? Math.max(.24,1-(60-h)*.065) : Math.min(1.28,.83+(h-60)*.028);
+      for(let ch=0;ch<3;ch++) data[i+ch]=Math.min(255,k*(((color>>(16-ch*8))&255)/255)**2*255);
+      data[i+3]=water?0:255;
+    }
+    this.nextRow=stop;
+    this.map.needsUpdate=true;
+  }
+
   constructor(scene: THREE.Scene, sky: SkyUniforms, clock?: { day: number; hour: number }) {
     this.clock = clock;
+    this.map.wrapS=THREE.RepeatWrapping;
+    this.map.minFilter=this.map.magFilter=THREE.LinearFilter;
+    this.map.needsUpdate=true;
     const material = new THREE.ShaderMaterial({
       transparent: true, depthTest: true, depthWrite: false,
       uniforms: {
+        uMap:{value:this.map}, uAxes:{value:new THREE.Matrix3()}, uPlanet:{value:new THREE.Vector3(0,-1,0)},
+        uVoyage:{value:0},uMoonNear:{value:0},uMoonRadius:{value:.03},
         uSunDir: sky.uSunDir, uSunGlow: sky.uSunGlow, uLow: sky.uLow, uHigh: sky.uHigh,
         uCover: sky.uCover, uNoise: sky.uNoise, uMoon: sky.uMoon, uBlood: sky.uBlood ?? { value: 0 },
         uSolar: { value: this.solar }, uLunar: { value: this.lunar }, uRadius: { value: .3584 },
@@ -211,7 +358,7 @@ export class FlightSky {
     scene.add(this.plane);
   }
 
-  update(camera: THREE.PerspectiveCamera, frame: FlightFrame, _dt: number) {
+  update(camera: THREE.PerspectiveCamera, frame: FlightFrame, _dt: number, trip?: Voyage, world?: World, here?: {x:number;z:number}) {
     const sky = this.plane;
     const h = THREE.MathUtils.clamp(frame.altitude, 0, 1);
     sky.visible = h > .3;
@@ -224,7 +371,24 @@ export class FlightSky {
     // Mantém o combate no primeiro plano sem revelar os blocos além da névoa.
     u.uDepth.value = Math.min(camera.far * .95, Math.max(78, y - 158));
     u.uRadius.value = .3584 / (1 + Math.max(0, y - 288) / 640);
-    this.orbits(h);
+    u.uVoyage.value=trip ? 1 : 0;
+    if(world && here && h>.31 && !trip && !Number.isFinite(this.atlasX)) {
+      this.atlasX=here.x; this.atlasZ=here.z; this.nextRow=0;
+    }
+    if(world && !trip && Number.isFinite(this.atlasX)) this.paint(world,this.atlasX,this.atlasZ);
+    if(!trip) { this.orbits(h); return; }
+    if(world) this.paint(world,...trip.origin);
+    this.solar.copy(trip.sunDir);
+    this.lunar.copy(trip.moonDir);
+    u.uPlanet.value.copy(trip.worldDir);
+    u.uAxes.value.setFromMatrix4(this.axes.makeRotationFromQuaternion(trip.axes));
+    u.uRadius.value=(PLANET+EXIT_Y-SEA_Y)/(PLANET+trip.planetGap);
+    u.uMoonRadius.value=MOON/(MOON+Math.max(.01,trip.moonGap));
+    u.uMoonNear.value=trip.onMoon?1:0;
+    u.uDepth.value=Math.min(camera.far*.96,Math.max(78,y-150));
+    // Na borda da atmosfera a cobertura de nuvens encobre a passagem
+    // entre a malha dos blocos e a representação de todo o continente.
+    u.uVoyage.value=THREE.MathUtils.smoothstep(trip.planetGap,EXIT_Y-SEA_Y,104);
   }
 
   private orbits(h: number) {
@@ -267,19 +431,8 @@ export class FlightSky {
     body.applyQuaternion(this.turn.identity().slerp(this.arc, amount));
   }
 
-  /** A câmera acompanha as direções do próprio shader, inclusive na virada do dia. */
-  view(body: SkyBody, currentYaw: number) {
-    if (body === "world") return { yaw: currentYaw, pitch: 1.3 };
-    const d = body === "solar" ? this.solar : this.lunar;
-    // Enquadra o disco acima das asas e da retícula, inclusive em telas estreitas.
-    return { yaw: Math.atan2(-d.x, -d.z), pitch: Math.min(1.3, .19 - Math.asin(d.y)) };
-  }
-
-  firstBody(): SkyBody {
-    return this.solar.y >= 0 || this.solar.y >= this.lunar.y ? "solar" : "lunar";
-  }
-
   dispose() {
+    this.map.dispose();
     this.plane.removeFromParent();
     this.plane.material.dispose();
     this.plane.geometry.dispose();

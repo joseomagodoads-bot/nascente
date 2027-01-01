@@ -190,28 +190,30 @@ test("as arraias passam pelas ilhas em uma malha, com menos companheiras no modo
   assert.equal(scene.children.length,0);
 });
 
-test("Sol e Lua ficam no campo de visão do PC e do celular durante as oito fases", t => {
-  const { move, camera, sky, clock, frame, mesh } = setup();
-  t.after(() => sky.dispose());
-  for (const [aspect, fov] of [[16/9,36], [16/9,42], [844/390,42], [390/844,50]]) {
+test("os dois astros aparecem juntos na câmera livre do PC e do celular, sem comandos", async t => {
+  const {move,camera,sky,clock,frame,mesh}=setup();
+  const {Voyage}=await import("./voyage.ts");
+  t.after(()=>sky.dispose());
+  for(const [aspect,fov] of [[16/9,36],[16/9,48],[844/390,42],[390/844,50]]) {
     camera.aspect=aspect;
     camera.fov=fov;
     camera.updateProjectionMatrix();
-    for (let day=0;day<8;day++) for (let hour=0;hour<24;hour+=.5) {
+    for(let day=0;day<8;day++) for(let hour=0;hour<24;hour+=2) {
       Object.assign(clock,{day,hour});
-      frame.low = day%2===1;
-      move(day%2===1 ? ORBIT_Y : SKY_CEILING);
-      for (const body of ["solar","lunar"] as const) {
-        const {yaw,pitch} = sky.view(body,.785);
-        camera.rotation.set(-pitch,yaw,0,"YXZ");
-        camera.updateMatrixWorld();
-        const d = mesh.material.uniforms[body==="solar"?"uSolar":"uLunar"].value as Vector3;
-        const p = d.clone().multiplyScalar(110).add(camera.position).project(camera);
-        assert.ok(Math.abs(p.x)<.01 && p.y>0 && p.y<.65 && p.z<1);
-        // O disco inteiro precisa ficar acima do limbo, até na Lua de Sangue.
-        const radius = body === "solar" ? .032 : .081;
-        assert.ok(Math.acos(-d.y) > Math.asin(mesh.material.uniforms.uRadius.value) + Math.asin(radius));
+      frame.low=day%2===1;
+      move(ORBIT_Y);
+      const yaw=hour*.3;
+      const trip=new Voyage(camera.position,yaw);
+      sky.update(camera,frame,1/60,trip);
+      camera.rotation.set(-.025,yaw,0,"YXZ");
+      camera.updateMatrixWorld();
+      for(const key of ["uSolar","uLunar"]) {
+        const d=mesh.material.uniforms[key].value as Vector3;
+        const p=d.clone().multiplyScalar(110).add(camera.position).project(camera);
+        assert.ok(Math.abs(p.x)<.83 && p.y>0 && p.y<.82 && p.z<1);
+        assert.ok(Math.acos(-d.y)>Math.asin(mesh.material.uniforms.uRadius.value)+.04);
       }
+      assert.ok(trip.sunDir.angleTo(trip.moonDir)>.18);
     }
   }
 });

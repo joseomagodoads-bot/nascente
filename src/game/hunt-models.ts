@@ -39,7 +39,9 @@ export async function loadHuntBatches(): Promise<Record<string, HuntBatch>> {
   const loader = new GLTFLoader();
   const batches: Record<string, HuntBatch> = {};
   await Promise.all(HUNT_MODEL_IDS.map(async (id) => {
-    const gltf = await loader.loadAsync("/caca/" + huntAsset(id) + ".glb");
+    const local=(globalThis as {nascenteLoot?:Record<string,string>}).nascenteLoot;
+    const key=huntAsset(id);
+    const gltf = await loader.loadAsync(local?.[key] ?? ("/caca/" + key + ".glb"));
     gltf.scene.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
     gltf.scene.traverse((node) => {

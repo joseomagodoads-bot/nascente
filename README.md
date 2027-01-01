@@ -2,11 +2,17 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
-## Nascente 2.18.3 • Desktop and mobile
+## Nascente 2.19.0 • Desktop and mobile
 
 [Play Nascente Solo](https://nascente-solo.vercel.app/)
 
-With wings, double-tap **Space** and hold to climb. On touch screens, double-tap the up arrow and hold the second tap. From **Y 288**, release movement and use **O** to cycle through the Sun, Moon and Valdória, or tap a view at the top of the screen. Move the camera to return to free aim.
+With wings, double-tap **Space** and hold to climb. On touch screens double-tap ↑ and hold the second tap. Release when you reach space. The Sun and Moon appear in the sky. The radar shows Valdória in blue, the Moon in white, the Sun in gold and enemy ships in red.
+
+Fly level to orbit Valdória. To look down while maintaining altitude, move sideways with **A** or **D**. Aim at a region and fly toward it, or descend vertically with **Shift** or a double tap and hold on ↓. The globe samples the terrain and biomes of the current world.
+
+To reach the Moon, aim at its disk and hold **W** or ↑. A direct flight takes about five and a half minutes at 420 m/s. Hold attack to break up meteoroids. Explosions can take out nearby ships. Use **R**, right click or the aim icon to track a target.
+
+Touch down to walk, jump in low gravity and explore five lunar regions. Hold **Space** or double tap and hold ↑ to take off again. Aim at the blue planet for the return trip. Saves include your position in transit and on the Moon.
 
 On the ground, press **1 through 4** on either number row or keypad. Slot 4 activates the ultimate. Double-tap WASD or the arrow keys to dodge. With wings, double-tapping forward takes off. In build mode, a double tap toggles careful movement and selecting an empty slot opens the backpack.
 
@@ -119,7 +125,7 @@ In a **new world**, open the map and choose a destination under **Além do conti
 At a workbench, open **Mochila → Fabricar → Ferramentas**. Craft **Asas do Vendaval** with four flight feathers, two iron bars and one light crystal. Keep the wings in your bag. On phones, choose the lower or raised position for the directional pad under **Configurações → Controles**. In build mode, double-tap **Pular** to take off. During a storm, Canglong's updraft also lets a character without wings take off under open sky.
 
 * Double-tap forward or jump to take off. Double-tap forward and hold the second tap to climb. Do the same with back to descend and land. Use W and S on a keyboard.
-* Hold a direction to accelerate through three audible stages and release to hover. Swipe across the eight-way pad to steer. Free flight reaches 420 m/s above the clouds and a ceiling of Y 1536.
+* Hold a direction to accelerate through three audible stages and release to hover. Swipe across the eight-way pad to steer. Free flight reaches 420 m/s above the clouds and continues into space with crafted wings.
 * Hold attack, F or the left mouse button to fire the **Repetidora de Impacto**. Rounds explode on contact. Solid blocks shield targets behind them. Your class weapon and abilities return on landing.
 * Toggle lock with R, right click or the target control. Strafe to circle Canglong. Headshots during a charge deal extra damage. Dive below Y 112 to escape. Building keeps precision flight.
 

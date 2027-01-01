@@ -41,7 +41,7 @@ export const FLIGHT_KEYS: [string[], string][] = [
   [["W", "A", "S", "D"], "Segurar para acelerar, soltar para estabilizar"],
   [["2× W", "Espaço"], "Subir. Segure para ganhar altitude"],
   [["2× S", "Shift"], "Descer e pousar"],
-  [["O"], "A partir de Y 288, alternar entre Sol, Lua e Valdória"],
+  [["W"], "No espaço, avance na direção da mira. Voe nivelado para entrar em órbita"],
   [["R", "Clique direito"], "Travar ou soltar o alvo"],
   [["F", "Clique esquerdo"], "Segurar para disparar a Repetidora de Impacto"],
   [["B"], "Construir em voo lento"],

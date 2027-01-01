@@ -35,7 +35,6 @@ import {
   Skull,
   Snowflake,
   Sun,
-  Moon,
   Target,
   Wind,
   Zap,
@@ -197,7 +196,7 @@ export function NascenteApp() {
 
   function born(soul: Soul) {
     if (same && existing) {
-      const restart = { ...existing, level: 1, xp: 0, hp: 9999, x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z, yaw: 0, cam: 0, inFlight: false, under: undefined, underDrops: undefined };
+      const restart = { ...existing, level: 1, xp: 0, hp: 9999, x: SPAWN_X, y: SPAWN_Y, z: SPAWN_Z, yaw: 0, cam: 0, inFlight: false, passage: undefined, under: undefined, underDrops: undefined };
       activate(chooseSoul(restart, soul), true);
       return;
     }
@@ -585,16 +584,16 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
                 <Shortcut icon={Backpack} label="Mochila" hotkey="E" desk={desk} onClick={() => openPanel("mochila")} />
                 {desk && !engineRef.current?.diveControl &&
                   <Shortcut icon={Anvil} label="Fabricar" hotkey="C" desk onClick={() => openPanel("fabricar")} />}
-                <Shortcut icon={hud?.build ? Swords : Hammer} label={hud?.build ? "Sair da construção" : "Construir"}
-                  hotkey="B" desk={desk} active={hud?.build} onClick={() => engineRef.current?.requestBuild()}/>
+                {!hud?.flightStats?.range && <Shortcut icon={hud?.build ? Swords : Hammer} label={hud?.build ? "Sair da construção" : "Construir"}
+                  hotkey="B" desk={desk} active={hud?.build} onClick={() => engineRef.current?.requestBuild()}/>}
               </>}
               <Shortcut icon={MenuIcon} label="Menu" hotkey="M" desk={desk} onClick={() => openPanel("menu")}/>
             </div>
           ) : desk ? (
             <div className="flex gap-1.5">
-              {hud?.boss?.name !== "Orvath" && <><DeskChip k={hud?.build ? "B" : "Clique na roda"} on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
+              {hud?.boss?.name !== "Orvath" && <>{!hud?.flightStats?.range && <DeskChip k={hud?.build ? "B" : "Clique na roda"} on={hud?.build} onClick={() => engineRef.current?.requestBuild()}>
                 {hud?.build ? "Combate" : "Construir"}
-              </DeskChip>
+              </DeskChip>}
               <DeskChip k="E" onClick={() => openPanel("mochila")}>
                 Mochila
               </DeskChip>
@@ -659,17 +658,6 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
         </div>
       </header>
 
-      {panel === "none" && !sheet && !birth && hud?.flightStats?.sky && (
-        <div className="nv-orbit" role="group" aria-label="Câmera em órbita" aria-keyshortcuts="O">
-          {desk && <kbd title="Alternar a câmera em órbita">O</kbd>}
-          {SKY_VIEWS.map(([body, name, Icon]) =>
-            <button key={body} type="button" data-sky={body} aria-label={"Olhar para " + name}
-              aria-pressed={hud.flightStats?.sky === body}
-              onClick={() => engineRef.current?.observeSky(body)}>
-              <Icon size={17} aria-hidden/>{name}
-            </button>)}
-        </div>
-      )}
       {panel === "visit" && engineRef.current && <VisitPanel engine={engineRef.current} onClose={closePanel} />}
       {panel === "none" && !sheet && !birth && hud?.door && !hud.build && (
         <button type="button" onClick={() => engineRef.current?.useNearbyDoor()}
@@ -1179,15 +1167,13 @@ function SkillButton({
   );
 }
 
-const SKY_VIEWS = [["solar", "Sol", Sun], ["lunar", "Lua", Moon], ["world", "Valdória", Orbit]] as const;
-
 function FlightReadout({ stats }: { stats: NonNullable<HudSnap["flightStats"]> }) {
   return <>
     <span role="meter" className="nv-flight-stage" aria-label="Aceleração"
       aria-valuenow={stats.stage} aria-valuemin={0} aria-valuemax={3}>
       {[1, 2, 3].map(n => <i key={n} data-on={stats.stage >= n}/>)}
     </span>
-    {stats.state}<span className="nv-flight-readout">Y {stats.y} · {stats.speed} m/s</span>
+    {stats.state}<span className="nv-flight-readout">{stats.range ?? "Y " + stats.y} · {stats.speed} m/s</span>
   </>;
 }
 

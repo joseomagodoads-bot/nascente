@@ -154,6 +154,9 @@ export type Save = {
   /** A ausência preserva exatamente a geração anterior, inclusive fora do continente. */
   frontiers?: boolean;
   inFlight?: boolean;
+  passage?: import("./voyage").Passage;
+  skyChart?: import("./voyage").SkyChart;
+  lunarFinds?: string[];
   tempest?: import("./tempest").TempestSave;
   dragonKills?: number;
   boreal?: boolean;
@@ -313,6 +316,8 @@ export function unpackSave(raw: string | null, edits: string | null): Save | nul
       data.portals = [];
       data.x = SPAWN_X;
       data.y = SPAWN_Y;
+      delete data.passage;
+      delete data.skyChart;
       data.z = SPAWN_Z;
       leaveWorld(data);
       data.map = WORLD_VERSION;

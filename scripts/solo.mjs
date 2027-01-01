@@ -33,6 +33,7 @@ if (modelFiles.length) {
   await mkdir(dist+'modelos',{recursive:true});
   await cp(models,dist+'modelos',{recursive:true});
 }
+await cp(root+'public/caca',dist+'caca',{recursive:true});
 await copyFile(root+'desktop/icon/icon.ico',dist+'favicon.ico');
 const html = (await readFile(dist+'index.html','utf8'))
   .replace('Caminhos de Valdória','Valdória Solo')

@@ -29,7 +29,7 @@ const { loadDeveloperWorld, freshSave, writeSave, loadSave, loadSeen, saveSeen, 
 const { worldShelf } = await import("./seed.ts");
 const { NascenteEngine } = await import("./engine.ts");
 const { World, MAX_Y } = await import("./world.ts");
-const { Flight, ORBIT_Y, SKY_CEILING } = await import("./flight.ts");
+const { Flight, SKY_CEILING } = await import("./flight.ts");
 const { give, RECIPES, countOf, makeBatch } = await import("./gear.ts");
 const { ROSTER } = await import("./roster.ts");
 const { PerspectiveCamera, Vector3, Scene } = await import("three");
@@ -160,15 +160,15 @@ test("voo no toque permite subir, pairar, avançar sem atravessar parede e pousa
   }
 });
 
-test("voo no teclado respeita teto, limite do mundo, descida e água", () => {
+test("voo no teclado respeita tetos de blocos, ultrapassa o teto antigo e volta à água", () => {
   const {e,player,roof,frame} = rig();
   e.down.add("Space"); roof.height=64; frame(65);
   assert.ok(e.flying && player.y>61 && player.y+1.85 < 64);
   roof.height=Infinity; frame(800);
-  assert.equal(player.y,SKY_CEILING);
-  assert.ok(player.y>MAX_Y);
+  const gap=e.voyage.planetGap;
+  assert.ok(gap>SKY_CEILING && player.y>MAX_Y);
   e.down.delete("Space");e.down.add("ShiftLeft"); frame(30);
-  assert.ok(player.y<SKY_CEILING-4);
+  assert.ok(e.voyage.planetGap<gap-4);
   e.swim.afloat=true; e.swim.step=()=>true; frame(1);
   assert.equal(e.flying,false);
 });
@@ -197,11 +197,10 @@ test("o mergulho não atravessa um piso de um bloco e dispara só um impacto", (
     e.pressJump(true); frame(hz*10,hz); e.pressJump(false);
     roof.height=114;
     e.world.floorY=()=>115;
-    // Partindo do novo teto a reentrada desacelera antes de alcançar as ilhas.
-    assert.equal(player.y,SKY_CEILING);
+    assert.ok(e.voyage.planetGap>SKY_CEILING);
     e.pressFlightAxis(-1);
     let reentry=false;
-    for(let i=0;i<7*hz && e.flying;i++) {
+    for(let i=0;i<14*hz && e.flying;i++) {
       frame(1,hz);
       if (e.flight.frame.reentry > .5) reentry=true;
       assert.ok(player.y >= 115);
@@ -267,20 +266,20 @@ test("as três acelerações funcionam sem comandos extras e soltar estabiliza o
       e.flight.consumed();
     }
     assert.deepEqual(pulses,[1,2,3]);
-    assert.ok(e.flight.frame.speed > 419 && player.z < 3100);
+    assert.ok(e.flight.frame.speed > 419 && e.voyage.pos.z < -900);
     e.down.clear();
     frame(hz,hz);
-    const stop = player.z;
+    const stop = e.voyage.pos.clone();
     assert.equal(e.flight.frame.stage,0);
     assert.equal(e.flight.frame.speed,0);
     Object.assign(player,{lunge:1.4,lungeX:0,lungeZ:-1,poseT:.4});
     frame(hz,hz);
-    assert.equal(player.z,stop);
-    assert.equal(player.y,815);
+    assert.ok(e.voyage.pos.distanceTo(stop)<1e-6);
+    assert.ok(Math.abs(player.y-815)<1e-6);
     e.down.add("KeyW");
     player.poseT=0;
     frame(hz,hz);
-    assert.ok(player.z < stop-10 && e.flight.frame.speed < 35);
+    assert.ok(e.voyage.pos.z < stop.z-10 && e.flight.frame.speed < 35);
   }
 });
 
@@ -517,39 +516,75 @@ test("teclado, numérico e toque passam os quatro dons das 30 classes ao mesmo c
   }
 });
 
-test("a câmera encontra um astro em repouso e libera a mira ao mover o mouse ou o dedo", () => {
-  const {e, player}=rig();
-  Object.assign(player,{y:880,grounded:false});
-  Object.assign(e,{inFlight:true,flight:new Flight(),camYaw:0,camPitch:.27,camFree:0,
-    orbitPitch:.34,orbitWait:0,orbitShown:false,orbitManual:false,owedYaw:0,owedPitch:0,
-    flightSky:{firstBody:()=>"solar",view:()=>({yaw:1.7,pitch:-.33})}});
-  e.prefs.look=1;
-  player.y=ORBIT_Y-1;
-  e.observeSky("lunar");
-  assert.equal(e.observing,undefined);
-  player.y=ORBIT_Y;
-  e.flight.frame.speed=105;
-  for (let i=0;i<60;i++) e.orbitView(1/30);
-  assert.equal(e.observing,undefined);
-  e.flight.frame.speed=0;
-  for (let i=0;i<60;i++) e.orbitView(1/30);
-  assert.equal(e.observing,"solar");
-  assert.ok(Math.abs(e.camPitch+.33)<.002);
-  e.observeSky();
-  assert.equal(e.observing,"lunar");
-  e.observeSky();
-  assert.equal(e.observing,"world");
-  e.dragLook(18,6);
-  assert.equal(e.observing,undefined);
-  for (let i=0;i<60;i++) e.orbitView(1/30);
-  assert.equal(e.observing,undefined);
-  e.lock=5;
-  e.observeSky("solar");
-  assert.equal(e.observing,undefined);
-  e.lock=-1;
-  e.observeSky("lunar");
-  e.stick.y=1;
-  e.orbitView(1/30);
-  assert.equal(e.observing,undefined);
-  assert.equal(e.orbitManual,false);
+test("a campanha permite orbitar e reentrar com as asas comuns no teclado e no toque",()=>{
+  for(const touch of [false,true]) {
+    const {e,player,frame}=rig(false);
+    e.save.gear={items:{asas:1}};
+    player.x=player.z=700;
+    e.pressFlightAxis(1);
+    frame(300);
+    e.pressFlightAxis(0);
+    assert.ok(e.voyage);
+    const r=e.voyage.planetGap;
+    const start=e.voyage.normal.clone();
+    e.camPitch=0;
+    if(touch)e.stick.x=1;
+    else e.down.add("KeyD");
+    frame(285);
+    const x=e.voyage.ground().x;
+    assert.ok(x>800);
+    assert.ok(Math.abs(e.voyage.planetGap-r)<1e-5);
+    assert.ok(start.angleTo(e.voyage.normal)>.1);
+    e.stick.x=0;
+    e.down.clear();
+    e.pressFlightAxis(-1);
+    frame(420);
+    assert.ok(!e.voyage && !e.flying && player.grounded);
+    assert.ok(Math.abs(player.x-x)<.1);
+  }
+});
+
+test("comando normal das asas percorre a rota lunar nos dois controles e volta ao chão",()=>{
+  for(const touch of [false,true]){
+    const {e,player,frame}=rig(false);
+    e.save.gear={items:{asas:1}};
+    e.save.kills=0;
+    const found:number[]=[];
+    e.gainXp=(xp:number)=>found.push(xp);
+    e.flight=new Flight();
+    player.x=player.z=2000;
+    e.resumeFlight({inFlight:true,x:2000,y:880,z:2000});
+    const aim=(d:InstanceType<typeof Vector3>)=>{
+      e.camYaw=Math.atan2(-d.x,-d.z);
+      e.camPitch=-Math.asin(d.y);
+    };
+    const forward=(n:number)=>{
+      if(touch)e.stick.y=1;
+      else e.down.add("KeyW");
+      frame(n,30);
+      e.stick.y=0;
+      e.down.clear();
+    };
+    assert.ok(e.voyage);
+    aim(e.voyage.moonDir);
+    forward(30*340);
+    assert.ok(e.voyage.walking);
+    assert.equal(found.length,1);
+    const first=e.voyage.pos.clone();
+    forward(90);
+    assert.ok(first.distanceTo(e.voyage.pos)>17);
+    assert.equal(found.length,1);
+    if(touch)e.pressFlightAxis(1);
+    else e.down.add("Space");
+    frame(60,30);
+    e.down.clear();
+    e.pressFlightAxis(0);
+    assert.ok(!e.voyage.walking && e.voyage.clearance>20);
+    aim(e.voyage.worldDir);
+    for(let i=0;i<355 && e.voyage;i++)forward(30);
+    assert.ok(!e.voyage);
+    e.pressFlightAxis(-1);
+    frame(240,30);
+    assert.ok(!e.flying && player.grounded && player.y===60);
+  }
 });

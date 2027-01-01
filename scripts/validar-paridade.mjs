@@ -38,6 +38,16 @@ async function compare(path = "") {
 const count = await compare();
 const offline = await readFile(root + "Nascente.html", "utf8");
 assert.ok(offline.includes('name="game-revision" content="' + version + '"'), "Atualize o HTML com npm run offline:repo");
+const loot=[];
+for (const [, part] of offline.matchAll(/<script src="(offline\/caca-\d+\.js)"/g)) {
+  loot.push(await readFile(root+part,"utf8"));
+}
+for(const name of (await readdir(root+"public/caca")).filter(n=>n.endsWith(".glb"))){
+  const asset=await readFile(root+"public/caca/"+name);
+  assert.ok(asset.equals(await readFile(web+"caca/"+name)));
+  const bytes=asset.toString("base64");
+  assert.ok(loot.some(data=>data.includes(bytes)),"Peça offline ausente "+name);
+}
 const embedded = [offline];
 for (const [, part] of offline.matchAll(/<script src="(offline\/chefes-\d+\.js)"/g)) {
   embedded.push(await readFile(root + part, "utf8"));

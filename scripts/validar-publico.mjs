@@ -36,21 +36,16 @@ async function checkOrbit(page, mobile, press) {
   }, inOrbit);
   await page.reload({waitUntil:"domcontentloaded"});
   await press(page.getByText("Continuar", {exact:true}).first());
-  const view = name => page.locator('[data-sky="' + name + '"]');
-  await view("solar").waitFor();
-  assert.match(await page.locator(".nv-flight-readout").innerText(), /880/);
-  for (const name of ["solar","lunar","world"]) {
-    if (mobile) await press(view(name));
-    else await page.keyboard.press("o");
-    await page.locator('[data-sky="' + name + '"][aria-pressed=true]').waitFor();
-  }
-  if (mobile) {
-    // O primeiro comando de um teclado conectado também deve contar.
-    await page.keyboard.press("o");
-    await page.locator('.nv-run[data-device="desk"] [data-sky="solar"][aria-pressed=true]').waitFor();
-    await press(view("lunar"));
-    await page.locator('.nv-run[data-device="touch"] [data-sky="lunar"][aria-pressed=true]').waitFor();
-  }
+  const readout=page.locator(".nv-flight-readout");
+  await readout.waitFor();
+  assert.match(await readout.innerText(), /km/);
+  assert.equal(await page.locator(".nv-nav [aria-label='Construir']").count(),0);
+  assert.equal(await page.locator(".nv-orbit,[data-sky]").count(),0);
+  const initial=await readout.innerText();
+  await page.keyboard.press("o");
+  assert.equal(await readout.innerText(),initial);
+  assert.equal(await page.locator(".nv-orbit,[data-sky]").count(),0);
+
 }
 try {
   for(const mode of ["PC","celular","offline"]) {
@@ -88,7 +83,7 @@ try {
       await play.waitFor();
       await verify();
       assert.doesNotMatch(await page.locator("nav.nv-links").innerText(),/oficina|projetos|blocos|materiais/i);
-      if(mode==="offline") assert.equal(await page.locator('script[src^="offline/"]').count(),7);
+      if(mode==="offline") assert.equal(await page.locator('script[src^="offline/"]').count(),9);
       await press(page.getByText("Como jogar",{exact:true}));
       const close = page.getByRole("button",{name:"Fechar",exact:true});
       await close.waitFor();

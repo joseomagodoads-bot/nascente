@@ -1,6 +1,6 @@
 // Build the desktop React entry with fonts and terrain worker embedded.
 import { build } from "vite";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -64,6 +64,27 @@ if (solo) {
   prelude = "<script>globalThis.nascenteGiants=" + JSON.stringify(skins) + "</script>";
 }
 if (split) await mkdir(dest("offline"), { recursive: true });
+// O navegador bloqueia GLB via fetch em file://. Empacotar as mesmas
+// peças que a campanha web usa, sem converter ou trocar a geometria.
+if (solo) {
+  const names=(await readdir(path("public/caca"))).filter(name=>name.endsWith(".glb")).sort();
+  const icons={};
+  for(let start=0;start<names.length;start+=21) {
+    const items={};
+    for(const name of names.slice(start,start+21)) {
+      const key=name.slice(0,-4);
+      items[key]="data:model/gltf-binary;base64,"+(await readFile(path("public/caca/"+name))).toString("base64");
+      if(!split) icons[key]="data:image/png;base64,"+(await readFile(path("public/caca/icones/"+key+".png"))).toString("base64");
+    }
+    const code="globalThis.nascenteLoot ??= {};Object.assign(globalThis.nascenteLoot,"+JSON.stringify(items)+");\n";
+    if(split) {
+      const file="offline/caca-"+(1+start/21)+".js";
+      await writeFile(dest(file),code);
+      prelude+='<script src="'+file+'"></script>';
+    } else prelude+="<script>"+code+"</script>";
+  }
+  if(!split) prelude+="<script>globalThis.nascenteIcons="+JSON.stringify(icons)+"</script>";
+}
 for (let start = 0; start < bosses.length; start += 6) {
   const payload = JSON.stringify(bosses.slice(start, start + 6));
   const source =
