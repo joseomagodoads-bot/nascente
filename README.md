@@ -2,6 +2,11 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Credits
+
+- **Author:** José Kawan
+- **Co-production:** Grok
+
 ## Nascente 2.14.0 • O Coro
 
 Visitors start appearing after five active minutes in the Inverted World. Press **Enter** or tap **Responder** to reply. These encounters run locally and chat stays on the device. Headphones help locate the calls for help. Captions indicate the direction of each call.
