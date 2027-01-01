@@ -35,6 +35,7 @@ import {
   Skull,
   Snowflake,
   Sun,
+  Moon,
   Target,
   Wind,
   Zap,
@@ -91,7 +92,7 @@ import { BorealPrompt } from "./boreal-prompt";
 import { BannerView, Bestiary, BossBar, TargetBar } from "@/game/horde-ui";
 import { BlockBar, Breath, BuildSight, BuildTarget, DeskHud, Sight, Key, Vitals } from "@/game/desk-hud";
 import { CompactVitals } from "@/game/compact-hud";
-import { useDevice } from "@/game/device";
+import { onDeviceChange, useDevice } from "@/game/device";
 import { DirectionPad } from "./direction-pad";
 import { loadPrefs, type Prefs } from "@/game/prefs";
 import { raceById } from "@/game/races";
@@ -413,6 +414,7 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
         live = engine;
         engineRef.current = engine;
         engine.onCraft = () => openPanel("fabricar");
+        engine.onBag = () => openPanel("mochila");
         engine.onCross = (inward) => crossRef.current(inward);
         engine.onDisconnect = (saved) => outRef.current(saved);
         engine.onIntrusion = which => { gameAudio.ui("open"); setIntrusion(which); };
@@ -438,12 +440,13 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
     };
   }, [save, openPanel]);
 
-  useEffect(() => {
-    // Trocou de aparelho no meio do jogo: nada fica apertado do outro.
-    engineRef.current?.letGo();
-    if (engineRef.current) engineRef.current.mouseControls = desk;
-    if (!desk) engineRef.current?.releaseMouse();
-  }, [desk]);
+  useEffect(() => onDeviceChange(next => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.letGo();
+    engine.mouseControls = next === "desk";
+    if (!engine.mouseControls) engine.releaseMouse();
+  }), []);
 
   // Se o botão sumir antes do pointerup, o salto ou a corrida não ficam presos.
   useEffect(() => {
@@ -656,6 +659,17 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
         </div>
       </header>
 
+      {panel === "none" && !sheet && !birth && hud?.flightStats?.sky && (
+        <div className="nv-orbit" role="group" aria-label="Câmera em órbita" aria-keyshortcuts="O">
+          {desk && <kbd title="Alternar a câmera em órbita">O</kbd>}
+          {SKY_VIEWS.map(([body, name, Icon]) =>
+            <button key={body} type="button" data-sky={body} aria-label={"Olhar para " + name}
+              aria-pressed={hud.flightStats?.sky === body}
+              onClick={() => engineRef.current?.observeSky(body)}>
+              <Icon size={17} aria-hidden/>{name}
+            </button>)}
+        </div>
+      )}
       {panel === "visit" && engineRef.current && <VisitPanel engine={engineRef.current} onClose={closePanel} />}
       {panel === "none" && !sheet && !birth && hud?.door && !hud.build && (
         <button type="button" onClick={() => engineRef.current?.useNearbyDoor()}
@@ -868,7 +882,7 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
       )}
 
       {!desk && hud?.build && panel === "none" && !sheet && !birth && !hud.dead && engineRef.current &&
-        <BlockBar hud={hud} engine={engineRef.current} touch onEmpty={() => openPanel("mochila")} />}
+        <BlockBar hud={hud} engine={engineRef.current} touch />}
 
       {(panel === "mochila" || panel === "fabricar") && engineRef.current && <BagPanel key={panel} engine={engineRef.current} start={panel} building={!!hud?.build} activeBlock={hud?.block} onClose={closePanel} />}
 
@@ -1164,6 +1178,8 @@ function SkillButton({
     </button>
   );
 }
+
+const SKY_VIEWS = [["solar", "Sol", Sun], ["lunar", "Lua", Moon], ["world", "Valdória", Orbit]] as const;
 
 function FlightReadout({ stats }: { stats: NonNullable<HudSnap["flightStats"]> }) {
   return <>

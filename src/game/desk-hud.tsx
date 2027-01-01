@@ -228,7 +228,7 @@ function SkillBar({ hud, engine, icons }: { hud: HudSnap; engine: NascenteEngine
         <i className="nv-cd" style={{height: percentage(s.cd,s.maxCd) + "%"}}/>
         {compact ? <>
           <kbd>{i + 1}</kbd><Icon size={25} aria-hidden/>
-          {!ready ? <b>{Math.ceil(s.cd)}s</b> : s.again ? <b>↻</b> : !s.paid && <Droplet size={13} fill="currentColor" aria-hidden/>}
+          {!ready ? <b>{Math.ceil(s.cd)}s</b> : s.again ? <b>↻</b> : <small className="nv-skill-price" data-paid={s.paid}>{s.cost}</small>}
           <span className="nv-skill-tip">{label}</span>
         </> : <>
           <span><kbd>{i + 1}</kbd><Icon size={16}/><em style={{color: ready && !s.paid ? "#ff917d" : hud.res.color}}>{!ready ? Math.ceil(s.cd)+"s" : s.again ? "↻" : s.cost}</em></span>
@@ -250,7 +250,8 @@ function SkillBar({ hud, engine, icons }: { hud: HudSnap; engine: NascenteEngine
   </div>;
 }
 
-export function BlockBar({ hud, engine, touch = false, onEmpty }: { hud: HudSnap; engine: NascenteEngine; touch?: boolean; onEmpty?: () => void }) {
+export function BlockBar({ hud, engine, touch = false }: { hud: HudSnap; engine: NascenteEngine; touch?: boolean }) {
+  const onEmpty = engine.onBag;
   const { page, pages, visible } = hud.bar;
   const swipe = useRef<{ id: number; x: number; y: number; index: number } | null>(null);
   const consumed = useRef(false);

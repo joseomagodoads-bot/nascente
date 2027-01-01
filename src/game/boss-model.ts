@@ -4,7 +4,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { gunzipSync } from "three/addons/libs/fflate.module.js";
 import { bossEffects } from "./boss-effects";
-import { readBytes } from "./bytes";
+import { hasModelFiles, readBytes } from "./bytes";
 import { BOSS_BY_KIND } from "./bestiary";
 import { MONSTERS } from "./hunts/rules";
 
@@ -89,11 +89,7 @@ async function decode(spec: Spec) {
   // O catálogo local e o jogo em arquivo único continuam funcionando sem servidor.
   // Em caso de rede instável, o GLB antigo ainda permite concluir a luta.
   const file = esculturas[spec.file];
-  if (
-    file &&
-    typeof location !== "undefined" &&
-    /^https?:$/.test(location.protocol)
-  ) {
+  if (file && hasModelFiles()) {
     try {
       const rsp = await fetch("/modelos/" + file, {
         signal: AbortSignal.timeout(6000),

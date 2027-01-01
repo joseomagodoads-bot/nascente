@@ -48,10 +48,11 @@ import { TempestFX } from "./tempest-fx";
 import { TempestDragon } from "./tempest-dragon";
 import { TempestWeather } from "./tempest-weather";
 import { approachSeconds } from "./flight-motion";
-import { Flight, SKY_CEILING, SONIC_SPEED, skyHeight, safePlumage } from "./flight";
+import { Flight, ORBIT_Y, SKY_CEILING, SONIC_SPEED, skyHeight, safePlumage } from "./flight";
 import { SkyRays } from "./sky-rays";
 import { AirGun, AIR_RANGE, AIR_SHOT_SPEED } from "./air-gun";
-import { FlightSky } from "./flight-sky";
+import { FlightSky, type SkyBody } from "./flight-sky";
+import { direction, directionMode, DirectionInput, keyDirection } from "./dpad";
 import { islandHere, drawSkyMarker, SKY_ISLANDS } from "./sky-islands";
 import { loadSeen, saveSeen, writeSave, type Save } from "@/game/save";
 import { Atmosphere, Bursts } from "@/game/atmosphere";
@@ -222,6 +223,7 @@ export class NascenteEngine {
   // A cruz acompanha o raio a cada quadro, mesmo quando a ficha atualiza a 10 Hz.
   buildSight: SVGSVGElement | null = null;
   onCraft: (() => void) | null = null;
+  onBag?: () => void;
   /** Hora de trocar de mundo: quem hospeda o motor monta outro no lugar. */
   onCross: ((inward: boolean) => void) | null = null;
   /** O motor inteiro vive num mundo só. Neste, o de baixo. */
@@ -440,13 +442,14 @@ export class NascenteEngine {
   private skyRays?: SkyRays;
   private orbitPitch = 0;
   private orbitManual = false;
+  private observing?: SkyBody;
+  private orbitWait = 0;
+  private orbitShown = false;
   private inFlight = false;
   private airGun?: AirGun;
   private nextRound = 0;
   private lastJump = -1;
-  private tapKey = "";
-  private tapAt = -1;
-  private axisKey = "";
+  private arrows?: DirectionInput<string>;
   private liftAxis = 0;
   private liftPulse = 0;
   private liftUntil = 0;
@@ -477,32 +480,48 @@ export class NascenteEngine {
 
   private resetPilot() {
     this.liftAxis = this.liftPulse = this.liftUntil = 0;
-    this.tapAt = this.lastJump = -1;
-    this.axisKey = this.tapKey = "";
+    this.lastJump = -1;
+    this.arrows?.reset();
   }
 
-  private pilotTap(key: string) {
-    if (!this.canFly || this.swim.afloat) return;
+  private pilotTap(key: string, now = this.t) {
     if (key === "Space") {
-      if (!this.flying && this.t - this.lastJump <= DOUBLE_TAP) {
+      this.arrows?.cancelTap();
+      if (!this.canFly || this.swim.afloat) return;
+      if (!this.flying && now >= this.lastJump && now - this.lastJump <= DOUBLE_TAP) {
         // Espaço e Pular já são lidos enquanto pressionados. Só precisamos
         // do impulso curto, mesmo se o botão sumir durante a decolagem.
         this.liftPulse = 1;
         this.liftUntil = this.t + .32;
         this.lastJump = -1;
-      } else this.lastJump = this.t;
+      } else this.lastJump = now;
       return;
     }
-    const up = key === "KeyW" || key === "ArrowUp";
-    if (!up && key !== "KeyS" && key !== "ArrowDown") return;
-    if (key === this.tapKey && this.t - this.tapAt <= DOUBLE_TAP) {
-      this.axisKey = key;
-      this.pressFlightAxis(up ? 1 : -1);
-      this.tapKey = "";
-    } else {
-      this.tapKey = key;
-      this.tapAt = this.t;
+    const arrow = keyDirection(key);
+    if (!arrow || this.swim.afloat || this.player.dead) {
+      this.arrows?.cancelTap();
+      return;
     }
+    // A mesma máquina de gestos recebe os códigos físicos ou os dedos.
+    // Somente a tecla que começou a subida pode encerrá-la.
+    const mode = directionMode(this.flying, this.canFly, this.build);
+    this.arrows ??= new DirectionInput<string>();
+    const before = this.arrows.axis;
+    const twice = this.arrows.press(key, arrow, now * 1000, mode);
+    if (this.arrows.axis !== before) this.pressFlightAxis(this.arrows.axis);
+    if (!twice) return;
+    if (this.build) this.pressSteady(!this.holdSteady);
+    else {
+      const { x, y } = direction(arrow);
+      this.requestDodge(x, y);
+    }
+  }
+
+  private pilotRelease(key: string, now = this.t) {
+    if (!this.arrows) return;
+    const before = this.arrows.axis;
+    this.arrows.release(key, now * 1000);
+    if (this.arrows.axis !== before) this.pressFlightAxis(this.arrows.axis);
   }
 
   private verticalInput() {
@@ -524,6 +543,9 @@ export class NascenteEngine {
     if (impact === undefined) this.flight?.reset();
     else this.flight?.land(impact);
     this.orbitManual = false;
+    this.observing = undefined;
+    this.orbitWait = 0;
+    this.orbitShown = false;
     this.wingTime = 0;
     this.inFlight = false;
     this.resetPilot();
@@ -1134,10 +1156,12 @@ export class NascenteEngine {
 
     this.onKeyDown = (e) => {
       if (this.paused || this.veiled || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented ||
-          e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+          e.target instanceof Element && e.target.closest("input,textarea,select,[contenteditable]")) return;
       if (!e.repeat) {
+        // Uma nova pressão pode chegar antes de um quadro com a tecla solta.
+        this.prev.delete(e.code);
         this.pressed.add(e.code);
-        this.pilotTap(e.code);
+        this.pilotTap(e.code, inputTime(e) / 1000);
       }
       if (e.code === "KeyF" && !e.repeat && !this.build) this.beginAttack();
       if (this.build && (e.code === "PageUp" || e.code === "PageDown")) e.preventDefault();
@@ -1146,10 +1170,7 @@ export class NascenteEngine {
     };
     this.onKeyUp = (e) => {
       this.keys.delete(e.code);
-      if (this.axisKey === e.code) {
-        this.axisKey = "";
-        this.pressFlightAxis(0);
-      }
+      this.pilotRelease(e.code, inputTime(e) / 1000);
       if (e.code === "KeyF") this.releaseAttack();
     };
     this.onBlur = () => {
@@ -1508,6 +1529,7 @@ export class NascenteEngine {
 
   /** Gira a câmera; com alvo travado, um deslize maior que `flick` troca de alvo. */
   private lookBy(dx: number, dy: number, rate: number, flick: number) {
+    if (this.observing && (dx || dy)) this.observing = undefined;
     const tilt = dy * rate * this.prefs.look * (rate === MOUSE_TURN ? 0.85 : 0.68) * (this.prefs.invertY ? -1 : 1);
     if (this.eyeView) {
       // O gesto seguinte já usa o novo ângulo, mesmo em aparelhos lentos.
@@ -1558,6 +1580,7 @@ export class NascenteEngine {
   }
   beginAttack() {
     if (this.paused || this.player.dead || this.build || this.defense?.stun) return;
+    this.observing = undefined;
     if (this.flying || this.eclipse?.active || this.workInView()) this.requestAttack();
     else if (!this.defense?.exhausted) this.chargeStart ??= this.t;
     else this.lowBreath = this.t + .55;
@@ -1945,6 +1968,7 @@ export class NascenteEngine {
     document.removeEventListener("visibilitychange", this.onHidden);
     this.canvas.removeEventListener("lostpointercapture", this.onLostCapture);
     this.onCraft = null;
+    this.onBag = undefined;
     this.canvas.removeEventListener("pointerdown", this.onPointerDown);
     this.canvas.removeEventListener("pointermove", this.onPointerMove);
     window.removeEventListener("pointerup", this.onPointerUp);
@@ -2229,6 +2253,17 @@ export class NascenteEngine {
     return this.down.has(code);
   }
 
+  private numberKeys() {
+    for (let i = 0; i < (this.build ? SLOT_COUNT : 4); i++) {
+      if (!this.edge(`Digit${i + 1}`) && !this.edge(`Numpad${i + 1}`)) continue;
+      if (this.build) {
+        const id = this.buildBar().visible[i];
+        if (id >= 0) this.selectBlock(id);
+        else this.onBag?.();
+      } else this.requestSkill(i);
+    }
+  }
+
   private step(dt: number) {
     if (this.kicked || (this.turning > 0 && this.turnOver(dt))) return;
     this.t += dt;
@@ -2239,10 +2274,12 @@ export class NascenteEngine {
     this.collectInput();
     if (this.camFree > 0) this.camFree = Math.max(0, this.camFree - dt);
     if (this.held("KeyQ")) {
+      this.observing = undefined;
       this.camYaw += 1.7 * dt;
       this.camFree = 0.35;
     }
     if (this.held("KeyY")) {
+      this.observing = undefined;
       this.camYaw -= 1.7 * dt;
       this.camFree = 0.35;
     }
@@ -2258,15 +2295,7 @@ export class NascenteEngine {
     else if (this.edge("KeyF") && this.probe) this.req.attack = true;
     if (this.build && this.edge("PageUp")) this.cycleBlocks(-1, true);
     if (this.build && this.edge("PageDown")) this.cycleBlocks(1, true);
-    for (let i = 0; i < 9; i++) {
-      if (!this.edge(`Digit${i + 1}`)) continue;
-      if (this.build) {
-        const id = this.buildBar().visible[i];
-        if (id >= 0) this.selectBlock(id);
-        else this.say("Espaço livre. Abra a mochila com E para escolher um bloco.");
-      }
-      else if (i < 4) this.requestSkill(i);
-    }
+    this.numberKeys();
     if (!this.flying && (this.edge("Space") || (this.build && this.player.grounded && !this.swim.afloat && (this.held("Space") || this.holdJump)))) this.req.jump = true;
     if (!this.build && !this.flying && (this.edge("ShiftLeft") || this.edge("ShiftRight"))) this.req.dodge = true;
     if (this.build && this.edge("KeyL")) this.selectBlock(LAVA_BLOCK);
@@ -2274,6 +2303,7 @@ export class NascenteEngine {
     if (this.edge("KeyX") && (!this.flying || this.build)) this.req.brk = true;
     if (this.edge("KeyG")) this.req.place = true;
     if (this.edge("KeyJ")) this.reactEclipse();
+    if (this.edge("KeyO")) this.observeSky();
     if (!this.build && this.edge("KeyR")) this.req.lock = true;
     if (this.edge("KeyZ")) this.snack();
     if (this.req.lock) this.toggleLock();
@@ -2550,12 +2580,12 @@ export class NascenteEngine {
       z: to.z / n,
       push: inp.len,
       up: this.held("Space") || this.holdJump,
-      down: this.held("KeyC") || (this.touch && this.holdRun),
+      down: this.held("KeyC") || (!this.mouseControls && this.holdRun),
       leap,
       pitch: this.eclipse?.locked ? 0 : this.camPitch,
       updraft: this.eclipse?.updraft,
       speed: pace,
-      fast: this.sprinting || (this.touch && inp.len > 0.92),
+      fast: this.sprinting || (!this.mouseControls && inp.len > 0.92),
     });
     if (!wet) return false;
     const foe = s.mode === "boia" ? this.lockMob() : null;
@@ -2609,7 +2639,7 @@ export class NascenteEngine {
       const axis = this.verticalInput();
       const up = axis > 0 || (!axis && (this.held("Space") || this.holdJump));
       const down = axis < 0 || (!axis && (this.held("ShiftLeft") || this.held("ShiftRight")));
-      const pitch = inp.y > .1 && this.orbitManual && !this.req.attack ? this.camPitch : 0;
+      const pitch = inp.y > .1 && this.orbitManual && !this.observing && !this.req.attack ? this.camPitch : 0;
       this.flight!.steer(dt, inp.len, pitch, up, down, this.build, p.y, !!target, !this.canFly);
     }
     const swimPace = RUN_SPEED * race.spd * this.combat.speed * this.horde.drag() * (p.poseT > 0 && !this.eclipse?.active ? 0.6 : 1);
@@ -5098,12 +5128,57 @@ export class NascenteEngine {
     return this.swim.immersed(c.x, c.y, c.z);
   }
 
+  private get openOrbit() {
+    return this.flying && !this.build && !this.below && this.player.y >= ORBIT_Y &&
+      !this.player.dead && this.lock < 0 && !this.chorus?.fight && !this.eclipse?.active &&
+      !this.tempest?.hunting && !!this.flightSky;
+  }
+
+  observeSky(body?: SkyBody) {
+    if (!this.openOrbit || this.paused || this.veiled) return;
+    this.observing = body ?? (this.observing === "solar" ? "lunar" : this.observing === "lunar" ? "world" : "solar");
+    this.orbitShown = this.orbitManual = true;
+    this.camPitch += this.orbitPitch;
+    this.mouseEdge = 0;
+    this.recenter = false;
+    this.orbitPitch = this.owedPitch = this.owedYaw = 0;
+  }
+
+  private orbitView(dt: number) {
+    if (!this.openOrbit || !this.flightSky) {
+      this.observing = undefined;
+      this.orbitWait = 0;
+      if (this.player.y < ORBIT_Y - 30) this.orbitShown = false;
+      return;
+    }
+    const steering = this.readStick().len || this.verticalInput() || this.holdJump || this.held("Space") ||
+      this.held("ShiftLeft") || this.held("ShiftRight") || this.holdMain || this.holdWork ||
+      this.held("KeyF") || this.recenter;
+    const idle = !steering && this.flight!.frame.speed < 1 && !this.dragging && !this.camFree;
+    // Uma vez por subida, somente quando o piloto para sem ter movido a câmera.
+    if (!this.orbitShown && !this.orbitManual && !this.prefs.steady) {
+      this.orbitWait = idle ? this.orbitWait + dt : 0;
+      if (this.orbitWait > .65) this.observeSky(this.flightSky.firstBody());
+    }
+    if (!this.observing) return;
+    if (steering) {
+      this.observing = undefined;
+      this.orbitManual = false;
+      return;
+    }
+    const view = this.flightSky.view(this.observing, this.camYaw);
+    const k = this.prefs.steady ? 1 : 1 - Math.exp(-5.5 * dt);
+    this.camYaw += wrapAngle(view.yaw - this.camYaw) * k;
+    this.camPitch += (view.pitch - this.camPitch) * k;
+  }
+
   private placeCamera(dt: number, x: number, y: number, z: number) {
     const p = this.player;
     const snap = this.camSnap;
     const ease = (rate: number) => (snap ? 1 : 1 - Math.exp(-dt * rate));
     const foe = this.lockMob();
     this.turnCamera(ease, foe);
+    this.orbitView(dt);
 
     const flight = this.flying && !this.build ? this.flight?.frame : undefined;
     const fast = flight && !this.prefs.steady ? flight.boost : 0;
@@ -5233,7 +5308,8 @@ export class NascenteEngine {
     // Um único enquadramento para o impulso e a técnica, sem somar os dois zooms.
     this.punch = Math.max(this.punch * Math.exp(-dt * 7), this.spectacle.takeKick());
     const wind = this.prefs.steady ? 0 : Math.max(fast * 6 + (flight?.rush ?? 0) * 4, orbit * 4);
-    const fov = this.baseFov + 9 * this.ruinLens + this.prefs.fov + (this.chorus?.fight ? (portrait ? 24 : 12) : this.eclipse?.active ? 19 : 0) - (flight && !skyDuel && !this.awe ? 6 : 0) - (this.puppets?.hang ?? 0) * 7 + Math.max(wind, this.awe * 14)
+    const fovFlight = this.observing === "world" ? 28 : flight && !skyDuel && !this.awe ? -6 : 0;
+    const fov = this.baseFov + 9 * this.ruinLens + this.prefs.fov + (this.chorus?.fight ? (portrait ? 24 : 12) : this.eclipse?.active ? 19 : 0) + fovFlight - (this.puppets?.hang ?? 0) * 7 + Math.max(wind, this.awe * 14)
       + (this.sprinting && !this.prefs.steady ? 5 : 0) - this.punch * 9;
     if (Math.abs(fov - this.camera.fov) > 0.02) {
       this.camera.fov += (fov - this.camera.fov) * ease(5);
@@ -5378,7 +5454,7 @@ export class NascenteEngine {
     let bestScore = Infinity;
     for (const m of this.mobs) {
       if (!m.alive || m.team !== "wild" || this.horde.gone(m) || m.asleep > 0.5) continue;
-      const score = assistScore(c, d, p, m, range, this.touch);
+      const score = assistScore(c, d, p, m, range, !this.mouseControls);
       if (score >= bestScore || !this.inSight(m)) continue;
       bestScore = score;
       best = m;
@@ -6474,7 +6550,7 @@ export class NascenteEngine {
       this.t < this.noteUntil ? this.guardNote : d.guard ? "Defendendo" :
       this.chargeStart !== null && this.t - this.chargeStart >= .38 ? "Solte · pesado" :
       safe ? "Intocável" : p.rollT > 0 ? "Esquiva" : this.lowBreath > this.t ? "Sem fôlego" :
-      this.sprinting ? "Correndo" : OWNER_EDITION && isSparring(this.save) ? (this.touch ? "Treino" : "T · Defender") : "";
+      this.sprinting ? "Correndo" : OWNER_EDITION && isSparring(this.save) ? (this.mouseControls ? "T · Defender" : "Treino") : "";
     const skills = this.combat.doms.map((def, i) => ({
       name: def.name,
       rank: this.save.soul.ranks[i],
@@ -6543,6 +6619,7 @@ export class NascenteEngine {
       stormLift:!!front?.lift,
       flightStats: this.flying ? { y: Math.floor(p.y), speed: airspeed,
         stage: this.flight!.frame.stage ?? 0,
+        sky: this.openOrbit ? this.observing ?? "free" : undefined,
         state: this.build ? "Construção" : (this.flight!.frame.reentry ?? 0) > .05 ? "Reentrada" :
           airspeed >= SONIC_SPEED ? "Supersônico" : p.vy < -17 ? "Mergulho" :
           airspeed >= 25 ? "Impulso" : airspeed <= 1 ? "Pairando" : "Voo" } : undefined,

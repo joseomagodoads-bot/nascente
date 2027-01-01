@@ -18,6 +18,10 @@ async function launch() {
   await page.waitForSelector("button");
   assert.equal(await app.evaluate(({ app }) => app.getVersion()), version, "versão do instalador");
   assert.equal(await page.locator('meta[name="game-revision"]').getAttribute("content"), version, "versão do jogo");
+  const catalog = await page.evaluate(async () => (await fetch("/versao.json")).json());
+  assert.equal(catalog.version, version + "-solo.1");
+  assert.equal(catalog.edition, "solo");
+  assert.equal(await page.locator(".nv-owner").count(), 0);
   return { app, page };
 }
 
@@ -26,6 +30,17 @@ const readSave = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("
 
 async function main() {
   let { app, page } = await launch();
+  const { esculturas } = await import("../src/game/esculturas.ts");
+  const loaded = await page.evaluate(async names => {
+    for (const name of names) {
+      const res = await fetch("/modelos/" + name);
+      if (!res.ok) return name;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.length < 1000 || (bytes[0] !== 31 && bytes[0] !== 103)) return name;
+    }
+    return true;
+  }, Object.values(esculturas));
+  assert.equal(loaded, true, "As esculturas devem abrir no protocolo do instalador.");
   await page.waitForTimeout(2000);
   await page.screenshot({ path: path.join(shots, "1-inicio.png"), timeout: 60_000 });
   await press(page, "Entrar no mundo");

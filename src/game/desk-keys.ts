@@ -2,12 +2,12 @@ export const BUILD_KEYS: [string[], string][] = [
   [["Clique esquerdo"], "Segurar para quebrar ou colher"],
   [["Clique direito"], "Colocar, usar porta, plantar, abrir oficina ou usar balde"],
   [["C"], "Abrir as receitas fora da água"],
-  [["1 a 9", "Girar a roda"], "Escolher material"],
+  [["1 a 9", "Girar a roda"], "Escolher material. Uma tecla de espaço vazio abre a mochila"],
   [["PgUp", "PgDn"], "Trocar de página"],
   [["Ctrl", "Clique na roda"], "Selecionar o bloco da mira"],
   [["Segurar a roda"], "Liberar o cursor"],
   [["E", "I"], "Abrir e fechar a mochila"],
-  [["Shift"], "Andar devagar e parar na borda"],
+  [["Shift", "2× direção"], "Segurar Shift ou alternar o passo seguro com dois toques"],
   [["Espaço"], "Pular. Segure para repetir"],
   [["F"], "Alternar câmera"],
   [["U", "L"], "Selecionar água ou lava"],
@@ -16,7 +16,7 @@ export const BUILD_KEYS: [string[], string][] = [
 ];
 
 export const DESK_KEYS: [string[], string][] = [
-  [["W", "A", "S", "D"], "Andar"],
+  [["W", "A", "S", "D", "Setas"], "Andar. Dois toques esquivam, exceto para decolar"],
   [["Mouse"], "Olhar em volta"],
   [["Espaço"], "Pular ou subir na água"],
   [["2× W", "2× Espaço"], "Decolar com asas"],
@@ -27,7 +27,7 @@ export const DESK_KEYS: [string[], string][] = [
   [["Clique direito", "R"], "Travar ou soltar o alvo"],
   [["T"], "Segurar para bloquear ou tocar no tempo do corte para aparar"],
   [["Shift"], "Esquivar ou segurar para correr"],
-  [["1 a 3", "4"], "Dons e habilidade suprema"],
+  [["1 a 3", "4"], "Dons e suprema, também no teclado numérico"],
   [["Girar a roda"], "Ajustar a distância da câmera"],
   [["Z"], "Usar alimento ou poção"],
   [["V"], "Conversar, usar porta ou portal"],
@@ -39,8 +39,9 @@ export const DESK_KEYS: [string[], string][] = [
 
 export const FLIGHT_KEYS: [string[], string][] = [
   [["W", "A", "S", "D"], "Segurar para acelerar, soltar para estabilizar"],
-  [["2× W"], "Segure na segunda vez para subir"],
-  [["2× S"], "Segure na segunda vez para descer e pousar"],
+  [["2× W", "Espaço"], "Subir. Segure para ganhar altitude"],
+  [["2× S", "Shift"], "Descer e pousar"],
+  [["O"], "A partir de Y 288, alternar entre Sol, Lua e Valdória"],
   [["R", "Clique direito"], "Travar ou soltar o alvo"],
   [["F", "Clique esquerdo"], "Segurar para disparar a Repetidora de Impacto"],
   [["B"], "Construir em voo lento"],

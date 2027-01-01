@@ -2,15 +2,22 @@ import { build } from 'vite';
 import { readFile, writeFile, copyFile, readdir, mkdir, cp } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { esculturas } from '../src/game/esculturas.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+// A descoberta de estilos e arquivos é idêntica mesmo quando o npm começa em desktop/.
+process.chdir(root);
 // Nunca escreve a compilação de ensaio em dist-solo (diretório publicado).
 const owner = process.argv.includes('--owner');
-const dist = root + (owner ? 'privado/qa/' : 'dist-solo/');
+const desktop = process.argv.includes('--desktop');
+if (desktop && owner) throw Error('O instalador inclui apenas a campanha pública.');
+const dist = root + (owner ? 'privado/qa/' : desktop ? 'desktop/game/' : 'dist-solo/');
 const version = await readFile(root+'desktop/package.json','utf8');
 const edition = JSON.parse(version).version + (owner ? '-developer' : '-solo.1');
 const models = root+'public/modelos';
 const modelFiles = (await readdir(models).catch(()=>[])).sort();
+for (const file of Object.values(esculturas))
+  if (!modelFiles.includes(file)) throw Error('Modelo ausente em public/modelos/' + file);
 const digest = createHash('sha256');
 for (const name of modelFiles) digest.update(await readFile(models+'/'+name));
 const modelId = digest.digest('hex').slice(0,12);
@@ -29,7 +36,7 @@ if (modelFiles.length) {
 await copyFile(root+'desktop/icon/icon.ico',dist+'favicon.ico');
 const html = (await readFile(dist+'index.html','utf8'))
   .replace('Caminhos de Valdória','Valdória Solo')
-  .replace('content="'+JSON.parse(version).version+'"','content="'+edition+'"')
+  .replace('content="'+JSON.parse(version).version+'"','content="'+(desktop ? JSON.parse(version).version : edition)+'"')
   .replace('<head>', '<head><meta name="robots" content="noindex,nofollow"><link rel="icon" href="/favicon.ico">')
   .replace('<div id="root"></div>', '<div id="root"><div role="status" style="display:grid;place-content:center;min-height:100dvh;background:#07131f;color:#ffe2a5;font:20px Georgia;text-align:center">Preparando Valdória…</div></div>');
 await writeFile(dist+'index.html',html);

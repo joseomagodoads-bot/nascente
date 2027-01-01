@@ -11,6 +11,32 @@
 .nv-region span {font:500 13px var(--font-sans); margin-left:10px; color:var(--gold)}
 .nv-zone {color:#fff5e1;font-size:13px}
 .nv-run[data-device=desk] .nv-location {max-width:30%}
+.nv-orbit {
+  position:absolute;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);z-index:20;
+  display:flex;align-items:center;gap:2px;padding:3px;background:#07141eeb;
+  border:1px solid #ccab714f;border-radius:10px;color:#fbf4df;box-shadow:0 3px 12px #0004;
+  font:600 13px/1 var(--font-sans);white-space:nowrap;
+}
+.nv-orbit kbd {margin:0 5px;border:1px solid #c7ae7966;color:var(--gold);padding:4px 6px;border-radius:5px}
+.nv-orbit button {display:flex;gap:6px;align-items:center;justify-content:center;min-height:36px;padding:0 12px;border-radius:6px;touch-action:manipulation}
+.nv-orbit button[data-sky="solar"] svg {color:#ffcb66}
+.nv-orbit button[data-sky="lunar"] svg {color:#d4e4ff}
+.nv-orbit button[data-sky="world"] svg {color:#80e0ef}
+.nv-orbit button:hover,.nv-orbit button:focus-visible {background:#193140}
+.nv-orbit button[aria-pressed=true] {background:#304151;box-shadow:inset 0 0 0 1px #edd19978}
+.nv-run[data-device=touch] .nv-orbit button {min-height:40px}
+@media (max-width:850px) {
+  .nv-orbit {font-size:12px}
+  .nv-orbit button {padding:0 8px;gap:4px}
+}
+@media (max-width:690px) {
+  .nv-orbit {top:calc(env(safe-area-inset-top,0px) + 105px)}
+}
+@media (max-width:690px) and (max-height:455px) {
+  .nv-orbit {top:max(6px,env(safe-area-inset-top))}
+  .nv-orbit button {padding:0 7px}
+  .nv-orbit button svg {display:none}
+}
 .nv-run .nv-nav button:not([aria-label="Abrir o mapa"]) {background-color:var(--ink);color:var(--paper);border:1px solid var(--trim);border-radius:7px}
 .nv-run .nv-nav button:hover {border-color:var(--metal)}
 .nv-run[data-mode=build] .nv-nav button:is(:first-child,[aria-label="Sair da construção"]):not([aria-label="Abrir o mapa"]) {color:var(--gold);border-color:var(--metal)}

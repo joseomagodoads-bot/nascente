@@ -8,10 +8,18 @@ let current: Device = "touch";
 let forced: DevicePref = "auto";
 let started = false;
 const listeners = new Set<() => void>();
+const inputChanges = new Set<(device: Device) => void>();
+
+// Limpa o comando anterior ainda na captura, antes do primeiro evento do novo controle.
+export function onDeviceChange(change: (device: Device) => void) {
+  inputChanges.add(change);
+  return () => { inputChanges.delete(change); };
+}
 
 function set(next: Device) {
   if (next === current) return;
   current = next;
+  for (const change of inputChanges) change(next);
   for (const fn of listeners) fn();
 }
 
@@ -20,7 +28,7 @@ function guess(): Device {
   return window.matchMedia("(hover: hover) and (pointer: fine)").matches ? "desk" : "touch";
 }
 
-const GAME_KEYS = /^(Key[WASD]|Arrow(Up|Down|Left|Right)|Space|Shift(Left|Right))$/;
+const GAME_KEYS = /^(Key[WASDFORTBJZXGQYCEIVNMLUH]|(?:Digit|Numpad)[1-9]|Arrow(Up|Down|Left|Right)|Page(Up|Down)|Space|Shift(Left|Right))$/;
 
 function start() {
   if (started) return;
@@ -35,7 +43,8 @@ function start() {
       set("desk");
   };
   const byKey = (e: KeyboardEvent) => {
-    if (forced === "auto" && GAME_KEYS.test(e.code)) set("desk");
+    if (forced === "auto" && !e.ctrlKey && !e.altKey && !e.metaKey && GAME_KEYS.test(e.code) &&
+        !(e.target instanceof Element && e.target.closest("input,textarea,select,[contenteditable]"))) set("desk");
   };
   window.addEventListener("pointerdown", byPointer, true);
   window.addEventListener("pointermove", byPointer, { capture: true, passive: true });

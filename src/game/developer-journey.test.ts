@@ -29,7 +29,7 @@ const { loadDeveloperWorld, freshSave, writeSave, loadSave, loadSeen, saveSeen, 
 const { worldShelf } = await import("./seed.ts");
 const { NascenteEngine } = await import("./engine.ts");
 const { World, MAX_Y } = await import("./world.ts");
-const { Flight, SKY_CEILING } = await import("./flight.ts");
+const { Flight, ORBIT_Y, SKY_CEILING } = await import("./flight.ts");
 const { give, RECIPES, countOf, makeBatch } = await import("./gear.ts");
 const { ROSTER } = await import("./roster.ts");
 const { PerspectiveCamera, Vector3, Scene } = await import("three");
@@ -111,7 +111,7 @@ function rig(developer=true) {
   const noop = () => {};
   const soul = developerSoul();
   if (!developer) delete soul.developer;
-  const player = {x:2.5,y:60,z:2.5,grounded:true,air:0,vy:0,lift:0,yaw:0,phase:0,
+  const player = {skillCd:[0,0,0,0],x:2.5,y:60,z:2.5,grounded:true,air:0,vy:0,lift:0,yaw:0,phase:0,
     rollT:0,dashT:0,leapT:0,poseT:0,pushX:0,pushZ:0,hurt:0,dead:false,flips:0};
   const roof = {height: Infinity};
   const e = Object.assign(Object.create(NascenteEngine.prototype),{
@@ -326,7 +326,7 @@ test("duplo toque com asas decola, curvas e ataques não ativam esquiva nem dons
     player.z=240;
     const tap=()=> {
       if(key==="touch") {e.pressJump(true); e.pressJump(false);}
-      else {e.pilotTap(key); if (e.axisKey === key) e.pressFlightAxis(0);}
+      else {e.pilotTap(key); e.pilotRelease(key);}
     };
     tap(); frame(6);
     assert.equal(e.flying,false);
@@ -448,4 +448,108 @@ test("uma falha ao salvar interrompe a travessia sem gastar a queda nem mudar o 
     assert.equal(returned, !success);
     if (!success) assert.equal(e.turning, 0);
   }
+});
+
+test("duas pressões no teclado respeitam as mesmas prioridades das setas de toque", () => {
+  const tap = (e: ReturnType<typeof rig>["e"], key: string, at: number) => {
+    e.pilotTap(key, at);
+    e.pilotRelease(key, at + .04);
+  };
+  for (const [key, x, y] of [
+    ["KeyW",0,1], ["ArrowUp",0,1], ["KeyS",0,-1], ["ArrowDown",0,-1],
+    ["KeyA",-1,0], ["ArrowLeft",-1,0], ["KeyD",1,0], ["ArrowRight",1,0],
+  ] as const) {
+    const {e}=rig(false);
+    tap(e, key, 1);
+    tap(e, key, 1.16);
+    assert.deepEqual(e.dodgeAim, {x,y});
+    e.build = true;
+    e.save.gear = {items:{asas:1}};
+    tap(e, key, 2);
+    tap(e, key, 2.17);
+    assert.equal(e.steadyStep(), true);
+    assert.equal(e.verticalInput(), 0);
+    tap(e, key, 3);
+    tap(e, key, 3.21);
+    assert.equal(e.steadyStep(), false);
+    e.build=false;
+    e.req.dodge=false;
+    e.inFlight=true;
+    tap(e, key, 4);
+    tap(e, key, 4.12);
+    assert.equal(e.verticalInput(),y);
+    assert.equal(e.req.dodge,false);
+  }
+  const {e}=rig(false);
+  tap(e, "KeyA", 1);
+  tap(e, "KeyD", 1.1);
+  tap(e, "KeyD", 1.6);
+  assert.ok(!e.req.dodge);
+});
+
+test("teclado, numérico e toque passam os quatro dons das 30 classes ao mesmo combate", async () => {
+  const {CLASSES, domsOf, SOUL_DOMS} = await import("./classes.ts");
+  assert.equal(CLASSES.length,30);
+  for (const cls of CLASSES) {
+    const {e}=rig(false);
+    e.prev=new Set();
+    const soul=SOUL_DOMS[CLASSES.indexOf(cls)%SOUL_DOMS.length];
+    const book=domsOf(cls.id,soul.id);
+    const expected = [cls.skills[0], cls.skills[1], soul, cls.skills[2]];
+    const hits: string[]=[];
+    Object.assign(e.combat,{doms:book,begin:(i:number)=>{ hits.push(book[i].id);return true; }});
+    e.facePrey=()=>({fx:0,fz:-1});
+    for (const pad of ["Digit","Numpad","touch"]) {
+      for (let i=0;i<4;i++) {
+        e.req.skill=-1;
+        e.down.clear();
+        if (pad==="touch") e.requestSkill(i);
+        else {e.down.add(pad+(i+1));e.numberKeys();}
+        e.takeWish();
+      }
+      assert.deepEqual(hits.splice(0),expected.map(d=>d.id),cls.id+" "+pad);
+    }
+    e.inFlight=true;
+    e.req.skill=-1;
+    e.down=new Set(["Digit4","Numpad4"]);
+    e.numberKeys();
+    assert.equal(e.req.skill,-1);
+  }
+});
+
+test("a câmera encontra um astro em repouso e libera a mira ao mover o mouse ou o dedo", () => {
+  const {e, player}=rig();
+  Object.assign(player,{y:880,grounded:false});
+  Object.assign(e,{inFlight:true,flight:new Flight(),camYaw:0,camPitch:.27,camFree:0,
+    orbitPitch:.34,orbitWait:0,orbitShown:false,orbitManual:false,owedYaw:0,owedPitch:0,
+    flightSky:{firstBody:()=>"solar",view:()=>({yaw:1.7,pitch:-.33})}});
+  e.prefs.look=1;
+  player.y=ORBIT_Y-1;
+  e.observeSky("lunar");
+  assert.equal(e.observing,undefined);
+  player.y=ORBIT_Y;
+  e.flight.frame.speed=105;
+  for (let i=0;i<60;i++) e.orbitView(1/30);
+  assert.equal(e.observing,undefined);
+  e.flight.frame.speed=0;
+  for (let i=0;i<60;i++) e.orbitView(1/30);
+  assert.equal(e.observing,"solar");
+  assert.ok(Math.abs(e.camPitch+.33)<.002);
+  e.observeSky();
+  assert.equal(e.observing,"lunar");
+  e.observeSky();
+  assert.equal(e.observing,"world");
+  e.dragLook(18,6);
+  assert.equal(e.observing,undefined);
+  for (let i=0;i<60;i++) e.orbitView(1/30);
+  assert.equal(e.observing,undefined);
+  e.lock=5;
+  e.observeSky("solar");
+  assert.equal(e.observing,undefined);
+  e.lock=-1;
+  e.observeSky("lunar");
+  e.stick.y=1;
+  e.orbitView(1/30);
+  assert.equal(e.observing,undefined);
+  assert.equal(e.orbitManual,false);
 });

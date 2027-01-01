@@ -23,6 +23,13 @@ export function direction(keys: number) {
 
 type Mode = "ground" | "ready" | "flying";
 type Tap = { key: number; time: number; mode: Mode };
+const DIRECTIONS: Record<string, number> = {
+  KeyW: UP, ArrowUp: UP, KeyS: DOWN, ArrowDown: DOWN,
+  KeyA: LEFT, ArrowLeft: LEFT, KeyD: RIGHT, ArrowRight: RIGHT,
+};
+export function keyDirection(code: string) {
+  return DIRECTIONS[code] ?? 0;
+}
 
 // Na construção a decolagem fica no duplo Pular para preservar o passo seguro.
 export function directionMode(flying: boolean, canFly: boolean, build: boolean): Mode {
@@ -33,11 +40,11 @@ function flightGesture(key: number, mode: Mode) {
   return (mode !== "ground" && key === UP) || (mode === "flying" && key === DOWN);
 }
 
-export class DirectionInput {
-  private fingers = new Map<number, number>();
+export class DirectionInput<Id = number> {
+  private fingers = new Map<Id, number>();
   private last?: Tap;
   private candidate?: Tap;
-  private lift?: { id: number; axis: 1 | -1 };
+  private lift?: { id: Id; axis: 1 | -1 };
 
   get axis() {
     return this.lift?.axis ?? 0;
@@ -51,13 +58,13 @@ export class DirectionInput {
 
   // Devolve true só quando o gesto ainda deve acionar esquiva ou passo seguro.
   // Com asas em combate, dois toques à frente decolam em vez de rolar.
-  press(id: number, key: number, time: number, mode: Mode = "ground") {
+  press(id: Id, key: number, time: number, mode: Mode = "ground") {
     const single = !this.fingers.size && [UP, DOWN, LEFT, RIGHT].includes(key);
     const vertical = flightGesture(key, mode);
     const twice =
       single &&
       this.last?.key === key &&
-      this.last.mode === mode &&
+      this.last.mode === mode && time >= this.last.time &&
       time - this.last.time < (vertical ? 320 : 300);
     this.last = undefined;
     this.candidate = single && !twice ? { key, time, mode } : undefined;
@@ -66,7 +73,7 @@ export class DirectionInput {
     return twice && !vertical && mode !== "flying";
   }
 
-  move(id: number, keys: number) {
+  move(id: Id, keys: number) {
     if (!this.fingers.has(id) || keys === this.fingers.get(id)) return false;
     this.candidate = undefined;
     // O mesmo dedo pode virar sem parar de subir. Centro, saída ou
@@ -78,7 +85,7 @@ export class DirectionInput {
     return true;
   }
 
-  release(id: number, time: number, canceled = false) {
+  release(id: Id, time: number, canceled = false) {
     if (!this.fingers.delete(id)) return false;
     if (this.lift?.id === id) this.lift = undefined;
     if (!canceled && this.candidate) {
@@ -90,9 +97,13 @@ export class DirectionInput {
     return true;
   }
 
+  cancelTap() {
+    this.last = this.candidate = undefined;
+  }
+
   reset() {
     this.fingers.clear();
     this.lift = undefined;
-    this.last = this.candidate = undefined;
+    this.cancelTap();
   }
 }

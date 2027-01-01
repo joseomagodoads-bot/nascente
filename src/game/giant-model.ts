@@ -2,7 +2,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { gunzipSync } from "three/addons/libs/fflate.module.js";
 import { esculturas } from "./esculturas.ts";
-import { readBytes } from "./bytes.ts";
+import { hasModelFiles, readBytes } from "./bytes.ts";
 
 // O esqueleto e o shader pertencem ao encontro, a escultura fornece só a pele.
 // Os construtores continuam síncronos, inclusive sem WebGL/rede nos testes.
@@ -12,7 +12,7 @@ export async function dressGiant(
   activate: () => void,
 ) {
   const offline = (globalThis as typeof globalThis & { nascenteGiants?: Record<string, string> }).nascenteGiants?.[key];
-  if (!offline && (typeof location === "undefined" || !/^https?:$/.test(location.protocol))) return;
+  if (!offline && !hasModelFiles()) return;
   const controller = new AbortController();
   const stop = () => controller.abort();
   const timer = setTimeout(stop, 6000);

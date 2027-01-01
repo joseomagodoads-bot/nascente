@@ -20,6 +20,38 @@ const browser = await chromium.launch({
 const shortcuts = "?treinos=1&aberturas=1&materiais=1&developer=1&owner=1&dev=1";
 const privateMenu = ".nv-owner,.nv-trials,.nv-private-hero,.nv-reel-entry,.nv-yard-entry,.nv-material-link";
 const privateText = /treino|treinar|desenvolvedor|oficina de construção|aberturas dos chefes|teste d[oea]|invocar canglong/i;
+// A mesma partida em voo, sem ferramentas de desenvolvedor ou mudanças no motor.
+let inOrbit;
+async function checkOrbit(page, mobile, press) {
+  if (!inOrbit) inOrbit = await page.evaluate(() => {
+    const save = JSON.parse(localStorage.getItem("nascente-save-v1"));
+    save.y = 880;
+    save.inFlight = true;
+    save.gear.items.asas = 1;
+    return {save, edits: localStorage.getItem("nascente-obras-v1")};
+  });
+  await page.addInitScript(({save, edits}) => {
+    localStorage.setItem("nascente-save-v1", JSON.stringify(save));
+    localStorage.setItem("nascente-obras-v1", edits);
+  }, inOrbit);
+  await page.reload({waitUntil:"domcontentloaded"});
+  await press(page.getByText("Continuar", {exact:true}).first());
+  const view = name => page.locator('[data-sky="' + name + '"]');
+  await view("solar").waitFor();
+  assert.match(await page.locator(".nv-flight-readout").innerText(), /880/);
+  for (const name of ["solar","lunar","world"]) {
+    if (mobile) await press(view(name));
+    else await page.keyboard.press("o");
+    await page.locator('[data-sky="' + name + '"][aria-pressed=true]').waitFor();
+  }
+  if (mobile) {
+    // O primeiro comando de um teclado conectado também deve contar.
+    await page.keyboard.press("o");
+    await page.locator('.nv-run[data-device="desk"] [data-sky="solar"][aria-pressed=true]').waitFor();
+    await press(view("lunar"));
+    await page.locator('.nv-run[data-device="touch"] [data-sky="lunar"][aria-pressed=true]').waitFor();
+  }
+}
 try {
   for(const mode of ["PC","celular","offline"]) {
     const mobile = mode === "celular";
@@ -66,6 +98,13 @@ try {
         await press(play);
         await press(page.getByRole("button",{name:"Nascer",exact:true}));
         await page.locator(".nv-duel").first().waitFor({state:"visible"});
+        const costs = page.locator(mobile ? ".nv-touch-actions .nv-cost" : ".nv-skills .nv-skill-price");
+        await costs.first().waitFor();
+        assert.equal(await costs.count(),4);
+        for (const cost of await costs.all()) {
+          assert.ok(await cost.isVisible());
+          assert.match(await cost.innerText(), /^\d+$/);
+        }
         await verify();
         // O primeiro projeto deve abrir na campanha, com a mochila real,
         // e preservar a obra e o minério durante a consulta de uma receita.
@@ -88,6 +127,8 @@ try {
         await press(button("Projetos"));
         assert.equal(await page.locator(".bp-tabs [aria-pressed=true]").innerText(),"Abrigo de mina");
         assert.equal(await material.inputValue(),"ferro");
+        await checkOrbit(page, mobile, press);
+        await verify();
         assert.deepEqual(errors,[]);
       }
       console.log("OK",mode,version.version);

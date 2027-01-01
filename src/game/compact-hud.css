@@ -157,7 +157,9 @@
 .nv-run[data-compact=true][data-device=touch] .nv-nav {gap:5px;align-items:flex-end;max-width:none}
 .nv-run[data-compact=true][data-device=touch] .nv-location {max-width:calc(100% - 152px)}
 .nv-run[data-compact=true][data-device=touch] .nv-arrival {font-size:15px}
-.nv-run[data-compact=true][data-device=touch] .nv-cost[data-paid=true] {display:none}
+.nv-run[data-compact=true][data-device=touch] .nv-cost {
+  bottom:-3px;padding:0 4px;background:#07141df2;font-weight:600;font-size:12px;
+}
 .nv-run[data-compact=true] .nv-touch-actions button:not(.bg-accent) {background:#071827b8;box-shadow:0 1px 4px #0006}
 .nv-run[data-compact=true] .nv-dpad button:not([aria-pressed=true]) {background:#0718279e;border-color:#eddfbe75;box-shadow:0 1px 4px #0005}
 .nv-run[data-compact=true] .nv-dpad button[data-diagonal]:not([aria-pressed=true]) {background:#07182770;border-color:#eddfbe4d}
@@ -280,3 +282,10 @@
 .nv-spar small {color:#c3d2db;font:400 .8rem/1.32 var(--font-sans)}
 .bag-load {font-size:12px;line-height:1.45;color:#cad8dd;padding:6px 0 10px}
 .bag-load strong,.bag-load b {color:#f8d999}
+
+/* Mesmo custo visível no teclado e no toque, inclusive com o cursor capturado. */
+.nv-skills .nv-skill-price {
+  position:absolute;right:3px;bottom:2px;padding:0 3px;border-radius:4px;
+  color:#e6f6ff;background:#07141de8;font:600 11px/1.3 var(--font-sans);
+}
+.nv-skills .nv-skill-price[data-paid=false] {color:#ff978a}

@@ -8,6 +8,16 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Nascente 2.18.3 • PC e celular
+
+[Jogar Nascente Solo](https://nascente-solo.vercel.app/)
+
+Com asas, aperte **Espaço** duas vezes e segure para subir. No celular, toque duas vezes na seta para cima e mantenha o dedo no segundo toque. A partir de **Y 288**, solte os comandos. Use a letra **O** para alternar entre Sol, Lua e Valdória ou toque no astro na barra superior. Mova a câmera para voltar à mira livre.
+
+Em combate no chão, use **1 a 4** na fileira de cima ou no teclado numérico. O quarto espaço ativa a suprema. Dois toques na mesma direção com WASD ou setas esquivam. Com asas, o duplo toque para a frente decola. Na construção, o gesto alterna o passo seguro e um espaço vazio da barra abre a mochila.
+
+O instalador para Windows e a campanha web usam o mesmo código e os mesmos 19 modelos de chefes. O progresso continua salvo em cada navegador ou instalação.
+
 ## Nascente 2.18.2 • Voo
 
 [Jogar Nascente Solo](https://nascente-solo.vercel.app/)

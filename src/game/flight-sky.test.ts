@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Color, DataTexture, Mesh, PerspectiveCamera, Scene, ShaderMaterial, Vector2, Vector3, Vector4 } from "three";
 import type { SkyUniforms } from "./atmosphere";
-import { Flight, SKY_CEILING, skyHeight } from "./flight.ts";
+import { Flight, ORBIT_Y, SKY_CEILING, skyHeight } from "./flight.ts";
 import { FlightSky } from "./flight-sky.ts";
 
 function setup() {
@@ -188,4 +188,30 @@ test("as arraias passam pelas ilhas em uma malha, com menos companheiras no modo
   assert.equal(fish.visible,false);
   guide.dispose();
   assert.equal(scene.children.length,0);
+});
+
+test("Sol e Lua ficam no campo de visão do PC e do celular durante as oito fases", t => {
+  const { move, camera, sky, clock, frame, mesh } = setup();
+  t.after(() => sky.dispose());
+  for (const [aspect, fov] of [[16/9,36], [16/9,42], [844/390,42], [390/844,50]]) {
+    camera.aspect=aspect;
+    camera.fov=fov;
+    camera.updateProjectionMatrix();
+    for (let day=0;day<8;day++) for (let hour=0;hour<24;hour+=.5) {
+      Object.assign(clock,{day,hour});
+      frame.low = day%2===1;
+      move(day%2===1 ? ORBIT_Y : SKY_CEILING);
+      for (const body of ["solar","lunar"] as const) {
+        const {yaw,pitch} = sky.view(body,.785);
+        camera.rotation.set(-pitch,yaw,0,"YXZ");
+        camera.updateMatrixWorld();
+        const d = mesh.material.uniforms[body==="solar"?"uSolar":"uLunar"].value as Vector3;
+        const p = d.clone().multiplyScalar(110).add(camera.position).project(camera);
+        assert.ok(Math.abs(p.x)<.01 && p.y>0 && p.y<.65 && p.z<1);
+        // O disco inteiro precisa ficar acima do limbo, até na Lua de Sangue.
+        const radius = body === "solar" ? .032 : .081;
+        assert.ok(Math.acos(-d.y) > Math.asin(mesh.material.uniforms.uRadius.value) + Math.asin(radius));
+      }
+    }
+  }
 });

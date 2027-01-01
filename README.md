@@ -2,6 +2,16 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.18.3 • Desktop and mobile
+
+[Play Nascente Solo](https://nascente-solo.vercel.app/)
+
+With wings, double-tap **Space** and hold to climb. On touch screens, double-tap the up arrow and hold the second tap. From **Y 288**, release movement and use **O** to cycle through the Sun, Moon and Valdória, or tap a view at the top of the screen. Move the camera to return to free aim.
+
+On the ground, press **1 through 4** on either number row or keypad. Slot 4 activates the ultimate. Double-tap WASD or the arrow keys to dodge. With wings, double-tapping forward takes off. In build mode, a double tap toggles careful movement and selecting an empty slot opens the backpack.
+
+The Windows installer and web campaign use the same game code and all 19 boss models. Each browser or installation keeps its own saves.
+
 ## Nascente 2.18.2 • Flight
 
 [Play Nascente Solo](https://nascente-solo.vercel.app/)

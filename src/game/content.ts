@@ -396,7 +396,7 @@ export type HudSnap = {
   inward: boolean;
   flying?: boolean;
   canFly?: boolean;
-  flightStats?: { y: number; speed: number; state: string; stage: number };
+  flightStats?: { y: number; speed: number; state: string; stage: number; sky?: import("./flight-sky").SkyBody | "free" };
   stormLift?: boolean;
   refuge: boolean;
   hunt: string;

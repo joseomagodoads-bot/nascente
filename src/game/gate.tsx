@@ -58,9 +58,11 @@ function Panel({ title, close, children }: { title: string; close: () => void; c
 export function FlightGuide({ desk }: { desk: boolean }) {
   return <>
     <p>{desk
-      ? "Aperte W ou Espaço duas vezes para decolar. Para subir, aperte W duas vezes e segure na segunda. Faça o mesmo com S para descer e pousar."
+      ? "Aperte W, ↑ ou Espaço duas vezes para decolar. Em voo, segure Espaço para subir ou Shift para descer e pousar. Você também pode pressionar W ou S duas vezes e segurar a segunda."
       : "Toque duas vezes em ↑ ou em Pular para decolar. Para subir, toque duas vezes em ↑ e segure no segundo toque. Faça o mesmo em ↓ para descer e pousar."}</p>
     <p>Segure uma direção para acelerar. Cada estrondo marca um dos três níveis. Solte para estabilizar o voo.</p>
+    <p>{desk ? "A partir de Y 288, aperte O para alternar entre Sol, Lua e Valdória. Mova o mouse para voltar à câmera livre." :
+      "A partir de Y 288, toque em Sol, Lua ou Valdória para olhar nessa direção. Arraste para voltar à câmera livre."}</p>
     <p>{desk
       ? "Segure o botão esquerdo do mouse para disparar e use o direito para fixar o alvo."
       : "Segure o ataque para disparar. Arraste o dedo para mirar ou toque na mira para fixar o alvo."} No ar, a Repetidora de Impacto substitui sua arma e seus dons. Os tiros explodem ao atingir o alvo ou o cenário.</p>

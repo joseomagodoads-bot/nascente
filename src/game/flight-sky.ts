@@ -2,6 +2,8 @@ import * as THREE from "three";
 import type { SkyUniforms } from "./atmosphere";
 import type { FlightFrame } from "./flight";
 
+export type SkyBody = "solar" | "lunar" | "world";
+
 // Perspectiva de Valdória vista do alto. A câmara observa uma esfera com
 // distância ao centro unitária. O limbo passa de 89° a 21° e depois a 7°.
 // Só o fundo usa esta escala, nunca as colisões, a altitude nem a velocidade.
@@ -78,7 +80,8 @@ const FRAG = /* glsl */ `
           albedo += (ground.y - .5) * .52;
           lit += (ground.x - .5) * .25;
         }
-        vec3 reflected = vec3(.016,.026,.048) * (.54 + .46 * z);
+        vec3 reflected = vec3(.016,.026,.048) * (.54 + .46 * z)
+          + vec3(.072,.099,.145) * smoothstep(.85,1.,r) * space;
         vec3 ice = reflected + vec3(.91,.94,1.) * smoothstep(-.055,.18,lit) * (.41 + .59 * max(0.,lit));
         vec3 copper = mix(vec3(.42,.018,.012),vec3(1.,.13,.037),smoothstep(-.6,1.2,uv.y + .6*r*r));
         copper += vec3(.76,.21,.06) * smoothstep(.7,.98,r*r);
@@ -262,6 +265,18 @@ export class FlightSky {
   private align(body: THREE.Vector3, target: THREE.Vector3, amount: number) {
     this.arc.setFromUnitVectors(body, target);
     body.applyQuaternion(this.turn.identity().slerp(this.arc, amount));
+  }
+
+  /** A câmera acompanha as direções do próprio shader, inclusive na virada do dia. */
+  view(body: SkyBody, currentYaw: number) {
+    if (body === "world") return { yaw: currentYaw, pitch: 1.3 };
+    const d = body === "solar" ? this.solar : this.lunar;
+    // Enquadra o disco acima das asas e da retícula, inclusive em telas estreitas.
+    return { yaw: Math.atan2(-d.x, -d.z), pitch: Math.min(1.3, .19 - Math.asin(d.y)) };
+  }
+
+  firstBody(): SkyBody {
+    return this.solar.y >= 0 || this.solar.y >= this.lunar.y ? "solar" : "lunar";
   }
 
   dispose() {

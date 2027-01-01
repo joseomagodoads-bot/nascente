@@ -24,6 +24,7 @@
     "format": "prettier --write .",
     "build:solo": "node scripts/solo.mjs",
     "test:public": "node scripts/validar-publico.mjs",
+    "test:parity": "npm run build:solo && npm --prefix desktop run game && node scripts/validar-paridade.mjs",
     "test:duel": "node scripts/validar-duelo.mjs",
     "catalogo": "node scripts/gerar-catalogo.mjs"
   },
