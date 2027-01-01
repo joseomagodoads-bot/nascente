@@ -4,6 +4,7 @@ import { DEFS, M, TEX, PLACED, TINT_LAYERS } from "@/game/blocks";
 import { BLOCKS } from "@/game/content";
 import { itemDef, type ItemId } from "@/game/gear";
 import { huntGeometry, huntRarity, glowOf, HUNT_MODEL_IDS } from "@/game/hunt-look";
+import { loadHuntBatches, type HuntBatch } from "@/game/hunt-models";
 import type { GroundItems } from "@/game/ground-drops";
 
 const LIMIT = 256;
@@ -20,8 +21,8 @@ function batch<G extends THREE.BufferGeometry, T extends THREE.Material>(geo: G,
   return mesh;
 }
 
-function huntShapes() {
-  const shapes: Record<string, { mesh: THREE.InstancedMesh; height: number }> = {};
+function huntShapes(): Record<string, HuntBatch> {
+  const shapes: Record<string, HuntBatch> = {};
   for (const id of HUNT_MODEL_IDS) {
     const geo = huntGeometry(id);
     const rarity = huntRarity(id) ?? "comum";
@@ -32,8 +33,8 @@ function huntShapes() {
       metalness: id.startsWith("reliquia:") || id === "caca:cristal" || id === "caca:malha" ? 0.42 : 0.16,
       transparent: translucent, opacity: translucent ? 0.78 : 1, depthWrite: !translucent,
     }));
-    shapes[id] = { mesh, height: Math.max(0.22, geo.boundingBox!.max.y) };
     mesh.userData.glow = glow.emissive;
+    shapes[id] = { meshes: [mesh], height: Math.max(0.22, geo.boundingBox!.max.y) };
   }
   return shapes;
 }
@@ -82,26 +83,55 @@ export class GroundView {
   private readonly cubes: ReturnType<typeof blocks>;
   private readonly pieces = batch(new THREE.DodecahedronGeometry(0.52),
     new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.14, flatShading: true }));
-  private readonly hunt = huntShapes();
+  private hunt = huntShapes();
   private readonly aura = batch(
     new THREE.RingGeometry(0.16, 0.28, 12).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }),
   );
-  private readonly batches;
+  private batches: THREE.InstancedMesh[];
   private readonly spots = contact();
   private readonly pose = new THREE.Object3D();
   private readonly tint = new THREE.Color();
   private readonly origin = new THREE.Vector3(Infinity, Infinity, Infinity);
   private revision = -1;
+  private modeled = false;
 
-  constructor(scene: THREE.Scene, atlas: { value: THREE.DataArrayTexture }) {
+  constructor(private readonly scene: THREE.Scene, atlas: { value: THREE.DataArrayTexture }) {
     this.cubes = blocks(atlas);
-    this.batches = [this.cubes, this.pieces, ...Object.values(this.hunt).map(({ mesh }) => mesh), this.aura, this.spots];
+    this.batches = this.collect();
     for (const mesh of this.batches) {
       mesh.castShadow = mesh.receiveShadow = mesh !== this.spots;
       mesh.visible = false;
       scene.add(mesh);
     }
+    // Os GLB substituem o volume provisório assim que chegam, sem travar o primeiro quadro.
+    void loadHuntBatches().then((loaded) => this.adopt(loaded)).catch(() => undefined);
+  }
+
+  private collect() {
+    return [this.cubes, this.pieces, ...Object.values(this.hunt).flatMap(({ meshes }) => meshes), this.aura, this.spots];
+  }
+
+  private adopt(loaded: Record<string, HuntBatch>) {
+    for (const shape of Object.values(this.hunt)) {
+      for (const mesh of shape.meshes) {
+        mesh.removeFromParent();
+        mesh.geometry.dispose();
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) mat.dispose();
+        mesh.dispose();
+      }
+    }
+    this.hunt = loaded;
+    this.modeled = true;
+    this.batches = this.collect();
+    for (const shape of Object.values(this.hunt)) {
+      for (const mesh of shape.meshes) {
+        mesh.visible = false;
+        this.scene.add(mesh);
+      }
+    }
+    this.revision = -1;
   }
 
   draw(items: GroundItems, eye: { x: number; y: number; z: number }, time = 0) {
@@ -127,32 +157,54 @@ export class GroundView {
       if (def ? cubes.count >= LIMIT : loose >= LIMIT) continue;
       if (!def) loose++;
       const shape = huntIds.has(d.id) ? this.hunt[d.id] : undefined;
-      const mesh = shape?.mesh ?? (def ? cubes : pieces);
+      const mesh = shape?.meshes[0] ?? (def ? cubes : pieces);
       const seed = material === M.SEED;
       const height = shape?.height ?? (material === M.DOOR ? .54 : def ? 0.36 : seed ? 0.15 : 0.28);
       const bob = shape && d.vy === undefined ? Math.sin(time * 2.2 + d.yaw) * 0.045 : 0;
       pose.position.set(d.x, d.y + (shape ? 0.02 : height / 2) + bob, d.z);
-      if (shape) pose.scale.setScalar((d.id === "caca:gel" ? 1 + Math.sin(time * 3.1 + d.yaw) * 0.06 : 1) * 1.45);
+      if (shape) pose.scale.setScalar((d.id === "caca:gel" ? 1 + Math.sin(time * 3.1 + d.yaw) * 0.06 : 1) * (this.modeled ? 1.15 : 1.45));
       else if (material === M.DOOR) pose.scale.set(.29, height, .065);
       else pose.scale.set(def ? 0.36 : 0.32, height, seed ? 0.2 : 0.36);
       const spin = shape ? d.yaw + time * (d.vy === undefined ? 0.7 : 2.4) : d.yaw;
       pose.rotation.set(d.vy === undefined ? 0 : Math.min(0.7, Math.abs(d.vy) * 0.12), spin, 0);
       pose.updateMatrix();
-      mesh.setMatrixAt(mesh.count, pose.matrix);
+      const slot = mesh.count;
+      mesh.setMatrixAt(slot, pose.matrix);
+      if (shape) {
+        for (const part of shape.meshes) {
+          part.setMatrixAt(slot, pose.matrix);
+          part.count = slot + 1;
+        }
+      }
       if (def) {
         const style = material === M.DOOR ? doorStyle(d.id.slice(2)) : undefined;
         const layer = style?.metal ? TEX.metal : def.side;
         layers.setXYZ(mesh.count, def.top, layer, def.bottom);
         const c = def.tint === "biome" ? lawn : def.tint;
         if (style) tint.setHex(style.color); else tint.setRGB(c[0], c[1], c[2]);
-      } else tint.setHex(itemDef(d.id).color).multiplyScalar(1.35);
-      mesh.setColorAt(mesh.count++, tint);
+      } else if (!this.modeled || !shape) tint.setHex(itemDef(d.id).color).multiplyScalar(1.35);
+      else tint.setRGB(1, 1, 1);
+      if (shape) {
+        for (const part of shape.meshes) part.setColorAt(slot, tint);
+      } else mesh.setColorAt(slot, tint);
+      mesh.count = slot + 1;
       if (shape) {
         const rarity = huntRarity(d.id) ?? "comum";
         const glow = glowOf(rarity);
-        const mat = mesh.material as THREE.MeshStandardMaterial;
-        mat.emissive.setHex(itemDef(d.id).color);
-        mat.emissiveIntensity = glow.emissive * (0.75 + 0.25 * Math.sin(time * 3 + d.yaw));
+        const pulse = glow.emissive * (0.75 + 0.25 * Math.sin(time * 3 + d.yaw));
+        for (const part of shape.meshes) {
+          const mats = Array.isArray(part.material) ? part.material : [part.material];
+          for (const raw of mats) {
+            const mat = raw as THREE.MeshStandardMaterial;
+            if (mat.userData.baseEmit === undefined) mat.userData.baseEmit = mat.emissiveIntensity || 0;
+            if (!this.modeled) {
+              mat.emissive.setHex(itemDef(d.id).color);
+              mat.emissiveIntensity = pulse;
+            } else {
+              mat.emissiveIntensity = mat.userData.baseEmit * (0.9 + 0.1 * Math.sin(time * 3 + d.yaw));
+            }
+          }
+        }
         if (this.aura.count < LIMIT) {
           pose.position.y = d.y + 0.03;
           pose.rotation.set(0, 0, 0);
@@ -183,7 +235,8 @@ export class GroundView {
     for (const mesh of this.batches) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) mat.dispose();
       mesh.dispose();
     }
   }

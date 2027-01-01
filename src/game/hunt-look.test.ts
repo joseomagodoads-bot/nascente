@@ -14,6 +14,7 @@ registerHooks({
 const { HUNT_MODEL_IDS, huntGeometry, huntLookText, huntRarity, huntSources } = await import("./hunt-look.ts");
 const { HUNT_ITEMS } = await import("./hunt-loot.ts");
 const iconSource = readFileSync(new URL("./hunt-icon.tsx", import.meta.url), "utf8");
+const asset = (id: string) => id.replace(":", "_");
 const { GroundItems } = await import("./ground-drops.ts");
 
 test("todo material de caça e toda relíquia tem modelo, ícone, raridade e origem", () => {
@@ -22,7 +23,12 @@ test("todo material de caça e toda relíquia tem modelo, ícone, raridade e ori
     assert.ok(HUNT_MODEL_IDS.includes(item.id as typeof HUNT_MODEL_IDS[number]), item.id);
     const geo = huntGeometry(item.id);
     assert.ok(geo.getAttribute("position").count > 0, item.id);
-    assert.ok(iconSource.includes(`"${item.id}"`), item.id);
+    const model = readFileSync(new URL(`../../public/caca/${asset(item.id)}.glb`, import.meta.url));
+    const icon = readFileSync(new URL(`../../public/caca/icones/${asset(item.id)}.png`, import.meta.url));
+    assert.ok(model.byteLength > 800, item.id);
+    assert.equal(model.subarray(0, 4).toString(), "glTF", item.id);
+    assert.ok(icon.byteLength > 400, item.id);
+    assert.ok(iconSource.includes("/caca/icones/"), item.id);
     assert.ok(huntRarity(item.id), item.id);
     assert.ok(huntSources(item.id).length > 0, item.id);
     assert.ok(huntLookText(item.id).includes(huntSources(item.id)[0]), item.id);
