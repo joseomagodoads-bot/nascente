@@ -7,17 +7,21 @@ import { fileURLToPath } from "node:url";
 const path = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const { version } = JSON.parse(await readFile(path("desktop/package.json"), "utf8"));
 // O pacote do repositório sempre usa a edição pública da campanha.
-const solo = process.argv.includes("--solo");
+const owner = process.argv.includes("--owner");
+const solo = owner || process.argv.includes("--solo");
+if (owner && process.argv.includes("--parts"))
+  throw Error("A edição de desenvolvedor é sempre um HTML separado.");
 const { esculturas } = solo ? await import("../src/game/esculturas.ts") : { esculturas: {} };
 const modelData = async key => "data:application/gzip;base64," +
   (await readFile(path("public/modelos/" + esculturas[key]))).toString("base64");
 const embedded = new Set();
-const dest = path;
+if (owner) await mkdir(path("privado"), { recursive: true });
+const dest = name => path(owner ? "privado/" + name : name);
 const result = await build({
-  mode: "production",
+  mode: owner ? "owner" : "production",
   configFile: path("desktop/vite.config.mjs"),
   base: "./",
-  define: solo ? { __NASCENTE_SOLO__: "true", __SOLO_VERSION__: JSON.stringify(version + "-solo.1") } : {},
+  define: solo ? { __NASCENTE_SOLO__: "true", __SOLO_VERSION__: JSON.stringify(version + (owner ? "-developer" : "-solo.1")) } : {},
   plugins: solo ? [{
     name: "nascente-solo-modelos",
     enforce: "pre",
@@ -127,5 +131,5 @@ const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <title>Nascente · Caminhos de Valdória</title><style>${css}</style></head>
 <body><div id="root"></div>${prelude}<script type="module">${check}
 ${js}</script></body></html>`;
-await writeFile(dest("Nascente.html"), html);
+await writeFile(dest(owner ? "Nascente-Gata-do-Brasil.html" : "Nascente.html"), html);
 console.log("Offline HTML:", Buffer.byteLength(html), "bytes");

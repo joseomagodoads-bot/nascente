@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { gunzipSync } from "three/addons/libs/fflate.module.js";
 
+import { OWNER_EDITION, isDeveloper } from "./developer";
+import { felineDims } from "./developer-skin";
 import { MARK_COLORS } from "./looks";
 import { dropLoose, raceMesh } from "./hd-parts";
 import { prepareRegalia } from "./regalia";
@@ -13,6 +15,15 @@ const models: Record<string, string> =
   typeof window === "undefined"
     ? {}
     : import.meta.glob<string>("./hd/*.n3d", { query: "?url", import: "default", eager: true });
+
+// Fora da pasta hd para não entrar no elenco público. A importação inline
+// permite eliminar a malha e a textura inteiras na compilação da campanha.
+const PERSONAL = -1;
+const personalModel = OWNER_EDITION && typeof window !== "undefined"
+  ? import.meta.glob<string>("./developer/gata-do-brasil.n3d", {
+      query: "?url&inline", import: "default", eager: true,
+    })["./developer/gata-do-brasil.n3d"]
+  : undefined;
 const SURFACES = [
   [178, 4, 0], // couro
   [132, 0, 255], // pele
@@ -157,7 +168,7 @@ type ModelHD = {
   dispose: () => void;
 };
 async function readHD(id: number, signal: AbortSignal): Promise<ModelHD> {
-  const url = models["./hd/" + String(id).padStart(2, "0") + ".n3d"];
+  const url = id === PERSONAL ? personalModel : models["./hd/" + String(id).padStart(2, "0") + ".n3d"];
   if (!url) throw Error("Modelo indisponível");
   let buffer: ArrayBuffer;
   if (url.startsWith("data:")) {
@@ -235,6 +246,7 @@ export function hasHD(id: number) {
 // Cancelar uma escolha não interrompe o pedido ainda usado por outra cena.
 export function prepareHD(target: number | Soulful, ready: () => void, failed: (err: unknown) => void) {
   if (typeof target === "number") return prepareOne(target, ready, failed);
+  if (isDeveloper(target)) return prepareOne(PERSONAL, ready, failed);
   // As peças modeladas entram junto: o herói nunca aparece pela metade.
   let live = true, cancelBody = () => {};
   const extras = prepareRegalia(target);
@@ -331,13 +343,15 @@ export type PreparedHD = {
 };
 
 export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Color }; fade: { value: number } } }, spectral?: number, soul?: Soulful): PreparedHD {
+  const personal = OWNER_EDITION && isDeveloper(soul);
+  if (personal) id = PERSONAL;
   const slot = pool.get(id);
   if (!slot) throw Error("O modelo do personagem ainda não está pronto.");
-  const faceId = soul ? raceMesh(soul) : id;
+  const faceId = soul && !personal ? raceMesh(soul) : id;
   const donor = pool.get(faceId);
   if (!donor) throw Error("A anatomia da raça ainda não está pronta.");
   const { body: original, head, map } = slot.data;
-  const body = soul ? fitBody(original, id, soul, donor.data.body) : original;
+  const body = soul && !personal ? fitBody(original, id, soul, donor.data.body) : original;
   const paired = donor !== slot;
   for (const key of paired ? [id, faceId] : [id]) {
     const source = pool.get(key)!;
@@ -345,7 +359,7 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
     pool.set(key, source);
     source.uses++;
   }
-  const colors = pigments(id, soul);
+  const colors = pigments(id, personal ? undefined : soul);
   const material = new THREE.MeshStandardMaterial({
     map,
     side: THREE.DoubleSide,
@@ -357,9 +371,9 @@ export function acquireHD(id: number, base: { tint: { flash: { value: THREE.Colo
     material.color.set(0x282333);
     material.emissive.set(spectral).multiplyScalar(0.28);
   }
-  const dims = soul && dimsOf(soul);
+  const dims = soul && (personal ? felineDims(dimsOf(soul)) : dimsOf(soul));
   const finish = prepareFinish(material, dims);
-  const marked = !!soul?.look.mark;
+  const marked = !personal && !!soul?.look.mark;
   material.customProgramCacheKey = () => "nascente-hd-" + Number(paired) + Number(marked);
   material.onBeforeCompile = (sh) => {
     if (paired) {

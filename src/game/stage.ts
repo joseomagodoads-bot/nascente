@@ -62,6 +62,7 @@ export class Stage {
   private yaw = 0.19;
   private grab: { id: number; x: number } | null = null;
   private t = 0;
+  private shownAt = 0;
   private legend?: LegendStage;
   private show: { dom: Dom; t: number; next: number } | null = null;
   private queue: Dom[] = [];
@@ -77,11 +78,13 @@ export class Stage {
   private readonly floor: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
   private readonly lighting?: THREE.WebGLRenderTarget;
 
+  private readonly steady: boolean;
   private readonly minimal: boolean;
   private readonly light: boolean;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    const { quality, rung: saved } = loadPrefs();
+    const { quality, rung: saved, steady } = loadPrefs();
+    this.steady = steady;
     const mobile = window.matchMedia("(pointer: coarse)").matches;
     const { rung } = autoQuality(mobile, saved);
     this.minimal = quality === "minima" || (quality === "auto" && rung >= 6);
@@ -194,6 +197,7 @@ export class Stage {
 
   private place(next: Hero) {
     this.hero = next;
+    this.shownAt = this.t;
     this.rigidParts.length = 0;
     next.group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
@@ -300,7 +304,7 @@ export class Stage {
     g.position.set(Math.sin(this.yaw) * this.z, this.y, Math.cos(this.yaw) * this.z);
     g.rotation.y = this.yaw;
     hero.charge(classById(this.soul!.cls).hue, clip && s && s.dom.name ? Math.min(1, clip.u * 2.4) * 0.5 : 0);
-    hero.pose({ t: this.t, dt, phase: 0, speed: 0, grounded: true, vy: 0, roll: "none", rollU: 0, clip });
+    hero.pose({ t: this.t, dt, steady: this.steady, portraitAge: this.t - this.shownAt, phase: 0, speed: 0, grounded: true, vy: 0, roll: "none", rollU: 0, clip });
     if (this.legend) {
       this.legend.advance(dt);
       if (this.legend.finished) {

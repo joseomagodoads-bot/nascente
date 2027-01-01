@@ -394,3 +394,67 @@ test("os três impulsos projetam frentes diferentes dentro do mesmo limite de v�
     actor.dispose();
   }
 });
+
+test("Gata do Brasil usa a malha pessoal com orelhas, cauda e saudação só na prévia", async () => {
+  const { decodeHD } = await import("./hd-model.ts");
+  const { MeshStandardMaterial } = await import("three");
+  const bytes = readFileSync(new URL("./developer/gata-do-brasil.n3d", base));
+  const { body, jpeg } = decodeHD(Uint8Array.from(bytes).buffer);
+  assert.ok(jpeg.length > 0 && body.index!.count / 3 < 80000);
+  const { skinIndex, skinWeight, position } = body.attributes;
+  const used = new Set<number>();
+  for (let i = 0; i < position.count; i++) {
+    let sum = 0;
+    for (let j = 0; j < 4; j++) {
+      const weight = skinWeight.getComponent(i, j);
+      if (weight) used.add(skinIndex.getComponent(i, j));
+      sum += weight;
+    }
+    assert.ok(Math.abs(1 - sum) < 1e-6);
+  }
+  for (const joint of [4, 19, 20, 21, 22, 23, 24, 25, 26, 29, 30, 31])
+    assert.ok(used.has(joint), "junta sem peso " + joint);
+
+  const material = new MeshStandardMaterial();
+  const model = { body, material };
+  const person = developerSoul();
+  const knight = { ...person };
+  delete knight.developer;
+  const regular = new Hero(knight);
+  const poses: Vector3[] = [];
+  for (const fps of [15, 30, 60]) {
+    const actor = new Hero(person, { model });
+    const b = actor.bones;
+    assert.equal(actor.mesh.name, "Gata do Brasil");
+    assert.equal(b.cape0.parent, b.head);
+    assert.equal(b.cape1.parent, b.head);
+    assert.equal(b.cape2.parent, b.tail3);
+    assert.equal(actor.group.getObjectByName("Insígnias"), undefined);
+    assert.equal(regular.bones.cape0.parent, regular.bones.spine);
+    assert.equal(regular.group.getObjectByName("Orelha esquerda"), undefined);
+    const idle = { dt: 1/fps, phase: 0, speed: 0, grounded: true, vy: 0, roll: "none" as const, rollU: 0 };
+    const at = (bone: typeof b.head) => bone.getWorldPosition(new Vector3());
+    actor.pose({ ...idle, t: 1, portraitAge: 1 });
+    assert.ok(at(b.wristL).y > at(b.shoulderL).y);
+    actor.pose({ ...idle, t: 1, portraitAge: 1, steady: true });
+    assert.ok(at(b.wristL).y < at(b.shoulderL).y);
+    for (let i = 1; i <= 2 * fps; i++) actor.pose({ ...idle, t: i / fps });
+    assert.ok(at(b.wristL).y < at(b.shoulderL).y);
+    const tip = at(b.cape3);
+    poses.push(tip);
+    for (let i = 1; i <= fps; i++) actor.pose({ ...idle, t: 2 + i / fps });
+    assert.ok(at(b.cape3).distanceTo(tip) > .05);
+    for (let i = 1; i <= fps; i++) actor.pose({
+      ...idle, t: 3 + i / fps, speed: 36, grounded: false, flying: true, vy: 6,
+    });
+    assert.ok(b.cape0.rotation.x < -.35 && b.cape1.rotation.x < -.35);
+    actor.group.updateMatrixWorld(true);
+    for (let i = 0; i < position.count; i += 29)
+      assert.ok(Number.isFinite(actor.mesh.getVertexPosition(i, new Vector3()).length()));
+    actor.dispose();
+  }
+  assert.ok(poses[0].distanceTo(poses[2]) < .06);
+  regular.dispose();
+  material.dispose();
+  body.dispose();
+});

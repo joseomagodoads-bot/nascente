@@ -425,6 +425,17 @@
 .nv-trials .nv-line {font:500 1.15rem var(--font-display);gap:1rem;padding:12px 16px}
 .nv-trials .nv-line small {font:400 .93rem/1.4 var(--font-sans);margin-top:3px}
 .nv-trials .nv-line svg {width:23px;flex-shrink:0}
+.nv-trials:has(+ .nv-private-hero) {margin-bottom:10px}
+@media (min-width:540px) {
+  .nv-trials:has(+ .nv-private-hero) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nv-trials:has(+ .nv-private-hero) .nv-line {justify-content:center;gap:.6rem;padding:6px 10px}
+}
+@media (orientation:landscape) and (max-height:420px) {
+  .nv-trials:has(+ .nv-private-hero) .nv-line {font-size:1rem;min-height:42px}
+  .nv-panel:has(.nv-private-hero) .nv-inner {padding-bottom:8px}
+  .nv-private-hero {grid-template-columns:1fr 1.15fr}
+  .nv-wing-portrait {height:clamp(162px,calc(100dvh - 133px),268px)}
+}
 @media (orientation:portrait) {
   .nv-gate:has(.nv-reel-entry) .nv-revision {right:auto;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 24px);white-space:nowrap;font-size:.69rem}
 }

@@ -131,11 +131,11 @@ function PrivateHero({ enter, desk }: { enter: () => string | void; desk: boolea
   }, []);
   return <div className="nv-private-hero">
     <div className="nv-wing-portrait">
-      <canvas ref={canvas} aria-label="Personagem alado. Arraste para girar." />
+      <canvas ref={canvas} aria-label="Gata do Brasil com as Asas da Aurora. Arraste para girar." />
       {preview !== "ready" && <p className="nv-sub" role="status">{preview === "loading" ? "Preparando as asas…" : "Prévia 3D indisponível neste navegador."}</p>}
     </div>
     <section>
-      <p className="nv-caption">Desenvolvedor · Asas da Aurora</p>
+      <p className="nv-caption">Gata do Brasil · Asas da Aurora</p>
       <p>{desk ? "Aperte W duas vezes e segure para subir. Faça o mesmo com S para pousar. Segure o clique esquerdo para atirar." :
         "Toque duas vezes em ↑ e segure para subir. Faça o mesmo em ↓ para pousar. Segure o ataque para atirar."}</p>
       <p>Um golpe derrota até chefes. Quebre blocos à mão e construa nas ilhas do céu.</p>

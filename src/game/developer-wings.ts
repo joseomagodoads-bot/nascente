@@ -72,12 +72,16 @@ function crown(sc: Sculpt, orbit: number) {
     sc.crystal([Math.sin(a) * .201, Math.cos(a) * .201, 0], long ? .014 : .006, h,
       long ? GOLD : 0x54caca, long ? BRASS : RUNE, orbit, [0, 0, -a]);
   }
+  // Diadema baixo entre as orelhas. A pedra acompanha a testa, a órbita
+  // continua suspensa atrás da cabeça como na coroa original.
   for (const side of [-1, 1]) {
-    const guard: Vec3[] = [[0, .194, .171], [.062 * side, .211, .105], [.109 * side, .178, .031], [.091 * side, .179, -.076]];
-    sc.tube(guard, [.008, .012, .012, .004], GOLD, BRASS, 1, { segs: 5 });
-    sc.tube([[.082 * side, .171, .075], [.115 * side, .23, .06], [.14 * side, .32, -.044]],
-      [.015, .019, .0008], GOLD, BRASS, 1, { segs: 6 });
-    sc.crystal([0, .211, .17], .02, side === 1 ? .065 : .045, CYAN, RUNE, 1,
+    const guard: Vec3[] = [[0,.161,.12], [.035*side,.176,.108], [.069*side,.166,.083],
+      [.101*side,.144,.04], [.108*side,.138,-.03], [.083*side,.146,-.092]];
+    sc.tube(guard, [.005, .008, .006, .006, .005, .003], GOLD, BRASS, 1, { segs: 5, steps: 2 });
+    sc.tube([[.013*side,.172,.113], [.039*side,.191,.093], [.053*side,.22,.071]],
+      [.006, .007, .0006], GOLD, BRASS, 1, { segs: 5, steps: 2 });
+    sc.crystal([.066*side,.16,.085], .007, .014, CYAN, RUNE, 1);
+    sc.crystal([0,.174,.122], .014, side === 1 ? .054 : .031, CYAN, RUNE, 1,
       [0, 0, side === 1 ? 0 : Math.PI]);
   }
 }

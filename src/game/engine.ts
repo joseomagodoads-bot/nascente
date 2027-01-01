@@ -5075,6 +5075,7 @@ export class NascenteEngine {
         ? approachSeconds(this.world, p.x, p.y, p.z, this.velX, p.vy, this.velZ, MAX_Y)
         : undefined,
       aimClear: true,
+      steady: this.prefs?.steady,
     });
     if (!hand && !working && !digging) this.holdTool(null);
     g.updateMatrixWorld(true);

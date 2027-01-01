@@ -1,4 +1,5 @@
-import { isDeveloper } from "./developer";
+import { isDeveloper, OWNER_EDITION } from "./developer";
+import { FelineMotion, felineDims, felineRest } from "./developer-skin";
 import { DeveloperWings } from "./developer-wings";
 import { HeroRepeater } from "./hero-repeater";
 import { FlightMotion } from "./flight-motion";
@@ -48,6 +49,9 @@ export type HeroMotion = {
   approach?: number;
   /** Mantém o centro da mira visível em terceira pessoa. */
   aimClear?: boolean;
+  steady?: boolean;
+  /** Tempo no palco da seleção, ausente durante a partida. */
+  portraitAge?: number;
   /** O golpe em `clip` é uma cambalhota: o corpo gira em torno do quadril, não dos pés. */
   tumble?: boolean;
   /** Dentro d'água: o jeito de nadar, a fase da braçada e o rumo para baixo. */
@@ -161,10 +165,13 @@ function dressCast(s: Soulful, d: Dims, rest: Parameters<typeof buildBody>[2]) {
 }
 
 function take(s: Soulful, d: Dims, rest: Parameters<typeof buildBody>[2], cast: boolean) {
-  const key = `${cast ? "gear" : "custom"}|${s.race}|${s.cls}|${Object.values(s.look).join()}`;
+  const feline = cast && isDeveloper(s);
+  const key = `${feline ? "feline" : cast ? "gear" : "custom"}|${s.race}|${s.cls}|${Object.values(s.look).join()}`;
   let hit = cache.get(key);
   if (!hit) {
-    hit = { body: cast ? dressCast(s, d, rest) : shadeCharacter(buildBody(s, d, rest)), weapon: buildWeapon(classById(s.cls)), uses: 0 };
+    const body = feline ? new THREE.BufferGeometry() :
+      cast ? dressCast(s, d, rest) : shadeCharacter(buildBody(s, d, rest));
+    hit = { body, weapon: buildWeapon(classById(s.cls)), uses: 0 };
     cache.set(key, hit);
   }
   hit.uses++;
@@ -231,6 +238,7 @@ export class Hero {
   private displayAmount = 0;
   private focus?: HeroFocus;
   private wings?: DeveloperWings;
+  private feline?: FelineMotion;
   private readonly nativeSpan: number;
   private repeater?: HeroRepeater;
   private flightMotion?: FlightMotion;
@@ -257,11 +265,13 @@ export class Hero {
 
   constructor(readonly soul: Soulful, o: { shadow?: boolean; ghost?: number; model?: PreparedHD; summoned?: boolean } = {}) {
     const cls = classById(soul.cls);
-    this.dims = dimsOf(soul);
+    const personal = OWNER_EDITION && isDeveloper(soul) && !o.summoned && (!!o.model || typeof window !== "undefined");
+    this.dims = personal ? felineDims(dimsOf(soul)) : dimsOf(soul);
     this.height = heightOf(soul);
     this.stance = STANCES[cls.stance];
     const { bones, rest } = buildSkeleton(this.dims);
     this.bones = bones;
+    if (personal) this.feline = new FelineMotion(bones);
     const preset = presetNumber(soul);
     this.material = makeHeroMaterial();
     this.steel = makeHeroMaterial();
@@ -276,7 +286,8 @@ export class Hero {
     this.weapon = got.weapon;
     this.two = got.weapon.grip2 !== null;
     // A guarda das armas longas já define o eixo e a distância entre as duas mãos.
-    if (model && preset && !this.two) this.display = DISPLAY[soul.cls];
+    if (personal) this.display = felineRest;
+    else if (model && preset && !this.two) this.display = DISPLAY[soul.cls];
     if (o.ghost !== undefined) {
       for (const m of [this.material, this.steel]) {
         m.color.set(0x15131c);
@@ -285,7 +296,7 @@ export class Hero {
       }
     }
     this.mesh = new THREE.SkinnedMesh(model?.body ?? got.body, model?.material ?? this.material);
-    this.mesh.name = model ? "Elenco HD " + preset : "Personalizado";
+    this.mesh.name = personal ? "Gata do Brasil" : model ? "Elenco HD " + preset : "Personalizado";
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = o.shadow !== false;
     this.mesh.customDepthMaterial = BONE_SHADOW;
@@ -798,29 +809,33 @@ export class Hero {
     // A capa não atravessa a perna que vai para trás.
     const legBack = Math.max(0, -Math.min(c[CH.gl], c[CH.gr])) * 0.45;
     const air = this.flightMotion?.moving ? this.flightMotion : undefined;
-    const cape = [b.cape0, b.cape1, b.cape2, b.cape3];
-    for (let i = 0; i < 4; i++) {
-      const wave = air ? air.cloth(i) : Math.sin(m.t * (2 + run * 8) - i * 1.05) * (0.022 + run * 0.085);
-      const back = i === 0 ? lift + c[CH.sx] : lift * (0.05 - i * 0.05) + (i === 1 ? legBack : 0);
-      const e = cape[i].rotation;
-      e.x += (Math.max(i ? -0.25 : 0.04, back + wave) - e.x) * k;
-      e.z += (this.swayY * 0.22 + (air ? air.sway * (.31 + i * .06) : Math.sin(m.t * 1.1 - i) * 0.015) - e.z) * k;
-    }
-    const jump = clamp((m.vy - this.lastVy) * 0.02, -0.3, 0.3);
-    this.lastVy = m.vy;
-    const hair = [b.hair0, b.hair1, b.hair2];
-    for (let i = 0; i < 3; i++) {
-      const e = hair[i].rotation;
-      const w = air ? air.cloth(i + 1) * .77 : Math.sin(m.t * (2.4 + run * 8) - i * 0.9) * (0.03 + run * 0.1);
-      e.x += (run * (i ? 0.28 : 0.4) + drop * 0.7 + c[CH.sx] * 0.35 + spinning * 0.4 + w + jump - e.x) * kf;
-      e.z += (this.swayY * 0.5 + (air?.sway ?? 0) * .4 - e.z) * kf;
-    }
-    const tail = [b.tail0, b.tail1, b.tail2, b.tail3];
-    for (let i = 0; i < 4; i++) {
-      const e = tail[i].rotation;
-      const sw = air ? air.cloth(i) + air.sway * .5 : Math.sin(m.t * (1.5 + run * 5) - i * 0.85) * (0.1 + i * 0.06);
-      e.y += (sw - this.swayY * 0.3 - e.y) * k;
-      e.x += ((i === 0 ? 0.1 + run * 0.5 + drop * 0.6 : 0.08 + run * 0.14) + Math.sin(m.t * 1.3 - i) * 0.05 - e.x) * k;
+    if (OWNER_EDITION && this.feline) {
+      this.feline.step(b, m, this.swayY, this.displayAmount);
+    } else {
+      const cape = [b.cape0, b.cape1, b.cape2, b.cape3];
+      for (let i = 0; i < 4; i++) {
+        const wave = air ? air.cloth(i) : Math.sin(m.t * (2 + run * 8) - i * 1.05) * (0.022 + run * 0.085);
+        const back = i === 0 ? lift + c[CH.sx] : lift * (0.05 - i * 0.05) + (i === 1 ? legBack : 0);
+        const e = cape[i].rotation;
+        e.x += (Math.max(i ? -0.25 : 0.04, back + wave) - e.x) * k;
+        e.z += (this.swayY * 0.22 + (air ? air.sway * (.31 + i * .06) : Math.sin(m.t * 1.1 - i) * 0.015) - e.z) * k;
+      }
+      const jump = clamp((m.vy - this.lastVy) * 0.02, -0.3, 0.3);
+      this.lastVy = m.vy;
+      const hair = [b.hair0, b.hair1, b.hair2];
+      for (let i = 0; i < 3; i++) {
+        const e = hair[i].rotation;
+        const w = air ? air.cloth(i + 1) * .77 : Math.sin(m.t * (2.4 + run * 8) - i * 0.9) * (0.03 + run * 0.1);
+        e.x += (run * (i ? 0.28 : 0.4) + drop * 0.7 + c[CH.sx] * 0.35 + spinning * 0.4 + w + jump - e.x) * kf;
+        e.z += (this.swayY * 0.5 + (air?.sway ?? 0) * .4 - e.z) * kf;
+      }
+      const tail = [b.tail0, b.tail1, b.tail2, b.tail3];
+      for (let i = 0; i < 4; i++) {
+        const e = tail[i].rotation;
+        const sw = air ? air.cloth(i) + air.sway * .5 : Math.sin(m.t * (1.5 + run * 5) - i * 0.85) * (0.1 + i * 0.06);
+        e.y += (sw - this.swayY * 0.3 - e.y) * k;
+        e.x += ((i === 0 ? 0.1 + run * 0.5 + drop * 0.6 : 0.08 + run * 0.14) + Math.sin(m.t * 1.3 - i) * 0.05 - e.x) * k;
+      }
     }
     const flap = m.glide ? Math.sin(m.t * 3) * 0.14 : m.grounded ? 0 : Math.sin(m.t * 17) * 0.5;
     const open = m.glide ? 1.25 : m.grounded ? 0.08 + run * 0.12 + spinning * 0.4 : 1;
@@ -841,7 +856,7 @@ export class Hero {
     if (m.t > this.blinkAt + 0.13) this.blinkAt = m.t + 1.6 + Math.random() * 3.6;
     const shut = m.dead ? m.dead.u > 0.5 : m.t > this.blinkAt;
     const blink = m.dead ? Number(shut) : smooth(m.t,this.blinkAt,this.blinkAt+.045)*(1-smooth(m.t,this.blinkAt+.055,this.blinkAt+.13));
-    b.lids.scale.y = 1 - blink*.88;
+    b.lids.scale.y = 1 - blink * (this.feline ? .97 : .88);
   }
 
   private offhand(m: HeroMotion) {
