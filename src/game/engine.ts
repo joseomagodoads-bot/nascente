@@ -47,6 +47,7 @@ import { isUnderFlight, isCityVisit, isEclipseTrial, isChorusTrial } from "./sav
 import { TempestFX } from "./tempest-fx";
 import { TempestDragon } from "./tempest-dragon";
 import { TempestWeather } from "./tempest-weather";
+import { approachSeconds } from "./flight-motion";
 import { Flight, SKY_CEILING, SONIC_SPEED, skyHeight, safePlumage } from "./flight";
 import { SkyRays } from "./sky-rays";
 import { AirGun, AIR_RANGE, AIR_SHOT_SPEED } from "./air-gun";
@@ -849,7 +850,7 @@ export class NascenteEngine {
     this.player.z = Number.isFinite(save.z) ? save.z : SPAWN_Z;
     this.player.yaw = this.player.face = save.yaw || 0;
     this.camYaw = save.cam || 0;
-    if (isCityVisit(save)) { this.camPitch = -.12; this.cityIntro = 1; }
+    if (isCityVisit(save) && !save.inFlight) { this.camPitch = -.12; this.cityIntro = 1; }
     // `save.x/y/z` guarda para onde voltar. Lá embaixo sempre se chega pela fogueira.
     const visitingRavine = this.below && isUnderFlight(save) && save.inFlight;
     if (this.below && !visitingRavine && !isCorruptionTrial(save)) [this.player.x, this.player.y, this.player.z] = [SPAWN_X, SPAWN_Y, SPAWN_Z];
@@ -5070,6 +5071,9 @@ export class NascenteEngine {
       glide: this.gliding,
       flying: this.flying,
       flight: this.flight?.frame,
+      approach: this.flying && p.vy < -1
+        ? approachSeconds(this.world, p.x, p.y, p.z, this.velX, p.vy, this.velZ, MAX_Y)
+        : undefined,
       aimClear: true,
     });
     if (!hand && !working && !digging) this.holdTool(null);

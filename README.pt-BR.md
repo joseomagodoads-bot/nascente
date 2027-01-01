@@ -8,6 +8,12 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Nascente 2.18.2 • Voo
+
+[Jogar Nascente Solo](https://nascente-solo.vercel.app/)
+
+As asas acompanham 24 manobras na campanha. Com asas, toque duas vezes em **Espaço** para decolar, use **W** para acelerar, **A** e **D** para inclinar nas curvas e **Shift** para mergulhar. No celular, toque duas vezes em **Pular** para decolar. A opção de movimento reduzido suaviza as oscilações. O treino de voo livre fica no menu de desenvolvimento e não altera o mundo salvo.
+
 ## Nascente 2.18.1 • Combate
 
 [Jogar Nascente Solo](https://nascente-solo.vercel.app/)

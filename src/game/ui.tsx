@@ -103,7 +103,7 @@ import { PLUMAGE, safePlumage } from "./flight";
 import { DEV_NAME, OWNER_EDITION, isDeveloper } from "./developer";
 import { BOREAL_LANDING } from "./boreal-lake";
 import { ChorusHud, Ejected } from "./chorus-ui";
-import { isChorusTrial, chorusTrial, visitUnderFlight, isUnderFlight } from "@/game/save";
+import { isChorusTrial, chorusTrial, visitOpenSky, visitUnderFlight, isUnderFlight } from "@/game/save";
 import { sparring, isSparring, corruptionTrial, isCorruptionTrial, chooseSoul, visitCity, isCityVisit, eclipseTrial, isEclipseTrial, freshSave, loadDeveloperWorld, type Save } from "@/game/save";
 import { shell } from "@/game/shell";
 import { SPAWN_X, SPAWN_Y, SPAWN_Z } from "@/game/world";
@@ -222,6 +222,10 @@ export function NascenteApp() {
               onChorus={OWNER_EDITION ? () => {
                 setError("");
                 enter(chorusTrial(existing?.seed ?? 860304646));
+              } : undefined}
+              onOpenSky={OWNER_EDITION ? () => {
+                setError("");
+                enter(visitOpenSky());
               } : undefined}
               onUnderFlight={OWNER_EDITION ? () => {
                 setError("");

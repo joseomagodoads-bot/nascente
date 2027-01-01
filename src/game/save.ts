@@ -97,6 +97,21 @@ export function visitCity(seed: number) {
   return save;
 }
 
+/** O desenvolvedor ensaia as manobras com as mesmas asas da campanha. */
+export function visitOpenSky() {
+  if (!OWNER_EDITION) throw Error("Visita indisponível nesta edição.");
+  const town = SITES[0];
+  const warrior = ROSTER.find(c => c.cls === "guerreiro")!;
+  const soul: Soul = { ...warrior, look: { ...warrior.look }, dom: "lamina", ranks: ["C", "C", "C", "C"] };
+  const save = freshSave(860304646, soul, town.x + .5, town.y + 27, town.z + 51.5);
+  save.clock = { day: 1, hour: 14.2 };
+  save.cam = save.yaw = 0;
+  give(save, "asas", 1);
+  save.inFlight = true;
+  visits.set(save, "cidade");
+  return save;
+}
+
 /** O rio corta duas encostas de gelo neste trecho. A visita começa sobre a água,
  * com uma rota aberta à frente e espaço para a câmera atrás das asas. */
 export function visitUnderFlight() {

@@ -1,3 +1,4 @@
+import type { FlightMotion } from "./flight-motion";
 import * as THREE from "three";
 import { BONE_SHADOW, Sculpt, type HeroMaterial, type Surf, type Vec3 } from "./sculpt";
 import type { HeroMotion } from "./hero";
@@ -228,10 +229,10 @@ export class DeveloperWings {
     this.effects?.step(dt, f, group, light.y);
   }
 
-  step(m: HeroMotion, turn: number) {
+  step(m: HeroMotion, turn: number, air?: FlightMotion) {
     this.clearAim.value = m.aimClear === true;
     const fold = m.swim || m.dead || m.roll !== "none";
-    const target = fold ? 0 : m.flying ? 1 : this.crowned && !m.grounded ? .27 : 0;
+    const target = fold ? 0 : air?.moving ? air.lift : m.flying ? 1 : this.crowned && !m.grounded ? .27 : 0;
     this.open += (target - this.open) * (1 - Math.exp(-m.dt * 10));
     this.mesh.visible = this.crowned || this.open > .018;
     if (!this.mesh.visible) return;
@@ -244,10 +245,13 @@ export class DeveloperWings {
     this.orbit.rotation.z = Math.sin(m.t * .84) * .13;
     this.orbit.rotation.x = .12 + Math.sin(m.t * 1.3) * .065;
     for (const {side, joint, fan} of this.arms) {
-      // Cada arrancada dá uma batida curta. As penas se alinham ao vento logo depois.
+      if (!this.crowned) joint.scale.setScalar(.12 + .88 * spread);
+      if (air?.moving) {
+        air.wing(side, joint, fan, spread, .19 + tremor, m.dt);
+        continue;
+      }
       const shoulder = .19 + tremor + spread * (-.19 + .287 * armBeat - .32 * this.impulse);
       const sweep = .32 * thrust + .15 * this.dive + .43 * this.rush + .22 * this.impulse;
-      if (!this.crowned) joint.scale.setScalar(.12 + .88 * spread);
       joint.rotation.set(.07, side * (.56 - spread * (.435 - sweep)),
         side * shoulder - spread * .095 * turn, "YXZ");
       for (let i = 0; i < fan.length; i++) {
@@ -256,7 +260,7 @@ export class DeveloperWings {
         const ripple = Math.sin(m.t * 4.8 - .42 - .9*t);
         const closed = -1.33 - .39*t + .019 * ripple;
         const raised = .362 - 1.87*t + .155*ripple*beat - (.22 * thrust + .17 * this.dive) * (1-t);
-        fan[i].rotation.z = side * (closed + (raised - closed)*spread - shoulder);
+        fan[i].rotation.set(0, 0, side * (closed + (raised - closed)*spread - shoulder));
       }
     }
   }

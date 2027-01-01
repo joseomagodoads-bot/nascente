@@ -37,7 +37,7 @@ await writeFile(dist+'versao.json',JSON.stringify({version:edition,edition:owner
 
 // Uma alteração no menu nunca deve publicar as ferramentas de ensaio.
 if (!owner) {
-  const privateMarkers = ['Treinos e visitas','__controlsTest','Duelo de treino','Oficina de construção',
+  const privateMarkers = ['Treinos e visitas','Treinar voo livre','__controlsTest','Duelo de treino','Oficina de construção',
     'Aberturas dos chefes','nascente-dev-','Treinar com','Invocar Canglong','Teste do Mundo'];
   for (const script of await readdir(dist+'assets')) {
     if (!script.endsWith('.js')) continue;

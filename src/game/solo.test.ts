@@ -14,7 +14,7 @@ test("a campanha Solo bloqueia todos os modos de teste, mesmo com parâmetros e 
   assert.equal(isDeveloper({developer:true}),false);
   const calls = [()=>save.loadDeveloperWorld(1),()=>save.eclipseTrial(12,60,60),
     ()=>save.chorusTrial(12),()=>save.corruptionTrial(),()=>save.visitUnderFlight(),
-    ()=>save.visitCity(12),()=>save.builderTrial(),...(["leve","média","pesada"] as const).map(band=>()=>save.sparring(band))];
+    ()=>save.visitCity(12),()=>save.visitOpenSky(),()=>save.builderTrial(),...(["leve","média","pesada"] as const).map(band=>()=>save.sparring(band))];
   const io:string[]=[];
   Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{
     setItem:(key:string)=>io.push(key),removeItem:(key:string)=>io.push(key),getItem:(key:string)=>io.push(key)

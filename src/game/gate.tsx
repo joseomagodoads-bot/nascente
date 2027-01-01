@@ -24,6 +24,7 @@ import { Wordmark } from "./wordmark";
 type Screen = "practice" | "developer" | "new" | "library" | "same" | "options" | "guide" | Archive;
 type Props = {
   onChorus?: () => void;
+  onOpenSky?: () => void;
   onUnderFlight?: () => void;
   onSpar?: (band: "leve" | "média" | "pesada") => void;
   onCorruption?: () => void;
@@ -147,7 +148,7 @@ function PrivateHero({ enter, desk }: { enter: () => string | void; desk: boolea
   </div>;
 }
 
-export function Gate({ onSpar, onCorruption, onUnderFlight, onChorus, onVisit, onEclipseTrial, onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
+export function Gate({ onSpar, onCorruption, onOpenSky, onUnderFlight, onChorus, onVisit, onEclipseTrial, onDeveloper, existing, copies, seed, onSeed, onRestore, onBorn, onContinue }: Props) {
   const [cinema, setCinema] = useState(() => OWNER_EDITION && new URLSearchParams(location.search).get("aberturas") === "1");
   const [screen, show] = useState<Screen | null>(null);
   useEffect(()=>{
@@ -279,6 +280,7 @@ export function Gate({ onSpar, onCorruption, onUnderFlight, onChorus, onVisit, o
         <button className="nv-line" type="button" onClick={onEclipseTrial}><Waves /><span>Orvath<small>Enfrente o leviatã no Lago do Eclipse.</small></span></button>
         <button className="nv-line" type="button" onClick={onChorus}><Eye /><span>O Coro<small>Responda ao visitante no Mundo Invertido.</small></span></button>
         <button className="nv-line" type="button" onClick={onCorruption}><Flame /><span>Corrompidos<small>Chegue perto da casa e siga o Mímico até a torre.</small></span></button>
+        {onOpenSky && <button className="nv-line" type="button" onClick={onOpenSky}><Feather /><span>Treinar voo livre<small>Comece no ar sobre Valdória e pratique as manobras com asas.</small></span></button>}
         <button className="nv-line" type="button" onClick={onUnderFlight}><Feather /><span>Voo no Mundo Invertido<small>Atravesse o cânion por cima do rio.</small></span></button>
         <button className="nv-line" type="button" onClick={onVisit}><Castle /><span>Castelo de Valdória<small>Explore a cidade, as casas e as muralhas.</small></span></button>
       </section>}

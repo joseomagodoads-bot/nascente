@@ -1,6 +1,7 @@
 import { isDeveloper } from "./developer";
 import { DeveloperWings } from "./developer-wings";
 import { HeroRepeater } from "./hero-repeater";
+import { FlightMotion } from "./flight-motion";
 import type { FlightFrame } from "./flight";
 import { HeroFocus } from "./hero-focus";
 import { presetNumber, acquireHD, type PreparedHD } from "./hd-model";
@@ -43,6 +44,8 @@ export type HeroMotion = {
   /** Voo sustentado pelas asas ou pela corrente da tempestade. */
   flying?: boolean;
   flight?: FlightFrame;
+  /** Segundos estimados até a plataforma sob a trajetória. */
+  approach?: number;
   /** Mantém o centro da mira visível em terceira pessoa. */
   aimClear?: boolean;
   /** O golpe em `clip` é uma cambalhota: o corpo gira em torno do quadril, não dos pés. */
@@ -230,8 +233,7 @@ export class Hero {
   private wings?: DeveloperWings;
   private readonly nativeSpan: number;
   private repeater?: HeroRepeater;
-  private bank = 0;
-  private pitch = 0;
+  private flightMotion?: FlightMotion;
   private chestProp?: THREE.Mesh;
   private tool: THREE.Object3D | null = null;
   private two: boolean;
@@ -383,20 +385,7 @@ export class Hero {
 
   /** Chamado após atualizar as matrizes do personagem e posicionar a câmera. */
   flightFX(scene: THREE.Scene, dt: number, f: FlightFrame) {
-    if (!this.wings) return;
-    const k = 1 - Math.exp(-dt * 10);
-    const glide = f.active ? smooth(f.speed, 2, 22) : 0;
-    // No mergulho a cabeça aponta para o rumo da queda. Uma descida
-    // curta para ajustar a construção mantém a guarda quase vertical.
-    const vertical = clamp(f.vy / Math.max(1, f.speed), -1, 1);
-    const pitch = Math.max(.08, .65 + .52 * f.boost +
-      1.43 * f.dive * Math.max(0, -vertical) - 1.05 * Math.max(0, vertical));
-    // Em alta velocidade, alinhe o eixo do corpo à trajetória. O peso da
-    // animação de ataque continua prevalecendo sobre a inclinação em pose().
-    const axis = pitch + (Math.acos(vertical) - pitch) * (f.rush ?? 0);
-    this.pitch += (glide * axis - this.pitch) * k;
-    this.bank += (glide * f.bank * (f.steady ? .13 : .55) - this.bank) * k;
-    this.wings.flightFX(scene, dt, f, this.group);
+    this.wings?.flightFX(scene, dt, f, this.group);
   }
 
   dispose() {
@@ -462,46 +451,8 @@ export class Hero {
     out[CH.lx] += Math.sin(m.t * 1.9 - 0.4) * 0.024;
     out[CH.b] += Math.sin(m.t * 1.3) * 0.02;
     out[CH.sz] += Math.sin(m.t * 0.8) * 0.012;
-    if (m.flying && !m.dead && !m.swim) {
-      // Pés sem apoio. Uma perna acompanha o embalo e a outra fica recolhida.
-      const lift = Math.sin(m.t * 4.8 - 0.9);
-      out[CH.gl] = 0.26 + lift * 0.05 - run * 0.35;
-      out[CH.gr] = -0.08 - run * 0.4;
-      out[CH.kl] = 0.68 + run * 0.28;
-      out[CH.kr] = 0.24 + run * 0.35 + lift * 0.04;
-      out[CH.sx] = 0.055 + run * 0.23 - lift * 0.022;
-      out[CH.sy] *= 0.38;
-      out[CH.hx] = -out[CH.sx] * 0.83;
-      out[CH.u] = 0.08 - lift * 0.042;
-      const stretch = clamp(this.pitch);
-      out[CH.gl] *= 1 - .76 * stretch;
-      out[CH.gr] *= 1 - .7 * stretch;
-      out[CH.kl] *= 1 - .8 * stretch;
-      out[CH.kr] *= 1 - .76 * stretch;
-      out[CH.sx] *= 1 - .53 * stretch;
-      out[CH.hx] -= stretch * .44;
-      if (m.flight?.armed) {
-        // Cotovelo acompanha a mira em relação ao tronco mesmo em queda
-        // vertical. A mão livre abre para equilibrar o peso na curva.
-        const aim = m.flight.aimPitch ?? 0;
-        const kick = clamp(m.flight.recoil ?? 0) * (m.flight.steady ? .25 : 1);
-        const elbow = .48 - .21 * stretch + .52 * kick;
-        out[CH.sy] = .115 - .09 * kick;
-        out[CH.sx] -= .055 * kick;
-        out[CH.rx] = clamp(Math.PI / 2 + this.pitch + out[CH.sx] + aim - elbow, -.42, 3.19);
-        out[CH.ry] = -.14;
-        out[CH.rz] = -.09;
-        out[CH.re] = elbow;
-        out[CH.lx] = .28 - .46 * stretch + .08 * lift;
-        out[CH.ly] = .08;
-        out[CH.lz] = .58 - .41 * stretch + .24 * m.flight.bank;
-        out[CH.le] = .76 - .5 * stretch;
-        out[CH.ol] = .82;
-        out[CH.or] = 0;
-        out[CH.hx] -= aim * .43;
-        out[CH.hy] = -out[CH.sy];
-        out[CH.free] = 1;
-      }
+    if (m.flying && this.flightMotion?.moving) {
+      this.flightMotion.pose(m, out);
       return;
     }
     if (walk > 0.02) {
@@ -606,6 +557,10 @@ export class Hero {
     const d = this.dims;
     const aim = this.aim;
     const run = Math.min(1.25, m.speed / 5.6);
+    if (m.flying && !this.flightMotion) this.flightMotion = new FlightMotion();
+    const air = this.flightMotion;
+    air?.step(m);
+    const touchdown = air?.landing && (!m.clip || m.clip.id === "landHard");
     const presenting = this.display && !this.tool && !m.swim && m.grounded && !m.dead && m.roll === "none" ?
       (1 - smooth(m.speed,.02,1.9)) * (1 - clamp(m.alert ?? 0)) : 0;
     const blend = m.clip ? (1 - smooth(m.clip.u,0,.08) + smooth(m.clip.u,.89,1)) : 1;
@@ -645,6 +600,10 @@ export class Hero {
         aim[CH.lz] += c * 0.5;
       }
       rate = 30;
+    } else if (touchdown) {
+      aim.set(this.base);
+      air.absorb(aim, m.speed);
+      rate = 27;
     } else if (m.clip) {
       sampleClip(m.clip.id, m.clip.u, this.base, aim, m.clip.left);
       rate = 46;
@@ -691,7 +650,7 @@ export class Hero {
     }
 
     const cur = this.cur;
-    const k = this.fresh ? 1 : 1 - Math.exp(-Math.max(0.0005, m.dt) * rate);
+    const k = this.fresh ? 1 : 1 - Math.exp(-Math.max(air?.moving ? 0 : .0005, m.dt) * rate);
     for (const c of swim ? SPINS_WET : SPINS) cur[c] += Math.round((aim[c] - cur[c]) / TAU) * TAU;
     for (let c = 0; c < CHANNELS; c++) cur[c] += (aim[c] - cur[c]) * k;
 
@@ -739,9 +698,9 @@ export class Hero {
     this.hipY += (planted - this.hipY) * (this.fresh ? 1 : 1 - Math.exp(-m.dt * 42));
     b.hips.position.y = this.hipY;
 
-    const lean = soaring ? blend : 0;
-    this.spin.rotation.set(spinX + c[CH.f] + lean * this.pitch, c[CH.t], c[CH.q]);
-    if (lean && this.bank) this.spin.rotateOnWorldAxis(FLIGHT_AXIS, lean * this.bank);
+    const lean = soaring ? blend : touchdown ? 1 : 0;
+    this.spin.rotation.set(spinX + c[CH.f] + lean * (air?.pitch ?? 0), c[CH.t], c[CH.q]);
+    if (lean && air?.bank) this.spin.rotateOnWorldAxis(FLIGHT_AXIS, lean * air.bank);
     const ball = m.roll === "roll" ? rollTuck(m.rollU) * (this.pivotY - 0.46) : 0;
     this.spin.position.y = this.pivotY + (m.tumble || swim ? c[CH.u] : 0) - ball - fall * (this.pivotY - 0.15 * (0.5 + d.bulk * 0.5));
     if (m.dead) this.frame.position.y = -this.pivotY + fall * (this.pivotY - this.hipY);
@@ -769,7 +728,7 @@ export class Hero {
       this.repeater.aim(this.group, m.flight.aimPitch ?? 0, clamp(m.flight.recoil ?? 0), m.flight.steady);
 
     this.dress(m, run);
-    this.wings?.step(m, this.swayY);
+    this.wings?.step(m, this.swayY, air);
     this.offhand(m);
     this.focus?.step(m.t, Math.sin(u*Math.PI), !this.tool && !bare && !m.dead);
     this.material.tint.time.value = this.steel.tint.time.value = m.t;
@@ -838,27 +797,28 @@ export class Hero {
     const lift = m.dead ? 0.04 : m.roll === "roll" ? -0.5 : 0.07 + run * 0.4 + drop + spinning * 0.7 + (m.glide ? 0.9 : 0);
     // A capa não atravessa a perna que vai para trás.
     const legBack = Math.max(0, -Math.min(c[CH.gl], c[CH.gr])) * 0.45;
+    const air = this.flightMotion?.moving ? this.flightMotion : undefined;
     const cape = [b.cape0, b.cape1, b.cape2, b.cape3];
     for (let i = 0; i < 4; i++) {
-      const wave = Math.sin(m.t * (2 + run * 8) - i * 1.05) * (0.022 + run * 0.085);
+      const wave = air ? air.cloth(i) : Math.sin(m.t * (2 + run * 8) - i * 1.05) * (0.022 + run * 0.085);
       const back = i === 0 ? lift + c[CH.sx] : lift * (0.05 - i * 0.05) + (i === 1 ? legBack : 0);
       const e = cape[i].rotation;
       e.x += (Math.max(i ? -0.25 : 0.04, back + wave) - e.x) * k;
-      e.z += (this.swayY * 0.22 + Math.sin(m.t * 1.1 - i) * 0.015 - e.z) * k;
+      e.z += (this.swayY * 0.22 + (air ? air.sway * (.31 + i * .06) : Math.sin(m.t * 1.1 - i) * 0.015) - e.z) * k;
     }
     const jump = clamp((m.vy - this.lastVy) * 0.02, -0.3, 0.3);
     this.lastVy = m.vy;
     const hair = [b.hair0, b.hair1, b.hair2];
     for (let i = 0; i < 3; i++) {
       const e = hair[i].rotation;
-      const w = Math.sin(m.t * (2.4 + run * 8) - i * 0.9) * (0.03 + run * 0.1);
+      const w = air ? air.cloth(i + 1) * .77 : Math.sin(m.t * (2.4 + run * 8) - i * 0.9) * (0.03 + run * 0.1);
       e.x += (run * (i ? 0.28 : 0.4) + drop * 0.7 + c[CH.sx] * 0.35 + spinning * 0.4 + w + jump - e.x) * kf;
-      e.z += (this.swayY * 0.5 - e.z) * kf;
+      e.z += (this.swayY * 0.5 + (air?.sway ?? 0) * .4 - e.z) * kf;
     }
     const tail = [b.tail0, b.tail1, b.tail2, b.tail3];
     for (let i = 0; i < 4; i++) {
       const e = tail[i].rotation;
-      const sw = Math.sin(m.t * (1.5 + run * 5) - i * 0.85) * (0.1 + i * 0.06);
+      const sw = air ? air.cloth(i) + air.sway * .5 : Math.sin(m.t * (1.5 + run * 5) - i * 0.85) * (0.1 + i * 0.06);
       e.y += (sw - this.swayY * 0.3 - e.y) * k;
       e.x += ((i === 0 ? 0.1 + run * 0.5 + drop * 0.6 : 0.08 + run * 0.14) + Math.sin(m.t * 1.3 - i) * 0.05 - e.x) * k;
     }

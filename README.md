@@ -2,6 +2,12 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.18.2 • Flight
+
+[Play Nascente Solo](https://nascente-solo.vercel.app/)
+
+Wings now follow 24 flight maneuvers in the campaign. With wings, double-tap **Space** to take off, use **W** to accelerate, **A** and **D** to bank, and **Shift** to dive. On mobile, double-tap **Jump** to take off. Reduced motion softens banking and oscillation. Free flight practice is restricted to the developer menu and leaves campaign saves untouched.
+
 ## Nascente 2.18.1 • Combat
 
 [Play Nascente Solo](https://nascente-solo.vercel.app/)
