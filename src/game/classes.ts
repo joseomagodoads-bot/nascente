@@ -295,14 +295,15 @@ export function legendOf(id: ClassId): Legend {
   return legend;
 }
 function ultimate(cls: ClassId, id: string, cost: number, cd: number, clip: string, dur: number): Dom {
-  const { name, blurb } = legendOf(cls);
+  const { name, blurb, duration } = legendOf(cls);
+  cd=Math.max(cd,Math.ceil(duration+8));
   // Momento em que o herói recupera os controles. A técnica segue no mundo.
   return { id, name, blurb, cost, cd, clip, dur, acts: [{ at: .74, k: `legend:${cls}` }] };
 }
 
 export const CLASSES: ClassDef[] = [
   {
-    id: "guerreiro", name: "Guerreiro", role: "Linha de frente", school: "force", hue: 0xffd08a, hp: 1.15,
+    id: "guerreiro", name: "Cavaleiro", role: "Linha de frente", school: "force", hue: 0xffd08a, hp: 1.15,
     blurb: "Escudo na frente, conta para acertar depois.",
     weapon: "sword", off: "shield", stance: "guard",
     outfit: { kit: "plate", main: 0x7d3b2e, second: 0x4a3a30, trim: 0xb9b4aa, head: "helm", pads: "big", extra: "banner" },

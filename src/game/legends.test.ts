@@ -136,3 +136,114 @@ test("a seleção usa os mesmos efeitos em dois lotes, sem sobras ao voltar de c
   ink.dispose();
   assert.equal(scene.children.length,0);
 });
+
+function transform(id: ClassId) {
+  const soul = rollSoul(() => 0);
+  soul.cls=id;
+  soul.race="humano";
+  const p={x:0,y:0,z:0,yaw:Math.PI,hp:51,maxHp:100,level:1,invuln:0,
+    grounded:true,skillCd:[0,0,0,0],poseT:.001,poseDur:0} as Host["p"];
+  const vfx={
+    show:{wide:noop,titans:{prepare:noop},legions:{prepare:noop}},paintLegend:noop,endLegend:noop,
+    shot:()=>({}),endShot:noop,spark:noop,slash:noop,ring:noop,flash:noop,bursts:{emit:noop},
+  };
+  const h={
+    p, mobs:[], vfx, soul:()=>soul, arm:()=>({dmg:1,speed:1}),
+    hero:()=>({muzzle:(v:import("three").Vector3)=>v.set(0,1,0)}),
+    playClip:noop,audio:{cast:noop,hit:noop,boom:noop},canReach:()=>true,floor:()=>0,
+    shake:noop,pushMob:noop,floatAt:noop,say:noop,freezeFrame:noop,eachShot:noop,
+    solid:()=>false,immersed:()=>false,pace:()=>0,
+  } as unknown as Host;
+  const combat=new Combat(h);
+  const original=combat.basic;
+  assert.ok(combat.begin(3,aim));
+  assert.equal(combat.ults.form,undefined);
+  assert.equal(combat.ults.flight,false);
+  combat.ults.step(2.5);
+  assert.equal(combat.ults.form,id);
+  assert.ok(!combat.begin(3,aim));
+  const bolts=(combat as unknown as {bolts:{dmg:number,act:{shape:string,boom?:number,st?:string}}[]}).bolts;
+  return {combat,bolts,p,finish(){
+    combat.ults.step(legendOf(id).duration-2.5);
+    assert.equal(combat.ults.active,undefined);
+    assert.equal(combat.ults.flight,false);
+    assert.equal(combat.basic,original);
+    assert.equal(combat.grow,1);
+    combat.dispose();
+  }};
+}
+
+test("a lâmina triplica os quatro golpes, permite voar e se desfaz aos 120 segundos",()=>{
+  const {combat,bolts,finish}=transform("guerreiro");
+  assert.equal(legendOf("guerreiro").duration,120);
+  assert.ok(combat.ults.flight);
+  for(let i=0;i<4;i++) combat.land(i,aim);
+  assert.deepEqual(bolts.map(b=>b.dmg),combat.cls.basic.mul.map(n=>n*3));
+  assert.ok(bolts.every(b=>b.act.shape==="crescent"));
+  finish();
+});
+
+test("as montarias trocam a arma por rajadas da classe e o pistoleiro encadeia explosões sem recarregar",()=>{
+  for(const id of ["cavaleiroMorte","necromante","pistoleiro"] as const){
+    const {combat,bolts,finish}=transform(id);
+    assert.equal(combat.ults.flight,id!=="pistoleiro");
+    assert.ok(combat.speed>1);
+    if(id==="pistoleiro"){
+      for(let i=0;i<12;i++) combat.land(i%3,aim);
+      assert.equal(bolts.length,12);
+      assert.ok(bolts.every(b=>(b.act.boom??0)>3));
+      assert.ok(combat.swing(0,false));
+    }else{
+      if(id==="cavaleiroMorte")assert.ok(combat.jumpV>16);
+      combat.land(0,aim);
+      assert.equal(bolts.length,3);
+      assert.ok(bolts.every(b=>b.act.st===(id==="necromante"?"burn":"curse")));
+    }
+    finish();
+  }
+});
+
+test("o berserker cresce e recupera vida, o paladino bloqueia golpes enquanto dura a proteção",()=>{
+  const rage=transform("berserker");
+  assert.equal(rage.combat.grow,1.75);
+  assert.ok(rage.p.hp>51);
+  rage.finish();
+  const solar=transform("paladino");
+  assert.equal(solar.combat.absorb(200,actor(4)),0);
+  solar.finish();
+  assert.ok(solar.combat.absorb(200,actor(4))>0);
+});
+
+test("o ninja alterna entre alvos próximos e interrompe a sequência ao morrer",()=>{
+  const s=Stage.preview(legendOf("ninja"),0,0);
+  const ids:number[]=[];
+  s.core.h.mobs.splice(0,1,actor(1),actor(2,2),actor(3,18));
+  s.core.h.blinkTo=m=>ids.push(m.id);
+  s.advance(2.4);
+  assert.deepEqual(ids,[1,2,1,2]);
+  s.core.h.p.dead=true;
+  s.advance(4);
+  assert.equal(ids.length,4);
+});
+
+test("o corte horizontal respeita terreno protegido, minério, árvores e blocos colocados",async()=>{
+  const {Works}=await import("./works.ts");
+  const {M}=await import("./blocks.ts");
+  const {cellKey}=await import("./world.ts");
+  const removed:number[][]=[],trees:number[]=[];
+  const surface=[M.GRASS,M.DIRT,M.IRON,M.BRICK,M.STONE,M.GRASS,M.LOG,M.STONE];
+  const world={
+    guard:(x:number)=>x===4,placed:new Set([cellKey(1,10,0)]),
+    inBounds:(x:number,_:number,z:number)=>x>=0&&x<surface.length&&z===0,
+    cell:(x:number,y:number)=>y===10?surface[x]:x===7&&y<=14?M.STONE:M.AIR,
+    solid:()=>false,treeOf:(x:number)=>({id:93,x,z:0,log:M.LOG}),
+    breakCell:(x:number,y:number,z:number)=>removed.push([x,y,z]),
+  };
+  const cut=Object.assign(Object.create(Works.prototype),{
+    host:{world,chips:noop},touch:noop,landAt:(x:number)=>x===5,
+    strike:(t:{id:number})=>trees.push(t.id),
+  });
+  cut.horizonCut(3,10.12,0,9);
+  assert.deepEqual(removed,[[0,10,0]]);
+  assert.deepEqual(trees,[93]);
+});

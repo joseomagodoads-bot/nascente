@@ -1045,6 +1045,12 @@ export class Horde {
       // Waiting slots are filled only by spawnWild; no second respawn clock.
       return;
     }
+    if(!m.boss && m.fx && m.fx.frozen>0){
+      // A duração corre em Combat.stepStatus. O monstro não avança nem termina um golpe no gelo.
+      m.stun=Math.max(0,m.stun-dt);
+      m.hurt=Math.max(0,m.hurt-dt);
+      return;
+    }
     m.age += dt;
     m.provoked = Math.max(0, m.provoked - dt);
     m.restT = Math.max(0, m.restT - dt);

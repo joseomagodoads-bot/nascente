@@ -1,3 +1,5 @@
+import { LegendRig, legendPose, rigged } from "./legend-rig";
+import type { Stage as LegendStage } from "./legend-stage";
 import { isDeveloper, OWNER_EDITION } from "./developer";
 import { FelineMotion, felineDims, felineRest } from "./developer-skin";
 import { DeveloperWings } from "./developer-wings";
@@ -45,6 +47,7 @@ export type HeroMotion = {
   /** Voo sustentado pelas asas ou pela corrente da tempestade. */
   flying?: boolean;
   flight?: FlightFrame;
+  legend?: LegendStage;
   /** Segundos estimados até a plataforma sob a trajetória. */
   approach?: number;
   /** Mantém o centro da mira visível em terceira pessoa. */
@@ -238,6 +241,9 @@ export class Hero {
   private displayAmount = 0;
   private focus?: HeroFocus;
   private wings?: DeveloperWings;
+  private regalia?:LegendRig;
+  private magicWeapon=false;
+  dragonJaw(out:THREE.Vector3){return this.regalia?.mouth(out);}
   private feline?: FelineMotion;
   private readonly nativeSpan: number;
   private repeater?: HeroRepeater;
@@ -400,6 +406,7 @@ export class Hero {
   }
 
   dispose() {
+    this.regalia?.dispose();
     this.wings?.dispose();
     this.repeater?.dispose();
     this.focus?.dispose();
@@ -572,7 +579,7 @@ export class Hero {
     const air = this.flightMotion;
     air?.step(m);
     const touchdown = air?.landing && (!m.clip || m.clip.id === "landHard");
-    const presenting = this.display && !this.tool && !m.swim && m.grounded && !m.dead && m.roll === "none" ?
+    const presenting = !m.legend && this.display && !this.tool && !m.swim && m.grounded && !m.dead && m.roll === "none" ?
       (1 - smooth(m.speed,.02,1.9)) * (1 - clamp(m.alert ?? 0)) : 0;
     const blend = m.clip ? (1 - smooth(m.clip.u,0,.08) + smooth(m.clip.u,.89,1)) : 1;
     this.displayAmount += (presenting * blend - this.displayAmount) * (this.fresh ? 1 : 1-Math.exp(-m.dt*(m.clip ? 48 : 14)));
@@ -638,10 +645,14 @@ export class Hero {
     }
     this.prone += (lay - this.prone) * (this.fresh ? 1 : 1 - Math.exp(-m.dt * (swim ? 7 : 11)));
     if (m.roll === "none" && !m.dead) spinX += this.prone;
-    const soaring = m.flying && !m.dead && !swim && m.roll === "none";
-    if (soaring && !this.wings)
+    const id=this.soul.cls;
+    const magic=!!m.legend && !m.swim && !m.dead && rigged(id) && !this.tool && !m.flight?.armed;
+    const mounted=magic && (id==="cavaleiroMorte"||id==="necromante") && m.legend!.time>=m.legend!.move.discharge[0]-.45;
+    if(m.legend)legendPose(id,m,aim);
+    const soaring = m.flying && !mounted && !m.dead && !swim && m.roll === "none";
+    if (soaring && !magic && !this.wings)
       this.wings = new DeveloperWings(this.mesh, b.spine, b.head, this.material, false);
-    const armed = !!(soaring && m.flight?.armed);
+    const armed = !!(soaring && m.flight?.armed && !magic);
     if (armed && !this.repeater)
       this.repeater = new HeroRepeater(b.wristR, this.material, this.armR.scale.x);
     if (this.repeater) this.repeater.body.visible = armed;
@@ -739,9 +750,25 @@ export class Hero {
       this.repeater.aim(this.group, m.flight.aimPitch ?? 0, clamp(m.flight.recoil ?? 0), m.flight.steady);
 
     this.dress(m, run);
-    this.wings?.step(m, this.swayY, air);
+    this.wings?.step(m, this.swayY, air, magic && (id==="guerreiro"||id==="necromante"||id==="cavaleiroMorte"));
+    if(magic && !this.regalia)this.regalia=new LegendRig(id,this.group,b.spine,this.armR,this.armL,this.steel);
+    if(this.regalia){
+      if(magic){
+        const y=this.regalia.update(m);
+        if(y>0)this.spin.position.y+=y-this.hipY*Math.min(1,y);
+      }else this.regalia.mesh.visible=false;
+    }
+    const replace=magic&&id!=="necromante"&&(id!=="pistoleiro"||m.legend!.time>.09);
+    if(this.magicWeapon!==replace){
+      this.magicWeapon=replace;
+      if(!this.tool){
+        for(const g of [this.armR,this.armL])for(const part of g.children)
+          if(part instanceof THREE.Mesh || part instanceof THREE.Line)part.visible=!replace;
+        if(this.shield)this.shield.visible=!replace;
+      }
+    }
     this.offhand(m);
-    this.focus?.step(m.t, Math.sin(u*Math.PI), !this.tool && !bare && !m.dead);
+    this.focus?.step(m.t, Math.sin(u*Math.PI), !this.tool && !bare && !m.dead && !replace);
     this.material.tint.time.value = this.steel.tint.time.value = m.t;
     this.fresh = false;
     if (this.lash && !armed) this.lash.step(this, m.dt, !!m.clip);

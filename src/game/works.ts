@@ -650,8 +650,47 @@ export class Works {
     return makeTool(tool, Math.max(1, level));
   }
 
+  /** Corte horizontal do samurai. Só retira relevo raso e natural, de cima para baixo.
+   * O topo do chão onde o jogador está permanece intacto. Não escava veios ou túneis. */
+  horizonCut(cx:number,cy:number,cz:number,radius:number) {
+    const {world,chips}=this.host;
+    if(world.ruined||!Number.isFinite(cx+cy+cz+radius))return;
+    const base=Math.floor(cy), visited=new Set<number>();
+    const natural=new Set<number>([M.GRASS,M.DIRT,M.MUD,M.STONE,M.SAND,M.SANDSTONE,M.SNOW]);
+    const blocked=(x:number,z:number)=>this.landAt(x,z)||!!world.guard(x,z,base);
+    for(let x=Math.floor(cx-radius);x<=cx+radius;x++)for(let z=Math.floor(cz-radius);z<=cz+radius;z++){
+      if(Math.hypot(x+.5-cx,z+.5-cz)>radius||!world.inBounds(x,base,z)||blocked(x,z))continue;
+      let top=base-1,skip=false;
+      for(let y=base;y<=base+4;y++){
+        const m=world.cell(x,y,z);
+        if(m===M.AIR)continue;
+        if(world.placed.has(cellKey(x,y,z))||world.guard(x,z,y)){skip=true;break;}
+        if(DEFS[m]?.kind==="tree"){
+          const tree=world.treeOf(x,y,z);
+          if(tree && !visited.has(tree.id) && x===tree.x && z===tree.z && m===tree.log && diggerFor(DEFS[m].drop)==="machado"){
+            visited.add(tree.id);
+            this.strike({kind:"tree",id:tree.id,drop:DEFS[m].drop,x,y,z},true,undefined,true);
+          }
+          continue;
+        }
+        if(!natural.has(m)||DEFS[m]?.ore || y===base+4){skip=true;break;}
+        top=y;
+      }
+      if(skip||top<base||world.solid(x,top+1,z))continue;
+      let removed=0;
+      for(let y=top;y>=base;y--){
+        if(!natural.has(world.cell(x,y,z))||world.breakCell(x,y,z)===null)break;
+        removed++;
+      }
+      if(removed){
+        this.touch(x,z);
+        if((x+z)%3===0)chips(x+.5,base+.34,z+.5,0xb69469,3);
+      }
+    }
+  }
+
   /** A ferramenta bateu. Devolve o som: metal, madeira ou nada. */
-  strike(t: Target, building = false, sight?: THREE.Vector3): { metal: boolean; broke: boolean } | null {
+  strike(t: Target, building = false, sight?: THREE.Vector3, blade=false): { metal: boolean; broke: boolean } | null {
     const { world, chips, player } = this.host;
     if (!building && !this.reachable(t.x, t.y, t.z)) return null;
     if (t.kind === "vein" && world.placed.has(cellKey(t.x, t.y, t.z))) return null;
@@ -659,7 +698,7 @@ export class Works {
         !this.may("dig", t.x, t.y, t.z, sight).ok)) return null;
     const tree = t.kind === "tree" ? world.treeOf(t.x, t.y, t.z) : null;
     if (t.kind === "vein" ? this.spentVeins.has(t.vein.id) : tree?.id !== t.id) return null;
-    const { hits, why } = this.need(t);
+    const { hits, why } = blade&&tree ? {hits:1,why:null}:this.need(t);
     if (why) return null;
     const id = t.kind === "tree" ? -1 - t.id : t.vein.id;
     const dent = building && t.kind==="tree" ? Math.ceil(hits) : (this.dents.get(id) ?? 0) + 1;
@@ -707,7 +746,7 @@ export class Works {
       })
       .filter((b) => b[3]===tree.log || b[3]===tree.leaf);
     world.fell(tree.id, true);
-    this.wear(toolFor(t));
+    if(!blade)this.wear(toolFor(t));
     this.gear.trees.push([tree.id, Date.now() + TREE_BACK * 1000, tree.x, tree.z]);
     this.touch(tree.x, tree.z);
     this.host.gainXp(2);

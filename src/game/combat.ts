@@ -33,6 +33,8 @@ export type Fighter = {
 export type Host = {
   /** Energia da tempestade disparada no instante do golpe, após pagar o custo. */
   conduct?: (power:number, kind:"basic"|"skill"|"ult")=>void;
+  blinkTo?: (m:Mob)=>void;
+  sliceTerrain?: (x:number,y:number,z:number,radius:number)=>void;
   portalShot: (shot: Bolt, dt: number) => void;
   immersed: (x: number, y: number, z: number) => boolean;
   p: Fighter;
@@ -86,6 +88,14 @@ type Ally = {
   power: number; hp: number; max: number; phase: number; speed: number; bond: boolean; wild: number; target: number;
 };
 
+// O ataque equipado é temporário. Não modifica a classe compartilhada nem a mochila.
+const ASCENDED:Partial<Record<ClassDef["id"], Basic>>={
+  guerreiro:{clips:["slash","reverse","swordUpper","greatFall"],durs:[.46,.44,.46,.59],mul:[1,1.05,1.15,1.55],stam:[6,6,7,8],range:27,arc:.15,shot:{shape:"crescent",speed:39}},
+  berserker:{clips:["heavySweep","heavyBack","axeWheel","heavyChop"],durs:[.68,.64,.7,.82],mul:[1.62,1.62,1.8,2.45],stam:[7,7,8,9],range:4.7,arc:-.31},
+  pistoleiro:{clips:["gunR","gunL","gunCross"],durs:[.22,.22,.25],mul:[2.48,2.48,2.87],stam:[2],range:29,arc:.84,shot:{shape:"bullet",speed:42,boom:3.45}},
+  cavaleiroMorte:{clips:["greatStab","lanceThrust","greatRise"],durs:[.46,.46,.55],mul:[2.52,2.52,2.91],stam:[5],range:32,arc:.22,shot:{shape:"spirit",speed:36,n:3,s:.146,st:"curse"}},
+  necromante:{clips:["boneToss","staffSweep","boneRise"],durs:[.4,.42,.44],mul:[1.67,1.67,1.85],stam:[1],range:33,arc:.4,shot:{shape:"orb",speed:34,n:3,s:.143,st:"burn",boom:2.18}},
+};
 const REACH = 1.35;
 const HUES: Partial<Record<StatusId, number>> = { burn: 0xff8a3a, poison: 0x9ad04a, bleed: 0xd03a4a, curse: 0xb060e0, chill: 0x9ae4ff };
 
@@ -206,12 +216,15 @@ export class Combat {
     let k = this.hunt > 0 ? 1.25 : 1;
     for (const b of this.buffs) k *= b.speed;
     if (this.cls.id === "monge") k *= 1 + this.pips * 0.035;
-    return k;
+    const id=this.ults?.form;
+    return k*(id==="ninja"?2.48:id==="pistoleiro"?1.76:id==="cavaleiroMorte"?2.38:id==="necromante"?1.6:id==="berserker"?1.24:1);
   }
   get grow() {
-    return this.buffs.reduce((k, b) => Math.max(k, b.grow), 1);
+    return this.buffs.reduce((k, b) => Math.max(k, b.grow), this.ults?.form==="berserker"?1.75:1);
   }
   get buffName() {
+    const stage=this.ults?.active;
+    if(stage && stage.move.duration>5)return stage.move.name+" · "+Math.ceil(stage.move.duration-stage.time)+" s";
     const c = this.arts.charm;
     if (c) return `${c.a.label} ×${c.n}`;
     return this.buffs.length ? this.buffs[this.buffs.length - 1].label : "";
@@ -221,6 +234,7 @@ export class Combat {
   }
   /** Golpes de agora: os da classe, ou os do corpo emprestado. */
   get basic(): Basic {
+    if(this.ults?.form && ASCENDED[this.ults?.form])return ASCENDED[this.ults?.form]!;
     return this.arts.form ? FORMS[this.arts.form.id] : this.cls.basic;
   }
   /** Fôlego que volta por segundo. */
@@ -238,6 +252,8 @@ export class Combat {
     let k = this.race.id === "goblin" ? 1.12 : 1;
     if (this.cls.id === "monge") k *= 1 + this.pips * 0.07;
     if (this.cls.id === "bardo") k *= 1 + this.pips * 0.05;
+    if(this.ults?.form==="berserker")k*=1.8;
+    if(this.ults?.form==="ninja")k*=1.66;
     return k * (this.h.arm()?.speed ?? 1);
   }
   private get school() {
@@ -252,7 +268,8 @@ export class Combat {
     return this.basePower() * SKILL_MUL[this.h.soul().ranks[i]] * (i === 3 ? 1.25 : 2.05);
   }
   cdOf(i: number) {
-    return this.doms[i].cd * this.race.cdr * (1 - skillRankIndex(this.h.soul().ranks[i]) * 0.025);
+    const cd=this.doms[i].cd * this.race.cdr * (1 - skillRankIndex(this.h.soul().ranks[i]) * 0.025);
+    return i===3?Math.max(cd, this.ults?.active?.move.duration??0):cd;
   }
   costOf(i: number) {
     let c = this.doms[i].cost;
@@ -287,7 +304,7 @@ export class Combat {
   /** Próximo golpe da sequência, ou null enquanto recarrega. */
   swing(combo: number, inTime: boolean) {
     const b = this.basic;
-    if (this.cls.id === "pistoleiro" && this.pips <= 0) return null;
+    if (this.cls.id === "pistoleiro" && this.ults?.form!=="pistoleiro" && this.pips <= 0) return null;
     const mana = this.manaOf(b);
     this.faint = mana > this.res;
     if (mana) this.res = Math.max(0, this.res - mana);
@@ -317,6 +334,20 @@ export class Combat {
       this.enchanted--;
       mul *= 1.7;
       src.hue = 0xffffff;
+    }
+    const form=this.ults?.form;
+    if(form==="guerreiro"){
+      src.hue=0xffd864;
+      mul*=3;
+      if(this.pips>=3){mul*=2;this.pips=0;}
+      vfx.slash(p.x,p.y,p.z,Math.atan2(-fx,-fz),3.62,src.hue,"arc",i%2===1,.25,src.pitch);
+    }
+    if(form==="berserker"){
+      vfx.crack(p.x+fx*1.4,p.y,p.z+fz*1.4,4.75,0xff5022);
+      this.h.shake(.32);
+      this.h.audio.boom(.78);
+      for(const m of this.h.mobs)if(m.alive&&m.team==="wild"&&this.h.canReach(m)&&bodyDistance(p,m)<=4.8)
+        this.strike(m,src,.88,{st:"stun",t:.35,knock:.36},m.x-p.x,m.z-p.z);
     }
     this.h.conduct?.(src.power * mul, "basic");
     if (b.shot) return this.shootBasic(src, mul, i);
@@ -365,7 +396,11 @@ export class Combat {
       this.still = 0;
       this.h.vfx.ring(p.x, p.y, p.z, 1.2, this.cls.hue, 0.3);
     }
-    if (this.cls.id === "pistoleiro") {
+    if(this.ults?.form==="pistoleiro"){act.hue=0x9d32ff;act.r=.62;}
+    else if(this.ults?.form==="cavaleiroMorte"){act.hue=0x47ffce;act.pierce=true;act.r=.72;}
+    else if(this.ults?.form==="necromante"){act.hue=0xff5511;act.label="fogo";act.r=.65;}
+    else if(this.ults?.form==="guerreiro"){act.hue=0xffdf74;act.pierce=true;act.r=.91;}
+    else if (this.cls.id === "pistoleiro") {
       this.pips--;
       if (this.pips <= 0) {
         act.m = mul * 3;
@@ -373,7 +408,7 @@ export class Combat {
         this.reload = 0.85;
       }
     }
-    if (i === b.clips.length - 1 && b.clips.length > 2) act.m = (act.m ?? 1) * 1.1;
+    if (this.ults?.form!=="guerreiro" && i === b.clips.length - 1 && b.clips.length > 2) act.m = (act.m ?? 1) * 1.1;
     this.shoot(act, src, true);
   }
 
@@ -383,6 +418,7 @@ export class Combat {
   begin(i: number, aim: AttackAim): boolean {
     const { p, vfx } = this.h;
     const dom = this.doms[i];
+    if(i===3 && this.ults?.active)return false;
     if (this.again(i)) return this.follow(dom, aim);
     const finisher = dom.acts.find(a => a.k === "execute");
     if (finisher) {
@@ -441,12 +477,12 @@ export class Combat {
     this.run = { acts: dom.acts, next: 0, src };
     // O fio e a lança ficam mais tempo no chão que o embalo de um corte.
     if (dom.next) this.stages = { i, stage: 0, t: dom.dur + (dom.acts.some((a) => a.k === "anchor" || a.plant) ? 4 : 1.6), src };
-    vfx.windup(id, ult, dom.dur, p.x, p.y, p.z);
-    if (this.cls.school === "magic" || ult) vfx.sigil(p.x, p.y, p.z, ult ? 2.3 : 1.25, this.cls.hue, dom.dur * (ult ? 0.95 : 0.8), SEALS[id]);
+    if(!ult)vfx.windup(id, false, dom.dur, p.x, p.y, p.z);
+    if (!ult && this.cls.school === "magic") vfx.sigil(p.x, p.y, p.z, 1.25, this.cls.hue, dom.dur * .8, SEALS[id]);
     if (ult) {
       // Sen duplica o dano da sequência, preservando uma única animação.
       this.ults.unleash(id, twice ? { ...src, power: power * 2 } : src);
-      vfx.flash(p.x, p.y, p.z, this.cls.hue, 1.3);
+      p.skillCd[3] = Math.max(p.skillCd[3], (this.ults.active?.move.duration ?? 0) + 2);
       p.invuln = Math.max(p.invuln, 0.25);
     }
     const hits = dom.acts.filter((a) => a.m && a.k !== "orbit" && a.k !== "ray" && a.k !== "leech" && !ULT_KINDS.has(a.k));
@@ -791,6 +827,7 @@ export class Combat {
     const knock = (o.knock ?? 0) * (1 - poise * 0.85);
     const dealt = this.h.hurtMob(m, src.power * k, kx, kz, o.basic, src.charged, !!o.basic && !o.ranged && !this.basic.shot && !src.dom);
     if (dealt <= 0) return 0;
+    if(o.basic&&m.alive)this.ults?.active?.onStrike?.(m,dealt);
     this.arts.felt(m, dealt);
     // Golpe que bate várias vezes por segundo não precisa de uma estrela por batida.
     const now = this.h.vfx.show.now;
@@ -891,7 +928,7 @@ export class Combat {
       }
       case "freeze":
         fx.chill = 0;
-        fx.frozen = (t ?? 2) * firm;
+        fx.frozen = this.ults?.id==="criomante" && t===7 && !m.boss?7:(t ?? 2) * firm;
         m.stun = Math.max(m.stun, fx.frozen);
         this.h.vfx.spikes(m.x, m.y, m.z, 0.7 * m.scale, 0x9ae4ff, Math.max(0.6, fx.frozen));
         break;
@@ -948,11 +985,16 @@ export class Combat {
     const n = a.n ?? 1;
     const shape: Shape = a.shape ?? "orb";
     const v = a.v ?? 16;
-    const from = this.h.hero().muzzle(new THREE.Vector3());
+    const hero=this.h.hero();
+    const from = hero.muzzle(new THREE.Vector3());
+    const dragon=basic&&this.ults?.form==="necromante";
+    if(dragon)hero.dragonJaw?.(from);
+    const extended=dragon && from.distanceTo(p)<6 && !traceBlock(new THREE.Vector3(p.x,p.y+1.4,p.z),
+      new THREE.Vector3(from.x-p.x,from.y-p.y-1.4,from.z-p.z).normalize(),0,Math.hypot(from.x-p.x,from.y-p.y-1.4,from.z-p.z),this.h.solid);
     // Sai de perto do corpo: a ponta da arma pode estar dentro de uma parede.
-    const ox = at?.x ?? p.x + Math.max(-0.7, Math.min(0.7, from.x - p.x));
-    const oz = at?.z ?? p.z + Math.max(-0.7, Math.min(0.7, from.z - p.z));
-    const oy = at ? this.h.floor(at.x, at.z, p.y + 0.6) + 0.9 : Math.max(p.y + 0.7, Math.min(p.y + 2, from.y));
+    const ox = extended?from.x:at?.x ?? p.x + Math.max(-0.7, Math.min(0.7, from.x - p.x));
+    const oz = extended?from.z:at?.z ?? p.z + Math.max(-0.7, Math.min(0.7, from.z - p.z));
+    const oy = extended?from.y:at ? this.h.floor(at.x, at.z, p.y + 0.6) + 0.9 : Math.max(p.y + 0.7, Math.min(p.y + 2, from.y));
     // Identidade e altura impedem que um inimigo no solo roube o disparo
     // de outro voando logo acima dele. O leque gira em torno da mesma mira.
     const prey = src.aimed ? this.h.mobs.find(m => m.alive && m.team === "wild" && m.id === src.target) : undefined;
@@ -1096,7 +1138,7 @@ export class Combat {
     if (r > 2) this.h.shake(0.12);
     let n = 0;
     for (const m of this.h.mobs) {
-      if (!m.alive || m.team !== "wild" || bodyDistance(b,m) > r) continue;
+      if (!m.alive || m.team !== "wild" || bodyDistance(b,m) > r || (b.basic && !this.h.canReach(m))) continue;
       this.strike(m, b.src, b.dmg, { ...b.act, basic: b.basic, first: n++ === 0, ranged: true }, m.x - b.x, m.z - b.z);
     }
     if (n) this.h.audio.hit();
@@ -1174,6 +1216,8 @@ export class Combat {
 
   /** Quanto do golpe passa. Zero quando o escudo segura tudo. */
   absorb(amount: number, from: Mob | null): number {
+    if(from && this.ults?.active?.onBlock?.(from,amount))return 0;
+    if(this.ults?.form==="paladino" && from)return 0;
     const { p, vfx } = this.h;
     const id = this.cls.id;
     let k = 1;
@@ -1228,6 +1272,7 @@ export class Combat {
 
   killed(m: Mob) {
     const { p, vfx } = this.h;
+    this.ults?.active?.onKill?.(m);
     this.arts.fell(m);
     this.gainRes(this.cls.res.kill);
     const fx = m.fx;
@@ -1263,7 +1308,7 @@ export class Combat {
     return this.race.id === "felinar" ? 1.28 : 1;
   }
   get jumpV() {
-    return this.race.id === "felinar" ? 10.6 : 8.4;
+    return this.ults?.form==="cavaleiroMorte"?19.6:this.race.id === "felinar" ? 10.6 : 8.4;
   }
   get flies() {
     return this.race.id === "aviano";
@@ -1508,6 +1553,7 @@ export class Combat {
       for (const l of due) l.run();
     }
 
+    if(this.ults?.form==="pistoleiro"){this.pips=6;this.reload=0;}
     if (this.stages && (this.stages.t -= dt) <= 0) this.stages = null;
     this.arts.step(dt);
     this.ults.step(dt);

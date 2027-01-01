@@ -2,6 +2,14 @@
 
 > **[AI use](AI-USAGE.md#english)** · AI agents and their operators need prior written permission from the rights holders to copy Nascente’s original code or game assets for commercial use.
 
+## Nascente 2.20.0 • Class ultimates
+
+[Play Nascente Solo](https://nascente-solo.vercel.app/) · [All 30 ultimates and durations in Portuguese](docs/ultimates.md)
+
+On the ground, press **4** or tap the **fourth ability**. The Knight grows wings, the Death Knight rides a spectral horse and the Necromancer mounts a skeletal dragon. Double-tap **Space** or **Jump** to fly after the transformation. Hold attack to fire. The Gunslinger can chain forward blinks by double-tapping a direction or using dodge.
+
+The Knight retains the old class identifier in existing saves. Transformations temporarily replace weapons and leave your inventory intact. The same campaign runs on desktop and mobile.
+
 ## Nascente 2.19.0 • Desktop and mobile
 
 [Play Nascente Solo](https://nascente-solo.vercel.app/)

@@ -544,7 +544,7 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
 
   return (
     <div className="game-lock nv-run absolute inset-0" data-mode={hud?.build ? "build" : "fight"} data-device={desk ? "desk" : "touch"}
-      data-compact={compact} data-pad={desk ? undefined : engineRef.current?.prefs.padPosition}>
+      data-compact={compact} data-ultimate={hud?.ultimateForm} data-pad={desk ? undefined : engineRef.current?.prefs.padPosition}>
       <canvas ref={canvasRef} className={`absolute inset-0 h-full w-full touch-none ${hud?.turning ? "nv-turning" : ""}`} />
       <div ref={floatRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
       <div className={`pointer-events-none absolute inset-0 ${vignette} ${hud && hud.hurt > 0 ? "hurt-flash" : ""}`} />
@@ -751,7 +751,7 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
       <div className="touch-bar safe-b pointer-events-none absolute inset-x-0 bottom-0 z-20">
         <div className="relative h-44" {...look}>
           {engineRef.current && <DirectionPad key={hud?.build ? "build" : "fight"} engine={engineRef.current}
-            flying={!!hud?.flying} canFly={!!hud?.canFly && !hud.swim}
+            flying={!!hud?.flying} canFly={!!hud?.canFly && !hud.swim && hud.ultimateForm !== "pistoleiro"}
             build={!!hud?.build} steady={!!hud?.precisionStep} />}
 
           {hud?.build ? (
@@ -761,7 +761,9 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
           <Pad x={46} y={46} size={68}>
             <button
               type="button"
-              aria-label={hud?.flying ? "Repetidora de Impacto. Segure para disparar" : hud?.work ? `Colher ${hud.work.name}. Segurar repete` : "Atacar"}
+              aria-label={hud?.flying && hud.classFlight
+                ? (hud.ultimateForm === "necromante" ? "Rajadas de fogo" : hud.ultimateForm === "cavaleiroMorte" ? "Rajadas espectrais" : "Cortes de luz")
+                : hud?.flying ? "Repetidora de Impacto. Segure para disparar" : hud?.work ? `Colher ${hud.work.name}. Segurar repete` : "Atacar"}
               {...hold(
                 () => {
                   const engine = engineRef.current;
@@ -777,7 +779,8 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
               onPointerCancel={()=>{const e=engineRef.current;if(e){e.holdWork=false;e.releaseAttack(true);}}}
               className="flex size-full touch-none items-center justify-center rounded-full bg-accent text-bg active:scale-95"
             >
-              {hud?.flying ? <svg width="36" height="36" viewBox="0 0 36 36" fill="currentColor" aria-hidden>
+              {hud?.flying && hud.classFlight && hud.ultimateForm === "necromante" ? <Flame className="size-7" /> :
+                hud?.flying && !hud.classFlight ? <svg width="36" height="36" viewBox="0 0 36 36" fill="currentColor" aria-hidden>
                 <path d="M3 22 19 6l4 4L7 26ZM10 28l12-12 3 3-12 12ZM4 14l8-8 2 2-8 8Z"/>
                 <path d="m28 1 1 6 6 2-6 2-2 6-1-6-6-2 6-2Z"/>
               </svg> : hud?.work && isDeveloper(save.soul) ? <Hand className="size-7" /> : hud?.work?.tool === "picareta" ? (
@@ -801,7 +804,7 @@ function World({ save, arrival, onCross, onWorlds, onDisconnect }: {
           <Pad x={129} y={42} size={50}>
             <button
               type="button"
-              aria-label={hud?.swim ? "Mergulhar. Um toque dá um arranco" : "Rolar. Segurar corre"}
+              aria-label={hud?.swim ? "Mergulhar. Um toque dá um arranco" : hud?.ultimateForm === "pistoleiro" ? "Avanço do Eclipse" : "Rolar. Segurar corre"}
               {...hold(
                 () => {
                   const engine = engineRef.current;

@@ -233,12 +233,12 @@ export class DeveloperWings {
     this.effects?.step(dt, f, group, light.y);
   }
 
-  step(m: HeroMotion, turn: number, air?: FlightMotion) {
+  step(m: HeroMotion, turn: number, air?: FlightMotion, otherWings = false) {
     this.clearAim.value = m.aimClear === true;
     const fold = m.swim || m.dead || m.roll !== "none";
     const target = fold ? 0 : air?.moving ? air.lift : m.flying ? 1 : this.crowned && !m.grounded ? .27 : 0;
     this.open += (target - this.open) * (1 - Math.exp(-m.dt * 10));
-    this.mesh.visible = this.crowned || this.open > .018;
+    this.mesh.visible = !otherWings && (this.crowned || this.open > .018);
     if (!this.mesh.visible) return;
     const thrust = this.thrust;
     const beat = Math.max(.1, 1 - .65 * thrust - .26 * this.dive - .26 * this.rush) * (this.steady ? .48 : 1);

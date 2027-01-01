@@ -255,7 +255,7 @@ export class Stage {
     this.vfx.endLegend();
     this.queue = (dom.next ?? []).map((n) => ({ ...dom, ...n, next: undefined }));
     this.show = { dom, t: 0, next: 0 };
-    if (dom.name && this.soul) this.vfx.windup(this.soul.cls, dom.id.endsWith("U"), dom.dur, 0, this.y, 0);
+    if (dom.name && this.soul && !dom.acts[0]?.k.startsWith("legend:")) this.vfx.windup(this.soul.cls, dom.id.endsWith("U"), dom.dur, 0, this.y, 0);
     this.face(false);
     this.yaw = Math.max(-0.7, Math.min(1, Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw))));
     if (this.soul && dom.acts[0]?.k.startsWith("legend:")) {
@@ -304,7 +304,7 @@ export class Stage {
     g.position.set(Math.sin(this.yaw) * this.z, this.y, Math.cos(this.yaw) * this.z);
     g.rotation.y = this.yaw;
     hero.charge(classById(this.soul!.cls).hue, clip && s && s.dom.name ? Math.min(1, clip.u * 2.4) * 0.5 : 0);
-    hero.pose({ t: this.t, dt, steady: this.steady, portraitAge: this.t - this.shownAt, phase: 0, speed: 0, grounded: true, vy: 0, roll: "none", rollU: 0, clip });
+    hero.pose({ t: this.t, dt, legend:this.legend, steady: this.steady, portraitAge: this.t - this.shownAt, phase: 0, speed: 0, grounded: true, vy: 0, roll: "none", rollU: 0, clip });
     if (this.legend) {
       this.legend.advance(dt);
       if (this.legend.finished) {
@@ -353,7 +353,7 @@ export class Stage {
     const x = THREE.MathUtils.clamp(hero.group.position.x, (right - full) / fx, (full - left) / fx);
     const y = (top - bottom) * 0.5 / fy;
     // Abra o enquadramento até conter a técnica inteira, inclusive no retrato.
-    const panorama = this.legend ? Math.min(1, this.legend.time * 3.6,
+    const panorama = this.legend && !this.legend.move.mobile ? Math.min(1, this.legend.time * 3.6,
       (this.legend.move.duration - this.legend.time) * 2.8) : 0;
     const targetX = THREE.MathUtils.lerp(x, faceX, this.zoom) + panorama * (this.legend?.center[0] ?? 0);
     const targetY = THREE.MathUtils.lerp(y, faceY, this.zoom) + panorama * 2.35;

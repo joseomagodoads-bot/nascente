@@ -65,17 +65,29 @@ export function slam(s: Spectacle, blow: Blow, el: El, pal: Pal, body: Point & {
 
 export class Ultimates {
   private legend?: Stage;
+  private role?:ClassId;
+  get active() { return this.legend; }
+  get id() { return this.role; }
+  get form() {
+    return this.legend && this.legend.time>=this.legend.move.discharge[0] ? this.role : undefined;
+  }
+  get flight() {
+    return this.form==="guerreiro"||this.form==="cavaleiroMorte"||this.form==="necromante";
+  }
   unleash(id: ClassId, src: Src) {
     this.endLegend();
     const move = legendOf(id);
     this.legend = new Stage(this.c, src, move);
-    this.show.wide(.83, move.duration * .82);
+    this.role=id;
+    const sky=id==="piromante" || id==="arqueiro";
+    this.show.wide(sky?.99:move.mobile?.23:.68, Math.min(sky?5.5:2.8,move.duration*.82));
     this.c.h.vfx.paintLegend(this.legend);
   }
   private endLegend() {
     if (!this.legend) return;
     this.legend.stop();
     this.legend = undefined;
+    this.role=undefined;
     this.c.h.vfx.endLegend();
   }
 

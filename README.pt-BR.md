@@ -8,6 +8,14 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Nascente 2.20.0 • Ultimates de classe
+
+[Jogar Nascente Solo](https://nascente-solo.vercel.app/) · [Consultar os 30 ultimates e suas durações](docs/ultimates.md)
+
+Em terra, aperte **4** ou toque na **quarta habilidade**. O Cavaleiro ganha asas, o Cavaleiro da Morte monta um corcel espectral e o Necromante sobe em um dragão de ossos. Após a transformação, dê dois toques em **Espaço** ou **Pular** para voar e segure o ataque para disparar. O Pistoleiro pode encadear avanços com dois toques numa direção ou com a esquiva.
+
+O antigo Guerreiro aparece como Cavaleiro nos personagens salvos. As armas temporárias preservam o inventário. PC e celular usam a mesma campanha.
+
 ## Nascente 2.19.0 • PC e celular
 
 [Jogar Nascente Solo](https://nascente-solo.vercel.app/)
