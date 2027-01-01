@@ -8,6 +8,11 @@
 
 [O que mudou e o que falta nas 262 páginas](docs/sistemas-262.md) · [Índice página por página](docs/paginas-262.md)
 
+## Créditos
+
+- **Autor:** José Kawan
+- **Coprodução:** Grok
+
 ## Nascente 2.14.0 • O Coro
 
 Quando aparece um apelido no Mundo Invertido, use **Enter** ou toque em **Responder** para conversar. Os visitantes são personagens simulados no próprio jogo. O texto do chat não sai do aparelho. Use fones para acompanhar a direção dos gritos. A legenda indica de onde veio cada chamado.
