@@ -1,4 +1,10 @@
 .hunt-guide { font-size: 14px; }
+.hunt-mark img { image-rendering: auto; }
+.bag-item-icon .hunt-mark, .bag-art .hunt-mark, .craft-cells button .hunt-mark {
+  width: 100%; height: 100%;
+}
+.craft-cells button > .hunt-mark, .craft-cells button > .hunt-mark img { image-rendering: auto; }
+.bag-art:has(.hunt-mark) { height: 74%; max-width: 64%; }
 .hunt-tabs { display: flex; border-bottom: var(--bag-line); margin-bottom: 12px; }
 .hunt-tabs button { min-height: 44px; padding: 0 16px; color: var(--color-muted); border-bottom: 2px solid transparent; }
 .hunt-tabs button[aria-pressed=true] { border-color: var(--bag-gold); color: #ffdc9b; }
